@@ -34,14 +34,14 @@
 
 <a id="dam-p003"></a>
 
-### DAM-P003 — 空库加载与 Browser 404 的来源仍待归因
+### DAM-P003 — 空库提前读取素材和浏览器缺少标签页图标
 
 - Routes: desktop-shell, asset-workspace
 - Group: integration
-- Status: needs-reproduction
-- Check: 从正式空 profile 的 Desktop/Browser 入口核对加载提示和404请求，记录非敏感请求类型及触发步骤，追到 Client/Host/资源消费者；区分预期空态、缺资源与真实失败后复验。
+- Status: resolved
+- Check: 隔离双端走空库和设置往返，分别检查未就绪时的素材、标签读取和浏览器资源日志。确认打开素材库后仍能加载和重试。
 
-类型：诊断待归因。责任：共享界面/Host接线；当前无修复任务认领。[设置报告](../checkpoints/settings-integration-20261014/README.md#实际界面验证)保留 WARN；不因页面可打开就关闭。没有本轮运行证据，仍为待核实。截图和日志不能包含私有路径、账号或素材。
+[原始 WARN](../checkpoints/settings-integration-20261014/README.md#实际界面验证)没有记录请求明细。2026-12-14 在 #37 的 doctor-HatzOP 复现两端各一次素材加载错误。Store 模块初始化早于工作区就绪，移除抢先读取后由工作区会话负责首载。doctor-SsqXYV 的 Chromium 资源日志另见一次默认图标 404。启动过渡页声明空图标，正式界面提供本地标签页图标。候选 dam-c863a9119adb4328 的 doctor-EVwjk0 双端复验归零。Electron 开发警告单列。详见[本轮证据](../checkpoints/issue-37-20261213/README.md#empty-start)。
 
 ## 已解决项的保留方式
 

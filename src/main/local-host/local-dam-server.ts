@@ -90,7 +90,7 @@ export async function createLocalDamServer(input: LocalDamServerInput) {
         const grant = secret()
         launches.set(grant, Date.now() + 60_000)
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-        response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>正在打开 DAM</title><body data-dam-grant="${grant}"><p>正在连接本机 DAM…</p><script src="/launch.js"></script></body></html>`)
+        response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="icon" href="data:,"><title>正在打开 DAM</title><body data-dam-grant="${grant}"><p>正在连接本机 DAM…</p><script src="/launch.js"></script></body></html>`)
         return
       }
       if (request.method === 'GET' && url.pathname === '/launch.js') {
@@ -124,7 +124,7 @@ export async function createLocalDamServer(input: LocalDamServerInput) {
       if (!session) {
         if (request.method === 'GET' && url.pathname === '/') {
           response.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' })
-          response.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>DAM 尚未连接</title><h1>请使用 DAM 浏览器版入口</h1><p>该入口会启动或连接这台电脑的 DAM，并授权此界面。后台重启后，请重新打开入口。</p></html>')
+          response.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="icon" href="data:,"><title>DAM 尚未连接</title><h1>请使用 DAM 浏览器版入口</h1><p>该入口会启动或连接这台电脑的 DAM，并授权此界面。后台重启后，请重新打开入口。</p></html>')
         } else send(403, { code: 'SESSION_EXPIRED' })
         return
       }

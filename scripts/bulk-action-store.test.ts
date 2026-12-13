@@ -3,24 +3,12 @@ import { WorkspaceConnectionError } from '../src/shared/client/workspace-connect
 import type { Asset } from '../src/renderer/stores/asset.store'
 
 // Install synthetic window.damClient BEFORE importing useAssetStore.
-let initialAutoLoadSettled!: () => void
-const initialAutoLoadPromise = new Promise<void>((resolve) => {
-  initialAutoLoadSettled = resolve
-})
-
-let isInitialImport = true
 let listAssetsCallCount = 0
 let tagListCallCount = 0
 let assetTagListCallCount = 0
 
 let mockListAssets: (params?: unknown) => Promise<unknown> = async () => {
   listAssetsCallCount += 1
-  if (isInitialImport) {
-    isInitialImport = false
-    queueMicrotask(() => {
-      queueMicrotask(() => initialAutoLoadSettled())
-    })
-  }
   return []
 }
 let mockTagList: () => Promise<unknown> = async () => {
@@ -54,7 +42,7 @@ const mockApi = {
 }
 
 const { useAssetStore } = await import('../src/renderer/stores/asset.store')
-await initialAutoLoadPromise
+assert.deepEqual([listAssetsCallCount,tagListCallCount],[0,0],'No library authority has been granted yet')
 
 function createSyntheticAsset(id: string, overrides: Partial<Asset> = {}): Asset {
   return {

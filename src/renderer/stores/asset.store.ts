@@ -822,10 +822,6 @@ export const useAssetStore = create<AssetState>((set, get) => ({
   }
 }))
 
-// Auto trigger load on execution
-useAssetStore.getState().loadAssets()
-useAssetStore.getState().loadTags()
-
 // Subscribe to background AI completed task SQLite sync notifications
 if (api && api.onAiTaskSynced) {
   const win = window as any

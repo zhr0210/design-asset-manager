@@ -43,7 +43,10 @@ function routeFixture(t) {
 test('selected routes keep related open problems, common lessons and one cross-module record', () => {
   const entries = loadDevelopmentFeedback(ROOT, knownRoutes)
   const search = selectDevelopmentFeedback(entries, ['asset-discovery', 'asset-workspace'])
-  assert.deepEqual(search.problems.map(entry => entry.id), ['DAM-P003'])
+  assert.equal(entries.find(entry => entry.id === 'DAM-P003')?.status, 'resolved')
+  assert.ok(!search.problems.some(entry => entry.id === 'DAM-P003'))
+  const reopened = entries.map(entry => entry.id === 'DAM-P003' ? {...entry,status:'needs-reproduction'} : entry)
+  assert.deepEqual(selectDevelopmentFeedback(reopened,['asset-workspace','desktop-shell']).problems.map(entry=>entry.id),['DAM-P003'])
   assert.equal(search.lessons.filter(entry => entry.id === 'DAM-L005').length, 1)
   assert.ok(search.lessons.some(entry => entry.group === 'common'))
   assert.ok(!search.problems.some(entry => entry.id === 'DAM-P002'))
@@ -92,7 +95,7 @@ test('the real context route consumes feedback and keeps it inside its token bud
   assert.deepEqual(pack.feedback.problems, [])
   const workspace = buildContextPack({ ...context, root: ROOT, explicitRoute: 'asset-workspace',
     snapshot: { head: 'fixed-test', dirty: true } })
-  assert.ok(workspace.feedback.problems.some(entry => entry.id === 'DAM-P003'))
+  assert.ok(!workspace.feedback.problems.some(entry => entry.id === 'DAM-P003'))
   assert.ok(pack.feedback.lessons.some(entry => entry.id === 'DAM-L005' && entry.check.includes('测试替身')))
   assert.equal(pack.feedback.writeBack.problems, 'docs/agents/DEVELOPMENT-PROBLEMS.md')
   assert.ok(pack.budget.estimatedTokens <= pack.budget.maxEstimatedTokens)

@@ -215,6 +215,15 @@ async function launch() {
   report.browser = (installed ? 'Chromium ' : 'Chrome ') + browser.version()
   web = await browser.newPage({ viewport: { width: 1440, height: 930 }, locale: 'zh-CN' })
   observe(web)
+  // Chromium may omit favicon requests from the page network events.
+  const log = await web.context().newCDPSession(web)
+  report.browserResources = { favicon404: 0, other404: 0 }
+  log.on('Log.entryAdded', ({ entry }) => {
+    if (entry.source !== 'network' || !/\b404\b/.test(entry.text)) return
+    if (/\/favicon\.ico(?:$|[?#])/.test(entry.url ?? '')) report.browserResources.favicon404++
+    else report.browserResources.other404++
+  })
+  await log.send('Log.enable')
   await button(desktop, '高级维护').click()
   await button(desktop, '准备浏览器入口').click()
   const entry = await textbox(desktop, '本机浏览器启动地址').inputValue()
@@ -224,6 +233,30 @@ async function launch() {
   await visible(button(web, '打开已有素材库'))
   await about(web)
   await link(web, '返回素材工作区').click()
+}
+
+async function checkStartup(page) {
+  const counts = { store: 0, assets: 0, relations: 0, favicon404: 0, other404: 0, responseErrors: 0, otherErrors: 0, electronDev: 0, otherWarnings: 0 }
+  for (const item of await page.consoleMessages()) {
+    if (!['warning', 'error'].includes(item.type())) continue
+    if (/\[Store\].*(?:load|error|fail)/i.test(item.text())) {
+      counts.store++
+      if (item.text().includes('load assets from DB')) counts.assets++
+      if (item.text().includes('load Asset Tag relations')) counts.relations++
+    }
+    else if (/\b404\b/.test(item.text())) {
+      if (/\/favicon\.ico(?:$|[?#])/.test(item.location().url)) counts.favicon404++
+      else counts.other404++
+    } else if (item.type() === 'error') counts.otherErrors++
+    else if (item.text().includes('Electron Security Warning')) counts.electronDev++
+    else counts.otherWarnings++
+  }
+  for (const request of await page.requests()) {
+    const response = request.existingResponse()
+    if (response && response.status() >= 400) counts.responseErrors++
+  }
+  record('empty workspace and Settings', { client: surface(page), counts })
+  return counts
 }
 
 async function doctor() {
@@ -238,8 +271,14 @@ async function doctor() {
       await textbox(page, '搜索素材').isDisabled() && !(await page.getByRole('article').count()),
       'Expected an empty, responsive workspace')
     await proof(page, 'ready')
+    await checkStartup(page)
   }
   requireThat(!report.pageErrors && !report.foreignRequests, 'Page error or unexpected renderer origin')
+  for (const { counts } of report.checks.filter(check => check.action === 'empty workspace and Settings')) {
+    requireThat(!(counts.store || counts.favicon404 || counts.other404 || counts.responseErrors),
+      'Empty workspace reported a load or resource error')
+  }
+  requireThat(!Object.values(report.browserResources).some(Boolean), 'Browser resource was not found')
   report.doctor = { build: report.build, ordinary: true, isolated: true, ownedListener: true, connected: true }
   console.log('READY', report.build, 'desktop + browser')
 }

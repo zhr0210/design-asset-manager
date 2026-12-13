@@ -6,25 +6,15 @@ import type { Asset } from '../src/renderer/stores/asset.store'
 import type { AssetDiscoveryMatch } from '../src/shared/workflows/asset-discovery.workflow'
 
 // 1. Install synthetic window and damClient BEFORE importing store
-let initialAutoLoadSettled!: () => void
-const initialAutoLoadPromise = new Promise<void>((resolve) => {
-  initialAutoLoadSettled = resolve
-})
-
-let isInitialImport = true
+const initialRequests: string[] = []
 let mockListAssets: (params?: any) => Promise<any> = async () => {
-  if (isInitialImport) {
-    isInitialImport = false
-    queueMicrotask(() => {
-      queueMicrotask(() => {
-        initialAutoLoadSettled()
-      })
-    })
-    return []
-  }
+  initialRequests.push('assets')
   return []
 }
-let mockTagList: () => Promise<any> = async () => ({ success: true, tags: [] })
+let mockTagList: () => Promise<any> = async () => {
+  initialRequests.push('tags')
+  return { success: true, tags: [] }
+}
 let mockAssetTagListByAsset: (assetId: string) => Promise<any> = async () => ({ success: true, relations: [] })
 let mockAssetTagAdd: (assetId: string, tagId: string) => Promise<any> = async () => ({ success: true })
 
@@ -40,9 +30,9 @@ const mockApi = {
   damClient: mockApi
 }
 
-// 2. Import store and deterministically await initial auto load
+// Only the active session may initiate the first load.
 const { useAssetStore } = await import('../src/renderer/stores/asset.store')
-await initialAutoLoadPromise
+assert.deepEqual(initialRequests, [], 'An empty workspace must not request library data at module import')
 
 function createMockDbAsset(id: string, overrides: Record<string, any> = {}) {
   return {
