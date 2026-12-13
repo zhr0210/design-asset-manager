@@ -430,8 +430,8 @@ return Object.freeze({
   // Asset Tags IPC API
   assetTagAdd: async (assetId: string, tagId: string, options?: any) => { const result = await transport.invoke('asset-tag:add', { assetId, tagId, options }); return result?.success ? { success: true, relation: result.value } : result },
   assetTagRemove: async (assetId: string, tagId: string) => { const result = await transport.invoke('asset-tag:remove', { assetId, tagId }); return result?.success ? { success: true } : result },
-  assetTagBatchAdd: (assetIds: string[], tagIds: string[], options?: any) => transport.invoke('asset-tag:batch-add', { assetIds, tagIds, options }),
-  assetTagBatchRemove: (assetIds: string[], tagIds: string[]) => transport.invoke('asset-tag:batch-remove', { assetIds, tagIds }),
+  assetTagBatchAdd: (assetIds: string[], tagIds: string[], options?: any, scope?: OrganizationScope) => transport.invoke('asset-tag:batch-add', { assetIds, tagIds, options, ...(scope && {scope}) }),
+  assetTagBatchRemove: (assetIds: string[], tagIds: string[], scope?: OrganizationScope) => transport.invoke('asset-tag:batch-remove', { assetIds, tagIds, ...(scope && {scope}) }),
   assetTagReplace: (assetIds: string[], oldTagId: string, newTagId: string) => transport.invoke('asset-tag:replace', { assetIds, oldTagId, newTagId }),
   assetTagListByAsset: async (assetId: string) => {
     const result = await transport.invoke('asset-tag:list-by-asset', { assetId })

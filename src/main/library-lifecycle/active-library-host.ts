@@ -433,25 +433,25 @@ export function createActiveLibraryHost(
     try{return await operation(active)}catch(e){if(e instanceof ActiveLibraryHostError)throw e
       const code=e instanceof Error&&/^(RETRIEVAL|ASSET_SEARCH|LOCAL_MODEL|AI_MEMORY|VISUAL)_[A-Z_0-9]+$/.test(e.message)?e.message:'RETRIEVAL_OPERATION_FAILED'
       throw new ActiveLibraryHostError('library-operation-failed',code)}})
-  const retrievalScope=(active:Binding,scope:{libraryIdentity:string;generation:string})=>{
+  const assertLibraryScope=(active:Binding,scope:{libraryIdentity:string;generation:string})=>{
     if(scope.libraryIdentity!==active.identity||scope.generation!==active.generation)throw hostError('library-generation-conflict')}
   const readRetrievalCoverage:ActiveLibraryHost['readRetrievalCoverage']=()=>retrievalRun(active=>retrievalStore(active).coverage())
   const startRetrievalGeneration:ActiveLibraryHost['startRetrievalGeneration']=input=>retrievalRun(active=>{
-    const value=parseRetrievalGeneration(input);retrievalScope(active,value);return retrievalStore(active).start(value)})
-  const pauseRetrievalGeneration:ActiveLibraryHost['pauseRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{retrievalScope(active,scope);return retrievalStore(active).pause(id)})
-  const resumeRetrievalGeneration:ActiveLibraryHost['resumeRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{retrievalScope(active,scope);return retrievalStore(active).resume(id)})
+    const value=parseRetrievalGeneration(input);assertLibraryScope(active,value);return retrievalStore(active).start(value)})
+  const pauseRetrievalGeneration:ActiveLibraryHost['pauseRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).pause(id)})
+  const resumeRetrievalGeneration:ActiveLibraryHost['resumeRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).resume(id)})
   const searchSemanticPage:ActiveLibraryHost['searchSemanticPage']=(input,owner,external)=>retrievalRun(async active=>{
     const value=parseAssetSemanticSearch(input)
-    retrievalScope(active,value)
+    assertLibraryScope(active,value)
     if(!value.smartFilter)return retrievalStore(active).search(value,owner,external)
     checkSmartSearch(filterLibrary(active),value)
     const result=await retrievalStore(active).search(value,owner)
     checkSmartSearch(filterLibrary(active),value)
     return result
   })
-  const cancelSemanticQuery:ActiveLibraryHost['cancelSemanticQuery']=(scope,queryId,owner)=>retrievalRun(active=>{retrievalScope(active,scope);retrievalStore(active).cancel(queryId,owner)})
+  const cancelSemanticQuery:ActiveLibraryHost['cancelSemanticQuery']=(scope,queryId,owner)=>retrievalRun(active=>{assertLibraryScope(active,scope);retrievalStore(active).cancel(queryId,owner)})
   const rebuildRetrievalIndex:ActiveLibraryHost['rebuildRetrievalIndex']=()=>retrievalRun(active=>retrievalStore(active).rebuild())
-  const switchRetrievalSpace:ActiveLibraryHost['switchRetrievalSpace']=(scope,id)=>retrievalRun(active=>{retrievalScope(active,scope);return retrievalStore(active).switchSpace(id)})
+  const switchRetrievalSpace:ActiveLibraryHost['switchRetrievalSpace']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).switchSpace(id)})
   const suspendRetrievalWork=()=>binding?.retrieval?.suspend()
   const cancelSemanticOwner=(owner:string)=>binding?.retrieval?.cancelOwner(owner)
   const searchAssets = (queries: readonly string[]) => run((active) => {
@@ -532,7 +532,8 @@ export function createActiveLibraryHost(
       active.database.prepare("UPDATE tags SET usage_count = (SELECT COUNT(*) FROM asset_tags at JOIN asset_lifecycle l ON l.design_asset_identity = at.asset_id WHERE at.tag_id = ? AND at.status = 'confirmed' AND l.lifecycle_state = 'active'), updated_at = ? WHERE id = ?").run(tagId, now, tagId)
     })()
   })
-  const batchAddTagsToAssets = (assetIds: readonly string[], tagIds: readonly string[]) => run((active) => {
+  const batchAddTagsToAssets: ActiveLibraryHost['batchAddTagsToAssets'] = (assetIds, tagIds, scope) => run((active) => {
+    if (scope) assertLibraryScope(active, scope)
     validateTagBatch(active.database, assetIds, tagIds)
     active.database.transaction(() => {
       for (const assetId of assetIds) for (const tagId of tagIds) {
@@ -543,7 +544,8 @@ export function createActiveLibraryHost(
       refreshTagUsage(active.database, tagIds)
     })()
   })
-  const batchRemoveTagsFromAssets = (assetIds: readonly string[], tagIds: readonly string[]) => run((active) => {
+  const batchRemoveTagsFromAssets: ActiveLibraryHost['batchRemoveTagsFromAssets'] = (assetIds, tagIds, scope) => run((active) => {
+    if (scope) assertLibraryScope(active, scope)
     validateTagBatch(active.database, assetIds, tagIds)
     active.database.transaction(() => {
       for (const assetId of assetIds) for (const tagId of tagIds) {

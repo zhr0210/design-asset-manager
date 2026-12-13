@@ -352,8 +352,8 @@ export interface ActiveLibraryHost {
   setTagParent(tagId: string, parentId: string | null, expectedParentId?: string | null): Promise<void>
   addTagToAsset(assetId: string, tagId: string): Promise<void>
   removeTagFromAsset(assetId: string, tagId: string): Promise<void>
-  batchAddTagsToAssets(assetIds: readonly string[], tagIds: readonly string[]): Promise<void>
-  batchRemoveTagsFromAssets(assetIds: readonly string[], tagIds: readonly string[]): Promise<void>
+  batchAddTagsToAssets(assetIds: readonly string[], tagIds: readonly string[], scope?: OrganizationScope): Promise<void>
+  batchRemoveTagsFromAssets(assetIds: readonly string[], tagIds: readonly string[], scope?: OrganizationScope): Promise<void>
   replaceTagForAssets(assetIds: readonly string[], oldTagId: string, newTagId: string): Promise<void>
   listAssetTags(assetId: string): Promise<readonly { id: string; tagId: string; tagName: string; status: string }[]>
   updateAssetCaption(assetId: string, caption: string, expectedCaption?: string): Promise<void>

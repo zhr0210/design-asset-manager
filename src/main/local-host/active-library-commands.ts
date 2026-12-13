@@ -173,8 +173,8 @@ export function createActiveLibraryCommands(
   handle('asset-tag:list-by-asset', (request: unknown) => invoke(() => dependencies.host.listAssetTags(requireSingleId(request, 'assetId'))))
   handle('asset-tag:add', (request: unknown) => invoke(() => dependencies.host.addTagToAsset(requireId(request, 'assetId'), requireId(request, 'tagId'))))
   handle('asset-tag:remove', (request: unknown) => invoke(() => dependencies.host.removeTagFromAsset(requireId(request, 'assetId'), requireId(request, 'tagId'))))
-  handle('asset-tag:batch-add', (request: unknown) => invoke(() => { const parsed = requireBatchTagRequest(request); return dependencies.host.batchAddTagsToAssets(parsed.assetIds, parsed.tagIds) }))
-  handle('asset-tag:batch-remove', (request: unknown) => invoke(() => { const parsed = requireBatchTagRequest(request); return dependencies.host.batchRemoveTagsFromAssets(parsed.assetIds, parsed.tagIds) }))
+  handle('asset-tag:batch-add', (request: unknown) => invoke(() => { const parsed = requireBatchTagRequest(request); return dependencies.host.batchAddTagsToAssets(parsed.assetIds, parsed.tagIds, parsed.scope) }))
+  handle('asset-tag:batch-remove', (request: unknown) => invoke(() => { const parsed = requireBatchTagRequest(request); return dependencies.host.batchRemoveTagsFromAssets(parsed.assetIds, parsed.tagIds, parsed.scope) }))
   handle('asset-tag:replace', (request: unknown) => invoke(() => { const parsed = requireReplaceTagRequest(request); return dependencies.host.replaceTagForAssets(parsed.assetIds, parsed.oldTagId, parsed.newTagId) }))
   handle('tag:create', (request: unknown) => invoke(async () => ({ tag: await dependencies.host.createTag({ name: requireString(request, 'name'), type: optionalString(request, 'type'), color: optionalString(request, 'color') }) })))
   handle('tag:update', (request: unknown) => invoke(() => { const parsed = requireTagUpdateRequest(request); return dependencies.host.updateTag(parsed.id, parsed.input, parsed.expected) }))
@@ -253,11 +253,11 @@ function requireStringArray(value: unknown): string[] {
   return value
 }
 
-function requireBatchTagRequest(value: unknown): { assetIds: string[]; tagIds: string[] } {
-  rejectExtraFields(value, ['assetIds', 'tagIds', 'options'])
-  const record = value as { assetIds?: unknown; tagIds?: unknown }
+function requireBatchTagRequest(value: unknown) {
+  rejectExtraFields(value, ['assetIds', 'tagIds', 'options', 'scope'])
+  const record = value as { assetIds?: unknown; tagIds?: unknown; scope?: unknown }
   if (!Array.isArray(record.assetIds) || !Array.isArray(record.tagIds) || record.assetIds.some((id) => typeof id !== 'string') || record.tagIds.some((id) => typeof id !== 'string')) throw new ActiveLibraryHostError('library-operation-failed', 'The request shape is invalid.')
-  return { assetIds: record.assetIds, tagIds: record.tagIds }
+  return { assetIds: record.assetIds, tagIds: record.tagIds, scope: record.scope === undefined ? undefined : validateOrganizationScope(record.scope) }
 }
 
 function requireReplaceTagRequest(value: unknown): { assetIds: string[]; oldTagId: string; newTagId: string } {

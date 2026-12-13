@@ -60,8 +60,6 @@ export default function Library() {
     clearActiveTagSearchQueries,
     toggleBulkSelectedAssetId,
     clearBulkSelectedAssetIds,
-    batchAddTagsToAssets,
-    batchRemoveTagsFromAssets,
     deleteAsset,
     loadAssets,
     loadTags,
@@ -92,10 +90,6 @@ export default function Library() {
 
   // Bulk actions popover states
   const [bulkActionType, setBulkActionType] = useState<'add' | 'remove' | null>(null)
-  const [bulkActionTags, setBulkActionTags] = useState<string[]>([])
-  const [bulkBusy, setBulkBusy] = useState(false)
-  const [bulkError, setBulkError] = useState<string | null>(null)
-
   const { loadSettings } = useSettingsStore()
   const [libraryProjection, setLibraryProjection] = useState<ActiveLibraryHostProjection>(() => session.getSnapshot().projection)
   const resetRevision = useRef(session.getSnapshot().reset?.revision ?? 0)
@@ -188,28 +182,6 @@ export default function Library() {
     clearActiveTagSearchQueries()
   }
 
-  // Bulk operation execute logic
-  const executeBulkAction = async () => {
-    if (bulkActionTags.length === 0 || bulkBusy) return
-    setBulkBusy(true)
-    setBulkError(null)
-    try {
-      if (bulkActionType === 'add') {
-        await batchAddTagsToAssets(bulkSelectedAssetIds, bulkActionTags, {
-          source: 'manual',
-          status: 'confirmed'
-        })
-      } else if (bulkActionType === 'remove') {
-        await batchRemoveTagsFromAssets(bulkSelectedAssetIds, bulkActionTags)
-      }
-      setBulkActionType(null)
-      setBulkActionTags([])
-      clearBulkSelectedAssetIds()
-    } catch (e) {
-      setBulkError('本次批量修改未能完成，请检查素材库状态后重试。')
-    } finally { setBulkBusy(false) }
-  }
-
   const changeMode = (mode: LibraryViewMode) => {
     if (mode !== 'library' && !displayAssets.some(asset => asset.id === useAssetStore.getState().selectedAsset?.id)) setSelectedAsset(discovery.matches[0]?.asset ?? null)
     view.setMode(mode)
@@ -217,6 +189,11 @@ export default function Library() {
   }
   const focusAsset = displayAssets.find(asset => asset.id === selectedAsset?.id)
   const scope = view.scope ?? 'unopened'
+  const batchContext = {
+    scope, library: { libraryIdentity:libraryProjection.identity!, generation:libraryProjection.generation! },
+    assets: new Map(displayAssets.map(asset => [asset.id,asset])),
+    shown: new Set(discovery.matches.map(match => match.asset.id))
+  }
   const organization=useLibraryOrganization(libraryProjection,assets)
   const workSets=useWorkSets(libraryProjection,assets)
   const [workSetIntent,setWorkSetIntent]=useState<WorkSetIntent|null>(null)
@@ -271,7 +248,7 @@ export default function Library() {
     else setWorkSetIntent({kind:'add',targetId:event.setId})
   },[workNavigation,libraryProjection.state,libraryProjection.identity,libraryProjection.generation,hasLoadedAssets])
   const [organizationIntent,setOrganizationIntent]=useState<OrganizationIntent|null>(null)
-  useEffect(()=>setOrganizationIntent(null),[scope])
+  useEffect(()=>{setOrganizationIntent(null);setBulkActionType(null)},[scope])
   const authorityWillChange = () => setLibraryError('')
   const popout = async () => {
     if (!focusAsset || openingCard || !libraryProjection.identity || !libraryProjection.generation) return
@@ -392,7 +369,9 @@ export default function Library() {
     {referenceSet&&workSets.catalog&&<WorkSetReferenceView key={scope+referenceSet} id={referenceSet} initialMediaAssetId={recoveredMediaAsset} model={workSets} assets={displayAssets} close={()=>{setReferenceSet(null);setRecoveredMediaAsset(null)}} preview={openQuick} locate={asset=>{setSelectedAsset(asset);view.setMode('library');setRevealWorkAsset(v=>v+1)}}/>}
     {workSetIntent&&!workSets.catalog&&<div className="work-intent-pending" role="status">{workSets.error||'正在读取工作集…'}<button onClick={()=>void workSets.refresh()}>重试</button><button onClick={()=>setWorkSetIntent(null)}>取消</button></div>}
     {workSetIntent&&workSets.catalog&&<WorkSetModal key={scope+JSON.stringify(workSetIntent)} model={workSets} intent={workSetIntent} assets={displayAssets} close={()=>setWorkSetIntent(null)}/>}
-    {organizationIntent&&<OrganizationModal key={scope+JSON.stringify(organizationIntent)} model={organization} intent={organizationIntent} close={()=>setOrganizationIntent(null)}/>}
-    <BulkActionModal bulkActionType={bulkActionType} bulkActionTags={bulkActionTags} setBulkActionTags={setBulkActionTags} setBulkActionType={setBulkActionType} executeBulkAction={executeBulkAction} busy={bulkBusy} error={bulkError}/>
+    {organizationIntent&&<OrganizationModal key={'organization:'+scope+JSON.stringify(organizationIntent)} context={batchContext} model={organization} intent={organizationIntent} close={()=>setOrganizationIntent(null)}/>}
+    {bulkActionType && libraryProjection.state === 'ready' &&
+      <BulkActionModal key={'bulk:'+scope} action={bulkActionType} ids={bulkSelectedAssetIds} context={batchContext}
+        close={()=>setBulkActionType(null)}/>}
   </>
 }

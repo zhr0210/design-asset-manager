@@ -44,6 +44,12 @@ assert.equal(renamed.success, true)
 assert.equal(renamed.value.name, '改名,标签')
 
 assert.equal((await invoke('asset-tag:batch-add', { assetIds: assets.map((asset: any) => asset.id), tagIds: [commaTag.id, secondTag.id], options: undefined })).success, true)
+const scope = { libraryIdentity: host.inspect().identity, generation: host.inspect().generation }
+const reviewed = { assetIds: [assets[0].id], tagIds: [commaTag.id] }
+const stale = { ...scope, generation: 'earlier-generation' }
+assert.equal((await invoke('asset-tag:batch-remove', { ...reviewed, scope: stale })).code, 'library-generation-conflict')
+assert.equal((await invoke('asset-tag:batch-add', { ...reviewed, scope: stale })).code, 'library-generation-conflict')
+assert.equal((await invoke('asset-tag:batch-add', { ...reviewed, scope })).success, true)
 const taggedAssets = (await invoke('assets:list')).value.assets
 assert.ok(taggedAssets.every((asset: any) => asset.tags.includes('海,蓝') && asset.tags.includes('改名,标签')))
 assert.equal((await invoke('tag:search', '海,')).value.length, 1)

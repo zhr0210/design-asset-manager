@@ -182,7 +182,10 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const visibleAiFolders=destination==='folders'&&!currentFolder&&!location.ai&&!location.palettes?aiFolders.filter(f=>!folderQuery||f.name.toLowerCase().includes(folderQuery.toLowerCase())):[]
  const renderFolder=(f:typeof folders[number])=><div className="saved-folder" key={f.id}><FolderCard name={f.name} count={f.kind==='palette'?f.colors.length:f.assetIds.length} covers={f.kind==='assets'?coverAssets(f.assetIds):undefined} colors={f.kind==='palette'?f.colors.map(c=>c.hex):undefined} onOpen={()=>go({destination:'folders',folder:f.id})}/><button className="folder-edit" aria-label={`编辑文件夹 ${f.name}`} onClick={()=>p.organize?.({kind:'edit',folderId:f.id})}><Settings2 size={13}/></button></div>
  const renderFolders=()=> <div className="folder-gallery">{folderChildren.filter(f=>f.kind==='assets').map(renderFolder)}{visibleAiFolders.map(f=><FolderCard key={f.id} ai name={f.name} count={f.assetIds.length} covers={coverAssets(f.assetIds)} onOpen={()=>go({destination:'folders',ai:f.id})}/>)}{folderChildren.filter(f=>f.kind==='palette').map(renderFolder)}</div>
- const removeMembers=async()=>{if(!currentFolder||!p.bulkIds.length)return;try{await p.organization?.write({kind:'remove-assets',folderId:currentFolder.id,assetIds:p.bulkIds});p.clearBulk()}catch(e){setNotice(e instanceof Error?e.message:'移除失败，请重试。')}}
+ const removeMembers=()=>{
+   if(currentFolder && p.bulkIds.length)
+     p.organize?.({kind:'unassign',folderId:currentFolder.id,assetIds:p.bulkIds})
+ }
  const copyColor=async(hex:string)=>{try{await navigator.clipboard.writeText(hex);setNotice('已复制 '+hex)}catch{setNotice('复制失败，请重试。')}}
  const removeColor=async(hex:string)=>{if(!currentFolder)return;try{await p.organization?.write({kind:'remove-color',folderId:currentFolder.id,hex})}catch(e){setNotice(e instanceof Error?e.message:'移除颜色失败。')}}
 

@@ -14,6 +14,7 @@ assert.equal(path.dirname(root).toLowerCase(), (await fs.realpath(os.tmpdir())).
 await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', format: 'iife', outfile: path.join(root, 'fixture.js'), logLevel: 'silent', stdin: { resolveDir: process.cwd(), loader: 'jsx', contents: `
  import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
  import {installWorkspaceClient} from './src/renderer/workspace-client';
+ import {useLibraryViewStore} from './src/renderer/stores/library-view.store';
  import './src/renderer/components/gallery/tokens.css';
  const clone=value=>structuredClone(value),writes=[],reads=[];
  const original={revision:1,sessionToken:'session:organization',requiresUpgrade:false,folders:[
@@ -22,7 +23,10 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
   {id:'parent:two',name:'Another parent',kind:'assets',parentId:null,assetIds:[],colors:[]},
   {id:'palette:one',name:'Original palette',kind:'palette',parentId:null,assetIds:[],colors:[{hex:'#112233',sourceAssetId:null}]}
  ]};let saved=clone(original),failNext=false,notifyPeer=()=>{};
- installWorkspaceClient({library:{organizationRead:async input=>{reads.push(clone(input));return{success:true,value:clone(saved)}},
+ const asset={id:'asset:two',title:'Second item',revision:'r1'}
+ const context={scope:'fixture',library:{libraryIdentity:'library:fixture',generation:'generation:fixture'},assets:new Map([[asset.id,asset]]),shown:new Set([asset.id])}
+ useLibraryViewStore.setState({scope:context.scope})
+ installWorkspaceClient({readSearchAssets:async input=>input.ids.includes(asset.id)?[asset]:[],library:{organizationRead:async input=>{reads.push(clone(input));return{success:true,value:clone(saved)}},
   organizationWrite:async input=>{
    writes.push(clone(input));
    if(input.libraryIdentity!=='library:fixture'||input.generation!=='generation:fixture'||input.sessionToken!==saved.sessionToken)return{success:false,error:'SYNTHETIC_SCOPE_EXPIRED'};
@@ -44,7 +48,7 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
     <button disabled={model.loading||!model.snapshot} onClick={()=>setIntent({kind:'edit',folderId:'folder:one'})}>编辑文件夹</button>
     <button disabled={model.loading||!model.snapshot} onClick={()=>setIntent({kind:'color',sourceAssetId:'asset:one'})}>收藏颜色</button>
     <button disabled={model.loading||!model.snapshot} onClick={()=>setIntent({kind:'assign',assetIds:['asset:two']})}>加入文件夹</button>
-    {intent&&<OrganizationModal model={model} intent={intent} close={()=>setIntent(null)}/>}</>;
+    {intent&&<OrganizationModal context={context} model={model} intent={intent} close={()=>setIntent(null)}/>}</>;
   }
   window.fixture={inspect:()=>clone({saved,writes,reads}),failNext:()=>{failNext=true},
    peer:(folderId,patch,notify=false)=>{const folder=saved.folders.find(value=>value.id===folderId);Object.assign(folder,clone(patch));saved.revision++;if(notify)notifyPeer()},
