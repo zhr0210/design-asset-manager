@@ -146,3 +146,26 @@ await test('a newer optimistic save invalidates the older save post-commit rerea
  secondReply.resolve({...current,modelRootDir:'Synthetic/NewOptimisticModels'});await second
  assert.equal(useSettingsStore.getState().settings.modelRootDir,'Synthetic/NewOptimisticModels');assert.equal(saveCalls,2);assert.equal(reads.length,2)
 })
+
+await test('malformed reads and missing or incomplete save replies never confirm the optimistic path',async()=>{
+ reset()
+ const read=useSettingsStore.getState().loadSettings(true)
+ const rejected=assert.rejects(read,/SETTINGS_READ_UNCONFIRMED/)
+ reads[0].resolve({} as AppSettings)
+ await rejected
+ assert.equal(useSettingsStore.getState().readState,'failed')
+ assert.equal(useSettingsStore.getState().settings.libraryPath,'Synthetic/Base')
+ pendingSave=deferred<AppSettings>()
+ const save=useSettingsStore.getState().updateSettings({libraryPath:'Synthetic/Unknown'})
+ pendingSave.resolve(undefined as unknown as AppSettings)
+ await assert.rejects(save,/SETTINGS_SAVE_UNCONFIRMED/)
+ assert.equal(useSettingsStore.getState().settings.libraryPath,'Synthetic/Base')
+ const {getWorkspaceClient}=await import('../src/renderer/workspace-client')
+ const client=getWorkspaceClient()!
+ const api=client.settingsSave
+ try{
+   delete (client as Partial<WorkspaceClient>).settingsSave
+   await assert.rejects(useSettingsStore.getState().updateSettings({libraryPath:'Synthetic/Missing'}),/SETTINGS_API_UNAVAILABLE/)
+   assert.equal(useSettingsStore.getState().settings.libraryPath,'Synthetic/Base')
+ }finally{client.settingsSave=api}
+})

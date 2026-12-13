@@ -8,6 +8,7 @@ import { chromium, type Browser, type Page, type Route } from 'playwright'
 
 export interface LibraryFixture {
   assets?: {id:string;title:string;file_name:string;thumbnail_path:string;width:number;height:number;ai_caption:string;ai_caption_is_user_edited?:number;file_type:string}[]
+  withSettings?:boolean
   withFocusMedia?:boolean
   withWorkSets?:boolean
   withSmartFilters?:boolean
@@ -51,7 +52,7 @@ if (supplied) {
 const projections = () => rows.map(r=>({id:r.id,revision:(r as any).revision??'rev:1',title:r.title,fileName:r.file_name,fileType:r.file_type,
   width:r.width,height:r.height,fileSize:r.file_size,thumbnailRef:r.id,createdAt:r.created_at,
   aiCaption:r.ai_caption,aiCaptionIsUserEdited:Boolean(r.ai_caption_is_user_edited),tags:r.tags,tagAliases:[],sourceSiteId:r.source_site_id}))
-const qa = { rows, calls: [] as unknown[], searches: [] as any[], listeners: {} as Record<string, (value: any) => unknown>,
+const qa = { rows, trashReads: 0, calls: [] as unknown[], searches: [] as any[], listeners: {} as Record<string, (value: any) => unknown>,
   projection: {state:'ready',identity:'qa-library',generation:'qa-generation'} as any,
   inspect: () => Promise.resolve(qa.projection) }
 const filters = {sessionToken:'fixture-session',schemaVersion:17,filters:[] as any[]}
@@ -63,6 +64,7 @@ const listen = (name: string) => (callback: (value: any) => unknown) => {
   return () => { group.delete(callback) }
 }
 const settings = {
+  ...(${Boolean(fixture.withSettings)}?{libraryPath:'Fixture/Initial'}:{}),
   selectedPromptModelId: '', promptReverseTemplates: [], aiBackends: [],
   promptReverseSettings: {
     backendMode: 'llama-openai', selectedExternalModel: '', selectedExternalBackendId: '',
@@ -78,6 +80,7 @@ const settings = {
   transitions:${Boolean(fixture.withSmartFilters)}?{ready:async()=>{},pending:async()=>null,onState:()=>()=>{},onFlush:()=>()=>{},onReview:()=>()=>{}}:undefined,
   onReconcile: () => () => {},
   library: {
+    ...(${Boolean(fixture.withSettings)}?{trashList:async()=>[{id:'discarded-'+(++qa.trashReads),revision:1}]}:{}),
     smartFilters:async(input:any)=>{smart.reads.push(input);return {success:true,value:structuredClone({...filters,receipt:smart.receipts.get(input.requestId)})}},
     saveSmartFilter:async(request:any)=>{
       smart.writes.push(request)
@@ -165,9 +168,12 @@ const { useAssetStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/re
 const { default: Library } = await import(${JSON.stringify(routePath)})
 const { default: AppShell } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/components/layout/AppShell.tsx`)})
 const { useLibraryViewStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/stores/library-view.store.ts`)})
-;(window as any).__libraryQA = { store: useAssetStore, view: useLibraryViewStore, qa, smart }
+const Settings = ${Boolean(fixture.withSettings)}?(await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/routes/Settings.tsx`)})).default:null
+const {readCanvasSession} = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/components/library/canvas/canvas-session.ts`)})
+;(window as any).__libraryQA = { store: useAssetStore, view: useLibraryViewStore, qa, smart, readCanvasSession }
 createRoot(document.getElementById('root')!).render(React.createElement(MemoryRouter, {initialEntries:['/library']},
   React.createElement(Routes, null, React.createElement(Route, {element:React.createElement(AppShell)},
+    Settings&&React.createElement(Route, {path:'/settings',element:React.createElement(Settings)}),
     React.createElement(Route, {path:'/library',element:React.createElement(Library)})))))
 `
 }

@@ -5,7 +5,7 @@ import type { AssetSearchScope } from '../../../../shared/contracts/asset-search
 import { requireWorkspaceClient } from '../../../workspace-client'
 import { workspaceMediaUrl } from '../../../workspace-client'
 import {appPath,getAppNavigationItem} from '../../../../shared/workflows/app-navigation.workflow'
-import {holdCanvasSession,readCanvasSession,pushLocation,rememberSearch,type CanvasBookmark,type CanvasLocation} from './canvas-session'
+import {holdCanvasSession,pushLocation,type CanvasSession,rememberSearch,type CanvasBookmark,type CanvasLocation} from './canvas-session'
 import {AssetComparison} from './AssetComparison'
 import SelectionReview from './SelectionReview'
 import type {SearchOptions} from './useHostAssetSearch'
@@ -24,6 +24,7 @@ import type { Asset, Tag, AssetLoadStatus } from '../../../stores/asset.store'
 import type { AssetDiscoveryMatch } from '../../../../shared/workflows/asset-discovery.workflow'
 import type { ActiveLibraryHostProjection, ActiveLibraryTrashEntryProjection } from '../../../../shared/contracts/active-library.contract'
 import { LibraryMedia, controlledPreview } from './LibraryMedia'
+import {useLibraryViewStore} from '../../../stores/library-view.store'
 import { useUIStore } from '../../../stores/ui.store'
 import { AnchoredGrid, captureGridAnchor, type GridAnchor } from '../../gallery/AnchoredGrid'
 import { BottomDock } from '../../gallery/BottomDock'
@@ -32,6 +33,7 @@ import '../../gallery/tokens.css'
 import '../../gallery/gallery.css'
 import './library-canvas.css'
 interface Props{
+ resume?:CanvasSession|null
  suggestedColor?:{hex:string};dismissColor?:()=>void
  smart?:{open:boolean;close:()=>void;detach:()=>void;changed:(id:string)=>void;coverage:RetrievalCoverage|null}
  browse?:{site:string;options:SearchOptions;ready:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
@@ -42,9 +44,12 @@ type Location = CanvasLocation
 export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:boolean;searchControl?:React.ReactNode;searchStatus?:React.ReactNode;searchMethodLabel?:string;searchFolder?:(scope:AssetSearchScope)=>void;submitSearch?:()=>void;includePending?:boolean}) {
  const navigate=useNavigate(),routeLocation=useLocation(),{toggleTheme,theme}=useUIStore()
  const consumedNavigation=useRef<string|null>(null)
- const [history,setHistory]=useState<Location[]>([{destination:'all'}]),[cursor,setCursor]=useState(0)
+ const initial=p.resume
+ const saved=initial?.history[initial.cursor]?.bookmark
+ const [history,setHistory]=useState<Location[]>(initial?.history??[{destination:'all'}]),[cursor,setCursor]=useState(initial?.cursor??0)
  const location=history[cursor],destination=location.destination
- const [density,setDensity]=useState(330),[anchor,setAnchor]=useState<GridAnchor|null>(null),[order,setOrder]=useState<string[]>([]),[quick,setQuick]=useState<string[]>([]),[category,setCategory]=useState('全部素材')
+ const [density,setDensity]=useState(initial?.density??330),[anchor,setAnchor]=useState<GridAnchor|null>(null)
+ const [order,setOrder]=useState(saved?.order??[]),[quick,setQuick]=useState(initial?.quick??[]),[category,setCategory]=useState(initial?.category??'全部素材')
  useEffect(()=>{
    p.searchFolder?.({
      ...(destination==='folders'&&!location.palettes?{folderId:location.folder,aiFolderId:location.ai}:{}),
@@ -53,10 +58,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  },[p.scope,destination,location.folder,location.ai,location.palettes,p.searchFolder,quick,category])
  const [trash,setTrash]=useState<ActiveLibraryTrashEntryProjection[]>([]),[trashStatus,setTrashStatus]=useState(''),[notice,setNotice]=useState(''),[manage,setManage]=useState(false),[folderQuery,setFolderQuery]=useState('')
  const clickTimer=useRef<ReturnType<typeof setTimeout>|null>(null),pendingSelection=useRef<Asset|null>(null),latestAssets=useRef(p.assets),currentScope=useRef(p.scope),trashEpoch=useRef(0),alive=useRef(true),searchInput=useRef<HTMLInputElement>(null)
- const galleryRef=useRef<HTMLDivElement>(null),returnRef=useRef({scope:p.scope,value:{history,cursor,density,quick,category,scrollTop:0}})
- returnRef.current={scope:p.scope,value:{history,cursor,density,quick,category,scrollTop:galleryRef.current?.scrollTop??returnRef.current.value.scrollTop}}
- useEffect(()=>()=>{holdCanvasSession(returnRef.current.scope,returnRef.current.value)},[])
- useEffect(()=>{const saved=readCanvasSession(p.scope);if(saved){setHistory(saved.history);setCursor(saved.cursor);setDensity(saved.density);setQuick(saved.quick);setCategory(saved.category);returnRef.current.value.scrollTop=saved.scrollTop;requestAnimationFrame(()=>{if(galleryRef.current)galleryRef.current.scrollTop=saved.scrollTop})}},[p.scope])
+ const galleryRef=useRef<HTMLDivElement>(null)
  latestAssets.current=p.assets;currentScope.current=p.scope
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;trashEpoch.current++;if(clickTimer.current)clearTimeout(clickTimer.current)}},[])
  const inspect=(a:Asset)=>{setAnchor(captureGridAnchor(a.id));p.pick(a)}
@@ -66,7 +68,12 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    p.authority.state==='ready'&&destination==='folders'&&!location.folder&&!location.palettes,p.organization?.snapshot)
  const aiFolders=aiDirectory.folders,currentAi=aiFolders.find(f=>f.id===location.ai)
  const missing=p.authority.state!=='ready',assetPage=destination==='all'||destination==='folders'&&Boolean(currentFolder||location.ai)&&!palettePage,hasSide=!missing&&assetPage&&Boolean(p.selected)
- useEffect(()=>{if(!missing&&!manage&&!document.querySelector('dialog[open]'))searchInput.current?.focus()},[p.scope,missing,manage])
+ const closeManager=useRef<HTMLButtonElement>(null)
+ useEffect(()=>{
+   if(missing||document.querySelector('dialog[open]'))return
+   if(manage)closeManager.current?.focus()
+   else searchInput.current?.focus()
+ },[p.scope,missing,manage])
  const tagNames=p.tagQueries.map(q=>q.replace(/^tag:/,''))
  const toggleTag=(name:string)=>{p.smart?.detach();const q=`tag:${name}`;p.tagQueries.includes(q)?p.removeTag(q):p.addTag(q)}
  const clear=()=>{setQuick([]);setCategory('全部素材');p.clearFilters()}
@@ -85,7 +92,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const [review,setReview]=useState(false)
  const [comparison,setComparison]=useState<{scope:string;selection:Asset[]}|null>(null)
  useEffect(()=>{setComparison(null);setReview(false)},[p.scope])
- const [restoring,setRestoring]=useState<CanvasBookmark|null>(null)
+ const [restoring,setRestoring]=useState<CanvasBookmark|null>(saved??null)
  const remember=():Location=>{
    if(!assetPage||!p.browse)return location
    const grid=galleryRef.current
@@ -103,6 +110,16 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
      scrollTop:grid?.scrollTop??0,depth:shown.length,at:Date.now()
    }}
  }
+ const retain=useRef<()=>void>()
+ React.useLayoutEffect(()=>{
+   retain.current=()=>{
+     if(p.authority.state!=='ready'||p.scope!==useLibraryViewStore.getState().scope)return
+     const steps=history.slice()
+     steps[cursor]=restoring?{...location,bookmark:restoring}:remember()
+     holdCanvasSession(p.scope,{history:steps,cursor,density,quick,category,scrollTop:galleryRef.current?.scrollTop??0})
+   }
+ })
+ React.useLayoutEffect(()=>()=>retain.current?.(),[])
  const applyLocation=(next:Location,locate=false)=>{
    if(clickTimer.current)clearTimeout(clickTimer.current)
    if(next.destination==='work'&&pendingSelection.current)p.pick(pendingSelection.current)
@@ -118,7 +135,6 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
      clear();setOrder([])
    }
    if(next.destination!=='work')p.showAll()
-   if(next.destination==='trash')void loadTrash()
  }
  const go=(next:Location,locate=false)=>{
    const steps=locate&&destination==='work'&&history[cursor-1]?.bookmark
@@ -133,7 +149,14 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    setHistory(steps);setCursor(index);applyLocation(steps[index])
  }
  useEffect(()=>{
-   if(!restoring||!p.browse||!assetPage||p.searchBusy)return
+   if(!restoring||!p.browse||!assetPage||manage)return
+   if(restoring.query!==p.query||restoring.site!==p.browse.site||
+      JSON.stringify(restoring.tags)!==JSON.stringify(p.tagQueries)||
+      JSON.stringify(restoring.options)!==JSON.stringify(rememberSearch(p.browse.options))){
+     setRestoring(null)
+     return
+   }
+   if(p.searchBusy)return
    const saved=restoring
    if(p.browse.error){setRestoring(null);setNotice('未能恢复上次位置。已保留查找条件，请核对后重试。');return}
    if(!p.browse.ready)return
@@ -154,12 +177,15 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
          grid.scrollTop+=slot.getBoundingClientRect().top-grid.getBoundingClientRect().top-saved.offset
        }else grid.scrollTop=saved.scrollTop
      }
-     if(trigger)trigger.focus({preventScroll:true})
+     if(trigger&&!document.querySelector('dialog[open]'))trigger.focus({preventScroll:true})
      setRestoring(null)
    })
    return()=>cancelAnimationFrame(frame)
- },[restoring,assetPage,p.browse?.ready,p.browse?.error,p.browse?.more,p.searchBusy,shown])
+ },[restoring,assetPage,manage,p.query,p.tagQueries,p.browse?.site,p.browse?.options,p.browse?.ready,p.browse?.error,p.browse?.more,p.searchBusy,shown])
  const loadTrash=async()=>{const seq=++trashEpoch.current,scope=p.scope;setTrashStatus('loading');try{const rows=await requireWorkspaceClient().library.trashList();if(!alive.current||seq!==trashEpoch.current||currentScope.current!==scope)return;if(!Array.isArray(rows))throw Error();setTrash(rows);setTrashStatus('ready')}catch{if(alive.current&&seq===trashEpoch.current&&currentScope.current===scope){setTrash([]);setTrashStatus('error')}}}
+ useEffect(()=>{
+   if(!missing&&destination==='trash')void loadTrash()
+ },[p.scope,destination,missing])
  const restore=async(row:ActiveLibraryTrashEntryProjection)=>{const scope=p.scope;setTrashStatus('busy');try{const result=await requireWorkspaceClient().library.trashDispatch({kind:'restore-design-asset',designAssetIdentity:row.id,expectedRevision:row.revision});if(result?.error)throw Error();if(!alive.current||scope!==currentScope.current)return;await p.retry();if(scope===currentScope.current)await loadTrash()}catch{if(alive.current&&scope===currentScope.current)setTrashStatus('error')}}
  const shuffle=()=>{const ids=(destination==='trash'?trash:p.assets).map(a=>a.id);for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}setOrder(ids)}
  const displayedTrash=order.length?[...trash].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)):trash
@@ -209,7 +235,13 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
   <div className={`app-shell ${hasSide?'has-side-inspector':''}`}>
    <WorkspaceRail destination={destination} onDestination={id=>go({destination:id})} onManage={()=>setManage(true)}/>
    <main className="main-view lc-center"><FloatingNavigation back={()=>travel(-1)} forward={()=>travel(1)} canBack={cursor>0} canForward={cursor<history.length-1} add={missing?undefined:()=>{setManage(true);p.addFiles?.()}}></FloatingNavigation>
-    {<div hidden={!missing&&!manage} className={`library-manager ${missing?'library-onboarding':''}`} role={missing?'region':'dialog'} aria-label="资料库管理"><header><h2>{missing?({all:'全部',folders:'文件夹',work:'工作模式',trash:'回收站'}[destination]):'资料库'}</h2>{!missing&&<button className="icon" aria-label="关闭资料库管理" onClick={()=>setManage(false)}><X/></button>}</header>{missing&&<p className="library-onboarding-hint">{destination==='all'?'打开素材库后即可浏览与查找素材。':destination==='folders'?'文件夹整理需要先打开素材库。':destination==='work'?'工作集保存与恢复需要先打开素材库。':'回收站属于具体素材库，请先打开素材库。'} AI 账号配置与设置可以直接使用。</p>}{p.controls}</div>}
+    {<div hidden={!missing&&!manage} className={`library-manager ${missing?'library-onboarding':''}`} role={missing?'region':'dialog'} aria-label="资料库管理" onKeyDown={event=>{
+      if(missing||event.defaultPrevented||event.nativeEvent.isComposing||event.key!=='Escape'||!event.currentTarget.contains(event.target as Node))return
+      if((event.target as Element).closest('[role="dialog"],dialog')!==event.currentTarget)return
+      event.preventDefault()
+      event.stopPropagation()
+      setManage(false)
+    }}><header><h2>{missing?({all:'全部',folders:'文件夹',work:'工作模式',trash:'回收站'}[destination]):'资料库'}</h2>{!missing&&<button ref={closeManager} className="icon" aria-label="关闭资料库管理" onClick={()=>setManage(false)}><X/></button>}</header>{missing&&<p className="library-onboarding-hint">{destination==='all'?'打开素材库后即可浏览与查找素材。':destination==='folders'?'文件夹整理需要先打开素材库。':destination==='work'?'工作集保存与恢复需要先打开素材库。':'回收站属于具体素材库，请先打开素材库。'} AI 账号配置与设置可以直接使用。</p>}{p.controls}</div>}
     {p.locationNotice}
     {!p.locationNotice&&notice&&<div className="gallery-notice" role="status">{notice}<button className="icon" aria-label="关闭提示" onClick={()=>setNotice('')}><X/></button></div>}
     {!missing&&destination==='folders'&&(!assetPage||p.bulkIds.length===0)&&<div className="folder-context-controls"><span>{location.ai?`${currentAi?.name||'AI 分类'} · 动态引用`:currentFolder?folderLabel(currentFolder,folders):location.palettes?'色板':'文件夹'}</span>{!location.ai&&<button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>p.organize?.({kind:'create',folderKind:palettePage||location.palettes?'palette':'assets',parentId:currentFolder?.id||null})}><Plus size={14}/>新建{palettePage||location.palettes?'色板':'文件夹'}</button>}{!currentFolder&&!location.ai&&!location.palettes&&<button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>p.organize?.({kind:'create',folderKind:'palette',parentId:null})}>新建色板</button>}{currentFolder&&<button onClick={()=>p.organize?.({kind:'edit',folderId:currentFolder.id})}>编辑文件夹</button>}{palettePage&&<button onClick={()=>p.organize?.({kind:'color',folderId:currentFolder!.id,sourceAssetId:null})}>添加颜色</button>}</div>}
@@ -224,7 +256,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
          p.editWorkSet?.({kind:'add',assetIds:expectedSources.map(s=>s.assetId),expectedSources})
        }}/>}
      {review&&p.bulkIds.length>0&&<SelectionReview ids={p.bulkIds} assets={assetById} shown={visibleIds} remove={p.toggleBulk} close={()=>setReview(false)}/>}
-     <div ref={galleryRef} onScroll={event=>{returnRef.current.value.scrollTop=event.currentTarget.scrollTop}} className="library-content lc-gallery-scroll">{currentFolder&&folderChildren.length>0&&<div className="child-folder-list">{renderFolders()}</div>}
+     <div ref={galleryRef} className="library-content lc-gallery-scroll">{currentFolder&&folderChildren.length>0&&<div className="child-folder-list">{renderFolders()}</div>}
       {p.loaded&&p.status==='error'&&<div className="gallery-notice" role="alert">刷新失败，保留已载入素材。<button onClick={()=>void p.retry()}>重试</button></div>}
       {p.loaded&&p.status==='loading'&&<div className="subtle" role="status">正在刷新素材…</div>}
       {firstLoading?<div className="empty" role="status" aria-label="正在读取素材列表">正在读取素材列表…</div>:firstError?<div className="empty" role="alert" aria-label="素材库加载失败"><p>{p.error||'素材库读取失败'}</p><button onClick={()=>void p.retry()}>重新加载</button></div>:p.loaded&&!p.assets.length&&p.status!=='ready'?<div className="empty" role={p.status==='error'?'alert':'status'}>{p.status==='error'?'暂时无法确认素材列表':'正在更新素材列表…'}<button onClick={()=>void p.retry()}>重新加载</button></div>:!shown.length?<div className="empty" role="region" aria-label={filtered?'筛选无匹配素材':currentFolder||location.ai?'文件夹为空':'素材库为空'}><Inbox/><h2>{filtered?'没有找到匹配素材':currentFolder||location.ai?'此文件夹暂无素材':'素材库还没有内容'}</h2><p>{filtered?'调整搜索或标签筛选再试一次。':location.ai?'分析标签会在这里动态归类，无需复制或确认标签。':currentFolder?'在全部中选择素材，使用加入文件夹。':'复制导入素材后，参考会出现在这里。'}</p><button onClick={filtered?clear:currentFolder||location.ai?()=>go({destination:'all'}):()=>setManage(true)}>{filtered?'清除搜索与筛选':currentFolder||location.ai?'从全部选择素材':'添加素材'}</button></div>:<AnchoredGrid items={shown.map(m=>m.asset)} tileSize={density} anchor={p.selected?anchor:null} render={a=><article className={`asset-tile lc-card ${p.selected?.id===a.id?'inspected':''} ${p.bulkIds.includes(a.id)?'selected':''}`} data-asset-id={a.id}>
@@ -240,7 +272,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
     </>}
     {!missing&&destination==='folders'&&!assetPage&&<div className="folder-landing">{p.organization?.loading&&!p.organization.snapshot?<div role="status" className="empty">正在读取文件夹…</div>:location.folder&&!currentFolder?<div className="empty">文件夹已不存在<button onClick={()=>go({destination:'folders'})}>返回文件夹</button></div>:<>{renderFolders()}{aiDirectory.loading&&<div role="status">正在核对 AI 文件夹…</div>}{palettePage&&<div className="palette-color-grid formal-palette-grid">{currentFolder!.colors.filter(c=>!folderQuery||c.hex.toLowerCase().includes(folderQuery.toLowerCase())).map(c=><div key={c.hex}><button className="swatch" style={{background:c.hex}} aria-label={`复制收藏颜色 ${c.hex}`} onClick={()=>void copyColor(c.hex)}/><button className="adjust-color" aria-label={`调整收藏颜色 ${c.hex}`} disabled={p.organization?.busy} onClick={()=>p.organize?.({kind:'color',adjust:true,folderId:currentFolder!.id,hex:c.hex,sourceAssetId:null})}>{c.hex} · 调整</button><button className="icon" aria-label={`移除收藏颜色 ${c.hex}`} disabled={p.organization?.busy} onClick={()=>void removeColor(c.hex)}><X size={13}/></button></div>)}</div>}{!folderChildren.length&&!visibleAiFolders.length&&!palettePage&&!aiDirectory.loading&&<div className="empty">{folderQuery?'没有匹配的文件夹':'创建文件夹，整理你的参考素材。'}</div>}{palettePage&&!currentFolder!.colors.length&&<div className="empty">从图片配色右键收藏，或添加颜色代码。</div>}</>}</div>}
     {!missing&&destination==='work'&&<div className="folder-landing" data-view-mode="card" data-mode-phase="idle"><div className="work-landing-intro"><h1>让参考，回到手边。</h1><p>保存你的工作集，在设计时随时展开。</p></div><div className="work-set-toolbar"><button disabled={!p.workSets?.catalog||p.workSets.busy} onClick={()=>p.editWorkSet?.({kind:'new'})}>新建工作集</button><button disabled={p.workSets?.busy} onClick={()=>{void p.workSets?.restore().catch(e=>setNotice(e.message))}}>恢复工作窗口</button><button onClick={()=>{void p.workSets?.recover().catch(e=>setNotice(e.message))}}>找回所有窗口</button><button onClick={()=>{void p.workSets?.hideLibrary().catch(e=>setNotice(e.message))}}>收起资料库</button></div>{p.workSets?.error&&<p role="alert">{p.workSets.error}<button onClick={()=>void p.workSets?.refresh()}>重试读取工作集</button></p>}<div className="folder-gallery">{p.workSets?.catalog?.sets.filter(s=>!folderQuery||s.name.toLowerCase().includes(folderQuery.toLowerCase())).map(s=><div className="saved-folder" key={s.id}><FolderCard name={s.name} count={s.assetIds.length} covers={coverAssets(s.assetIds)} onOpen={()=>p.openWorkSet?.(s.id)} openLabel={`打开工作集 ${s.name}`}/><button className="folder-edit" aria-label={`编辑工作集 ${s.name}`} onClick={()=>p.editWorkSet?.({kind:'edit',id:s.id})}><Settings2 size={13}/></button>{s.unavailableIds.length>0&&<small className="capability-caption">{s.unavailableIds.length} 份参考暂不可用，引用保留</small>}</div>)}</div>{p.workSets?.loading&&!p.workSets.catalog?<div className="empty">正在读取工作集…</div>:p.workSets?.catalog&&!p.workSets.catalog.sets.length?<div className="empty">选择参考素材，创建第一个工作集。</div>:null}<details className="legacy-work-card" open={p.workMode||undefined}><summary>原单素材卡片与工具</summary><button aria-label="打开文件夹 桌面参考" onClick={p.showWork}>打开桌面参考卡片</button>{p.workMode&&<div className="native-reference-content">{p.work}</div>}</details></div>}
-    {!missing&&destination==='trash'&&<div className="library-content" data-testid="library-trash-panel">{trashStatus==='loading'?<div className="empty">正在读取回收站…</div>:trashStatus==='error'?<div className="empty" role="alert">回收站操作未完成<button onClick={()=>void loadTrash()}>重试</button></div>:!trash.length?<div className="empty"><Trash2/>回收站为空</div>:<AnchoredGrid items={displayedTrash} tileSize={density} anchor={null} render={row=><article className="asset-tile" data-trash-asset-id={row.id}><div className="asset-art"><img src={workspaceMediaUrl(`dam-preview://preview/${encodeURIComponent(p.authority.identity!)}/${encodeURIComponent(p.authority.generation!)}/${encodeURIComponent(row.id)}`)} alt="回收站素材预览"/></div><div className="asset-meta"><strong>可恢复素材</strong><button className="restore-demo" aria-label="恢复素材" disabled={trashStatus==='busy'} onClick={()=>void restore(row)}>恢复素材</button></div></article>}/>}</div>}
+    {!missing&&destination==='trash'&&<div className="library-content" data-testid="library-trash-panel">{!trashStatus||trashStatus==='loading'?<div className="empty" role="status">正在读取回收站…</div>:trashStatus==='error'?<div className="empty" role="alert">回收站操作未完成<button onClick={()=>void loadTrash()}>重试</button></div>:!trash.length?<div className="empty"><Trash2/>回收站为空</div>:<AnchoredGrid items={displayedTrash} tileSize={density} anchor={null} render={row=><article className="asset-tile" data-trash-asset-id={row.id}><div className="asset-art"><img src={workspaceMediaUrl(`dam-preview://preview/${encodeURIComponent(p.authority.identity!)}/${encodeURIComponent(p.authority.generation!)}/${encodeURIComponent(row.id)}`)} alt="回收站素材预览"/></div><div className="asset-meta"><strong>可恢复素材</strong><button className="restore-demo" aria-label="恢复素材" disabled={trashStatus==='busy'} onClick={()=>void restore(row)}>恢复素材</button></div></article>}/>}</div>}
     {<>{!missing&&(assetPage||destination==='trash')&&<label className="layout-slider" title="缩略图大小"><input aria-label="缩略图大小" type="range" min="150" max="430" step="10" value={density} onChange={e=>{setAnchor(null);setDensity(Number(e.target.value))}}/><span className="slider-value">{density}</span></label>}<BottomDock suggestedColor={p.suggestedColor} dismissColor={p.dismissColor} submitSearch={assetPage?p.submitSearch:undefined} searchControl={!missing&&assetPage?p.searchControl:undefined} searchStatus={!missing&&assetPage?p.searchStatus:undefined} searchMethodLabel={p.searchMethodLabel} searchRef={searchInput} assetActions={!missing&&assetPage} query={assetPage?p.query:folderQuery} setQuery={assetPage?p.setQuery:setFolderQuery} tags={[...new Set([...p.tags.map(t=>t.name),...(p.includePending?p.assets.flatMap(a=>currentTagSuggestions(a)?.pendingTags||[]):[])])]} chosen={assetPage?tagNames:[]} toggleTag={toggleTag} quick={quick} toggleQuick={q=>{p.smart?.detach();setQuick(v=>v.includes(q)?v.filter(x=>x!==q):[...v,q])}} shuffle={shuffle} category={category} setCategory={next=>{p.smart?.detach();setCategory(next)}} menuAction={menuAction} menuItems={menuItems} unclassifiedUnavailable={!p.organization?.snapshot?'文件夹尚未读取完成':undefined} searchUnavailable={missing?'请先打开素材库再搜索':destination==='trash'?'当前回收站接口未提供可检索的名称与标签':undefined}/></>}
    </main>
    {hasSide&&<aside className="inspector side-inspector lc-side-details" aria-label="素材检查器">{p.details}</aside>}

@@ -25,6 +25,7 @@ import { projectAssetLibraryCardDisplay } from '../../shared/workflows/asset-dis
 import type { AssetCardChangedEvent } from '../../shared/contracts/asset-card.contract'
 import { useAssetStore, mapSearchAsset, type Asset } from '../stores/asset.store'
 import { useSettingsStore } from '../stores/settings.store'
+import {readCanvasSession} from '../components/library/canvas/canvas-session'
 import { useHostAssetSearch,type SearchOptions } from '../components/library/canvas/useHostAssetSearch'
 import SearchFilters from '../components/library/canvas/SearchFilters'
 import RetrievalSearchControls from '../components/library/canvas/RetrievalSearchControls'
@@ -177,7 +178,9 @@ export default function Library() {
   const [suggestedColor,setSuggestedColor]=useState<{hex:string}>()
   const findColor=(hex:string)=>setSuggestedColor({hex})
   const [smartOpen,setSmartOpen]=useState(false)
-  const [searchOptions,setSearchOptions]=useState<SearchOptions>({mode:'lexical'})
+  const scope=view.scope??'unopened'
+  const resume=useMemo(()=>readCanvasSession(scope),[scope])
+  const [searchOptions,setSearchOptions]=useState<SearchOptions>(()=>resume?.history[resume.cursor]?.bookmark?.options??{mode:'lexical'})
   const [searchFolderScope,setSearchFolderScope]=useState<import('../../shared/contracts/asset-search.contract').AssetSearchScope>({}),[referencedAssets,setReferencedAssets]=useState<Asset[]>([])
   const detachSmart=()=>setSearchOptions(previous=>previous.smartFilter?{...previous,smartFilter:undefined}:previous)
   const searchTag=(query:string)=>{detachSmart();addActiveTagSearchQuery(query)}
@@ -185,8 +188,8 @@ export default function Library() {
   useEffect(()=>{
     setSmartOpen(false)
     setSuggestedColor(undefined)
-    setSearchOptions({mode:'lexical'})
-  },[libraryProjection.identity,libraryProjection.generation])
+    setSearchOptions(resume?.history[resume.cursor]?.bookmark?.options??{mode:'lexical'})
+  },[scope,resume])
   const hostedSearch = useHostAssetSearch(libraryProjection,searchQuery,filterSite,activeTagSearchQueries,assets,{...searchOptions,...searchFolderScope})
   const discovery = {matches:hostedSearch.matches}
   const displayAssets = useMemo(()=>[...new Map([...referencedAssets,...assets,...hostedSearch.matches.map(m=>m.asset)].map(a=>[a.id,a])).values()],[assets,hostedSearch.matches,referencedAssets])
@@ -205,7 +208,6 @@ export default function Library() {
     setCardError('')
   }
   const focusAsset = displayAssets.find(asset => asset.id === selectedAsset?.id)
-  const scope = view.scope ?? 'unopened'
   const batchContext = {
     scope, library: { libraryIdentity:libraryProjection.identity!, generation:libraryProjection.generation! },
     assets: new Map(displayAssets.map(asset => [asset.id,asset])),
@@ -349,7 +351,7 @@ export default function Library() {
     aiPanel={aiScope&&<VisualAiPanel scope={aiScope} assetIds={[focusAsset.id]} promptDraft={view.prompts[focusAsset.id]??''} onUsePrompt={value=>view.setPrompt(focusAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>}
     onConfigureAi={()=>navigate(appPath('ai-console'))} error={cardError}/>:<p className="lc-empty">请先导入或选择一个素材。</p>
   return <>
-    <LibraryCanvas locationNotice={locationError&&<div role="alert" className="gallery-notice">
+    <LibraryCanvas resume={resume} locationNotice={locationError&&<div role="alert" className="gallery-notice">
       {locationError}<button onClick={session.dismissLocationError}>关闭定位提示</button>
     </div>} revealWorkAsset={revealWorkAsset} workSets={workSets} openWorkSet={setReferenceSet} editWorkSet={setWorkSetIntent} organization={organization} organize={setOrganizationIntent} addFiles={()=>libraryControlsRef.current?.addFiles()} key={scope} scope={scope} authority={libraryProjection} assets={displayAssets} matches={discovery.matches} tags={tags} selected={selectedAsset} pick={setSelectedAsset} openFocus={openQuick}
       suggestedColor={suggestedColor} dismissColor={()=>setSuggestedColor(undefined)}

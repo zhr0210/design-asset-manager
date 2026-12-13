@@ -77,7 +77,7 @@ BrowserTransport有`connected`、`reconciling`和校准序号。SSE连接/恢复
 
 ### 设置基准、草稿与旧响应
 
-Settings的`libraryPath`是本地输入，`baseline`是开始编辑时的保存基准；后台设置更新只重基未编辑字段，双方都变更则提示冲突。`handleSave`构造patch/expected；明确采用新基准不等于保存输入。当前底部保存条只保存路径偏好，不能把它描述成所有AI配置的全局保存。更改此交互需更新所属规格，不能仅改系统说明来宣布新行为已交付。
+Settings 的路径偏好草稿 `pathDraft` 仅在当前渲染窗口的内存中保留路径输入和编辑基准。后台设置更新不覆盖输入，双方都变更则提示冲突。`handleSave`构造patch/expected；明确采用新基准不等于保存输入。当前底部保存条只保存路径偏好，不能把它描述成所有AI配置的全局保存。更改此交互需更新所属规格，不能仅改系统说明来宣布新行为已交付。
 
 会话输入、Host收到的恢复草稿与已提交Library内容分别计数；本机sessionStorage不是业务数据库。写入顺序、writer身份、恢复采用/丢弃和过期读响应由[workspace-drafts](../../src/renderer/workspace-drafts.ts)与Host草稿拥有者协作，细节见[Local Host模块](../../src/main/local-host/README.md)。选择器取消、保存失败和未确认提交保持输入；不能通过路由卸载规避草稿审查。
 

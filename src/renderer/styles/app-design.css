@@ -66,7 +66,16 @@ html.app-design .settings-feature-content .ui-page-header { margin-top:0; }
 html.app-design .settings-application-actions { margin-top:20px; padding-top:12px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:5px; }
 html.app-design .settings-application-actions button { display:flex; align-items:center; gap:9px; padding:10px 11px; text-align:left; border-radius:9px; font-size:12px; }
 @media(max-width:720px) {
-  html.app-design .settings-screen .preferences-layout { grid-template-columns:1fr; }
+  html.app-design .settings-screen .preferences-layout { grid-template-columns:minmax(0,1fr); }
+  html.app-design .settings-screen .preferences-layout > nav {
+    position:static;
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));
+  }
+  html.app-design .settings-screen .preferences-layout > nav > input { grid-column:1/-1; }
+  html.app-design .settings-application-actions { grid-column:1/-1; flex-flow:row wrap; margin-top:4px; }
+  html.app-design .preferences-savebar { gap:8px; flex-wrap:wrap; padding:10px; }
+  html.app-design .settings-screen :is(input,select,button,a,textarea) { scroll-margin-block:24px 116px; }
 }
 html.app-design .ui-page-header h1 { font-size:28px; font-weight:650; letter-spacing:-.02em; }
 html.app-design .ui-page-header { margin-bottom:24px; }

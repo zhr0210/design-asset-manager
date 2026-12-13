@@ -39,6 +39,8 @@ const defaultPromptReverseSettings: AiPromptReverseSettings = {
 
 interface SettingsState {
   settings: AppSettings
+  readState?: 'loading' | 'ready' | 'failed'
+  pathDraft?: { value: string; base: string }
   updateSettings: (settings: Partial<AppSettings>, expected?: SettingsExpected) => Promise<void>
   loadSettings: (requireSuccess?: boolean) => Promise<void>
   clearCache: () => Promise<void>
@@ -106,6 +108,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
     const version = ++loadVersion
     const read = async () => {
+      set({ readState: 'loading' })
       if (api && api.settingsLoad) {
         try {
           const loaded = await api.settingsLoad()
@@ -113,13 +116,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
             if (requireSuccess) throw Error('SETTINGS_LOAD_SUPERSEDED')
             return
           }
-          set({ settings: loaded })
-          console.log('[SettingsStore] Settings loaded from backend.')
+          if (typeof loaded?.libraryPath !== 'string') throw Error('SETTINGS_READ_UNCONFIRMED')
+          set({ settings: loaded, readState: 'ready' })
         } catch (err) {
-          console.error('[SettingsStore] Failed to load settings:', err)
+          if (version === loadVersion) set({ readState: 'failed' })
           if (requireSuccess) throw err
         }
-      } else if (requireSuccess) throw Error('SETTINGS_API_UNAVAILABLE')
+      } else {
+        set({ readState: 'failed' })
+        if (requireSuccess) throw Error('SETTINGS_API_UNAVAILABLE')
+      }
     }
     if (!requireSuccess) return read()
     const pending = read().finally(() => {
@@ -130,29 +136,27 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   updateSettings: async (newSettings, expected) => {
+    if (!api?.settingsSave) throw Error('SETTINGS_API_UNAVAILABLE')
     const version = ++saveVersion
     ++loadVersion
     const previous = get().settings
     const updated = { ...previous, ...newSettings }
     set({ settings: updated })
 
-    if (api && api.settingsSave) {
-      let saved: AppSettings
-      try {
-        const base = expected ?? Object.fromEntries(Object.keys(newSettings).map(key => [key, previous[key as keyof AppSettings] ?? null]))
-        saved = await api.settingsSave(newSettings, base)
-      } catch (err) {
-        if (get().settings === updated) set({ settings: previous })
-        console.error('[SettingsStore] Failed to save settings to backend, rolled back:', err)
-        throw err
-      }
-      // Commit is known. A failed refresh must not roll it back or report a failed write.
-      ++loadVersion
-      if (version === saveVersion) {
-        if (get().settings === updated) set({ settings: saved })
-        else await get().loadSettings()
-      }
-      console.log('[SettingsStore] Settings saved to backend.')
+    let saved: AppSettings
+    try {
+      const base = expected ?? Object.fromEntries(Object.keys(newSettings).map(key => [key, previous[key as keyof AppSettings] ?? null]))
+      saved = await api.settingsSave(newSettings, base)
+      if (typeof saved?.libraryPath !== 'string') throw Error('SETTINGS_SAVE_UNCONFIRMED')
+    } catch (err) {
+      if (get().settings === updated) set({ settings: previous })
+      throw err
+    }
+    // Commit is known. A failed refresh must not roll it back or report a failed write.
+    ++loadVersion
+    if (version === saveVersion) {
+      if (get().settings === updated) set({ settings: saved, readState: 'ready' })
+      else await get().loadSettings()
     }
   },
 
