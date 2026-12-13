@@ -35,12 +35,20 @@ assert.ok(checkAssetAuthorityBaseline(
   replace('src/main/ipc/active-library.ipc.ts', 'dependencies.isTrustedSender?.(event)', 'dependencies.bypassTrustedSender?.(event)')
 ).some((violation) => violation.code === 'active-authority-ipc-changed'), 'The desktop facade must keep its trusted sender gate.')
 
-for (const file of ['src/main/ai-acceptance/acceptance-service.ts', 'src/main/retrieval-workspace/query-file-grants.ts', 'src/main/work-mode/work-member-tools.ts']) {
+for (const file of ['src/main/ai-acceptance/acceptance-service.ts', 'src/main/retrieval-workspace/query-file-grants.ts', 'src/main/work-mode/work-member-tools.ts', 'src/main/independent-tags/tag-execution-controller.ts']) {
   assert.ok(checkAssetAuthorityBaseline(
     append(file, "import { createActiveLibrarySession } from '../library-lifecycle/active-library-session'")
   ).some((violation) => violation.code === 'active-authority-composition-changed' && violation.file === file),
   'Reviewed consumers must not acquire additional Library authority.')
 }
+
+assert.ok(checkAssetAuthorityBaseline(
+  replace('src/main/independent-tags/tag-execution-controller.ts',
+    "import {isKnownLibrarySchemaVersion} from '../library-lifecycle/library-schema-version'",
+    "import {isKnownLibrarySchemaVersion, createActiveLibrarySession} from '../library-lifecycle/library-schema-version'")
+).some(violation => violation.code === 'active-authority-composition-changed' &&
+  violation.file === 'src/main/independent-tags/tag-execution-controller.ts'),
+'Tag execution only needs the pure schema predicate.')
 
 assert.ok(checkAssetAuthorityBaseline(
   replace('src/main/work-mode/work-member-tools.ts',
