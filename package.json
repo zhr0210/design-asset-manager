@@ -242,6 +242,7 @@
     "test-asset-workspace-session": "node scripts/run-ts-test.mjs scripts/asset-workspace-session.test.ts",
     "test-library-view-draft-lifetime": "node scripts/run-ts-test.mjs scripts/library-view-draft-lifetime.test.ts",
     "test-work-set-source-revision-conflict": "node scripts/run-ts-test.mjs scripts/work-set-source-revision-conflict.test.ts",
+    "test-library-card-artwork": "node scripts/run-ts-test.mjs scripts/library-card-artwork-obstruction.test.ts",
     "test-library-compare": "node scripts/run-ts-test.mjs scripts/library-compare.test.ts",
     "test-library-canvas-accessibility": "node scripts/run-ts-test.mjs scripts/library-canvas-accessibility.test.ts",
     "measure-library-layout": "node scripts/run-ts-test.mjs scripts/measure-library-layout.ts",

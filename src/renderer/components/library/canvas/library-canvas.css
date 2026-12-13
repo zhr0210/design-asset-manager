@@ -236,3 +236,85 @@ html.app-design .lc-workspace :is(.dock-actions,.dock-tag-row,.asset-overlay-tag
   html.app-design .lc-workspace .select-asset input:not(:checked)+span svg { visibility:hidden; }
   html.app-design .lc-workspace .select-asset input:checked+span { outline:2px solid Highlight; }
 }
+
+.lc-workspace .lc-card-body {position:relative}
+html.app-design .lc-workspace .lc-card {
+  display:grid;
+  grid-template-columns:30px minmax(0,1fr) max-content;
+  grid-template-areas:"art art art" "check info format" "tags tags tags";
+  gap:5px 7px;
+  align-items:center;
+}
+html.app-design .lc-workspace .lc-card-body {display:contents}
+html.app-design .lc-workspace .lc-card .asset-art {
+  grid-area:art;
+  min-width:0;
+  width:100%;
+  overflow:visible;
+}
+html.app-design .lc-workspace .lc-card .asset-meta {grid-area:info;min-width:0;padding:0}
+html.app-design .lc-workspace .lc-card .asset-meta strong {font-size:13px;line-height:18px}
+html.app-design .lc-workspace .lc-card .lc-match {
+  display:block;
+  font-size:12px;
+  margin-top:1px;
+  line-height:16px;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  overflow:hidden;
+}
+html.app-design .lc-workspace .lc-card .select-asset {
+  grid-area:check;
+  position:relative;
+  inset:auto;
+  display:grid;
+  place-items:center;
+}
+html.app-design .lc-workspace .lc-card .select-asset input {inset:0}
+html.app-design .lc-workspace .lc-card .select-asset input:not(:checked)+span {
+  color:transparent;
+  background:var(--surface);
+  border-color:var(--muted);
+  box-shadow:none;
+}
+html.app-design .lc-workspace .lc-card .asset-format {
+  grid-area:format;
+  position:static;
+  padding:0;
+  font-size:11px;
+  font-weight:500;
+  color:var(--muted);
+  background:transparent;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  box-shadow:none;
+}
+html.app-design .lc-workspace .lc-card .asset-overlay-tags {
+  grid-area:tags;
+  position:static;
+  min-width:0;
+  flex-wrap:nowrap;
+}
+html.app-design .lc-workspace .lc-card .asset-overlay-tags>button {
+  min-width:24px;
+  min-height:26px;
+  font-size:12px;
+  padding:2px 8px;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  box-shadow:none;
+}
+html.app-design .lc-workspace .lc-card .asset-overlay-tags>button:not(.active) {
+  background:var(--surface-soft);
+  color:var(--ink);
+}
+html.app-design .lc-workspace .lc-card .asset-overlay-tags>button span {
+  color:inherit;
+  opacity:1;
+  text-shadow:none;
+  display:block;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+html.app-design .lc-workspace .lc-card .asset-overlay-tags svg {display:inline-block;margin-right:4px}

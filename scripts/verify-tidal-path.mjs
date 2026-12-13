@@ -169,6 +169,63 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
   await proof(start, 'posters')
   begin('T22 · open the saved smart filter on both clients after importing all posters')
   for (const page of pages) await openSmartFilter(page, tidalCaptions, 'smart-filter-all')
+  begin('T19 · scroll the gallery and find the July edition by keyboard on each client')
+  for (const page of pages) {
+    const surface = page === desktop ? 'desktop' : 'browser'
+    await page.bringToFront()
+    const first = page.getByRole('article').first()
+    await first.hover()
+    await page.mouse.wheel(0, -2000)
+    const gallery = page.locator('.lc-gallery-scroll')
+    await page.waitForFunction(() => document.querySelector('.lc-gallery-scroll')?.scrollTop === 0)
+    const range = await gallery.evaluate(el => el.scrollHeight - el.clientHeight)
+    const frames = gallery.evaluate(async el => {
+      const times = [], offsets = []
+      while (times.length < 48) {
+        times.push(await new Promise(requestAnimationFrame))
+        offsets.push(el.scrollTop)
+      }
+      const intervals = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b)
+      return { samples: intervals.length, p95Ms: +intervals[Math.ceil(intervals.length * .95) - 1].toFixed(2),
+        maxMs: +intervals.at(-1).toFixed(2), movedPx: Math.max(...offsets) - Math.min(...offsets),
+        positions: new Set(offsets).size }
+    })
+    const [sample] = await Promise.all([frames, (async () => {
+      for (let i = 0; i < 16; i++) {
+        await page.mouse.wheel(0, i < 8 ? 50 : -50)
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+      }
+    })()])
+    record('T19 · foreground wheel and animation frames', { surface, range, ...sample })
+    requireThat(range <= 0 || sample.movedPx > 0, 'No scrolling observed on ' + surface)
+    const search = textbox(page, '搜索素材')
+    await search.focus()
+    const input = performance.now()
+    await page.keyboard.insertText('七月版')
+    await page.keyboard.press('Enter')
+    await count(page, 1)
+    const poster = button(page, '查看 Tidal')
+    await visible(poster)
+    await visible(page.getByRole('article').getByText('人工描述：潮汐 七月版'))
+    const elapsed = Math.round(performance.now() - input)
+    await poster.focus()
+    await page.keyboard.press('Tab')
+    const check = role(page, 'checkbox', '选择 Tidal')
+    requireThat(await check.evaluate(input => {
+      const label = input.closest('label')
+      const r = label.getBoundingClientRect()
+      return input === document.activeElement && r.width >= 24 && r.height >= 24 &&
+        label.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    }), 'Keyboard selection was obscured on ' + surface)
+    await page.keyboard.press('Space')
+    requireThat(await check.isChecked(), 'Selection failed on ' + surface)
+    record('T19 · submitted Chinese text and selected with Space', { surface, explicitInputToResultMs: elapsed })
+    await proof(page, 'keyboard-selection')
+    await page.keyboard.press('Space')
+    requireThat(!await check.isChecked(), 'Deselection failed on ' + surface)
+    await button(page, '清除搜索').click()
+    await count(page, subjects.length)
+  }
   const findJuly = async page => {
     const started = performance.now()
     await textbox(page, '搜索素材').fill('七月版')
