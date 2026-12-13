@@ -46,7 +46,7 @@ export function readWorkMedia(active: Binding, input: WorkMediaScope): WorkMedia
     const state = schemaVersion >= 15 ? db.prepare('SELECT * FROM work_media_state WHERE set_id=? AND asset_id=?').get(scope.setId, scope.assetId) as Record<string, unknown> | undefined : undefined;
     if (state && state.source_generation !== source.sourceGeneration)
         return fail('视频内容版本已变化，已保存帧保留，请先核对来源。');
-    const frames = schemaVersion >= 15 ? db.prepare(`SELECT id,asset_id AS assetId,source_generation AS sourceGeneration,requested_ticks AS requestedTicks,
+    const frames = schemaVersion >= 15 ? db.prepare(`SELECT id,request_id AS requestId,asset_id AS assetId,source_generation AS sourceGeneration,requested_ticks AS requestedTicks,
     actual_ticks AS actualTicks,time_base AS timeBase,position,note,png_sha256 AS pngSha256,created_at AS createdAt,method,transform
     FROM work_reference_frames WHERE set_id=? AND asset_id=? AND active=1 ORDER BY position,id`).all(scope.setId, scope.assetId) as ReferenceFrame[] : [];
     return { schemaVersion, sessionToken: active.notebookSession, setRevision: set.revision, revision: Number(state?.revision ?? 0), assetId: scope.assetId, sourceGeneration: source.sourceGeneration,

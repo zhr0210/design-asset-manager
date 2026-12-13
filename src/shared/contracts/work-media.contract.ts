@@ -1,6 +1,7 @@
 import type { WorkScope, WorkSetSource } from './work-set.contract';
 import { workId, workRecord, workRevision, validateWorkScope, validateWorkSources } from './work-set.contract';
 export interface ReferenceFrame {
+    requestId: string;
     id: string;
     assetId: string;
     sourceGeneration: string;

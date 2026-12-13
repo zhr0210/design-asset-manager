@@ -56,6 +56,8 @@ try {
         command: { kind: 'capture' as const, requestId: 'provenance-capture', requestedTicks: 10_000_000 } }
       const captured = await host.writeWorkMedia(request)
       const frame = captured.frames[0]
+      assert.equal(frame.requestId,request.command.requestId)
+      assert.equal((await host.readWorkMedia(mediaScope)).frames[0].requestId,request.command.requestId)
       assert.equal(frame.method, identity, 'record the actual decoder identity separately from PNG normalization')
       assert.equal(frame.transform, 'decoded-video-frame/sharp/png/full-resolution/v1', 'shared storage must describe its own PNG normalization, not claim a Windows decoder for every platform')
       assert.deepEqual(await host.writeWorkMedia(request), captured, 'completed capture remains idempotent')
