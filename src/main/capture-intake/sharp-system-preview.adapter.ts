@@ -1,3 +1,4 @@
+import {verifyVectorBytes} from '../image-tools/vector-document'
 import { createHash } from 'node:crypto'
 import { readVerifiedOwnedFile } from '../platform/verified-owned-file'
 import fs from 'node:fs/promises'
@@ -17,6 +18,7 @@ import type {
 } from './capture-intake.types'
 
 export interface SharpSystemPreviewDependencies {
+  approvedTrace?:{bytes:Uint8Array;previewDigest:string}
   videoRuntime?:import('../work-mode/windows-video-runtime').WorkVideoRuntime
   /** Recovery-owned deterministic identity only; ordinary creation remains EXCL. */
   reuseVerifiedExisting?: boolean
@@ -33,8 +35,10 @@ export function createSharpSystemPreviewAdapter(
 ): (input: GenerateSystemPreviewInput) => Promise<SystemPreviewOutcome> {
   return async (input) => {
     try {
-      const source = dependencies.readSource ? await dependencies.readSource(input) : input.managedOriginalPath
-      const info = await inspectSource(source)
+      const trace=dependencies.approvedTrace?.bytes
+      if (trace && 'sha256:'+createHash('sha256').update(trace).digest('hex')!==input.sourceGeneration) return {kind:'failed'}
+      const source = trace ?? (dependencies.readSource ? await dependencies.readSource(input) : input.managedOriginalPath)
+      const info = trace ? {format:'svg' as const,dimensions:verifyVectorBytes(trace)} : await inspectSource(source)
       if (!info) return { kind: 'failed' }
       const { format } = info
       const previewGenerationIdentity = dependencies.createIdentity('capture-attempt')
@@ -51,6 +55,7 @@ export function createSharpSystemPreviewAdapter(
         : undefined
       const dimensions = frame ? {width:frame.metadata.width,height:frame.metadata.height} : info.dimensions
       const output = frame ? await renderSystemPreview(frame.png,'png') : await renderSystemPreview(source,format)
+      if (trace && createHash('sha256').update(output).digest('hex')!==dependencies.approvedTrace?.previewDigest) return {kind:'failed'}
       try { await fs.writeFile(previewPath, output, { flag: 'wx' }) }
       catch (error) {
         if (!dependencies.reuseVerifiedExisting || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
@@ -78,7 +83,7 @@ export function safePreviewFileName(
   previewGenerationIdentity: string,
   format: SupportedCaptureFormat
 ): string {
-  const extension = format === 'jpeg' ? 'jpg' : format==='mp4'?'png':format
+  const extension = format === 'jpeg' ? 'jpg' : format==='mp4'||format==='svg'?'png':format
   const stem = previewGenerationIdentity.replace(/[^A-Za-z0-9._-]/gu, '-')
   return `${stem}.${extension}`
 }
@@ -97,6 +102,10 @@ export async function renderSystemPreview(
   sourcePath: string | Uint8Array,
   format: SupportedCaptureFormat
 ): Promise<Buffer> {
+  if (format==='svg') {
+    if (typeof sourcePath==='string') throw Error('VECTOR_BYTES_REQUIRED')
+    verifyVectorBytes(sourcePath)
+  }
   const pipeline = sharp(sourcePath, { failOn: 'error' })
     .rotate()
     .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })

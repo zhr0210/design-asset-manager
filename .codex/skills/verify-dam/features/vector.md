@@ -7,8 +7,10 @@
 1. 从桌面建空库，复制收录 Loops。浏览器重新查询。核对外部输入与库内唯一原件的 SHA-256。
 2. 两端从详情进入「SVG 描摹」，看 `vector-compare` 与 `vector-zoom`。默认来源为受管原件，初始两张图均须完整，放大与滚动同步。浏览器另选受控预览并改变简化程度，检查 `vector-preview-source`。改回原件后应先撤下已有结果。
 3. 桌面第一次取消选择导出目录，无文件留下。第二次导出成功，第三次选择同一目录，检查 `vector-name-conflict` 与磁盘内容。浏览器实际下载后检查 `vector-download`。两份 SVG 摘要一致，只有受限路径，核对轮廓、透明度、色差和三个孔洞。重新检查两份来源，素材库仍只有 Loops。
-4. 需要验证目标软件时，在运行前将 `DAM_VERIFY_INKSCAPE` 指向已核实的本机 Inkscape 应用内可执行文件的绝对路径。脚本用临时配置打开两份产物，修改最大路径，另存重开。检查 `edited and reopened in design software` 里的路径标识、边界、差异像素和摘要。没有这组证据不能判定目标软件可编辑。
-5. 复核正常退出、清理与证据摘要。[几何样本对照](../../../../docs/checkpoints/issue-37-20261213/vector-results.md)和应用接收各自验收。
+4. 需要验证目标软件时，在运行前将 `DAM_VERIFY_INKSCAPE` 指向已核实的本机 Inkscape 应用内可执行文件的绝对路径。脚本用临时配置分别打开独立导出和恢复后再次导出的四份产物，修改最大路径，另存重开。检查 `edited and reopened in design software` 里的路径标识、边界、差异像素和摘要。没有这组证据不能判定目标软件可编辑。
+5. 从浏览器的同一结果「另存 SVG 入库」。先勾选再取消，确认原件仍只有一份。重新进入确认，升级勾选保持关闭，两个按钮与说明一起可见。明确同意后入库，检查 `vector-upgrade`、`vector-added`。两端搜索 Loops-描摹，检查卡片和详情 `vector-in-library`，核对来源标识、参数及输入与产物的 SHA-256。源图与派生素材标识不同。
+6. 只回收矢量素材，在浏览器恢复。关闭库，正常退出应用与浏览器，使用同一临时配置重新启动，通过「打开已有素材库」重新选择 library。两端都要核对，跨进程不能依赖当前会话的「重新打开上次素材库」。检查 `vector-trash` 和 `vector-reopened`。再闭库完整备份，恢复到独立目录并显式选择副本。核对 `vector-restored-origin`、`vector-reexport` 和两端交付文件，摘要与首次导出一致，原库数据库不变。重查与重开分别记录。
+7. 复核正常退出、清理与证据摘要。[几何样本对照](../../../../docs/checkpoints/issue-37-20261213/vector-results.md)和应用接收各自验收。
 
 ## Gotchas
 

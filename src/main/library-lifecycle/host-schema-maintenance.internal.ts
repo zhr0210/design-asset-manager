@@ -1,3 +1,4 @@
+import {applyVectorLibrarySchema} from './vector-library.schema'
 import {applyAssetUsageSchema} from './asset-usage.schema'
 import {checkUsageSave,persistAssetUsage} from './asset-usage'
 import {validateUsageSave,type UsageSave} from '../../shared/contracts/asset-usage.contract'
@@ -199,6 +200,31 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
     return readBackgroundAnalysis(active, input)
   })
 
+  const enableVectorIntake = (input:import('../../shared/contracts/vector-trace.contract').VectorIntake,
+    checkSource:(active:B)=>Promise<void>,signal?:AbortSignal)=>maintain(null,async(active,prepareBackup)=>{
+    const check=()=>{
+      if (!isCurrent(active) || signal?.aborted || input.libraryIdentity!==active.identity ||
+          input.generation!==active.generation || input.sessionToken!==active.notebookSession) {
+        throw access.hostError('library-generation-conflict')
+      }
+    }
+    check()
+    const version=Number(active.database.pragma('user_version',{simple:true}))
+    if (version===19) return
+    if (input.expectedSchemaVersion!==version || input.allowUpgrade!==true) {
+      throw new ActiveLibraryHostError('vector-upgrade-required','请核对并确认将素材库升级至 v19。')
+    }
+    const backup=await prepareBackup(check,signal)
+    await commit(active,backup,()=>{
+      check()
+      applyVectorLibrarySchema(active.database)
+      if (version<10) seedTagCurrent(access.executionBinding(active))
+      access.hooks?.afterDdl?.()
+      assertLibraryDataSchema(active.database)
+      access.hooks?.beforeCommit?.()
+    },false,()=>checkSource(active))
+  })
+
   const saveAssetUsage:ActiveLibraryHost['saveAssetUsage']=async input=>{
     const request=validateUsageSave(input)
     const verify=async(active:B)=>{
@@ -363,5 +389,5 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
   const saveTagIntent: ActiveLibraryHost['saveTagIntent'] = (input, signal) => persistTagIntents([input], active => existingTagIntent(active, input), active => insertTagIntent(active, input), signal)
   const saveTagBatch: ActiveLibraryHost['saveTagBatch'] = (input, signal) => persistTagIntents(tagBatchInputs(input), active => existingTagBatch(active, input), active => insertTagBatch(active, input), signal)
 
-  return { saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
+  return { enableVectorIntake,saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
 }

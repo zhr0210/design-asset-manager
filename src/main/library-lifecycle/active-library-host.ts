@@ -1,3 +1,6 @@
+import {readTraceRecord,vectorHash} from './vector-provenance'
+import {validateVectorIntake,verifyVectorInput,checkVectorSource,existingTrace,
+  readVectorStatus as vectorStatus, readStoredVector as storedVector} from './vector-library'
 import {readBackgroundOcr as readOcrBackground,claimBackgroundOcr as claimOcrBackground,markBackgroundOcrSent,commitBackgroundOcr as commitOcrBackground,finishBackgroundOcr as finishOcrBackground,releaseBackgroundOcrClaim,type BackgroundOcrAuthority} from '../background-ocr/background-ocr-storage'
 import {readBackgroundAnalysis as readBackground,changeBackgroundIntent as changeBackground,suspendBackgroundCountCache} from '../background-analysis/background-analysis-storage'
 import {beginBasicRequest,claimBasic,markBasicSent,commitCaption as saveCaption,commitBasicOutput,finishBasic,captions,readBasicAttempts as basicAttempts,recoverBasic,reconcileBasicAnalysis,type BasicAuthority} from '../background-analysis/basic-analysis-storage'
@@ -55,7 +58,7 @@ import {
   type CreateLibraryPlanProjection,
   type CreateLibraryResult
 } from '../../shared/contracts/active-library.contract'
-import { createSharpSystemPreviewAdapter, safePreviewFileName } from '../capture-intake/sharp-system-preview.adapter'
+import { createSharpSystemPreviewAdapter, renderSystemPreview, safePreviewFileName } from '../capture-intake/sharp-system-preview.adapter'
 import { createSqliteCapturePromotionLifecycleSink } from '../capture-intake/sqlite-asset-lifecycle.adapter'
 import type {
   AddAssetsWorkflow,
@@ -477,7 +480,7 @@ export function createActiveLibraryHost(
   const searchTags = (query: string) => run(active => createActiveLibraryTagMetadata(active.database).searchTags(query))
   const getTag = (id: string) => run(active => createActiveLibraryTagMetadata(active.database).getTag(id))
   const listTrash = () => run((active) => readTrash(active.database))
-  const readPreviewBytes = (designAssetIdentity: string,visualScope?:Parameters<ActiveLibraryHost['readVisualPreview']>[0]) => run(async (active) => {
+  const readBoundPreview = async (active:Binding,designAssetIdentity:string,visualScope?:Parameters<ActiveLibraryHost['readVisualPreview']>[0]) => {
     const checkVisual=()=>{if(!visualScope)return;const c=readTagContext(active,visualScope);if(visualScope.sessionToken!==active.notebookSession||c.asset.revision!==visualScope.assetRevision||c.asset.previewGeneration!==visualScope.previewGeneration)tagIntentFail('TAG_INTENT_SOURCE_CHANGED')}
     checkVisual()
     const row = active.database.prepare(`
@@ -487,7 +490,7 @@ export function createActiveLibraryHost(
       JOIN capture_requests r ON r.capture_request_identity = c.capture_request_identity
       JOIN assets a ON a.id = p.design_asset_identity
       WHERE a.id = ?
-    `).get(designAssetIdentity) as { thumbnailRef: string; format: 'jpeg' | 'png' | 'webp' } | undefined
+    `).get(designAssetIdentity) as { thumbnailRef: string; format: import('../capture-intake/capture-intake.types').SupportedCaptureFormat } | undefined
     if (!row || !/^preview:[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/u.test(row.thumbnailRef)) throw hostError('library-operation-failed')
     const previewPath = path.join(active.previews, safePreviewFileName(row.thumbnailRef.slice('preview:'.length), row.format))
     if (!isInsideDirectory(active.previews, previewPath)) throw hostError('library-operation-failed')
@@ -497,7 +500,9 @@ export function createActiveLibraryHost(
     try {
       const stat = await handle.stat({ bigint: true })
       if (!stat.isFile() || stat.isSymbolicLink()) throw hostError('library-operation-failed')
-      const bytes = visualScope ? await readBoundedPreviewBytes(handle,32*1024*1024) : new Uint8Array(await handle.readFile())
+      const bytes = visualScope || row.format==='svg' ? await readBoundedPreviewBytes(handle,32*1024*1024) : new Uint8Array(await handle.readFile())
+      if (row.format==='svg' && (readTraceRecord(active.database,active.identity,designAssetIdentity).info.previewDigest!==vectorHash(bytes) ||
+          !Buffer.from(bytes.subarray(0,8)).equals(Buffer.from('89504e470d0a1a0a','hex')))) throw hostError('library-recovery-required')
       const parentAfter = await fs.lstat(active.previews, { bigint: true })
       if (!sameDirectoryNode(parentBefore, parentAfter)) throw hostError('library-operation-failed')
       checkVisual()
@@ -505,9 +510,9 @@ export function createActiveLibraryHost(
     } finally {
       await handle.close()
     }
-  })
-  const readPreview=(id:string)=>readPreviewBytes(id)
-  const readVisualPreview:ActiveLibraryHost['readVisualPreview']=input=>readPreviewBytes(input.assetId,input)
+  }
+  const readPreview=(id:string)=>run(active=>readBoundPreview(active,id))
+  const readVisualPreview:ActiveLibraryHost['readVisualPreview']=input=>run(active=>readBoundPreview(active,input.assetId,input))
   const readVisualSession:ActiveLibraryHost['readVisualSession']=scope=>run(active=>{if(scope.libraryIdentity!==active.identity||scope.generation!==active.generation)tagIntentFail('TAG_INTENT_SCOPE_EXPIRED');return{sessionToken:active.notebookSession,leaseIdentity:executionBinding(active).leaseIdentity}},true)
   const readFocusMedia:ActiveLibraryHost['readFocusMedia']=input=>run(active=>{
     assertLibraryScope(active,input)
@@ -716,6 +721,31 @@ export function createActiveLibraryHost(
   const importClipboardImageFromReader:ActiveLibraryHost['importClipboardImageFromReader']=(raw,read)=>{
     try{const input=clipboardHeader(raw,false);if(typeof read!=='function')throw hostError('library-operation-failed');return clipboardWork(input,read,true)}catch(error){return Promise.reject(error)}
   }
+  const readVectorStatus:ActiveLibraryHost['readVectorStatus']=(scope,id)=>run(active=>vectorStatus(active,scope,id))
+  const readStoredVector:ActiveLibraryHost['readStoredVector']=scope=>run(active=>storedVector(active,scope))
+  const saveVector:ActiveLibraryHost['saveVector']=async(raw,signal)=>{
+    const input=validateVectorIntake(raw)
+    const verify=async(active:Binding)=>{await verifyVectorInput(active,input,readBoundPreview,signal)}
+    const version=await run(async active=>{
+      await verify(active)
+      return Number(active.database.pragma('user_version',{simple:true}))
+    })
+    if (version<19) await schemaMaintenance.enableVectorIntake(input,verify,signal)
+    return serialRun(async active=>{
+      const info=await verifyVectorInput(active,input,readBoundPreview,signal)
+      const bytes=Buffer.from(input.document)
+      const metadata={...info,previewDigest:vectorHash(await renderSystemPreview(bytes,'svg'))}
+      const prior=await existingTrace(active,input,metadata)
+      if (prior) return prior
+      const {fileName,requestId}=input
+      checkVectorSource(active,input,signal)
+      const saved=await importOwnedImage(active,{fileName,requestId,bytes,
+        source:{kind:'variant',metadata:{...metadata}}},preview,()=>checkVectorSource(active,input,signal))
+      const receipt=await vectorStatus(active,input,requestId)
+      if (receipt.assetId!==saved.assetId || receipt.digest!==metadata.digest) throw hostError('library-recovery-required')
+      return saved
+    })
+  }
   const saveImageVariant = (input: ImageVariantInput, signal?: AbortSignal) => serialRun(async active => {
     const checkSource = () => {
       if (signal?.aborted || input.libraryIdentity !== active.identity || input.generation !== active.generation) throw hostError('library-generation-conflict')
@@ -788,6 +818,7 @@ export function createActiveLibraryHost(
     enableBasicAnalysis,beginBasicRequest:beginBasic,claimBasicAnalysis,markBasicAnalysisSent,commitCaption,finishBasicAnalysis,readCaptions,readBasicAttempts,recoverBasicAnalysis,
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
     readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readAssetUsage,saveAssetUsage,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
+    readVectorStatus,readStoredVector,saveVector,
     workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
     readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,

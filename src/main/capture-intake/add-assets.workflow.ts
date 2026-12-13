@@ -162,7 +162,9 @@ async function planSelection(
     }
 
     const evidence = await inspectSource(selection.filePath, stat.size, stat.mtimeMs)
-    if (!evidence.format) {
+    const trace=dependencies.approvedTrace
+    if (trace && trace.path===selection.filePath && trace.digest===evidence.digest && !evidence.format) evidence.format='svg'
+    if (!evidence.format || (trace && evidence.format!=='svg')) {
       return excludedPlanItem(
         planItemIdentity,
         receivedFileName,

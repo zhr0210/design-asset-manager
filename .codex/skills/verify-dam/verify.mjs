@@ -198,8 +198,8 @@ async function about(page) {
   await proof(page, 'build')
 }
 
-async function launch() {
-  begin('launch Electron with a new profile')
+async function launch(restart=false) {
+  begin(restart?'launch a new Electron process with the same test profile':'launch Electron with a new profile')
   process.env.TMPDIR = temp
   app = await _electron.launch({
     executablePath: electron, args: ['.', '--dam-profile=' + profile], cwd: candidate, env, timeout: 30000,
@@ -221,7 +221,7 @@ async function launch() {
   observe(web)
   // Chromium may omit favicon requests from the page network events.
   const log = await web.context().newCDPSession(web)
-  report.browserResources = { favicon404: 0, other404: 0 }
+  report.browserResources ??= { favicon404: 0, other404: 0 }
   log.on('Log.entryAdded', ({ entry }) => {
     if (entry.source !== 'network' || !/\b404\b/.test(entry.text)) return
     if (/\/favicon\.ico(?:$|[?#])/.test(entry.url ?? '')) report.browserResources.favicon404++
@@ -596,6 +596,19 @@ async function quit() {
   report.cleanup.normalExit = true
 }
 
+async function restartWorkspace() {
+  await inspectHost()
+  const first=host.pid
+  await quit()
+  await browser.close()
+  requireThat(!alive() && !browser.isConnected(),'Old clients still active')
+  report.cleanup.normalExit=false
+  await launch(true)
+  requireThat(first!==host.pid && new URL(web.url()).origin===receipt.origin,'Workspace did not restart')
+  record('normal quit and new host with same isolated profile',{reconnected:true})
+  return {desktop,web}
+}
+
 async function waitForExit(ms) {
   if (!alive()) return
   const timer = new AbortController()
@@ -638,7 +651,7 @@ try {
   await launch()
   await doctor()
   if (mode === 'vector') {
-    await verifyVectorPath({ desktop, web, home, library, begin, proof, record, visible, hidden, button, region,
+    await verifyVectorPath({ desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
       link, textbox, role, exact, digest, requireThat })
   } else if (mode === 'motion') {
     await verifyMotion({ desktop, web, home, library, run, env,

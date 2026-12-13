@@ -215,6 +215,10 @@ return Object.freeze({
   vectors: {
     prepare: input => transport.invoke('vectors:prepare',input),
     export: receipt => transport.invoke('vectors:export',receipt),
+    save: input => transport.invoke('vectors:save',input),
+    status: input => transport.invoke('vectors:status',input),
+    stored: input => transport.invoke('vectors:stored',input),
+    exportStored: input => transport.invoke('vectors:export-stored',input),
     cancel: requestId => transport.invoke('vectors:cancel',requestId)
   } satisfies VectorApi,
   imageTools: {

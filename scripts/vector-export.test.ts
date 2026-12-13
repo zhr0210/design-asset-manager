@@ -24,6 +24,7 @@ async function setup(directory:string) {
     stale:false,unsafe:false,now:1000,readOriginals:0,selected:0,hold:false,release:()=>{},switched:false
   }
   const host={
+    readVectorStatus:async()=>({schemaVersion:18,sessionToken:'session-a',outcome:'absent'}),
     inspect:()=>({state:'ready',identity:scope.libraryIdentity,generation:model.generation}),
     readAssetContext:async()=>({schemaVersion:18,assets:[{id:scope.assetId,title:'../海报:01',fileName:'one.png',
       fileType:'png',thumbnailRef:'preview1',revision:model.revision}]}),
@@ -43,7 +44,7 @@ async function setup(directory:string) {
     return {document:model.unsafe?document.replace('<path','<script/><path'):document,
       before:bytes,after:body,sourceWidth:18,sourceHeight:19}
   }})
-  return {body,model,controller}
+  return {body,model,controller,host}
 }
 
 test('workspace review is immutable, scoped, expires and never falls back to preview',async()=>{
@@ -171,4 +172,82 @@ test('a cleanup failure after publication reports the existing export and retain
   intercepted.mock.restore()
   assert.deepEqual(outcome,{kind:'saved',fileName:review.fileName,cleanupPending:true})
   assert.equal(await fs.readFile(path.join(dir,review.fileName),'utf8'),document)
+})
+
+test('intake is bound to the reviewing workspace, acknowledges only confirmed outcomes and survives a lost reply',async()=>{
+  const {controller,host,model}=await setup('')
+  const owner='client:b'
+  const input=request()
+  const review=await controller.prepare(owner,input)
+  assert.equal(review.schemaVersion,18)
+  const receipt=review.receipt
+  const save={receipt,allowUpgrade:true}
+  let started!:()=>void,release!:()=>void
+  const sending=new Promise<void>(resolve=>{started=resolve})
+  const outstanding=new Promise<void>(resolve=>{release=resolve})
+  const writes:Parameters<ActiveLibraryHost['saveVector']>[0][]=[]
+  let committed=false
+  host.saveVector=async value=>{
+    writes.push(value)
+    started()
+    await outstanding
+    committed=true
+    throw Error('REPLY_LOST')
+  }
+  host.readVectorStatus=async(_scope,id)=>committed && id===writes[0]?.requestId?
+    {schemaVersion:19,sessionToken:'session-a',outcome:'saved',assetId:'vector-1',digest:review.digest}:
+    {schemaVersion:18,sessionToken:'session-a',outcome:'absent'}
+  await assert.rejects(controller.save('client:other',save))
+  await assert.rejects(controller.save(owner,{...save,document:'invalid'} as never))
+  await assert.rejects(controller.save(owner,{...save,allowUpgrade:false}),/升级/)
+  await assert.rejects(async()=>controller.status('main',{receipt}))
+  assert.equal(writes.length,0)
+  const write=controller.save(owner,save)
+  await sending
+  const inFlight=await controller.status(owner,{receipt}).catch(()=>undefined)
+  release()
+  await assert.rejects(write,/REPLY_LOST/)
+  assert.notEqual(inFlight?.outcome,'absent','A write in progress cannot be reported as absent')
+  const checked=await controller.status(owner,{receipt})
+  assert.deepEqual(checked,{outcome:'saved',assetId:'vector-1'})
+  assert.equal(writes.length,1)
+  const [accepted]=writes
+  assert.notEqual(accepted.requestId,receipt)
+  assert.notEqual(accepted.requestId,input.requestId)
+  assert.equal(accepted.document,document)
+  assert.equal(accepted.sessionToken,'session-a')
+  assert.equal(accepted.sourceHash,digest(model.data))
+  assert.equal(accepted.expectedSchemaVersion,18)
+  model.now+=310000
+  assert.deepEqual(await controller.status(owner,{receipt}),checked)
+  await assert.rejects(controller.save(owner,save))
+  host.readVectorStatus=async()=>({schemaVersion:19,sessionToken:'another-session',outcome:'saved',
+    assetId:'vector-1',digest:review.digest})
+  await assert.rejects(controller.status(owner,{receipt}))
+})
+
+test('stored SVG read exposes only metadata and checks the bytes again at delivery',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dam-stored-vector-'))
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}))
+  const {controller,host,model}=await setup(dir)
+  const key={...scope,revision:'r1'}
+  const bytes=Buffer.from(document),fileName='Ink.svg'
+  const info={kind:'vector-trace' as const,version:1 as const,sourceAssetId:'ink-source',sourceRevision:'r0',sourceTitle:'Ink',
+    source:'original' as const,sourceHash:digest(model.data),options,previewGeneration:'preview1',
+    digest:digest(bytes),previewDigest:digest(model.preview)}
+  let reads=0
+  host.readStoredVector=async input=>{
+    assert.deepEqual(input,key)
+    return {info,bytes:++reads===4?Buffer.from('unexpected'):bytes,fileName}
+  }
+  assert.deepEqual(await controller.stored(key),{info,fileName,bytes:bytes.length})
+  const request={...key,digest:info.digest}
+  const downloaded=await controller.exportStored('client:b',request)
+  assert.equal(downloaded.kind,'download')
+  if (downloaded.kind==='download') assert.deepEqual(Buffer.from(downloaded.bytes),bytes)
+  await assert.rejects(controller.exportStored('main',request),/变化/)
+  assert.deepEqual(await fs.readdir(dir),[])
+  await assert.rejects(controller.exportStored('client:b',{...request,digest:'c'.repeat(64)}))
+  assert.equal((await controller.exportStored('main',request)).kind,'saved')
+  assert.deepEqual(await fs.readFile(path.join(dir,fileName)),bytes)
 })

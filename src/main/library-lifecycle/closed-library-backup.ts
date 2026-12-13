@@ -1,3 +1,5 @@
+import {readTraceRecord,verifyTraceMetadata} from './vector-provenance'
+import {MAX_VECTOR_BYTES} from '../image-tools/vector-document'
 import { inspectCanonicalVectors } from '../retrieval-workspace/vector-storage'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
@@ -31,6 +33,7 @@ interface CopyChecks {
   beforeCopy?(index:number):void
 }
 interface Member {
+  assetId:string;trace?:ReturnType<typeof readTraceRecord>
   name:string; format:SupportedCaptureFormat; object:string; ref:string; preview:string
   previewId:string; bytes:number; digest:string; state:string
 }
@@ -73,11 +76,16 @@ async function inspect(root:string) {
     const store = inspectLibraryControlStore(db,declaration)
     if (store.kind!=='compatible' || db.prepare('PRAGMA foreign_key_check').get()) throw invalid()
     assertLibraryDataSchema(db)
-    const members = db.prepare(`SELECT c.lifecycle_state AS state, c.original_storage_object_identity AS object,
+    const members = db.prepare(`SELECT p.design_asset_identity AS assetId,c.lifecycle_state AS state, c.original_storage_object_identity AS object,
       r.received_file_name AS name,r.source_format AS format,r.source_bytes AS bytes,r.source_generation AS digest,
       c.managed_original_ref AS ref,c.grid_thumbnail_ref AS preview,c.preview_generation_identity AS previewId
       FROM asset_candidates c JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity
+      LEFT JOIN promotion_links p ON p.candidate_identity=c.candidate_identity
       ORDER BY c.candidate_identity`).all() as Member[]
+    for (const row of members) if (row.format==='svg') {
+      row.trace=readTraceRecord(db,declaration.libraryIdentity,row.assetId)
+      if (row.bytes!==row.trace.bytes || row.digest!=='sha256:'+row.trace.info.digest) throw invalid()
+    }
     return {members,identity:declaration.libraryIdentity,generation:store.generation}
   } finally { db.close() }
 }
@@ -88,13 +96,18 @@ async function inventory(root:string):Promise<Archive> {
   const staging=path.join(root,control,STAGING_DIRECTORY_NAME)
   if ((await fs.realpath(staging))!==staging || (await fs.readdir(staging)).length) throw invalid()
   for (const row of members) {
-    if (row.state!=='promoted' || !['jpeg','png','webp','mp4'].includes(row.format) ||
+    if (row.state!=='promoted' || !['jpeg','png','webp','mp4','svg'].includes(row.format) ||
       !row.previewId || row.preview!=='preview:'+row.previewId) throw invalid()
     const name=createManagedOriginalName(row.name,row.format,row.object)
     if (row.ref!=='managed-original:'+MANAGED_ORIGINAL_BUCKET+'/'+name) throw invalid()
     const original=await describe(root,bucket+'/'+name)
     if (original.bytes!==row.bytes || 'sha256:'+original.sha256!==row.digest) throw invalid()
-    entries.push(original,await describe(root,previews+'/'+safePreviewFileName(row.previewId,row.format)))
+    const preview=await describe(root,previews+'/'+safePreviewFileName(row.previewId,row.format))
+    if (row.format==='svg') {
+      if (!row.trace || preview.sha256!==row.trace.info.previewDigest) throw invalid()
+      verifyTraceMetadata(row.trace.info,await smallFile(root,original.name,MAX_VECTOR_BYTES))
+    }
+    entries.push(original,preview)
   }
   let vectors=0
   const files=await fs.readdir(path.join(root,control))
@@ -200,8 +213,9 @@ export async function restoreLibraryArchive(root:string,parent:string,checks:Cop
   for (const entry of archive.entries) {
     if (typeof entry.name!=='string' || !Number.isSafeInteger(entry.bytes) || entry.bytes<0 || !/^[a-f0-9]{64}$/.test(entry.sha256)) throw invalid()
     const folder=path.posix.dirname(entry.name)
+    if (folder===previews && !/\.(jpg|png|webp)$/.test(entry.name)) throw invalid()
     if (![manifest,main,lock,retrieval].includes(entry.name) && !/^\.dam\/asset-vectors-[a-f0-9-]{36}\.sqlite$/.test(entry.name) &&
-      (![bucket,previews].includes(folder) || !/^[^<>:"/\\|?*\x00-\x1f]+\.(jpg|png|webp|mp4)$/.test(path.posix.basename(entry.name)))) throw invalid()
+      (![bucket,previews].includes(folder) || !/^[^<>:"/\\|?*\x00-\x1f]+\.(jpg|png|webp|mp4|svg)$/.test(path.posix.basename(entry.name)))) throw invalid()
   }
   return publish(source,parent,'restore',archive,checks)
 }

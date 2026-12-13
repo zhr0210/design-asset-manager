@@ -2,6 +2,7 @@ import { getWorkspaceClient } from '../../workspace-client'
 import React, { useEffect, useRef, useState } from 'react'
 import { SlidersHorizontal, Save } from 'lucide-react'
 import type { ImageToolsApi, ImageToolOptions, ImageToolReview, ImageToolScope } from '../../../shared/contracts/image-tools.contract'
+import {StoredVectorPanel} from './StoredVectorPanel'
 import {VectorTraceTool} from './VectorTraceTool'
 import ImageCropEditor from './ImageCropEditor'
 
@@ -54,6 +55,9 @@ export default function ImageToolsPanel({scope,revision,fileType}:{scope:ImageTo
   }
   const original = options.source === 'original'
   const vectors=getWorkspaceClient()?.vectors
+  if (vectors && revision && fileType?.toLowerCase()==='svg') {
+    return <StoredVectorPanel key={identity+revision} api={vectors} input={{...scope,revision}}/>
+  }
   return <><details className="image-tools-panel"><summary><SlidersHorizontal aria-hidden="true" size={15} />图片工具 <span>裁剪 · 旋转 · 缩放</span></summary>
     <section aria-label="图片副本工具"><p>{original ? '从库内受管原件生成 PNG 派生副本，最长边可至 8192 像素，不放大输入。' : '使用受控预览制作 PNG 副本，最长边不超过 1600 像素。'}不会修改来源素材。</p>
       <fieldset disabled={busy || !api}><div className="image-tools-fields">

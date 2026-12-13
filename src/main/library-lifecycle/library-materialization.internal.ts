@@ -1,3 +1,4 @@
+import {applyVectorLibrarySchema} from './vector-library.schema'
 import {applyAssetUsageSchema} from './asset-usage.schema'
 import {applySmartFilterSchema} from './smart-filter.schema'
 import {applyBackgroundOcrSchema} from '../background-ocr/background-ocr.schema'
@@ -230,7 +231,8 @@ export function assertLibraryDataSchema(database: Database.Database): void {
     })
     initializeLibraryDataSchema(expected)
     const version = database.pragma('user_version', { simple: true })
-    if(version===18)applyAssetUsageSchema(expected)
+    if(version===19)expected.transaction(()=>applyVectorLibrarySchema(expected))()
+    else if(version===18)applyAssetUsageSchema(expected)
     else if(version===17)applySmartFilterSchema(expected)
     else if(version===16)applyWorkSetRetirementSchema(expected)
     else if(version===15)applyWorkMediaSchema(expected)

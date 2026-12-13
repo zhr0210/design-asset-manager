@@ -9,8 +9,8 @@ import { MAX_IMAGE_TOOL_BYTES as MAX_IMAGE_SOURCE_BYTES } from '../../shared/con
 const MAX_IMAGE_PIXELS = 50_000_000
 type Plan = { owner: string; review: ImageToolReview; input: ImageVariantInput; abort: AbortController }
 export function createImageToolsController(deps: {
-  host: Pick<ActiveLibraryHost, 'inspect' | 'readAssetContext' | 'readPreview' | 'readManagedOriginal' | 'saveImageVariant'>
-  vector?: {worker:string;chooseFolder():Promise<string|undefined>}
+  host: Pick<ActiveLibraryHost, 'inspect' | 'readAssetContext' | 'readPreview' | 'readManagedOriginal' | 'saveImageVariant' | 'saveVector' | 'readVectorStatus' | 'readStoredVector'>
+  vector?: {worker:string;chooseFolder():Promise<string|undefined>;onRetired?:(identity:string)=>Promise<void>}
   onSaved(scope: { libraryIdentity: string; generation: string; assetId: string }): void
 }) {
   const plans = new Map<string, Plan>()
@@ -19,7 +19,7 @@ export function createImageToolsController(deps: {
   let originalBusy = false
   const vector = deps.vector
   const vectors = vector && createVectorController({
-    host:deps.host, chooseFolder:vector.chooseFolder,
+    host:deps.host, chooseFolder:vector.chooseFolder,onSaved:deps.onSaved,onRetired:vector.onRetired,
     generate:(bytes,options,signal)=>runVectorWorker(vector.worker,bytes,options,signal),
     otherTask:()=>originalBusy || pending.size>0 || saving.size>0
   })

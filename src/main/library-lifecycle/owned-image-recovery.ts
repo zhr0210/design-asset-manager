@@ -10,6 +10,7 @@ import { MANAGED_ORIGINAL_BUCKET, createManagedOriginalName } from '../capture-i
 import { createSharpSystemPreviewAdapter, renderSystemPreview, safePreviewFileName } from '../capture-intake/sharp-system-preview.adapter'
 import { assertExistingDirectoryInsideManagedRoot } from '../platform/filesystem-guard'
 import { readVerifiedOwnedFile } from '../platform/verified-owned-file'
+import { verifyTraceMetadata,checkVectorName } from './vector-provenance'
 import { importOwnedImage } from './owned-image-intake'
 
 type Binding = { root: string; managed: string; staging: string; previews: string; identity: string; database: Database.Database; session: ActiveLibrarySession }
@@ -41,7 +42,8 @@ export async function recoverOwnedImage(active: Binding, input: { requestId: str
   const row = inspect()
   if (!row || row.batch !== id('capture-batch') || row.planItem !== id('plan-item') || row.library !== active.identity ||
     row.candidate !== id('candidate') || row.original !== id('original-storage-object') ||
-    !['png', 'jpeg', 'webp'].includes(row.format) || row.name !== `${prefix}-${input.requestId}.${row.format}` ||
+    (input.source.kind==='variant' && input.source.metadata.kind==='vector-trace'
+      ? row.format!=='svg' : !['png', 'jpeg', 'webp'].includes(row.format)) || row.name !== `${prefix}-${input.requestId}.${row.format}` ||
     !/^sha256:[a-f0-9]{64}$/.test(row.digest) || !Number.isSafeInteger(row.bytes) || row.bytes <= 0 || row.bytes > MAX_IMAGE_TOOL_BYTES ||
     !['intake', 'active', 'promoted'].includes(row.state)) throw unavailable()
   const relative = `${MANAGED_ORIGINAL_BUCKET}/${createManagedOriginalName(row.name, row.format, row.original)}`
@@ -61,6 +63,12 @@ export async function recoverOwnedImage(active: Binding, input: { requestId: str
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   const source = stageExists ? await read(active.staging, row.name) : await read(active.managed, relative)
   if (row.state !== 'intake') await read(active.managed, relative)
+  if (input.source.kind==='variant' && row.format==='svg') {
+    checkVectorName(input.fileName)
+    const {info}=verifyTraceMetadata(input.source.metadata,source.bytes)
+    const preview=await renderSystemPreview(source.bytes,'svg')
+    if (createHash('sha256').update(preview).digest('hex')!==info.previewDigest) throw unavailable()
+  }
   const complete = async (result: { assetId: string }) => {
     if (stageExists) {
       try {

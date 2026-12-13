@@ -56,3 +56,11 @@ export function verifyVector(document: string) {
   if (!count || document.slice(position) !== '</svg>\n') throw invalid()
   return { width, height, paths: count, nodes, bytes: document.length }
 }
+
+export function verifyVectorBytes(bytes:Uint8Array) {
+  if (!bytes.length || bytes.length>MAX_VECTOR_BYTES) throw tooComplex()
+  const text=Buffer.from(bytes).toString('utf8')
+  const checked=verifyVector(text)
+  if (bytes.byteLength!==checked.bytes) throw Error('无法核对 SVG 内容。')
+  return checked
+}

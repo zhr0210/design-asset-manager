@@ -824,6 +824,7 @@ function setupIpcHandlers() {
   imageTools = createImageToolsController({ host: activeLibraryHost,
     vector:{
       worker:join(__dirname,'vector-worker.mjs'),
+      onRetired:identity=>workWindows!.retireWorkSetDrafts(identity),
       chooseFolder:async()=>{
         const result=await showNativeOpenDialog({title:'选择 SVG 导出文件夹',properties:['openDirectory']})
         return result.canceled ? undefined : result.filePaths[0]

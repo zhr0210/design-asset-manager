@@ -70,3 +70,38 @@
 @media (prefers-reduced-transparency:reduce) {
   .vector-dialog::backdrop {background:#323337;backdrop-filter:none}
 }
+
+.gallery-design .vector-dialog .vector-confirm,
+.gallery-design .stored-vector {
+  color:var(--ink);
+  padding:12px;
+  background:var(--canvas,#efefef);
+  border-radius:14px;
+  margin:12px 0;
+  font-size:13px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+.gallery-design .vector-dialog .vector-confirm label {gap:8px}
+.gallery-design .stored-vector {margin-inline:14px}
+.gallery-design .stored-vector p {margin:6px 0;white-space:normal}
+.gallery-design .stored-vector code {font-size:12px;white-space:normal}
+.gallery-design .stored-vector summary {cursor:pointer;font-size:12px;min-height:28px;padding-block:4px}
+.gallery-design .stored-vector button {
+  color:var(--ink);
+  background:var(--surface,Canvas);
+  padding:8px 12px;
+  min-height:36px;
+  font-size:13px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  margin-top:8px;
+}
+.gallery-design .stored-vector button:enabled:hover {border-color:var(--accent)}
+.gallery-design .stored-vector button:disabled {opacity:.55}
+
+@media (min-width:671px) {
+  .gallery-design .vector-dialog[data-intake="review"] .vector-viewport {height:clamp(148px,calc(100dvh - 626px),38dvh)}
+  .gallery-design .vector-dialog .vector-confirm p {margin-block:6px}
+}

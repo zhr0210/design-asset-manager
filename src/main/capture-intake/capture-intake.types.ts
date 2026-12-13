@@ -9,7 +9,7 @@ export type CaptureIdentityKind =
   | 'design-asset'
   | 'promotion-link'
 
-export type SupportedCaptureFormat = 'jpeg' | 'png' | 'webp' | 'mp4'
+export type SupportedCaptureFormat = 'jpeg' | 'png' | 'webp' | 'mp4' | 'svg'
 
 export type CopyPlanItemEligibility =
   | { kind: 'eligible' }
@@ -259,6 +259,7 @@ export interface CaptureGateway {
 }
 
 export interface CaptureIntakeDependencies {
+  approvedTrace?: {path:string;digest:string}
   sourceKind?: 'local-file' | 'clipboard'
   inspectVideo?(file:string):Promise<boolean>
   /** Internal explicit recovery only; ordinary plan replay remains read-only. */

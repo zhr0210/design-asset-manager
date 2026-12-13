@@ -12,6 +12,7 @@ import type {SmartFilterRead,SmartFilterWrite,SmartCatalog} from './smart-filter
 import type {AiFolderSummary,PreviewColorRequest,OrganizationScope,OrganizationSnapshot,OrganizationWrite,MeasuredPreviewColors} from './library-organization.contract'
 import type {NotebookScope, NotebookSnapshot, NotebookSaveRequest} from './asset-notebook.contract'
 import type { IntakeRecoveryState, IntakeRecoveryReview } from './intake-recovery.contract'
+import type {VectorLibraryScope,VectorLibraryStatus,VectorIntake,StoredVectorScope,VectorProvenance} from './vector-trace.contract'
 import type { ImageVariantInput } from './image-tools.contract'
 import type { VisualAiEvidence } from './visual-ai.contract'
 import type { TagIntentScope, TagIntentContext, TagIntentCommit, TagIntentSummary, TagIntentSnapshot } from './independent-tag-intent.contract'
@@ -44,6 +45,7 @@ export type ActiveLibraryHostErrorCode =
   | 'library-lock-invalid'
   | 'library-generation-conflict'
   | 'library-identity-conflict'
+  | 'vector-upgrade-required'
   | 'library-schema-invalid'
   | 'library-target-invalid'
   | 'library-target-not-empty'
@@ -160,7 +162,7 @@ export interface ActiveLibraryCopyPlanItem {
   receivedFileName: string
   sourceScopeLabel: string
   sourceBytes: number
-  detectedFormat: 'jpeg' | 'png' | 'webp' | 'mp4' | null
+  detectedFormat: 'jpeg' | 'png' | 'webp' | 'mp4' | 'svg' | null
   eligibility: { kind: 'eligible' } | {
     kind: 'excluded'
     code: ActiveLibraryExclusionCode
@@ -338,6 +340,9 @@ export interface ActiveLibraryHost {
   /** Main-only bounded PNG bytes from the explicit clipboard-image action. */
   importClipboardImageFromReader(input: { requestId: string; libraryIdentity: string; generation: string; fileName: string }, read: () => Promise<Uint8Array>): Promise<{ assetId: string }>
   importClipboardImage(input: { requestId: string; libraryIdentity: string; generation: string; fileName: string; bytes: Uint8Array }): Promise<{ assetId: string }>
+  readVectorStatus(scope:VectorLibraryScope,requestId?:string): Promise<VectorLibraryStatus>
+  saveVector(input:VectorIntake,signal?:AbortSignal): Promise<{assetId:string}>
+  readStoredVector(input:StoredVectorScope): Promise<{fileName:string;info:VectorProvenance;bytes:Uint8Array}>
   saveImageVariant(input: ImageVariantInput, signal?: AbortSignal): Promise<{ assetId: string }>
   /** Main-only authority-cycle gate; its release cannot release another cycle. */
   holdBusinessAdmission():()=>void

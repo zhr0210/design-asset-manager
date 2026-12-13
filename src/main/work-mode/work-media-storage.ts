@@ -167,5 +167,5 @@ export async function readWorkMediaFile(active: Binding, input: WorkMediaFile): 
     const original = await readManagedOriginal(active, scope.assetId, before.source.revision, before.source.preview, MAX_VIDEO_BYTES);
     if (JSON.stringify(context(active, scope).source) !== JSON.stringify(before.source))
         return fail('原件已变化，请重新读取。');
-    return { bytes: original.bytes, type: before.source.format === 'mp4' ? 'video/mp4' : before.source.format === 'jpeg' ? 'image/jpeg' : 'image/' + before.source.format, fileName: 'original.' + (before.source.format === 'jpeg' ? 'jpg' : before.source.format), sourceGeneration: before.source.sourceGeneration };
+    return { bytes: original.bytes, type: before.source.format === 'svg' ? 'application/octet-stream' : before.source.format === 'mp4' ? 'video/mp4' : before.source.format === 'jpeg' ? 'image/jpeg' : 'image/' + before.source.format, fileName: 'original.' + (before.source.format === 'jpeg' ? 'jpg' : before.source.format), sourceGeneration: before.source.sourceGeneration };
 }

@@ -1,3 +1,4 @@
+import {isKnownLibrarySchemaVersion} from './library-schema-version'
 import type Database from 'better-sqlite3'
 import {applySmartFilterSchema} from './smart-filter.schema'
 
@@ -21,7 +22,7 @@ CREATE TABLE asset_usage_receipts (
 
 export function applyAssetUsageSchema(db: Database.Database) {
   const version = Number(db.pragma('user_version',{simple:true}))
-  if (version === 18) return
+  if (isKnownLibrarySchemaVersion(version,18)) return
   if (!Number.isInteger(version) || version<1 || version>17) throw Error('ASSET_USAGE_SCHEMA_UNSUPPORTED')
   applySmartFilterSchema(db)
   db.exec(ASSET_USAGE_SQL)

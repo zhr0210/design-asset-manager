@@ -42,11 +42,12 @@ export async function prepareIntakeRecovery(active: Binding, id: string, selecte
     if (selectedFile) throw failure()
     const row = variant(active, id)
     let bytes: Uint8Array
-    const relative = `variant-${row.request_id}.png`
+    const format=JSON.parse(row.metadata_json)?.kind==='vector-trace'?'svg':'png'
+    const relative = `variant-${row.request_id}.${format}`
     try { await fs.lstat(path.join(active.staging, relative)); bytes = await read(active, active.staging, relative, row.byte_length, row.sha256) }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      const name = `${MANAGED_ORIGINAL_BUCKET}/${createManagedOriginalName(relative, 'png', `original-storage-object:variant:${row.request_id}:1`)}`
+      const name = `${MANAGED_ORIGINAL_BUCKET}/${createManagedOriginalName(relative, format, `original-storage-object:variant:${row.request_id}:1`)}`
       bytes = await read(active, active.managed, name, row.byte_length, row.sha256)
     }
     return { item, fingerprint: sha(JSON.stringify(row)), bytes }
