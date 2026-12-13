@@ -13,6 +13,8 @@ export type OrganizationCommand=
  |{kind:'add-color';folderId:string;hex:string;sourceAssetId:string|null}
  |{kind:'remove-color';folderId:string;hex:string}
 export interface OrganizationWrite extends OrganizationScope {sessionToken:string;expectedRevision:number;allowUpgrade:boolean;command:OrganizationCommand}
+export interface AiFolderSummary {id:string;name:string;count:number;coverIds:string[]}
+export const AI_FOLDERS_READ='library-organization:ai-folders'
 export const ORGANIZATION_READ='library-organization:read'
 export const ORGANIZATION_WRITE='library-organization:write'
 const fail=():never=>{throw Error('INVALID_ORGANIZATION_REQUEST')}

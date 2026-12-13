@@ -4,7 +4,7 @@ const reads = new Set([
   'workspace:transition-pending', 'drafts:list', 'files:pending',
   'library:inspect', 'library:add:inspect', 'library:media:read-preview',
   'library-trash:inspect', 'library-trash:list',
-  'smart-filters:read', 'library-organization:read', 'library-organization:preview-colors', 'library-notebook:read',
+  'smart-filters:read', 'library-organization:read', 'library-organization:ai-folders', 'library-organization:preview-colors', 'library-notebook:read',
   'work-sets:read', 'work-windows:list', 'work-media:status','work-media:read','work-files:list', 'library-recovery:list',
   'legacy-readonly:inspect', 'legacy-readonly:list', 'legacy-readonly:search', 'legacy-readonly:media-preview', 'legacy-readonly:media-original',
   'settings:load', 'ai-backend:list',

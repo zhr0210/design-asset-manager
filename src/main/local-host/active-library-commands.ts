@@ -1,5 +1,5 @@
 import {SMART_FILTER_READ,SMART_FILTER_WRITE,validateSmartRead,validateSmartWrite} from '../../shared/contracts/smart-filter.contract'
-import {ORGANIZATION_COLORS,validateColorRequest,ORGANIZATION_READ,ORGANIZATION_WRITE,validateOrganizationScope,validateOrganizationWrite} from '../../shared/contracts/library-organization.contract'
+import {AI_FOLDERS_READ,ORGANIZATION_COLORS,validateColorRequest,ORGANIZATION_READ,ORGANIZATION_WRITE,validateOrganizationScope,validateOrganizationWrite} from '../../shared/contracts/library-organization.contract'
 import {NOTEBOOK_READ,NOTEBOOK_SAVE,validateNotebook,type NotebookScope,type NotebookSaveRequest} from '../../shared/contracts/asset-notebook.contract'
 import { validateAssetSearchRequest } from '../../shared/contracts/asset-search.contract'
 
@@ -106,6 +106,7 @@ export function createActiveLibraryCommands(
     return catalog
   }))
   handle(ORGANIZATION_COLORS,(input)=>invoke(()=>dependencies.host.measurePreviewColors(validateColorRequest(input))))
+  handle(AI_FOLDERS_READ,(input)=>invoke(()=>dependencies.host.readAiFolders(validateOrganizationScope(input))))
   handle(ORGANIZATION_READ,(input)=>invoke(()=>dependencies.host.readOrganization(validateOrganizationScope(input))))
   handle(ORGANIZATION_WRITE,(input)=>invoke(()=>dependencies.host.writeOrganization(validateOrganizationWrite(input))))
   handle(NOTEBOOK_READ,(input)=>invoke(()=>dependencies.host.readNotebook(requireNotebookRequest(input,false) as NotebookScope)))

@@ -16,6 +16,7 @@ import {readWorkSets as readSavedWorkSets,writeWorkLayout as writeSavedWorkLayou
 import {measurePreviewColors as measureColors} from './measure-preview-colors'
 import {validateSmartRead} from '../../shared/contracts/smart-filter.contract'
 import {readSmartFilters as smartCatalog,checkSmartSearch} from './smart-filters'
+import { readAiFolderSummaries } from './active-library-asset-queries'
 import {readOrganization as readLibraryOrganization,writeOrganization as writeLibraryOrganization} from './library-organization'
 import {readNotebook as readAssetNotebook,saveNotebook as saveAssetNotebook} from './asset-notebook'
 import { readAssets, readAssetContext as readSelectedAssetContext } from './active-library-asset-queries'
@@ -758,6 +759,10 @@ export function createActiveLibraryHost(
   const writeWorkLayout:ActiveLibraryHost['writeWorkLayout']=(input,device)=>run(active=>writeSavedWorkLayout(active,input,device))
   const readSmartFilters:ActiveLibraryHost['readSmartFilters']=scope=>run(active=>smartCatalog(filterLibrary(active),validateSmartRead(scope)))
   const writeSmartFilter=schemaMaintenance.writeSmartFilter
+  const readAiFolders:ActiveLibraryHost['readAiFolders']=scope=>run(active=>{
+    assertLibraryScope(active,scope)
+    return readAiFolderSummaries(active.database)
+  })
   const readOrganization:ActiveLibraryHost['readOrganization']=scope=>run(active=>readLibraryOrganization(active,scope))
   const writeOrganization:ActiveLibraryHost['writeOrganization']=input=>run(active=>writeLibraryOrganization(active,input))
   const readNotebook:ActiveLibraryHost['readNotebook']=scope=>run(active=>readAssetNotebook(active,scope))
@@ -767,7 +772,7 @@ export function createActiveLibraryHost(
     readBackgroundOcr,configureBackgroundOcr,revokeBackgroundOcr,claimBackgroundOcr,markBackgroundOcrSent:markOcrSent,commitBackgroundOcr,finishBackgroundOcr,
     enableBasicAnalysis,beginBasicRequest:beginBasic,claimBasicAnalysis,markBasicAnalysisSent,commitCaption,finishBasicAnalysis,readCaptions,readBasicAttempts,recoverBasicAnalysis,
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
-    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readSmartFilters,writeSmartFilter,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
+    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
     workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
     readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,

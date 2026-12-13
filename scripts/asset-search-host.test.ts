@@ -38,6 +38,45 @@ async function fixture(admission?:ReturnType<typeof createVisualAdmission>, coun
   } }
 }
 
+await test('AI folders include unpaged assets, ignore stale generations and track manual confirmation',async()=>{
+  const f=await fixture(undefined,101)
+  try {
+    const { host,scope }=f
+    const first=await f.query('')
+    assert.equal(first.matches.length,100)
+    const last=(await f.query('',100,first.nextCursor!)).matches[0].asset
+    const target={...scope,assetId:last.id},context=await host.readTagIntentContext(target)
+    const common={...target,sessionToken:context.sessionToken,allowUpgrade:true}
+    const requestId='folder-tags-last'
+    await host.saveTagIntent({...common,requestId,expectedSchemaVersion:context.schemaVersion,assetRevision:last.revision,
+      previewGeneration:last.thumbnailRef,backendId:'synthetic',model:'synthetic',backendBindingSha256:'a'.repeat(64),
+      recipeId:'independent-tags-v1',recipeVersion:'1'})
+    await host.enableTagExecution({...common,expectedSchemaVersion:9})
+    const claim=await host.claimTagExecution({...target,sessionToken:common.sessionToken,requestId,inputSha256:'b'.repeat(64),origin:'tags-only'})
+    const attempt={...target,sessionToken:common.sessionToken,requestId,attemptToken:claim.attemptToken}
+    await host.markTagExecutionSent(attempt)
+    await host.commitTagExecution({...attempt,tags:['末页唯一']})
+    const directory=await host.readAiFolders(scope)
+    for(const id of ['ai:analyzed','ai:pending','ai:tag:末页唯一']){
+      const summary=directory.find(f=>f.id===id)
+      assert.equal(summary?.count,1)
+      assert.deepEqual(summary?.coverIds,[last.id])
+      const page=await host.searchAssetPage({...scope,query:'',tagScope:'confirmed-only',aiFolderId:id,limit:100})
+      assert.equal(page.total,1)
+      assert.equal(page.matches[0].asset.id,last.id)
+    }
+    await assert.rejects(host.readAiFolders({...scope,generation:'wrong-generation'}))
+    const tag=await host.createTag({name:'末页唯一'})
+    await host.batchAddTagsToAssets([last.id],[tag.id],scope)
+    assert.equal((await host.readAiFolders(scope)).find(f=>f.id==='ai:pending')?.count,0)
+    assert.equal((await host.readAiFolders(scope)).find(f=>f.id==='ai:tag:末页唯一')?.count,1)
+    await host.close()
+    await host.reopen()
+    assert.equal((await host.readAiFolders(scope)).find(f=>f.id==='ai:pending')?.count,0)
+    assert.ok((await host.listAssetTags(last.id)).some(item=>item.tagId===tag.id))
+  } finally { await f.close() }
+})
+
 await test('Host applies each quick condition before paging, even if the only match is row 81',async()=>{
   const f=await fixture(undefined,81)
   try {

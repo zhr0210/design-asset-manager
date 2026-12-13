@@ -1,3 +1,5 @@
+import {projectAiFolders} from '../../shared/workflows/ai-folders.workflow'
+import type {AiFolderSummary} from '../../shared/contracts/library-organization.contract'
 import {readCurrentTagSummaries} from '../independent-tags/tag-execution-storage'
 import { isKnownLibrarySchemaVersion } from './library-schema-version'
 import {summaryFromOcrRow} from '../ocr/ocr-storage'
@@ -11,6 +13,15 @@ export function readAssetContext(database: Database.Database, ids: readonly stri
   const schemaVersion = Number(database.pragma('user_version', { simple: true }))
   if (!isKnownLibrarySchemaVersion(schemaVersion)) throw new ActiveLibraryHostError('library-schema-invalid', '素材库结构不可用。')
   return { schemaVersion, assets: readAssets(database, [...new Set(ids)]) }
+}
+
+export function readAiFolderSummaries(database:Database.Database):AiFolderSummary[]{
+  const version=Number(database.pragma('user_version',{simple:true}))
+  if(!isKnownLibrarySchemaVersion(version))throw new ActiveLibraryHostError('library-schema-invalid','素材库结构不可用。')
+  const current = version>=10
+    ? Array.from(readCurrentTagSummaries({database}), ([id,tagAnalysis])=>({id,tagAnalysis}))
+    : version>=2 ? readAssets(database) : []
+  return projectAiFolders(current).map(({id,name,assetIds})=>({id,name,count:assetIds.length,coverIds:assetIds.slice(0,3)}))
 }
 
 export function readAssets(database: Database.Database, ids?: readonly string[]): readonly ActiveLibraryAssetProjection[] {
