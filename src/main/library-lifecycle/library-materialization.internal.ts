@@ -1,3 +1,4 @@
+import {applyAssetUsageSchema} from './asset-usage.schema'
 import {applySmartFilterSchema} from './smart-filter.schema'
 import {applyBackgroundOcrSchema} from '../background-ocr/background-ocr.schema'
 import {applyBasicAnalysisSchema} from '../background-analysis/basic-analysis.schema'
@@ -229,7 +230,8 @@ export function assertLibraryDataSchema(database: Database.Database): void {
     })
     initializeLibraryDataSchema(expected)
     const version = database.pragma('user_version', { simple: true })
-    if(version===17)applySmartFilterSchema(expected)
+    if(version===18)applyAssetUsageSchema(expected)
+    else if(version===17)applySmartFilterSchema(expected)
     else if(version===16)applyWorkSetRetirementSchema(expected)
     else if(version===15)applyWorkMediaSchema(expected)
     else if(version===14)applyBasicAnalysisSchema(expected)

@@ -1,3 +1,4 @@
+import {validateUsageDraft} from '../../shared/contracts/asset-usage.contract'
 import {validateSmartDraft} from '../../shared/contracts/smart-filter.contract'
 import {projectRetiredWorkSetDraft} from '../../shared/contracts/work-set.contract'
 import fs from 'node:fs'
@@ -7,7 +8,7 @@ import type { WorkspaceDraftInput, WorkspaceDraftRecord, WorkspaceDraftScope, Wo
 
 interface Stored extends WorkspaceDraftScope { value: unknown; base: unknown; writerId?: string; sequence?: number; id: string; owner: string; revision: number; updatedAt: number; clientKind: WorkspaceDraftRecord['clientKind'] }
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(value)
-const kinds = ['description', 'prompt', 'notebook', 'ocr', 'work-set','work-media','smart-filter']
+const kinds = ['description', 'prompt', 'notebook', 'ocr', 'work-set','work-media','smart-filter','asset-usage']
 const entity=(scope:WorkspaceDraftScope)=>scope.kind==='work-media'?typeof scope.entityId==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,1023}$/.test(scope.entityId):id(scope.entityId)
 
 /** Separate profile-owned recovery data. This module never writes an Asset Library. */
@@ -37,6 +38,10 @@ export function createWorkspaceDrafts(input: { directory: string; current(): { i
   const validContent = (draft: WorkspaceDraftScope & { value: unknown; base: unknown }) => {
     if (!draft || !id(draft.libraryIdentity) || !id(draft.generation) || !entity(draft) || !kinds.includes(draft.kind)) throw Error('INVALID_DRAFT')
     if (['description', 'prompt', 'ocr'].includes(draft.kind) && (typeof draft.value !== 'string' || draft.value.length > 32000)) throw Error('INVALID_DRAFT')
+    if (draft.kind === 'asset-usage') {
+      if (draft.base !== null) throw Error('INVALID_DRAFT')
+      validateUsageDraft(draft.value)
+    }
     if (draft.kind === 'smart-filter') {
       if (draft.entityId !== 'smart-filter:editor' || draft.base !== null) throw Error('INVALID_DRAFT')
       validateSmartDraft(draft.value)

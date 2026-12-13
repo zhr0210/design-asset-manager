@@ -1,3 +1,4 @@
+import {ASSET_USAGE_READ,ASSET_USAGE_SAVE,validateUsageRead,validateUsageSave} from '../../shared/contracts/asset-usage.contract'
 import {SMART_FILTER_READ,SMART_FILTER_WRITE,validateSmartRead,validateSmartWrite} from '../../shared/contracts/smart-filter.contract'
 import {AI_FOLDERS_READ,ORGANIZATION_COLORS,validateColorRequest,ORGANIZATION_READ,ORGANIZATION_WRITE,validateOrganizationScope,validateOrganizationWrite} from '../../shared/contracts/library-organization.contract'
 import {NOTEBOOK_READ,NOTEBOOK_SAVE,validateNotebook,type NotebookScope,type NotebookSaveRequest} from '../../shared/contracts/asset-notebook.contract'
@@ -65,7 +66,7 @@ export function createActiveLibraryCommands(
     handlers.set(channel, handler)
   }
   const changedChannels = new Set([
-    CHANNEL_LIBRARY_ADD_DISPATCH, ORGANIZATION_WRITE, SMART_FILTER_WRITE, NOTEBOOK_SAVE,
+    CHANNEL_LIBRARY_ADD_DISPATCH, ORGANIZATION_WRITE, SMART_FILTER_WRITE, ASSET_USAGE_SAVE, NOTEBOOK_SAVE,
     'library-recovery:run', CHANNEL_LIBRARY_TRASH_DISPATCH, 'tag:create', 'tag:update', 'asset-tag:add',
     'asset-tag:remove', 'asset-tag:batch-add', 'asset-tag:batch-remove', 'asset-tag:replace',
     'assets:update-caption', 'assets:reset-caption-edited',
@@ -93,6 +94,18 @@ export function createActiveLibraryCommands(
       return { success: false, error: 'The Active Library operation failed.', code: 'LIBRARY_OPERATION_FAILED' }
     }
   }
+  handle(ASSET_USAGE_READ,input=>invoke(async()=>{
+    const scope=validateUsageRead(input)
+    const result=await dependencies.host.readAssetUsage(scope)
+    if(result.receipt)await dependencies.onWorkSetFieldsRetired?.(scope.libraryIdentity)
+    return result
+  }))
+  handle(ASSET_USAGE_SAVE,input=>invoke(async()=>{
+    const request=validateUsageSave(input)
+    const result=await dependencies.host.saveAssetUsage(request)
+    if(request.allowUpgrade)await dependencies.onWorkSetFieldsRetired?.(request.libraryIdentity)
+    return result
+  }))
   handle(SMART_FILTER_READ,input=>invoke(async()=>{
     const scope=validateSmartRead(input)
     const catalog=await dependencies.host.readSmartFilters(scope)

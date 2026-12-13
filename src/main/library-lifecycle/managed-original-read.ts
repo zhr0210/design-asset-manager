@@ -15,7 +15,7 @@ type Source = {
     format: string;
 };
 
-export function findManagedSource(active: Binding,assetId:string){
+export function findManagedSource(active: Pick<Binding,'database'>,assetId:string){
     return active.database.prepare(`SELECT l.revision,c.grid_thumbnail_ref AS preview,r.source_generation AS sourceGeneration,r.source_format AS format
     FROM asset_lifecycle l JOIN promotion_links p ON p.design_asset_identity=l.design_asset_identity
     JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity

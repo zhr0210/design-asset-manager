@@ -8,7 +8,7 @@ import { useAssetStore } from '../../stores/asset.store'
 import { useLibraryViewStore } from '../../stores/library-view.store'
 import { Button, Notice, ReviewSheet } from '../ui/WorkspacePrimitives'
 
-const labels = { description: '描述', prompt: '提示词', notebook: '图片笔记', ocr: '文字修订', 'work-set': '工作集','work-media':'视频参考','smart-filter':'智能筛选' }
+const labels = { description: '描述', prompt: '提示词', notebook: '图片笔记', ocr: '文字修订', 'work-set': '工作集','work-media':'视频参考','smart-filter':'智能筛选','asset-usage':'使用说明' }
 export default function WorkspaceRecovery() {
   const [records, setRecords] = useState<WorkspaceDraftRecord[]>([])
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')

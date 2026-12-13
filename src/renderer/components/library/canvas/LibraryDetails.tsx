@@ -2,6 +2,7 @@ import { requireWorkspaceClient } from '../../../workspace-client'
 import TagDecisionControls from '../../asset/TagDecisionControls'
 import {currentTagSuggestions} from '../../../../shared/workflows/ai-folders.workflow'
 import {projectAssetDetailDisplay} from '../../../../shared/workflows/asset-display.workflow'
+import {AssetUsagePanel} from './AssetUsagePanel'
 import {DedicatedOcrPanel} from './DedicatedOcrPanel'
 import type {OrganizationScope,MeasuredPreviewColors} from '../../../../shared/contracts/library-organization.contract'
 import type {OrganizationIntent} from './OrganizationModal'
@@ -64,6 +65,8 @@ export function LibraryDetails({findColor,ocrAssetIds,analysis,tools,asset,close
        </details>
      </>}
    </>:<p className="subtle">{colorError?<span>配色暂不可用</span>:measuredValue?'图片没有可测量的不透明颜色':'正在读取配色…'}{colorError&&<button onClick={()=>setColorRetry(v=>v+1)}>重试取色</button>}</p>}</section>
+   {libraryScope&&asset.revision&&<AssetUsagePanel key={JSON.stringify([libraryScope.libraryIdentity,libraryScope.generation,asset.id,asset.revision])}
+     scope={libraryScope} assetId={asset.id} revision={asset.revision} channel={display.sourceSiteLabel} readOnly={focus}/>}
    {!focus&&editor&&<section className="detail-section metadata-section" aria-label="素材信息"><div className="host-editor">{editor}</div></section>}
    {(focus||!editor)&&<><dl className="asset-summary-metadata"><dt>来源</dt><dd>{display.sourceSiteLabel}</dd><dt>尺寸</dt><dd>{display.imageSpecLabel}</dd><dt>文件大小</dt><dd>{display.fileSizeLabel}</dd><dt>收录日期</dt><dd>{display.createdDateLabel}</dd></dl>
    <section className="detail-section"><h3><Sparkles size={15}/>素材理解</h3><p>{asset.aiCaption||'尚未生成画面描述'}</p><div className="tags">{asset.tags.map(t=><span className="detail-tag" key={t}>{t}</span>)}</div></section></>}

@@ -1,0 +1,20 @@
+.gallery-details .asset-usage {font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; min-width: 0}
+.gallery-details .asset-usage > summary {font-size: 14px; font-weight: 600; padding-block: 6px}
+.asset-usage summary {cursor: pointer}
+.gallery-details .asset-usage :is(p,h4,dl,fieldset,legend) {margin: 8px 0; padding: 0}
+.gallery-details .asset-usage h4, .asset-usage legend {font-weight: 600}
+.gallery-details .asset-usage dl {display: grid; grid-template-columns: auto 1fr; gap: 4px 10px}
+.gallery-details .asset-usage dt {color: var(--muted)}
+.gallery-details .asset-usage dd {margin: 0; white-space: pre-wrap; min-width: 0}
+.gallery-details .asset-usage :is(.usage-warning,[role=alert]) {padding-inline-start: 10px; border-inline-start: 3px solid currentColor}
+.gallery-details .asset-usage .usage-state {font-weight: 600}
+.gallery-details .asset-usage fieldset {border: none; min-width: 0}
+.gallery-details .asset-usage label {display: block; margin-block: 10px}
+.gallery-details .asset-usage :is(input:not([type=checkbox]),textarea) {
+  display: block; width: 100%; min-width: 0; min-height: 34px; margin-top: 4px; padding: 6px 8px;
+  font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; resize: vertical;
+}
+.gallery-details .asset-usage input[type=checkbox] {vertical-align: middle; margin-right: 6px}
+.asset-usage .usage-actions {display: flex; flex-wrap: wrap; gap: 6px; margin-block: 8px}
+.gallery-details .asset-usage button {max-width: 100%; white-space: normal; min-height: 32px; height: auto; padding: 5px 10px}

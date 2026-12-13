@@ -369,6 +369,9 @@
     "design:check": "node scripts/sync-gallery-tokens.mjs --check",
     "test-asset-notebook": "node scripts/run-electron-node-test.mjs scripts/asset-notebook.test.ts",
     "test-notebook-session": "node scripts/run-ts-test.mjs scripts/notebook-session.test.ts",
+    "test-asset-usage-review": "node scripts/run-ts-test.mjs scripts/asset-usage-review.test.ts",
+    "test-asset-usage-host": "node scripts/run-electron-node-test.mjs scripts/asset-usage-host.test.ts",
+    "test-library-asset-usage": "node scripts/run-ts-test.mjs scripts/library-asset-usage.test.ts",
     "test-library-smart-filters": "node scripts/run-ts-test.mjs scripts/library-smart-filters.test.ts",
     "test-smart-filter-contract": "node scripts/run-ts-test.mjs scripts/smart-filter-contract.test.ts",
     "test-smart-filter-host": "node scripts/run-electron-node-test.mjs scripts/smart-filter-host.test.ts",
@@ -418,6 +421,7 @@
     "test-work-image-document": "node scripts/run-electron-node-test.mjs scripts/work-image-document.test.ts"
   },
   "dependencies": {
+    "@xmldom/xmldom": "0.9.10",
     "archiver": "7.0.1",
     "better-sqlite3": "^12.10.0",
     "clsx": "^2.1.1",

@@ -26,7 +26,9 @@ async function poster(index, file) {
     <circle cx="${[484,484,374,485,298][index]}" cy="435" r="150" fill="#ff654e"/>
     <path fill="#348c99" d="M0 552 Q240 356 460 565 T800 520V938H0Z"/>
     <path fill="#143043" d="M0 680 Q240 846 480 667 T800 654V938H0Z"/>${marks}</svg>`
-  await sharp(Buffer.from(image)).png().toFile(file)
+  const poster = sharp(Buffer.from(image))
+  if(index===1)poster.withExif({IFD0:{Artist:'PIER 09 Studio',Copyright:'Harbor 2026'}})
+  await poster.png().toFile(file)
 }
 
 export async function verifyTidal({ desktop, web, home, library, startOnWeb, begin, proof, record,
@@ -120,6 +122,27 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
     await textbox(editor, '素材描述').fill(caption)
     await button(editor, '保存').click()
     await visible(exact(editor, caption))
+    if(i===1){
+      begin('T27 · distinguish July file credits from manually checked usage')
+      const inspector=region(start,'素材详细分析')
+      await exact(inspector,'来源与使用条件').click()
+      await visible(exact(inspector,'PIER 09 Studio'))
+      await visible(exact(inspector,'Harbor 2026'))
+      await visible(exact(inspector,'待核对'))
+      await button(inspector,'编辑使用说明').click()
+      const fields={'记录作者':'海港工作室','记录来源':'合成样稿','记录版本':'七月内场','使用范围':'限内部校对','核对依据':'内部核对单 HD-07'}
+      for(const [name,text] of Object.entries(fields))await textbox(inspector,name).fill(text)
+      const upgrade=inspector.getByRole('checkbox',{name:/升级到 v18/})
+      await visible(upgrade)
+      requireThat(!await upgrade.isChecked()&&await button(inspector,'保存使用说明').isDisabled(),'Unconfirmed usage migration')
+      await inspector.getByRole('checkbox',{name:/已按依据核对/}).check()
+      await upgrade.check()
+      await button(inspector,'保存使用说明').click()
+      await visible(exact(inspector,'使用说明已保存。'))
+      await visible(inspector.getByText(/人工记录与文件信息存在差异/))
+      await exact(inspector,'内部核对单 HD-07').scrollIntoViewIfNeeded()
+      await proof(start,'usage-saved')
+    }
     await button(start, '关闭素材详情').click()
     if (i === 0) {
       begin('T22 · search Tidal with one poster and save a named smart filter')
@@ -530,6 +553,21 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
     await count(page,subjects.length)
     await openSmartFilter(page, tidalCaptions, 'smart-filter-restored')
     await findJuly(page)
+    begin('T27 · verify the restored usage note is still bound to its original revision')
+    await button(page,'查看 Tidal').click()
+    const inspector=region(page,'素材详细分析')
+    await exact(inspector,'来源与使用条件').click()
+    await visible(exact(inspector,'PIER 09 Studio'))
+    await visible(exact(inspector,'限内部校对'))
+    await visible(exact(inspector,'内部核对单 HD-07'))
+    await visible(inspector.getByText(/使用说明对应旧版本/))
+    await visible(exact(inspector,'待核对'))
+    await exact(inspector,'核对原件版本').click()
+    await visible(exact(inspector,'本次读取时原件摘要一致。'))
+    await visible(exact(inspector,'入库 SHA-256 · '+hashes[1]))
+    await exact(inspector,'内部核对单 HD-07').scrollIntoViewIfNeeded()
+    await proof(page,'usage-restored')
+    await button(page,'关闭素材详情').click()
     await openNotes(page)
     await mergedNotes(page)
     await closeNotes(page)

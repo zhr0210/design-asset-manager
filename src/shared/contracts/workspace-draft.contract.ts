@@ -1,4 +1,4 @@
-export type WorkspaceDraftKind = 'description' | 'prompt' | 'notebook' | 'ocr' | 'work-set' | 'work-media' | 'smart-filter'
+export type WorkspaceDraftKind = 'description' | 'prompt' | 'notebook' | 'ocr' | 'work-set' | 'work-media' | 'smart-filter' | 'asset-usage'
 export interface WorkspaceDraftScope { libraryIdentity: string; generation: string; kind: WorkspaceDraftKind; entityId: string }
 /** One document writer uses a strictly increasing counter across its mutations. */
 export interface WorkspaceDraftOrder { writerId: string; sequence: number }

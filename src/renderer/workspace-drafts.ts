@@ -43,7 +43,7 @@ const archive = (draft: WorkspaceDraftInput | WorkspaceDraftRemoveInput) => {
 try {
   const saved = typeof window === 'undefined' ? null : window.sessionStorage.getItem(archiveStorage)
   if (saved && saved.length < 4 * 1024 * 1024) for (const draft of JSON.parse(saved)) {
-    if (draft && typeof draft.libraryIdentity === 'string' && typeof draft.generation === 'string' && typeof draft.entityId === 'string' && ['description','prompt','notebook','ocr','work-set','work-media','smart-filter'].includes(draft.kind) && 'value' in draft) archived.set(keyOf(draft), draft)
+    if (draft && typeof draft.libraryIdentity === 'string' && typeof draft.generation === 'string' && typeof draft.entityId === 'string' && ['description','prompt','notebook','ocr','work-set','work-media','smart-filter','asset-usage'].includes(draft.kind) && 'value' in draft) archived.set(keyOf(draft), draft)
   }
 } catch { /* Invalid tab storage cannot authorize any operation. */ }
 export function archivedWorkspaceDrafts(): WorkspaceDraftInput[] { return [...archived.values()].map(draft => structuredClone(draft)) }

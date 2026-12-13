@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import {isKnownLibrarySchemaVersion} from './library-schema-version'
 import {applyWorkSetRetirementSchema} from './work-set-retirement.schema'
 
 export const SMART_FILTER_SQL=`
@@ -21,7 +22,7 @@ CREATE TABLE smart_filter_receipts (
 
 export function applySmartFilterSchema(db:Database.Database){
   const version=db.pragma('user_version',{simple:true})
-  if(version===17)return
+  if(isKnownLibrarySchemaVersion(version,17))return
   applyWorkSetRetirementSchema(db)
   db.exec(SMART_FILTER_SQL)
   db.pragma('user_version=17')

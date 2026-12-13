@@ -1,3 +1,6 @@
+import {applyAssetUsageSchema} from './asset-usage.schema'
+import {checkUsageSave,persistAssetUsage} from './asset-usage'
+import {validateUsageSave,type UsageSave} from '../../shared/contracts/asset-usage.contract'
 import {applySmartFilterSchema} from './smart-filter.schema'
 import {checkSmartWrite,writeSmartFilter as persistSmartFilter} from './smart-filters'
 import {validateSmartWrite} from '../../shared/contracts/smart-filter.contract'
@@ -59,6 +62,7 @@ interface HostMaintenanceAccess<B extends MaintenanceBinding> {
   stateError(state: ActiveLibraryHostState): ActiveLibraryHostError
   hostError(code: ActiveLibraryHostErrorCode): ActiveLibraryHostError
   smartSpace?(active:B):string|null
+  verifyUsageOriginal?(active:B,request:UsageSave):Promise<void>
   executionBinding(active: B): TagExecutionBinding
   ocrBinding(active: B): B & { ocrAuthority: BackgroundOcrAuthority }
   ocrAuthority: BackgroundOcrAuthority
@@ -106,9 +110,10 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
     } finally { resumeBackupConnection?.(); admissionClosed = false }
   })
 
-  const commit = async <T>(active: B, backup: PreparedHostBackup | null, write: () => T, ocr = false): Promise<T> => {
+  const commit = async <T>(active: B, backup: PreparedHostBackup | null, write: () => T, ocr = false, beforeWrite?:()=>Promise<void>): Promise<T> => {
     let committed = false
     try {
+      if (beforeWrite) await beforeWrite()
       const transaction = () => {
         const value = active.database.transaction(() => {
           backup?.beginTransaction?.()
@@ -193,6 +198,43 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
     })
     return readBackgroundAnalysis(active, input)
   })
+
+  const saveAssetUsage:ActiveLibraryHost['saveAssetUsage']=async input=>{
+    const request=validateUsageSave(input)
+    const verify=async(active:B)=>{
+      const view=checkUsageSave(active,request)
+      if (!request.entry.checked || view.receipt) return
+      if (!access.verifyUsageOriginal) throw new ActiveLibraryHostError('asset-usage-conflict','原件核对不可用。')
+      await access.verifyUsageOriginal(active,request)
+    }
+    const write=async(active:B)=>{
+      await verify(active)
+      if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+      return active.database.transaction(()=>persistAssetUsage(active,request))()
+    }
+    const needsUpgrade=await access.run(active=>Number(active.database.pragma('user_version',{simple:true}))<18)
+    if(!needsUpgrade)return access.run(write)
+    return maintain(null,async(active,prepareBackup)=>{
+      const check=()=>{
+        if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+        checkUsageSave(active,request)
+      }
+      check()
+      const version=Number(active.database.pragma('user_version',{simple:true}))
+      if(version>=18)return write(active)
+      const backup=await prepareBackup(check)
+      return commit(active,backup,()=>{
+        check()
+        applyAssetUsageSchema(active.database)
+        if(version<10)seedTagCurrent(access.executionBinding(active))
+        access.hooks?.afterDdl?.()
+        assertLibraryDataSchema(active.database)
+        const saved=persistAssetUsage(active,request)
+        access.hooks?.beforeCommit?.()
+        return saved
+      },false,()=>verify(active))
+    })
+  }
 
   const writeSmartFilter:ActiveLibraryHost['writeSmartFilter']=async input=>{
     const request=validateSmartWrite(input)
@@ -321,5 +363,5 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
   const saveTagIntent: ActiveLibraryHost['saveTagIntent'] = (input, signal) => persistTagIntents([input], active => existingTagIntent(active, input), active => insertTagIntent(active, input), signal)
   const saveTagBatch: ActiveLibraryHost['saveTagBatch'] = (input, signal) => persistTagIntents(tagBatchInputs(input), active => existingTagBatch(active, input), active => insertTagBatch(active, input), signal)
 
-  return { writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
+  return { saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
 }

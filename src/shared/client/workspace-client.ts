@@ -4,6 +4,7 @@ import type {WorkMediaScope,WorkMediaWrite,WorkMediaSnapshot,WorkHandoffRequest,
 import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
 import type { WorkspaceDraftApi, WorkspaceDraftInput, WorkspaceDraftScope } from '../contracts/workspace-draft.contract'
 import type { TransitionReview } from '../contracts/workspace-transition.contract'
+import {ASSET_USAGE_READ,ASSET_USAGE_SAVE,type UsageRead,type UsageSave,type UsageSnapshot} from '../contracts/asset-usage.contract'
 import {SMART_FILTER_READ,SMART_FILTER_WRITE,type SmartFilterRead,type SmartFilterWrite,type SmartCatalog} from '../contracts/smart-filter.contract'
 import {AI_FOLDERS_READ,type AiFolderSummary,type PreviewColorRequest,ORGANIZATION_COLORS,ORGANIZATION_READ,ORGANIZATION_WRITE,type OrganizationScope,type OrganizationWrite} from '../contracts/library-organization.contract'
 import {NOTEBOOK_READ,NOTEBOOK_SAVE,type NotebookScope,type NotebookSaveRequest} from '../contracts/asset-notebook.contract'
@@ -316,6 +317,8 @@ return Object.freeze({
   },
   library: {
     previewColors:(scope:PreviewColorRequest)=>transport.invoke(ORGANIZATION_COLORS,scope),
+    assetUsage:(scope:UsageRead):Promise<WorkResult<UsageSnapshot>>=>transport.invoke(ASSET_USAGE_READ,scope),
+    saveAssetUsage:(input:UsageSave):Promise<WorkResult<UsageSnapshot>>=>transport.invoke(ASSET_USAGE_SAVE,input),
     smartFilters:(scope:SmartFilterRead):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_READ,scope),
     saveSmartFilter:(input:SmartFilterWrite):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_WRITE,input),
     aiFolders:(scope:OrganizationScope):Promise<{success:true;value:AiFolderSummary[]}|{success:false;error:string}> =>

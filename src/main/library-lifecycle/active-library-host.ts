@@ -14,6 +14,8 @@ import {readWorkMedia as readSavedWorkMedia,writeWorkMedia as writeSavedWorkMedi
 import type {WorkVideoRuntime} from '../work-mode/windows-video-runtime'
 import {readWorkSets as readSavedWorkSets,writeWorkLayout as writeSavedWorkLayout} from './work-sets'
 import {measurePreviewColors as measureColors} from './measure-preview-colors'
+import {validateUsageRead} from '../../shared/contracts/asset-usage.contract'
+import {readAssetUsage as inspectUsage,verifyUsageOriginal} from './asset-usage'
 import {validateSmartRead} from '../../shared/contracts/smart-filter.contract'
 import {readSmartFilters as smartCatalog,checkSmartSearch} from './smart-filters'
 import { readAiFolderSummaries } from './active-library-asset-queries'
@@ -656,6 +658,7 @@ export function createActiveLibraryHost(
     run,
     quarantine: active => { state = { state: 'recovery-required', identity: active.identity, generation: active.generation } },
     stateError, hostError, smartSpace, executionBinding, ocrBinding, ocrAuthority,
+    verifyUsageOriginal: (active,request)=>verifyUsageOriginal(active,request,dependencies.resourceAdmission),
     get hooks() { return dependencies.tagIntentTestHooks }
   }, dependencies.schemaMaintenanceStorage)
   const { enableTagExecution, enableBasicAnalysis,configureBackgroundExecution,configureBackgroundOcr, configureBackgroundAnalysis,
@@ -767,6 +770,9 @@ export function createActiveLibraryHost(
   const writeWorkSet:ActiveLibraryHost['writeWorkSet']=(input,device,layout)=>schemaMaintenance.writeWorkSet(input,device,layout)
   const writeWorkLayout:ActiveLibraryHost['writeWorkLayout']=(input,device)=>run(active=>writeSavedWorkLayout(active,input,device))
   const readSmartFilters:ActiveLibraryHost['readSmartFilters']=scope=>run(active=>smartCatalog(filterLibrary(active),validateSmartRead(scope)))
+  const readAssetUsage:ActiveLibraryHost['readAssetUsage']=input=>run(active=>
+    inspectUsage(active,validateUsageRead(input),dependencies.resourceAdmission))
+  const saveAssetUsage=schemaMaintenance.saveAssetUsage
   const writeSmartFilter=schemaMaintenance.writeSmartFilter
   const readAiFolders:ActiveLibraryHost['readAiFolders']=scope=>run(active=>{
     assertLibraryScope(active,scope)
@@ -781,7 +787,7 @@ export function createActiveLibraryHost(
     readBackgroundOcr,configureBackgroundOcr,revokeBackgroundOcr,claimBackgroundOcr,markBackgroundOcrSent:markOcrSent,commitBackgroundOcr,finishBackgroundOcr,
     enableBasicAnalysis,beginBasicRequest:beginBasic,claimBasicAnalysis,markBasicAnalysisSent,commitCaption,finishBasicAnalysis,readCaptions,readBasicAttempts,recoverBasicAnalysis,
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
-    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
+    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readAssetUsage,saveAssetUsage,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
     workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
     readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,

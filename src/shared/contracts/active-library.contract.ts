@@ -7,6 +7,7 @@ import type {TagBatchCommit,TagBatchSaved} from './tag-batch.contract'
 import type {TagDecisionPrepare,TagDecisionCommit,TagDecisionContext} from './tag-decision.contract'
 import type {TagExecutionUpgrade,TagClaimRequest,TagAttemptClaim,TagEffectCommit,TagEffectReceipt,TagAttemptFinish,TagExecutionSnapshot,TagAttemptRef,TagExecutionRequest} from './tag-execution.contract'
 import type {WorkScope,WorkSetCatalog,WorkSetWrite,WorkLayoutWrite,WorkWindowLayout} from './work-set.contract'
+import type {UsageRead,UsageSave,UsageSnapshot} from './asset-usage.contract'
 import type {SmartFilterRead,SmartFilterWrite,SmartCatalog} from './smart-filter.contract'
 import type {AiFolderSummary,PreviewColorRequest,OrganizationScope,OrganizationSnapshot,OrganizationWrite,MeasuredPreviewColors} from './library-organization.contract'
 import type {NotebookScope, NotebookSnapshot, NotebookSaveRequest} from './asset-notebook.contract'
@@ -26,6 +27,8 @@ export type ActiveLibraryHostState =
 export type ActiveLibraryHostErrorCode =
   | 'work-set-conflict'
   | 'work-set-upgrade-required'
+  | 'asset-usage-conflict'
+  | 'asset-usage-upgrade-required'
   | 'smart-filter-conflict'
   | 'smart-filter-upgrade-required'
   | 'smart-filter-paused'
@@ -244,6 +247,8 @@ export interface ActiveLibraryHost {
   writeWorkSet(input:WorkSetWrite,deviceId:string,layout?:WorkWindowLayout):Promise<WorkSetCatalog>
   writeWorkLayout(input:WorkLayoutWrite,deviceId:string):Promise<void>
   measurePreviewColors(scope:PreviewColorRequest):Promise<MeasuredPreviewColors>
+  readAssetUsage(scope: UsageRead): Promise<UsageSnapshot>
+  saveAssetUsage(input: UsageSave): Promise<UsageSnapshot>
   readSmartFilters(scope:SmartFilterRead):Promise<SmartCatalog>
   writeSmartFilter(input:SmartFilterWrite):Promise<SmartCatalog>
   readAiFolders(scope:OrganizationScope):Promise<AiFolderSummary[]>
