@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {withLibraryRoute} from './test-support/library-route'
 
-const assets=['六月版','七月版','八月版'].map((name,i)=>({
+const assets=['六月版','七月版','八月版','九月版','十月版','十一月版'].map((name,i)=>({
   id:'poster-'+i,title:'Tidal',file_name:'Tidal.png',thumbnail_path:'/media/active/poster-'+i+'.svg',
   width:0,height:0,ai_caption:name,ai_caption_is_user_edited:1,file_type:'png'
 }))
@@ -61,6 +61,32 @@ await withLibraryRoute(async page=>{
   await page.getByRole('textbox',{name:'工作集名称'}).fill('保留原顺序')
   await button('保存工作集').click()
   await page.getByRole('dialog',{name:'加入工作集'}).waitFor({state:'detached'})
+  await button('清除搜索').click()
+  for(const i of [3,4,5])await page.locator('#asset-card-select-poster-'+i).press('Space')
+  const before=await gallery.evaluate(el=>el.scrollTop)
+  assert.ok(before>0)
+  await compare.press('Enter')
+  await dialog.waitFor()
+  const rail=dialog.getByRole('list')
+  const last=button('候选 6 · 十一月版')
+  await button('候选 1 · 七月版').press('ArrowLeft')
+  await last.waitFor()
+  assert.ok(await last.evaluate(el=>el===document.activeElement&&el.getBoundingClientRect().right<=el.closest('ol')!.getBoundingClientRect().right+1))
+  assert.ok(await rail.evaluate(el=>el.scrollLeft>0))
+  await page.keyboard.press('Space')
+  assert.equal(await last.getAttribute('aria-pressed'),'true')
+  const included=(n:number)=>dialog.getByRole('checkbox',{name:'加入候选 '+n,exact:true})
+  await included(6).press('ArrowRight')
+  await page.keyboard.press('Space')
+  assert.equal(await included(1).isChecked(),false)
+  assert.equal(await included(6).isChecked(),true)
+  await button('联动缩放').press('Enter')
+  assert.equal(await button('联动缩放').getAttribute('aria-pressed'),'false')
+  assert.equal(await button('联动缩放').innerText(),'联动缩放')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({state:'detached'})
+  assert.equal(await gallery.evaluate(el=>el.scrollTop),before)
+  assert.ok(await compare.evaluate(el=>el===document.activeElement))
   const request=await page.evaluate(()=>(window as any).__libraryQA.qa.calls.find((c:any)=>c.command?.kind==='create'))
   const ids=['poster-1','poster-0','poster-2']
   assert.deepEqual(request.command.value.assetIds,ids)

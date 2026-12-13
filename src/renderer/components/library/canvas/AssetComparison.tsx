@@ -21,6 +21,7 @@ type Props={
 
 export function AssetComparison({selection,assets,shown,ready,close,add}:Props){
   const dialog=useRef<HTMLDialogElement>(null)
+  const rail=useRef<HTMLOListElement>(null)
   const [slots,setSlots]=useState<[number,number]>([0,1])
   const [target,setTarget]=useState<Slot>(0)
   const [single,setSingle]=useState(false)
@@ -49,6 +50,18 @@ export function AssetComparison({selection,assets,shown,ready,close,add}:Props){
       if(previous?.isConnected)previous.focus({preventScroll:true})
     }
   },[])
+  useLayoutEffect(()=>{
+    const list=rail.current
+    const item=list?.children[slots[target]]
+    if(!list||!item)return
+    const active=document.activeElement
+    if(active&&list.contains(active)){
+      item.querySelector<HTMLElement>(active instanceof HTMLInputElement?'input':'button')?.focus({preventScroll:true})
+    }
+    const bounds=list.getBoundingClientRect(),rect=item.getBoundingClientRect()
+    if(rect.left<bounds.left)list.scrollLeft-=bounds.left-rect.left+3
+    else if(rect.right>bounds.right)list.scrollLeft+=rect.right-bounds.right+3
+  },[slots,target])
   const select=(i:number)=>{
     const next:[number,number]=[...slots]
     const other=target===0?1:0
@@ -88,10 +101,10 @@ export function AssetComparison({selection,assets,shown,ready,close,add}:Props){
       <h2>比较 · {selection.length} 份</h2>
       {hidden>0&&<span>当前未显示 {hidden} 份</span>}
       <button onClick={()=>setSingle(!single)}>{single?'并排查看':'单图切换'}</button>
-      <button aria-label="联动缩放" aria-pressed={linked} onClick={()=>{
+      <button aria-pressed={linked} onClick={()=>{
         if(!linked)setViews([views[target],views[target]])
         setLinked(!linked)
-      }}><Link2 aria-hidden="true" size={15}/>{linked?'联动缩放':'独立缩放'}</button>
+      }}><Link2 aria-hidden="true" size={15}/>联动缩放</button>
       <button aria-label="缩小" disabled={views[target].scale<=1} onClick={()=>zoom(-.5)}><Minus aria-hidden="true" size={16}/></button>
       <button aria-label="放大" disabled={views[target].scale>=8} onClick={()=>zoom(.5)}><Plus aria-hidden="true" size={16}/></button>
       <button onClick={()=>change(target,fit)}>适合窗口</button>
@@ -136,10 +149,10 @@ export function AssetComparison({selection,assets,shown,ready,close,add}:Props){
       })}
     </div>
     <div className="comparison-actions">
-      <span role="status">替换第 {target+1} 位 · 当前为候选 {slots[target]+1}</span>
+      <span role="status">替换第 {target+1} 位 · 当前为候选 {slots[target]+1} · {linked?'同步缩放':'独立缩放'}</span>
       <small>1 / 2 选位　← → 切图　+ − 缩放　0 复位　拖动或 Shift + 方向键平移</small>
     </div>
-    <ol aria-label="按原选择顺序排列的候选">
+    <ol ref={rail} aria-label="按原选择顺序排列的候选">
       {selection.map((asset,i)=><li key={asset.id}>
         <button aria-label={`候选 ${i+1} · ${caption(asset)}`} aria-pressed={slots[target]===i} onClick={()=>select(i)}>
           {!status[i]&&<LibraryMedia asset={asset}/>}
