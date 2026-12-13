@@ -63,3 +63,5 @@ assert.deepEqual(loc.bookmark?.options.smartFilter,{id:'filter:img',revision:3,n
 assert.equal(loc.bookmark?.options.includePending,true)
 assert.deepEqual(loc.bookmark?.quick,['untagged'])
 assert.equal(loc.bookmark?.category,'图片')
+
+assert.throws(()=>currentCriteria('','',[],{mode:'lexical',example:{assetId:'asset:one',revision:'obsolete'}},assets,readyCoverage),/版本/)

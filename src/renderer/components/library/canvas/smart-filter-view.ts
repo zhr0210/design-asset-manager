@@ -21,7 +21,8 @@ export function currentCriteria(query:string,site:string,tags:string[],options:S
   const spaceId=mode!=='lexical'?coverage?.spaceId:undefined
   if(mode!=='lexical'&&(!spaceId||spaceId!==coverage?.selectedSpaceId))throw Error('当前图文检索空间未准备好，请先检查索引或改用文字。')
   const imageRevision=example?.assetId?assets.get(example.assetId)?.revision:undefined
-  if(example&&!imageRevision)throw Error('不能确认库内例图的版本，请重新选择。')
+  if(example&&(!imageRevision||example.revision&&example.revision!==imageRevision))
+    throw Error('不能确认库内例图的版本，请重新选择。')
   if(!query.trim()&&mode!=='lexical'&&mode!=='image')throw Error('请先输入要保存的语义查询。')
   return validateSmartCriteria({
     query,mode,tagScope:options.includePending||fields?.includes('ai-tags')?'includes-pending':'confirmed-only',

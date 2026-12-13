@@ -36,7 +36,7 @@ interface Props{
  resume?:CanvasSession|null
  suggestedColor?:{hex:string};dismissColor?:()=>void
  smart?:{open:boolean;close:()=>void;detach:()=>void;changed:(id:string)=>void;coverage:RetrievalCoverage|null}
- browse?:{site:string;options:SearchOptions;ready:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
+ browse?:{site:string;options:SearchOptions;pauseExternalExample:()=>void;ready:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
  locationNotice?:React.ReactNode
  revealWorkAsset?:number;workSets?:WorkSetModel;openWorkSet?:(id:string)=>void;editWorkSet?:(intent:WorkSetIntent)=>void;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;openFocus:(a:Asset,orderedIds?:string[])=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:React.ReactNode;work:React.ReactNode;workMode:boolean;showWork:()=>void;showAll:()=>void;register:(id:string,e:HTMLElement|null)=>void}
 function labelTone(asset:Asset){const hex=asset.dominantColor?.replace('#','');if(!hex||!/^([0-9a-f]{6})$/i.test(hex))return undefined;const r=parseInt(hex.slice(0,2),16),g=parseInt(hex.slice(2,4),16),b=parseInt(hex.slice(4,6),16);return (r*299+g*587+b*114)/1000<145?'dark':'light'}
@@ -134,7 +134,8 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    }else if(next.destination!=='work'){
      clear();setOrder([])
    }
-   if(next.destination!=='work')p.showAll()
+   if(next.destination==='work')p.browse?.pauseExternalExample()
+   else p.showAll()
  }
  const go=(next:Location,locate=false)=>{
    const steps=locate&&destination==='work'&&history[cursor-1]?.bookmark

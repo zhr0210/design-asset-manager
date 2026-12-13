@@ -43,7 +43,7 @@ import {createManagedGgufPackages,assertNativeRuntimeUrl} from './services/ai-ru
 import {parseManagedModelAction} from '../shared/contracts/managed-model-library.contract'
 import {createRetrievalModelLibrary,type RetrievalModelLibrary} from './retrieval-workspace/retrieval-model-library'
 import {createRetrievalRuntime,type RetrievalRuntime} from './retrieval-workspace/retrieval-runtime'
-import {parseRetrievalModelAction,parseRetrievalGeneration,parseAssetSemanticSearch,type RetrievalScope} from '../shared/contracts/retrieval-workspace.contract'
+import {canSearchByImage,parseRetrievalModelAction,parseRetrievalGeneration,parseAssetSemanticSearch,type RetrievalScope} from '../shared/contracts/retrieval-workspace.contract'
 import {createQueryFileGrants,type QueryFileGrants} from './retrieval-workspace/query-file-grants'
 import {OCR_CHANGED, OCR_RUNTIME_CHANGED} from '../shared/contracts/asset-ocr.contract'
 import {randomUUID} from 'node:crypto'
@@ -358,6 +358,15 @@ function createWindow() {
   if(syntheticE2e?.interactiveDialogs)windowInstance.on('page-title-updated',event=>event.preventDefault())
   windowInstance.on('close',event=>{if(workWindows&&workWindows.count()>0){event.preventDefault();windowInstance.hide()}})
   const windowOwner = `native:${windowInstance.webContents.id}`
+  const releaseExamples=()=>{
+    queryFileGrants?.revoke(windowOwner)
+    activeLibraryHost?.cancelSemanticOwner(windowOwner)
+  }
+  windowInstance.webContents.on('did-start-navigation',(_event,_url,isInPlace,isMainFrame)=>{
+    if(isMainFrame&&!isInPlace)releaseExamples()
+  })
+  windowInstance.webContents.on('render-process-gone',releaseExamples)
+  windowInstance.once('closed',releaseExamples)
   workspaceDrafts?.touch(windowOwner)
   windowInstance.once('closed', () => { ocr?.cancelOwner('main'); workspaceClients.delete(windowOwner); workspaceDrafts?.release(windowOwner); assetCard?.invalidate(); if (mainWindow === windowInstance) { mainWindow = null; trustedMainFrame = null } })
   trustedMainFrame = windowInstance.webContents.mainFrame ?? null
@@ -456,7 +465,13 @@ app.whenReady().then(async () => {
       health: () => ({ buildId: DAM_BUILD_IDENTITY.buildId, platform: process.platform, arch: process.arch, version: app.getVersion() }),
       rendererDirectory: join(__dirname, '../renderer'),
       connected: context => { workspaceDrafts?.touch(draftOwner(context)); workspaceClients.set(draftOwner(context), { send: (channel, value) => localServer?.publishToClient(context.id, channel, value) }) },
-      disconnected: context => { const client = workspaceClients.get(draftOwner(context)); if (client) client.connected = false },
+      disconnected: context => {
+        const owner=draftOwner(context)
+        const client=workspaceClients.get(owner)
+        if(client)client.connected=false
+        queryFileGrants?.revoke(owner)
+        activeLibraryHost?.cancelSemanticOwner(owner)
+      },
       revoked: context => { ocr?.cancelOwner(draftOwner(context)); workspaceClients.delete(draftOwner(context)); workspaceDrafts?.release(draftOwner(context)); receiptAuthority.release(draftOwner(context)); fileSelection.revoke(context.id);imageTools?.discardOwner(draftOwner(context));queryFileGrants?.revoke(draftOwner(context));workMedia?.revoke(draftOwner(context));activeLibraryHost?.cancelSemanticOwner(draftOwner(context)) },
       channels: () => [...workspaceHandlers.keys()].filter(channel => !browserDeniedChannels.has(channel)),
       invoke: async (context, channel, args) => {
@@ -734,7 +749,9 @@ function setupIpcHandlers() {
     }
     return {...retrievalModels.summary(),runtime:retrievalRuntime.status()}
   })
-  queryFileGrants=createQueryFileGrants({admission:visualAdmission,current:()=>activeLibraryHost!.inspect(),select:async()=>{
+  queryFileGrants=createQueryFileGrants({admission:visualAdmission,
+    canSelect:async()=>canSearchByImage(await activeLibraryHost!.readRetrievalCoverage()),
+    current:()=>activeLibraryHost!.inspect(),select:async()=>{
     const result=await showNativeOpenDialog({title:'选择一张图片作为检索示例（不收录，不上传）',properties:['openFile'],filters:[{name:'单帧图片 · 最多4MiB',extensions:['png','jpg','jpeg','webp']}]})
     return result.canceled||result.filePaths.length!==1?null:result.filePaths[0]
   }})
@@ -756,10 +773,19 @@ function setupIpcHandlers() {
   registerWorkspaceCommand('asset-retrieval:rebuild-index',(_context,input)=>{checkRetrievalScope(input);return activeLibraryHost!.rebuildRetrievalIndex()})
   registerWorkspaceCommand('asset-retrieval:query',(context,input)=>workspaceRetrievalQuery(async()=>{
     const value=parseAssetSemanticSearch(input),owner=draftOwner(context)
-    if(value.externalGrant)return queryFileGrants!.use(owner,value,value.externalGrant,bytes=>activeLibraryHost!.searchSemanticPage(value,owner,bytes))
+    if(value.externalGrant)return queryFileGrants!.use(owner,value,value.externalGrant,(bytes,signal)=>activeLibraryHost!.searchSemanticPage(value,owner,bytes,signal))
     return activeLibraryHost!.searchSemanticPage(value,owner)
   }))
-  registerWorkspaceCommand('query-file:select',(context,input)=>queryFileGrants!.select(draftOwner(context),checkRetrievalScope(input)))
+  const validatePickerId=(value:unknown)=>{
+    if(typeof value!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value))throw Error('RETRIEVAL_ACTION_INVALID')
+    return value
+  }
+  registerWorkspaceCommand('query-file:select',(context,input)=>{
+    if(!input||typeof input!=='object'||Array.isArray(input))throw Error('RETRIEVAL_ACTION_INVALID')
+    const {pickerId,...scope}=input as Record<string,unknown>
+    return queryFileGrants!.select(draftOwner(context),checkRetrievalScope(scope),validatePickerId(pickerId))
+  })
+  registerWorkspaceCommand('query-file:cancel-selection',(context,id)=>queryFileGrants!.cancelSelection(draftOwner(context),validatePickerId(id)))
   registerWorkspaceCommand('query-file:release',(context,id)=>{if(typeof id!=='string'||!/^query-file:[a-f0-9-]{36}$/.test(id))throw Error('RETRIEVAL_ACTION_INVALID');queryFileGrants!.release(draftOwner(context),id)})
   registerWorkspaceCommand('managed-models:read',context=>{
     if(!isTrustedWorkspace(context)||!managedModels)throw Error('LOCAL_RUNTIME_UNAVAILABLE')

@@ -1,29 +1,100 @@
-import React,{useCallback,useEffect,useState} from 'react'
+import React,{useCallback,useEffect,useRef,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {requireWorkspaceClient} from '../../../workspace-client'
-import type {RetrievalScope,RetrievalCoverage,QueryFileReview} from '../../../../shared/contracts/retrieval-workspace.contract'
+import {canSearchByImage,type RetrievalScope,type RetrievalCoverage,type QueryFileReview} from '../../../../shared/contracts/retrieval-workspace.contract'
 import type {SearchOptions} from './useHostAssetSearch'
-export default function RetrievalSearchControls(p:{onStatus?:(status:{busy:boolean;error:string})=>void;scope:RetrievalScope;options:SearchOptions;setOptions:(v:SearchOptions)=>void;selectedIds:string[];selectedAsset?:{id:string;title:string;fileType?:string}|null;reload():void}) {
+export default function RetrievalSearchControls(p:{assets:readonly {id:string}[];onStatus?:(status:{busy:boolean;error:string})=>void;scope:RetrievalScope;options:SearchOptions;setOptions:(v:SearchOptions)=>void;selectedIds:string[];selectedAsset?:{id:string;title:string;fileType?:string;revision?:string}|null;reload():void}) {
   const [coverage,setCoverage]=useState<RetrievalCoverage|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[range,setRange]=useState<'selected'|'whole-library'>('selected'),[confirm,setConfirm]=useState(false),[file,setFile]=useState<QueryFileReview|null>(null)
   useEffect(()=>{p.onStatus?.({busy,error})},[busy,error,p.onStatus])
   const key=JSON.stringify(p.scope)
-  const read=useCallback(async()=>{setCoverage(await requireWorkspaceClient().retrieval.coverage(p.scope))},[key])
-  useEffect(()=>{let live=true;setCoverage(null);setFile(null);setError('');const refresh=()=>void requireWorkspaceClient().retrieval.coverage(p.scope).then(v=>{if(live)setCoverage(v)}).catch(()=>{})
-    refresh();const timer=setInterval(refresh,3000);return()=>{live=false;clearInterval(timer)}},[key])
-  useEffect(()=>()=>{if(file)void requireWorkspaceClient().retrieval.releaseFile(file.grant).catch(()=>{})},[file?.grant])
+  const client=requireWorkspaceClient().retrieval
+  const current=useRef(p)
+  current.current=p
+  const active=useRef(false)
+  const pickerId=useRef<string|null>(null)
+  const cancelPicker=useCallback(()=>{
+    const id=pickerId.current
+    pickerId.current=null
+    if(id)void client.cancelSelection(id).catch(()=>{})
+  },[client])
+  useEffect(()=>()=>cancelPicker(),[cancelPicker,p.options])
+  useEffect(()=>requireWorkspaceClient().onConnectionChanged?.(state=>{
+    if(!state.connected)cancelPicker()
+  }),[cancelPicker])
+  const readSequence=useRef(0)
+  const read=useCallback(async()=>{
+    const sequence=++readSequence.current
+    const value=await client.coverage(p.scope).catch(()=>null)
+    if(active.current&&sequence===readSequence.current)setCoverage(value)
+  },[key,client])
+  useEffect(()=>{
+    active.current=true
+    const refresh=()=>void read()
+    refresh()
+    const timer=setInterval(refresh,3000)
+    return()=>{active.current=false;readSequence.current++;clearInterval(timer)}
+  },[read,p.assets])
+  useEffect(()=>{
+    if(!file)return
+    const timer=setTimeout(()=>{
+      const {options,setOptions}=current.current
+      if(options.example?.grant===file.grant)setOptions({...options,example:{}})
+    },Math.max(0,file.expiresAt-Date.now()))
+    return()=>{clearTimeout(timer);void client.releaseFile(file.grant).catch(()=>{})}
+  },[file,client])
   useEffect(()=>{
     if(file&&p.options.example?.grant!==file.grant)setFile(null)
   },[file,p.options.example?.grant])
-  const act=async(action:()=>Promise<RetrievalCoverage>)=>{setBusy(true);setError('');try{setCoverage(await action());setConfirm(false);p.reload()}catch(e){setError(controlError(e))}finally{setBusy(false)}}
-  const chooseFile=async()=>{setBusy(true);setError('');try{const value=await requireWorkspaceClient().retrieval.selectFile(p.scope);if(value){setFile(value);p.setOptions({...p.options,example:{grant:value.grant}})}}catch(e){setError(controlError(e))}finally{setBusy(false)}}
-  const clearExample=()=>{p.setOptions({...p.options,example:undefined});setFile(null)}
+  const act=async(action:()=>Promise<RetrievalCoverage>)=>{
+    setBusy(true);setError('')
+    try{
+      const value=await action()
+      if(active.current){readSequence.current++;setCoverage(value);setConfirm(false);current.current.reload()}
+    }catch(e){if(active.current)setError(controlError(e))}
+    finally{if(active.current)setBusy(false)}
+  }
+  const chooseFile=async()=>{
+    const attempt=crypto.randomUUID()
+    pickerId.current=attempt
+    setBusy(true);setError('')
+    try{
+      const value=await client.selectFile(p.scope,attempt)
+      if(!value)return
+      if(!active.current||pickerId.current!==attempt||current.current.options!==p.options||value.expiresAt<=Date.now()){
+        void client.releaseFile(value.grant).catch(()=>{})
+        if(active.current)setError('查找条件已变化或授权已到期，请重新选择。')
+        return
+      }
+      setFile(value)
+      p.setOptions({...p.options,example:{grant:value.grant}})
+    }catch(e){if(active.current&&pickerId.current===attempt)setError(controlError(e))}
+    finally{
+      if(pickerId.current===attempt)pickerId.current=null
+      if(active.current)setBusy(false)
+    }
+  }
+  const clearExample=()=>{p.setOptions({...p.options,example:undefined});setFile(null);setError('')}
+  const available=canSearchByImage(coverage)
+  const useSelected=()=>{
+    const asset=p.selectedAsset
+    if(!asset)return
+    if(asset.fileType?.toLowerCase()==='mp4'){
+      setError('当前以图检索支持图片。MP4 可用文字搜索找回，视频与参考帧在工作模式使用。')
+      return
+    }
+    if(!asset.revision){setError('无法确认这张图片的版本，请重新选择。');return}
+    setError('')
+    setFile(null)
+    p.setOptions({...p.options,example:{assetId:asset.id,revision:asset.revision}})
+  }
   const selected=[...new Set(p.selectedIds.length?p.selectedIds:p.selectedAsset?[p.selectedAsset.id]:[])]
   return <section aria-label="图文检索与覆盖" className="retrieval-search-controls">
     <div className="retrieval-search-row">
       <label>查找方式 <select aria-label="素材查找方式" value={p.options.mode} onChange={e=>{setFile(null);p.setOptions({...p.options,mode:e.target.value as SearchOptions['mode'],example:undefined})}}>
         <option value="lexical">文字与标签</option><option value="semantic">画面含义 · 中英文</option><option value="hybrid">文字＋画面含义</option></select></label>
-      <button disabled={!p.selectedAsset||busy} onClick={()=>{if(p.selectedAsset?.fileType?.toLowerCase()==='mp4'){setError('当前以图检索支持图片。MP4可用文字搜索找回，视频与参考帧在工作模式使用。');return}setError('');setFile(null);p.setOptions({...p.options,example:{assetId:p.selectedAsset!.id}})}}>查找当前素材的相似图</button>
-      <button disabled={busy} onClick={()=>void chooseFile()}>选择一张图找相似</button>
+      <button disabled={!available||!p.selectedAsset||busy} onClick={useSelected}>查找当前素材的相似图</button>
+      <button disabled={!available||busy} onClick={()=>void chooseFile()}>选择一张图找相似</button>
+      {!available&&<p>以图查找不可用。请先验证本机图文模型，并为要查找的图片准备向量。原查询和筛选保持不变。</p>}
       {p.options.example&&<><span>{p.options.example.assetId?'使用当前库内素材作为示例':file&&file.grant===p.options.example.grant?`示例图：${file.name}`:'请重新选择外部例图'} · 本机临时查询</span><button onClick={clearExample}>清除示例图</button></>}
     </div>
     <details><summary>图文覆盖与恢复{coverage?` · ${coverage.indexed}/${coverage.total}`:''}</summary>
@@ -44,8 +115,7 @@ export default function RetrievalSearchControls(p:{onStatus?:(status:{busy:boole
         {job.state==='complete'&&job.spaceId!==coverage.spaceId&&<button disabled={busy} onClick={()=>void act(()=>requireWorkspaceClient().retrieval.switchSpace(p.scope,job.spaceId))}>切换到此已准备空间</button>}
       </article>)}
     </details>
-    {busy&&<span role="status">正在核对检索操作…</span>}{error&&<p role="alert">{error}</p>}
   </section>
 }
-const controlError=(e:unknown)=>{const value=e instanceof Error?e.message:String(e);const reasons:Record<string,string>={RETRIEVAL_NOT_QUALIFIED:'先在 AI 与模型中完成真实图文验证。',RETRIEVAL_QUERY_FILE_TOO_LARGE:'所选查询图片超过4 MiB，没有读取部分内容替代。请另选符合范围的图片。',RETRIEVAL_ITEMS_FAILED:'范围内有素材未生成向量，已完成结果保留。',RETRIEVAL_GENERATION_INTERRUPTED:'应用中断后保留已完成向量，请明确恢复余下范围。',AI_MEMORY_WAIT:'当前资源不足，已完成内容保留，稍后可明确恢复。',RETRIEVAL_SPACE_CHANGED:'当前运行空间不匹配，原空间与向量保留。',LOCAL_MODEL_CHANGED:'检索模型或环境变化，需要重新验证。'}
+const controlError=(e:unknown)=>{const value=e instanceof Error?e.message:String(e);const reasons:Record<string,string>={RETRIEVAL_IMAGE_UNSUPPORTED:'请选择不超过 5000 万像素的单帧 PNG、JPEG 或 WebP 图片。',RETRIEVAL_NOT_QUALIFIED:'先在 AI 与模型中完成真实图文验证。',RETRIEVAL_QUERY_FILE_TOO_LARGE:'所选查询图片超过4 MiB，没有读取部分内容替代。请另选符合范围的图片。',RETRIEVAL_ITEMS_FAILED:'范围内有素材未生成向量，已完成结果保留。',RETRIEVAL_GENERATION_INTERRUPTED:'应用中断后保留已完成向量，请明确恢复余下范围。',AI_MEMORY_WAIT:'当前资源不足，已完成内容保留，稍后可明确恢复。',RETRIEVAL_SPACE_CHANGED:'当前运行空间不匹配，原空间与向量保留。',LOCAL_MODEL_CHANGED:'检索模型或环境变化，需要重新验证。'}
   return Object.entries(reasons).find(([code])=>value.includes(code))?.[1]??'操作未完成，素材、文字检索与已保存向量保留，请核对状态后重试。'}

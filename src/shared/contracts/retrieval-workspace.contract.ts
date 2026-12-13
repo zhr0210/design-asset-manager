@@ -69,6 +69,9 @@ export interface RetrievalCoverage {
   error:string|null
   jobs:Array<{id:string;spaceId:string;state:'running'|'paused'|'interrupted'|'failed'|'complete';total:number;completed:number;failed:number;error:string|null}>
 }
+export function canSearchByImage(coverage:RetrievalCoverage|null|undefined):boolean {
+  return Boolean(coverage?.spaceId&&coverage.selectedSpaceId&&coverage.indexed>0&&coverage.state!=='unprepared')
+}
 export interface RetrievalScope {libraryIdentity:string;generation:string}
 export interface QueryFileReview {grant:string;name:string;bytes:number;expiresAt:number;inputSha256:string}
 export interface RetrievalGenerationRequest extends RetrievalScope {selection:'whole-library'|'selected';assetIds?:readonly string[]}
@@ -76,6 +79,7 @@ export interface AssetSemanticSearchRequest extends AssetSearchRequest {
   mode:'semantic'|'hybrid'|'image'
   queryId?:string
   imageAssetId?:string
+  imageRevision?:string
   externalGrant?:string
 }
 export interface AssetSemanticSearchPage extends AssetSearchPage {
@@ -93,9 +97,10 @@ export function parseRetrievalGeneration(value:unknown):RetrievalGenerationReque
 }
 export function parseAssetSemanticSearch(value:unknown):AssetSemanticSearchRequest {
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('RETRIEVAL_QUERY_INVALID')
-  const {mode,queryId,imageAssetId,externalGrant,...lexical}=value as AssetSemanticSearchRequest
+  const {mode,queryId,imageAssetId,imageRevision,externalGrant,...lexical}=value as AssetSemanticSearchRequest
   validateAssetSearchRequest(lexical)
   if(lexical.sort && lexical.sort!=='relevance'||!['semantic','hybrid','image'].includes(mode)||queryId!==undefined&&!validId(queryId)||imageAssetId!==undefined&&!validId(imageAssetId)||
+    imageRevision!==undefined&&(!imageAssetId||typeof imageRevision!=='string'||!imageRevision.trim()||imageRevision.length>256||/[\\/\0\r\n]/u.test(imageRevision))||
     externalGrant!==undefined&&(typeof externalGrant!=='string'||!/^query-file:[a-f0-9-]{36}$/.test(externalGrant))||
     mode==='image'&&Boolean(imageAssetId)===Boolean(externalGrant)||mode!=='image'&&(imageAssetId!==undefined||externalGrant!==undefined||!lexical.query.trim()))throw Error('RETRIEVAL_QUERY_INVALID')
   return value as AssetSemanticSearchRequest

@@ -248,6 +248,13 @@
         "src/main/retrieval-workspace/retrieval-runtime.ts",
         "src/shared/workflows/asset-discovery.workflow.ts",
         "src/shared/client/workspace-client.ts",
+        "src/shared/contracts/retrieval-workspace.contract.ts",
+        "scripts/canvas-return-context.test.ts",
+        "scripts/library-example-search.test.ts",
+        "scripts/query-file-grants.test.ts",
+        "scripts/asset-retrieval-host.test.ts",
+        "scripts/smart-filter-contract.test.ts",
+        "scripts/test-support/library-route.ts",
         "src/shared/contracts/asset-search.contract.ts"
       ],
       "test_profiles": [

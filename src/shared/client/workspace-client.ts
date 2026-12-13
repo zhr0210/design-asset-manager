@@ -372,7 +372,8 @@ return Object.freeze({
     switchSpace:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string)=>transport.invoke('asset-retrieval:switch-space',{...scope,id}) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
     query:(input:import('../contracts/retrieval-workspace.contract').AssetSemanticSearchRequest)=>transport.invoke('asset-retrieval:query',input) as Promise<import('../contracts/retrieval-workspace.contract').AssetSemanticSearchPage>,
     cancel:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string)=>transport.invoke('asset-retrieval:cancel-query',{libraryIdentity:scope.libraryIdentity,generation:scope.generation,id}),
-    selectFile:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope)=>transport.invoke('query-file:select',scope) as Promise<import('../contracts/retrieval-workspace.contract').QueryFileReview|null>,
+    selectFile:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,pickerId:string)=>transport.invoke('query-file:select',{libraryIdentity:scope.libraryIdentity,generation:scope.generation,pickerId}) as Promise<import('../contracts/retrieval-workspace.contract').QueryFileReview|null>,
+    cancelSelection:(pickerId:string)=>transport.invoke('query-file:cancel-selection',pickerId),
     releaseFile:(grant:string)=>transport.invoke('query-file:release',grant),
   },
   readSearchAssets: async (input: {libraryIdentity:string;generation:string;ids:string[]}) => {

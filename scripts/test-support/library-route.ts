@@ -105,14 +105,15 @@ const settings = {
     write:async(request:unknown)=>{qa.calls.push(request);return {success:true,value:{sets:[],sessionToken:'test-session',requiresUpgrade:false}}}
   }:undefined,
   retrieval:${Boolean(fixture.withSmartFilters)}?{
-    coverage:async()=>null,
+    coverage:async()=>({state:'ready',spaceId:'a'.repeat(64),selectedSpaceId:'a'.repeat(64),indexed:rows.length,total:rows.length,indexGeneration:'g1',error:null,jobs:[]}),
     selectFile:async()=>({grant:'query-file:11111111-1111-4111-8111-111111111111',name:'external-ref.png',bytes:1024,expiresAt:Date.now()+60_000,inputSha256:'b'.repeat(64)}),
+    cancelSelection:async()=>{},
     releaseFile:async(grant:string)=>{smart.releasedGrants.push(grant)},
     query:async(request:any)=>{
       qa.searches.push({...request,time:performance.now()})
       return {matches:projections().map(asset=>({asset,explanation:null})),total:rows.length,nextCursor:null,
         index:{state:'ready',indexed:rows.length,total:rows.length},mode:request.mode,
-        coverage:{state:'ready',spaceId:null,selectedSpaceId:null,indexed:rows.length,total:rows.length,indexGeneration:'g1',error:null,jobs:[]},notice:null}
+        coverage:{state:'ready',spaceId:'a'.repeat(64),selectedSpaceId:'a'.repeat(64),indexed:rows.length,total:rows.length,indexGeneration:'g1',error:null,jobs:[]},notice:null}
     },
     cancel:async()=>{}
   }:{coverage:async()=>null},

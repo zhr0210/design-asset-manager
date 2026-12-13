@@ -202,10 +202,13 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     async pause(id:string){if(!running||jobs().find(j=>j.id===id)?.state!=='running')throw Error('RETRIEVAL_TASK_INVALID');jobAbort?.abort();await running;return coverage()},
     resume(id:string){const job=jobs().find(j=>j.id===id);if(!job||!['paused','failed','interrupted'].includes(job.state))throw Error('RETRIEVAL_TASK_INVALID')
       canonical.prepare("UPDATE items SET state='pending',error=NULL WHERE job=? AND state='failed'").run(id);return launch(job)},
-    async search(input:AssetSemanticSearchRequest,owner='host',external?:Uint8Array):Promise<AssetSemanticSearchPage>{
+    async search(input:AssetSemanticSearchRequest,owner='host',external?:Uint8Array,authorization?:AbortSignal):Promise<AssetSemanticSearchPage>{
       d.assertAuthority();expire();const space=activeSpace(),runtime=d.runtime()
       const key=hash(input.cursor?{...input,cursor:undefined}:{...input}),controller=new AbortController(),requestKey=owner+':'+(input.queryId??randomUUID())
       if(controllers.size>=4||controllers.has(requestKey))throw Error('RETRIEVAL_QUERY_BUSY')
+      authorization?.throwIfAborted()
+      const revoke=()=>controller.abort(Error('RETRIEVAL_QUERY_IMAGE_EXPIRED'))
+      authorization?.addEventListener('abort',revoke,{once:true})
       controllers.set(requestKey,controller);const deadline=setTimeout(()=>controller.abort(),60000)
       let snapshotId='',offset=0
       const assertImageSource=(source:QueryImageSource|undefined)=>{
@@ -216,7 +219,9 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       try{
         if(input.mode==='image'&&input.imageAssetId){const reference=readAssets(d.database,[input.imageAssetId])[0];if(reference&&!imageAsset(reference))throw Error('RETRIEVAL_QUERY_VIDEO_UNSUPPORTED')}
         if(input.color&&!input.cursor)await d.synchronizeColors?.(controller.signal)
-        if(!space||!runtime||!runtime.currentSpace()||!input.cursor&&coverage().indexed===0){
+        controller.signal.throwIfAborted()
+        const selected=runtime?.currentSpace()
+        if(!space||!runtime||!selected||!input.cursor&&coverage().indexed===0){
           if(input.smartFilter)throw Error('RETRIEVAL_SMART_FILTER_UNAVAILABLE')
           if (input.mode === 'image') {
             return {matches:[],total:0,nextCursor:null,index:d.lexicalStatus(),mode:'image',coverage:coverage(),
@@ -226,17 +231,32 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           return {...lexical,mode:'lexical-only',coverage:coverage(),notice:'语义空间尚未准备，当前返回文字检索结果。'}
         }
         if(input.cursor){const cursor=cursors.get(input.cursor),snapshot=cursor&&snapshots.get(cursor.snapshot)
-          if(!cursor||cursor.owner!==owner||!snapshot||snapshot.key!==key)throw Error('ASSET_SEARCH_CURSOR_EXPIRED');snapshotId=cursor.snapshot;offset=cursor.offset
+          if(!cursor||cursor.owner!==owner||!snapshot||snapshot.key!==key||snapshot.space!==space)throw Error('ASSET_SEARCH_CURSOR_EXPIRED');snapshotId=cursor.snapshot;offset=cursor.offset
           assertImageSource(snapshot.imageSource)
         }else{
           if(snapshots.size>=16)throw Error('RETRIEVAL_QUERY_BUSY')
           let embedded:{vectors:number[][];space:RetrievalQualification}
           let imageSource:QueryImageSource|undefined
           if(input.mode==='image'){
-            const asset=input.imageAssetId?readAssets(d.database,[input.imageAssetId])[0]:undefined
-            if((!asset||!imageAsset(asset))&&!external)throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
-            if(asset&&!external)imageSource={id:asset.id,view:view(asset)}
-            embedded=await runtime.embedImages([external??await d.readPreview(asset!)],controller.signal,'foreground',space)
+            if(input.imageAssetId){
+              const asset=readAssets(d.database,[input.imageAssetId])[0]
+              if(!asset||!imageAsset(asset)||external||input.imageRevision&&input.imageRevision!==asset.revision)
+                throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
+              imageSource={id:asset.id,view:view(asset)}
+              const prior=canonical.prepare('SELECT vector FROM vectors WHERE space=? AND id=? AND view=?')
+                .get(space,asset.id,imageSource.view) as Pick<VectorRow,'vector'>|undefined
+              if(prior&&selected.spaceId===space){
+                embedded={vectors:[decodeVector(prior.vector)],space:selected}
+              }else{
+                const preview=await d.readPreview(asset)
+                controller.signal.throwIfAborted()
+                assertImageSource(imageSource)
+                embedded=await runtime.embedImages([preview],controller.signal,'foreground',space)
+              }
+            }else{
+              if(!external||!input.externalGrant)throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
+              embedded=await runtime.embedImages([external],controller.signal,'foreground',space)
+            }
           }else embedded=await runtime.embedTexts([input.query],controller.signal,'foreground',space)
           if(embedded.space.spaceId!==space)throw Error('RETRIEVAL_SPACE_CHANGED')
           validateRetrievalVectors(embedded.vectors,1);controller.signal.throwIfAborted();d.assertAuthority()
@@ -306,10 +326,11 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         const safe=matches.flatMap(match=>{const asset=latest.get(match.asset.id)
           if(!asset||!members.has(asset.id)||view(asset)!==view(match.asset))return[]
           const current=refreshAssetDiscoveryMatch(match,asset,input);return current?[current]:[]})
+        if(input.mode==='image'&&(space!==activeSpace()||selected.spaceId!==d.runtime()?.currentSpace()?.spaceId))throw Error('RETRIEVAL_SPACE_CHANGED')
         const lexicalIndex=d.lexicalStatus()
         return {matches:safe,total:snapshot.total,nextCursor,index:lexicalIndex,...(input.color?{colors:d.colorCoverage?.()}:{ }),mode:snapshot.mode,coverage:coverage(),notice:'相似度用于排序，不表示正确率。语义候选最多 200 项，精确文字命中另行保留。'}
       }catch(e){if(snapshotId&&!closed&&(!input.cursor||e instanceof Error&&e.message==='RETRIEVAL_QUERY_IMAGE_EXPIRED'))dropSnapshot(snapshotId);throw e}
-      finally{clearTimeout(deadline);controllers.delete(requestKey)}
+      finally{authorization?.removeEventListener('abort',revoke);clearTimeout(deadline);controllers.delete(requestKey)}
     },
     cancel(queryId:string,owner='host'){controllers.get(owner+':'+queryId)?.abort()},
     cancelOwner(owner:string){for(const [key,c] of controllers)if(key.startsWith(owner+':'))c.abort()

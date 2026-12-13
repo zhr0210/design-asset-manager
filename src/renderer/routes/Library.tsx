@@ -190,7 +190,13 @@ export default function Library() {
     setSuggestedColor(undefined)
     setSearchOptions(resume?.history[resume.cursor]?.bookmark?.options??{mode:'lexical'})
   },[scope,resume])
-  const hostedSearch = useHostAssetSearch(libraryProjection,searchQuery,filterSite,activeTagSearchQueries,assets,{...searchOptions,...searchFolderScope})
+  const pauseExternalExample=()=>setSearchOptions(previous=>previous.example?.grant?{...previous,example:{}}:previous)
+  useEffect(()=>getWorkspaceClient()?.onConnectionChanged?.(state=>{
+    if(!state.connected)pauseExternalExample()
+  }),[])
+  const hostedSearch = useHostAssetSearch(libraryProjection,searchQuery,filterSite,activeTagSearchQueries,assets,{...searchOptions,...searchFolderScope},
+    (example,action)=>setSearchOptions(previous=>previous.example===example?
+      {...previous,example:action==='pause'?{}:undefined}:previous))
   const discovery = {matches:hostedSearch.matches}
   const displayAssets = useMemo(()=>[...new Map([...referencedAssets,...assets,...hostedSearch.matches.map(m=>m.asset)].map(a=>[a.id,a])).values()],[assets,hostedSearch.matches,referencedAssets])
 
@@ -214,6 +220,14 @@ export default function Library() {
     shown: new Set(discovery.matches.map(match => match.asset.id))
   }
   const organization=useLibraryOrganization(libraryProjection,assets)
+  const example=searchOptions.example
+  const exampleTitle=example?.assetId&&displayAssets.find(a=>a.id===example.assetId)?.title
+  const exampleRange=searchFolderScope.folderId
+    ?organization.snapshot?.folders.find(folder=>folder.id===searchFolderScope.folderId)?.name??'指定文件夹'
+    :searchFolderScope.aiFolderId?'当前 AI 文件夹':'全库'
+  const exampleLimits=[searchFolderScope.untagged&&'未打标签',searchFolderScope.unclassified&&'未分类',
+    filterSite&&'已选来源',activeTagSearchQueries.length>0&&'已选标签',searchOptions.color?.hex,
+    searchFolderScope.mediaType&&'已选类型'].filter(Boolean)
   const workSets=useWorkSets(libraryProjection,assets)
   const [workSetIntent,setWorkSetIntent]=useState<WorkSetIntent|null>(null)
   const [referenceSet,setReferenceSet]=useState<string|null>(null)
@@ -366,7 +380,7 @@ export default function Library() {
       suggestedColor={suggestedColor} dismissColor={()=>setSuggestedColor(undefined)}
       smart={{open:smartOpen,close:()=>setSmartOpen(false),detach:detachSmart,coverage:hostedSearch.coverage,
         changed:id=>{if(searchOptions.smartFilter?.id===id)hostedSearch.reload()}}}
-      browse={{site:filterSite,options:searchOptions,ready:hostedSearch.ready,error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
+      browse={{site:filterSite,options:searchOptions,pauseExternalExample,ready:hostedSearch.ready,error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
         restore:saved=>{
           useAssetStore.setState({searchQuery:saved.query,filterSite:saved.site,filterTag:'',activeTagSearchQueries:saved.tags})
           setSearchOptions(saved.options)
@@ -376,11 +390,15 @@ export default function Library() {
       includePending={searchOptions.includePending||searchOptions.fields?.includes('ai-tags')} submitSearch={hostedSearch.submit} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} searchMethodLabel={searchOptions.example?'以图查找':searchOptions.mode==='semantic'?'画面含义':searchOptions.mode==='hybrid'?'文字＋画面':'文字与标签'}
       searchControl={libraryProjection.state==='ready'&&<section aria-label="检索控件" className="retrieval-options">
         <SearchFilters key={scope} suggestedColor={suggestedColor} options={searchOptions} setOptions={editOptions} colors={hostedSearch.colors}/>
-        <RetrievalSearchControls onStatus={setRetrievalFeedback} scope={{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}} options={searchOptions} setOptions={editOptions} selectedIds={bulkSelectedAssetIds} selectedAsset={bulkSelectedAssetIds.length===1?displayAssets.find(a=>a.id===bulkSelectedAssetIds[0])??selectedAsset:selectedAsset} reload={hostedSearch.reload}/>
+        <RetrievalSearchControls assets={assets} key={'retrieval:'+scope} onStatus={setRetrievalFeedback} scope={{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}} options={searchOptions} setOptions={editOptions} selectedIds={bulkSelectedAssetIds} selectedAsset={bulkSelectedAssetIds.length===1?displayAssets.find(a=>a.id===bulkSelectedAssetIds[0]):selectedAsset} reload={hostedSearch.reload}/>
         <details><summary>文字索引维护</summary><p>索引由当前素材与有效分析重建，不删除素材、人工内容或保存结果。</p><button disabled={hostedSearch.busy} onClick={()=>void hostedSearch.rebuild()}>重建文字索引</button></details>
       </section>}
       searchStatus={libraryProjection.state==='ready'&&<section aria-label="检索状态" className="gallery-notice library-search-status">
         <span role="status">{hostedSearch.busy?'正在查询…':`已显示 ${hostedSearch.matches.length}/${hostedSearch.total}`}</span>
+        {(example?.grant||example?.assetId)&&<span className="example-source">
+          {example.grant?'外部例图 · 仅本次':('库内例图 · '+(exampleTitle||'当前库中的图片'))} · {exampleRange}
+          {exampleLimits.length>0?' · '+exampleLimits.join('、'):''}{searchQuery.trim()?' · 已保留搜索词，不用于相似度排序':''}
+        </span>}
         {hostedSearch.index?.state!=='ready'&&<span>文字索引仍在准备</span>}
         {hostedSearch.coverage&&hostedSearch.lane!=='lexical-only'&&<span>图文覆盖 {hostedSearch.coverage.indexed}/{hostedSearch.coverage.total}</span>}
         {hostedSearch.notice&&<p>{hostedSearch.notice}</p>}
@@ -394,7 +412,10 @@ export default function Library() {
         {searchOptions.smartFilter&&<button onClick={handleClearFilters} aria-label="退出智能筛选">
           {searchOptions.smartFilter.name} ×
         </button>}
-        {hostedSearch.busy&&<button onClick={hostedSearch.cancel}>取消查询</button>}
+        {hostedSearch.busy&&<button onClick={()=>{
+          hostedSearch.cancel()
+          pauseExternalExample()
+        }}>取消查询</button>}
         {hostedSearch.hasMore&&<button disabled={hostedSearch.busy} onClick={()=>void hostedSearch.loadMore()}>加载更多搜索结果</button>}
       </section>}
       query={searchQuery} setQuery={query=>{detachSmart();setSearchQuery(query)}} tagQueries={activeTagSearchQueries} addTag={searchTag} removeTag={query=>{detachSmart();removeActiveTagSearchQuery(query)}} clearFilters={handleClearFilters}

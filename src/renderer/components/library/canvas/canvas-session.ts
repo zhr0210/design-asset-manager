@@ -33,6 +33,11 @@ export function pushLocation(history:CanvasLocation[],cursor:number,leaving:Canv
 export function rememberSearch(options:SearchOptions):SearchOptions {
   return options.example?.grant ? {...options,example:{}} : options
 }
-export function holdCanvasSession(scope:string,value:CanvasSession){if(scope.startsWith('['))snapshot={scope,value:structuredClone(value)}}
+export function holdCanvasSession(scope:string,value:CanvasSession){
+  if(!scope.startsWith('['))return
+  const copy=structuredClone(value)
+  for(const {bookmark} of copy.history)if(bookmark)bookmark.options=rememberSearch(bookmark.options)
+  snapshot={scope,value:copy}
+}
 export function readCanvasSession(scope:string):CanvasSession|null{return snapshot?.scope===scope?structuredClone(snapshot.value):null}
 export function clearCanvasSession(){snapshot=null}

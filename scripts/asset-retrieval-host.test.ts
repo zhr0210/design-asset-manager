@@ -189,22 +189,49 @@ await test('Host canonical image vectors support filtered multilingual fixture q
     const imageQuery={...scope(),query:'',mode:'image' as const,imageAssetId:red.id,tagScope:'includes-pending' as const,limit:1}
     const imagePage=await host.searchSemanticPage(imageQuery)
     assert.ok(imagePage.nextCursor)
+    assert.equal(imageCalls,3,'a library example must use its current canonical vector without another model run')
+    const folderId=folder.folders.find(f=>f.name==='蓝色范围')!.id
+    const local=await host.searchSemanticPage({...imageQuery,folderId},'desktop')
+    assert.equal(local.matches[0].asset.title,'blue')
+    const grant='query-file:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const request={...scope(),mode:'image' as const,externalGrant:grant,query:'',folderId,tagScope:'includes-pending' as const,limit:1}
+    const closed=new AbortController()
+    closed.abort()
+    await assert.rejects(host.searchSemanticPage(request,'browser',originals[0],closed.signal))
+    assert.equal(imageCalls,3,'revocation before reaching the Host must prevent image encoding')
+    await assert.rejects(host.searchSemanticPage({...imageQuery,imageRevision:'obsolete'}),/EXPIRED/)
+    const external=await host.searchSemanticPage(request,'browser',originals[0],new AbortController().signal)
+    assert.deepEqual(external.matches,local.matches,'both image routes observe the same hard filter and explain the same rankings')
+    assert.equal(external.total,local.total)
+    assert.ok(external.matches[0].explanation?.evidence.some(e=>e.kind==='image-example'))
+    assert.ok(!JSON.stringify(external).includes(grant))
+    assert.equal(imageCalls,4)
+    assert.deepEqual(savedVectors(),canonicalBeforeReuse,'a temporary example has no new durable vector')
     let entered!:()=>void,release!:()=>void
     const enteredPromise=new Promise<void>(resolve=>{entered=resolve})
     imageGate={entered,release:new Promise<void>(resolve=>{release=resolve})}
-    const pendingImage=host.searchSemanticPage({...imageQuery,queryId:'source-changed-during-embedding'})
-    const pendingResult=pendingImage.then(()=>({returned:true,error:''}),error=>({returned:false,error:String(error)}))
+    const access=new AbortController()
+    const lostReceipt=assert.rejects(host.searchSemanticPage(request,'browser',originals[0],access.signal))
     try{
       await enteredPromise
+      access.abort()
+    }finally{release();await lostReceipt;imageGate=undefined}
+
+    const lock=await admission.reserveLocalWork('index',1,new AbortController().signal)
+    const pendingImage=host.searchSemanticPage({...imageQuery,queryId:'source-changed-during-ranking'})
+    const pendingResult=pendingImage.then(()=>({returned:true,error:''}),error=>({returned:false,error:String(error)}))
+    try{
+      for(let i=0;i<120&&admission.resourceStatus().waiting===0;i++)await new Promise(resolve=>setTimeout(resolve,5))
+      assert.ok(admission.resourceStatus().waiting>0)
       const context=(await host.readAssetContext([red.id])).assets[0]
       const trash=await host.prepareTrash({designAssetIdentity:red.id,expectedRevision:context.revision})
       if(trash.kind!=='planned')throw Error('fixture trash')
       await host.dispatchTrash({kind:'move-design-asset-to-trash',planReceipt:trash.plan.receipt,designAssetIdentity:red.id,expectedRevision:context.revision})
-      release()
+      lock.release()
       const outcome=await pendingResult
       assert.equal(outcome.returned,false,'An in-flight image query must reject when its library source is no longer active')
       assert.match(outcome.error,/RETRIEVAL_QUERY_IMAGE_EXPIRED/)
       await assert.rejects(host.searchSemanticPage({...imageQuery,cursor:imagePage.nextCursor!}),/RETRIEVAL_QUERY_IMAGE_EXPIRED/)
-    }finally{release();await pendingResult;imageGate=undefined}
+    }finally{lock.release();await pendingResult}
   }finally{await host.close();admission.invalidate();assert.deepEqual(await Promise.all(sources.map(f=>fs.readFile(f))),originals);await fs.rm(root,{recursive:true,force:true})}
 })

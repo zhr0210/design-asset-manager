@@ -447,10 +447,10 @@ export function createActiveLibraryHost(
     const value=parseRetrievalGeneration(input);assertLibraryScope(active,value);return retrievalStore(active).start(value)})
   const pauseRetrievalGeneration:ActiveLibraryHost['pauseRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).pause(id)})
   const resumeRetrievalGeneration:ActiveLibraryHost['resumeRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).resume(id)})
-  const searchSemanticPage:ActiveLibraryHost['searchSemanticPage']=(input,owner,external)=>retrievalRun(async active=>{
+  const searchSemanticPage:ActiveLibraryHost['searchSemanticPage']=(input,owner,external,authorization)=>retrievalRun(async active=>{
     const value=parseAssetSemanticSearch(input)
     assertLibraryScope(active,value)
-    if(!value.smartFilter)return retrievalStore(active).search(value,owner,external)
+    if(!value.smartFilter)return retrievalStore(active).search(value,owner,external,authorization)
     checkSmartSearch(filterLibrary(active),value)
     const result=await retrievalStore(active).search(value,owner)
     checkSmartSearch(filterLibrary(active),value)

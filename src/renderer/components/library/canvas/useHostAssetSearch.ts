@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
+import {canSearchByImage} from '../../../../shared/contracts/retrieval-workspace.contract'
 import { requireWorkspaceClient } from '../../../workspace-client'
 import { mapSearchAsset, type Asset } from '../../../stores/asset.store'
-import type { AssetSearchIndexStatus, AssetSearchRequest,AssetColorCoverage,AssetSearchScope } from '../../../../shared/contracts/asset-search.contract'
+import type { AssetSearchIndexStatus, AssetSearchPage, AssetSearchRequest,AssetColorCoverage,AssetSearchScope } from '../../../../shared/contracts/asset-search.contract'
 import {refreshAssetDiscoveryMatch,type AssetDiscoveryMatch} from '../../../../shared/workflows/asset-discovery.workflow'
 import type { ActiveLibraryHostProjection } from '../../../../shared/contracts/active-library.contract'
 import type {AssetSemanticSearchRequest,AssetSemanticSearchPage,RetrievalCoverage} from '../../../../shared/contracts/retrieval-workspace.contract'
-export interface SearchOptions extends AssetSearchScope {smartFilter?:{id:string;revision:number;name:string};mode:'lexical'|'semantic'|'hybrid';includePending?:boolean;sort?:AssetSearchRequest['sort'];example?:{assetId?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
+export interface SearchOptions extends AssetSearchScope {smartFilter?:{id:string;revision:number;name:string};mode:'lexical'|'semantic'|'hybrid';includePending?:boolean;sort?:AssetSearchRequest['sort'];example?:{assetId?:string;revision?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
+
+function imageResponseUnavailable(request:AssetSearchRequest|AssetSemanticSearchRequest,page:AssetSearchPage|AssetSemanticSearchPage){
+  return 'mode' in request&&request.mode==='image'&&(!('mode' in page)||page.mode!=='image'||!canSearchByImage(page.coverage))
+}
 
 export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query: string, site: string,
-  tags: string[], sourceChange: readonly Asset[],options:SearchOptions={mode:'lexical'}) {
+  tags: string[], sourceChange: readonly Asset[],options:SearchOptions={mode:'lexical'},
+  recoverExample?:(example:NonNullable<SearchOptions['example']>,action:'restore'|'pause')=>void) {
   const [matches,setMatches]=useState<AssetDiscoveryMatch<Asset>[]>([]),[index,setIndex]=useState<AssetSearchIndexStatus|null>(null)
   const [total,setTotal]=useState(0),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const [coverage,setCoverage]=useState<RetrievalCoverage|null>(null),[notice,setNotice]=useState<string|null>(null),[lane,setLane]=useState('lexical-only')
@@ -21,7 +27,11 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   const accepted=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null)
   const pendingSearch=useRef<null|(()=>void)>(null)
   const queryTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
-  const key=JSON.stringify([authority.identity,authority.generation,query,site,tags,options])
+  const resultKey=(conditions:SearchOptions)=>JSON.stringify([authority.identity,authority.generation,query,site,tags,conditions])
+  const key=resultKey(options)
+  const restoring=useRef('')
+  const returnable=Boolean(recoverExample&&options.example&&!options.smartFilter&&accepted.current&&
+    acceptedKey===resultKey({...options,example:undefined}))
   const accept=(page:Awaited<ReturnType<ReturnType<typeof requireWorkspaceClient>['searchAssetsPage']>>|AssetSemanticSearchPage)=>{
     setIndex(page.index);setTotal(page.total);setCursor(page.nextCursor);setColors(page.colors??null)
     if('coverage' in page){setCoverage(page.coverage);setNotice(page.notice);setLane(page.mode)}else{setNotice(null);setCoverage(null);setLane('lexical-only')}
@@ -40,13 +50,32 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     setRenewed(false)
   }
   const reportFailure=(error:unknown,request:AssetSearchRequest)=>{
+    if('mode' in request&&request.mode==='image'&&!request.smartFilter){
+      const message=searchError(error)
+      if(returnable&&accepted.current&&options.example){
+        restoring.current=acceptedKey
+        recoverExample?.(options.example,'restore')
+        setError('以图查找不可用，已保留此前的查询结果。'+message)
+        return
+      }
+      discardResults()
+      if(options.example?.grant&&String(error).includes('RETRIEVAL_QUERY_IMAGE_EXPIRED'))
+        recoverExample?.(options.example,'pause')
+      setError('以图查找不可用。'+message)
+      return
+    }
     if(request.smartFilter)discardResults()
     setError(searchError(error,Boolean(request.smartFilter)))
   }
   useEffect(()=>{
     const seq=++epoch.current
     if(authority.state!=='ready'||!authority.identity||!authority.generation){current.current=null;accepted.current=null;setMatches([]);setCursor(null);setIndex(null);setCoverage(null);setColors(null);setNotice(null);setTotal(0);setError('');setBusy(false);return}
-    if(acceptedKey!==key)discardResults()
+    if(restoring.current){
+      const retain=restoring.current===key&&acceptedKey===key&&accepted.current
+      restoring.current=''
+      if(retain){current.current=accepted.current;setBusy(false);return}
+    }
+    if(acceptedKey!==key&&!returnable)discardResults()
     setRenewed(expiredKey.current===key)
     expiredKey.current=''
     if(options.example&&!options.example.assetId&&!options.example.grant){
@@ -61,7 +90,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       sort:options.mode==='lexical'&&!options.example?options.sort:undefined,tagQueries:tags,
       tagScope:options.includePending||options.fields?.includes('ai-tags')?'includes-pending':'confirmed-only',color:options.color,fields:options.fields,limit:80}
     const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||options.mode!=='lexical'&&query.trim()?{...lexical,
-      mode:options.example?'image':options.mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,externalGrant:options.example?.grant}:lexical
+      mode:options.example?'image':options.mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
     current.current=request;setBusy(true);setError('');setNotice(null);setHasUpdates(false)
     const run=()=>{
       if(pendingSearch.current!==run)return
@@ -71,6 +100,10 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       if(seq!==epoch.current||canceled.current===seq)return
       void ('mode' in request?requireWorkspaceClient().retrieval.query(request):requireWorkspaceClient().searchAssetsPage(request)).then(page=>{
         if(seq!==epoch.current||canceled.current===seq)return
+        if(imageResponseUnavailable(request,page)){
+          reportFailure(Error(request.smartFilter?'RETRIEVAL_SMART_FILTER_UNAVAILABLE':'RETRIEVAL_NOT_QUALIFIED'),request)
+          return
+        }
         accepted.current=request;setAcceptedKey(key)
         setMatches(page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation})))
         accept(page)
@@ -132,6 +165,8 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     try{
       const page=await ('mode' in request?requireWorkspaceClient().retrieval.query({...request,cursor}):requireWorkspaceClient().searchAssetsPage({...request,cursor}))
       if(seq!==epoch.current||canceled.current===seq)return
+      if(imageResponseUnavailable(request,page))
+        throw Error(request.smartFilter?'RETRIEVAL_SMART_FILTER_UNAVAILABLE':'RETRIEVAL_NOT_QUALIFIED')
       setMatches(old=>[...new Map([...old,...page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation}))].map(m=>[m.asset.id,m])).values()])
       accept(page)
     }catch(error){
