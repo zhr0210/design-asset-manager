@@ -12,7 +12,7 @@ const key = JSON.stringify([scope.libraryIdentity, scope.generation])
 const context: AssetCardReturnEvent = { ...scope, assetId: 'synthetic-asset', configureAi: false, promptDraft: 'synthetic', descriptionDraft: { value: 'draft', baseCaption: '' } }
 function deferred<T>() { let resolve!: (v: T) => void, reject!: (e: Error) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
-function fixture() {
+function fixture(lookup?: (id:string)=>Promise<Asset|undefined>) {
   const calls: string[] = []
   let viewScope: string | null = key, selected = 'synthetic-asset', notes = false, ocr = false, confirm = true
   let inspect: () => Promise<ActiveLibraryHostProjection> = async () => ready
@@ -27,7 +27,7 @@ function fixture() {
     assets: {
       reset: () => { calls.push('reset') }, loadAssets: async () => { calls.push('assets') }, loadTags: async () => { calls.push('tags') },
       loadAssetTags: async id => { calls.push('relations:' + id) }, selectedId: () => selected,
-      find: id => id === 'synthetic-asset' ? { id } as Asset : undefined,
+      find: lookup ?? (async id => id === 'synthetic-asset' ? { id } as Asset : undefined),
       select: asset => { calls.push('select:' + asset.id) }
     },
     drafts: {
@@ -35,6 +35,7 @@ function fixture() {
       confirmDiscard: () => { calls.push('confirm'); return confirm },
       clearNotes: () => { calls.push('clear-notes'); notes = false }, clearOcr: () => { calls.push('clear-ocr'); ocr = false }
     },
+    locate: request => {calls.push('locate:'+request.assetId)},
     navigate: destination => { calls.push('navigate:' + destination) }
   })
   return { module, calls, set inspect(value: typeof inspect) { inspect = value }, get scope() { return viewScope },
@@ -147,6 +148,7 @@ await test('native return mismatch, failure and missing asset do not introduce r
   assert.deepEqual(f.calls, ['inspect'])
   f.inspect = () => Promise.reject(Error('synthetic')); await f.module.receive({ kind: 'card-return', context }); assert.equal(f.module.getSnapshot().error, '')
   f.inspect = async () => ready; await f.module.receive({ kind: 'card-return', context: { ...context, assetId: 'missing' } })
+  assert.ok(!f.calls.includes('mode:focus'),'missing target must not reveal the previous asset')
   assert.ok(f.calls.includes('navigate:library')); assert.ok(!f.calls.includes('assets') && !f.calls.some(c => c.startsWith('select:')))
 })
 await test('events preserve refresh sets and ignore other scopes and revoked display', async () => {
@@ -161,4 +163,21 @@ await test('events preserve refresh sets and ignore other scopes and revoked dis
   const before = f.calls.length
   await f.module.receive({ kind: 'ocr-changed', scope: { ...scope, generation: 'other' } }); assert.equal(f.calls.length, before)
   f.module.revoke(); const after = f.calls.length; await f.module.receive({ kind: 'card-drafts', context });  assert.equal(f.calls.length, after)
+})
+
+await test('a pending exact lookup cannot select after a switch or a newer window request',async()=>{
+  for(const operation of ['revoke','later','locate']){
+    const read=deferred<Asset|undefined>()
+    const f=fixture(id=>id===context.assetId?read.promise:Promise.resolve({id} as Asset))
+    const pending=f.module.receive({kind:'card-return',context})
+    await tick()
+    if(operation==='revoke')f.module.revoke()
+    else if(operation==='locate')await f.module.receive({kind:'work-locate',context:{...scope,setId:'set',assetId:'new'}})
+    else await f.module.receive({kind:'card-return',context:{...context,assetId:'new'}})
+    read.resolve({id:context.assetId} as Asset)
+    await pending
+    assert.ok(!f.calls.includes('select:'+context.assetId))
+    if(operation==='locate')assert.ok(f.calls.includes('locate:new'))
+    if(operation==='later')assert.ok(f.calls.includes('select:new'))
+  }
 })

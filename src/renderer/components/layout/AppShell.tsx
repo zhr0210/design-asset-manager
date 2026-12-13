@@ -1,6 +1,6 @@
 import { getWorkspaceClient } from '../../workspace-client'
 import {hasUnsavedOcrDrafts} from '../library/canvas/ocr-drafts'
-import {useWorkSetNavigation} from '../../stores/work-set-navigation.store'
+import type {WindowLocation} from '../../asset-workspace-session.internal'
 import {hasUnsavedLibraryNotes} from '../library/canvas/notebook-session'
 import React, { useEffect, useRef, useState } from 'react'
 import { MotionConfig } from 'motion/react'
@@ -54,7 +54,8 @@ export default function AppShell() {
   navigateRef.current = navigate
   const [session] = useState(() => createElectronAssetWorkspaceSession(destination => navigateRef.current(destination === 'ai-console' ? appPath('ai-console') : '/library')))
   useEffect(() => () => session.disconnect(), [session])
-  useEffect(()=>{const api=getWorkspaceClient()?.workSets;return api?.onLocate((request:any)=>{useWorkSetNavigation.getState().receive(request);navigate('/library')})},[navigate])
+  useEffect(()=>getWorkspaceClient()?.workSets?.onLocate((context:WindowLocation)=>
+    session.receive({kind:'work-locate',context})),[session])
   useEffect(() => {
     const api = getWorkspaceClient()
     const stopReconcile = api?.onReconcile(async()=>{

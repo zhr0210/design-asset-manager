@@ -241,6 +241,7 @@
     "test-bulk-action-store": "node scripts/run-ts-test.mjs scripts/bulk-action-store.test.ts",
     "test-bulk-action-review": "node scripts/run-ts-test.mjs scripts/bulk-action-review.test.ts",
     "test-asset-store-loading": "node scripts/run-ts-test.mjs scripts/asset-store-loading.test.ts",
+    "test-library-window-return": "node scripts/run-ts-test.mjs scripts/library-window-return.test.ts",
     "test-asset-workspace-session": "node scripts/run-ts-test.mjs scripts/asset-workspace-session.test.ts",
     "test-library-view-draft-lifetime": "node scripts/run-ts-test.mjs scripts/library-view-draft-lifetime.test.ts",
     "test-work-set-source-revision-conflict": "node scripts/run-ts-test.mjs scripts/work-set-source-revision-conflict.test.ts",
