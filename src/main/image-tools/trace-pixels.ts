@@ -81,13 +81,16 @@ function polygon(start: number, stride: number, edges: Uint8Array) {
 export function tracePixels(image: PixelImage, options: TraceOptions) {
   const { colors,detail } = validateTraceOptions(options)
   const { width,height } = image
-  const { pixels,palette } = indexedColors(image,colors)
+  const { pixels,palette } = indexedColors(image,colors,detail !== 'pixel')
   const tolerance = {pixel:0,balanced:0.6,smooth:1.35}[detail]
   const budget = {edges:0,remaining:12_000_000}
   let nodes = 0, paths = 0
   const lines = [vectorHeader(width,height)]
+  // A continuous opaque base prevents anti-aliased edges between adjacent opaque colors from exposing the canvas.
+  const base = tolerance ? palette.findIndex(p => p.opacity === '1') : -1
   palette.forEach(({fill,opacity},i) => {
-    const edges = outlines(width,height,pixels,i+1,budget)
+    const mask = base === i ? pixels.map(slot => slot && palette[slot-1].opacity === '1' ? i+1 : 0) : pixels
+    const edges = outlines(width,height,mask,i+1,budget)
     const commands: string[] = []
     for (let vertex=0; vertex<edges.length; vertex++) {
       while (edges[vertex]) {

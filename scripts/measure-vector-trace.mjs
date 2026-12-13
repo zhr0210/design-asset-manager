@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {createRequire} from 'node:module'
 import sharp from 'sharp'
-import {flatArt,sampleShape,compareTracing} from './test-support/vector-fixtures.mjs'
+import {flatArt,alternateArt,sampleShape,compareTracing} from './test-support/vector-fixtures.mjs'
 import {editorCommand,editTracedPath} from './test-support/vector-editor.mjs'
 
 const ink=process.env.DAM_VERIFY_INKVEC
@@ -30,7 +30,7 @@ const worker=path.join(dir,'vector-worker.cjs')
 const report={inkvec:identity,editor:version,inkvecBytes:fs.statSync(ink).size,
   localModules:['vector-worker.cjs','vector-worker-port.cjs'].map(name=>fs.statSync(path.join(dir,name)).size),runs:[],edits:[]}
 const shots=[]
-for (const [name,painter] of Object.entries(flatArt)) for (const noisy of [false,true]) {
+for (const [name,painter] of Object.entries(process.argv.includes("--alternate") ? alternateArt : flatArt)) for (const noisy of [false,true]) {
   const source=sampleShape(painter,noisy),target=sampleShape(painter)
   const png=await sharp(source.data,{raw:{width:256,height:256,channels:4}}).png().toBuffer()
   const sample=name+(noisy?'-noise':'-clean')
@@ -44,7 +44,7 @@ function checkInkvec(text) {
   const frame=geometry.replace(/<(?:path|circle)\b[^<>]+\/>|<g id="[A-Za-z0-9_-]+">|<\/g>/g,'').replace(/\s/g,'')
   if (!/^<svgxmlns="http:\/\/www.w3.org\/2000\/svg"viewBox="(?:-0\.5-0\.5|00)256256"width="256"height="256"><\/svg>$/.test(frame) || !elements.length) throw Error('Inkvec returned a different viewport or non-path element')
   for(const shape of elements){
-    if (/^<circle id="[A-Za-z0-9_-]+" cx="[0-9.]+" cy="[0-9.]+" r="[0-9.]+" fill="(?:none|#[a-fA-F0-9]{6})"(?: stroke="#[a-fA-F0-9]{6}" stroke-width="[0-9.]+")?\/>$/.test(shape)) continue
+    if (/^<circle id="[A-Za-z0-9_-]+" cx="[0-9.]+" cy="[0-9.]+" r="[0-9.]+" fill="(?:none|#[a-fA-F0-9]{6})"(?: fill-opacity="[0-9.]+")?(?: stroke="#[a-fA-F0-9]{6}" stroke-width="[0-9.]+")?\/>$/.test(shape)) continue
     const residual=shape.replace(/ (?:id="[A-Za-z0-9_-]+"|d="[MLCQHVZmlcqhvsSz0-9,. -]+"|fill="#[a-fA-F0-9]{6}"|(?:fill-)?opacity="[0-9.]+"|fill-rule="evenodd")/g,'')
     if (residual!=='<path/>') throw Error('Unexpected Inkvec path attributes '+residual.slice(0,65))
   }

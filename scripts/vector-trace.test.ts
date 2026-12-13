@@ -75,3 +75,46 @@ test('solid colors touching the viewport remain separate editable paths up to th
   assert.equal(verifyVector(tracePixels(image,pixel)).paths,4)
   assert.equal(verifyVector(tracePixels(image,{...pixel,colors:2})).paths,2)
 })
+
+import {flatArt,sampleShape,compareTracing} from './test-support/vector-fixtures.mjs'
+
+test('adjacent opaque fills must not punch a translucent hole through the illustration',async()=>{
+  const image=sampleShape(flatArt.landscape)
+  const svg=tracePixels(image,{...pixel,detail:'balanced'})
+  const result=await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer()
+  const measured=compareTracing(image,result)
+  assert.equal(measured.tracedHoles,measured.holes)
+  assert.equal(result[(76*image.width+198)*4+3],255)
+})
+
+test('substantial flat colors control simplified paths without remapping isolated noise across alpha bands',async()=>{
+  const expected=sampleShape(flatArt.swatches)
+  const input=sampleShape(flatArt.swatches,true)
+  const output=tracePixels(input,{...pixel,detail:'balanced'})
+  const measured=compareTracing(expected,await sharp(Buffer.from(output)).ensureAlpha().raw().toBuffer())
+  assert.equal(measured.tracedHoles,0)
+  assert.equal(measured.contourPercent,0)
+  assert.equal(verifyVector(output).paths,4)
+  const mark=tracePixels(sampleShape(flatArt.mark),{...pixel,detail:'balanced'})
+  assert.equal(verifyVector(mark).paths,1,'anti-aliased edges should not become dozens of paint fragments')
+})
+
+test('texture, ramps and tiny symbols stay bounded, with no promises of photo or type fidelity',()=>{
+  const buffer=Buffer.alloc(512*512*4)
+  let seed=46831
+  for(let i=0;i<512*512;i++) {
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0
+    buffer.writeUInt32BE((seed|255)>>>0,i*4)
+  }
+  const options={...pixel,detail:'balanced'} as const
+  assert.throws(()=>tracePixels({width:512,height:512,data:buffer},options),/复杂/)
+  const image=Buffer.alloc(128*128*4,255)
+  for(let y=0;y<128;y++) for(let x=0;x<128;x++) {
+    const index=4*(y*128+x)
+    image[index]=2*x
+    image[index+1]=2*y
+    if(y>=63 && y<=68 && x>=60 && x<64 && (y%2 || x===60)) image.writeUInt32BE(255,index)
+  }
+  const reduced=verifyVector(tracePixels({width:128,height:128,data:image},options))
+  assert.ok(reduced.paths>1 && reduced.paths<=8 && reduced.nodes<50000)
+})

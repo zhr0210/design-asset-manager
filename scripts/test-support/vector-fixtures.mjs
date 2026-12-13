@@ -97,3 +97,34 @@ export function compareTracing({width,height,data},output) {
   return {holes:holes(left,width,height),tracedHoles:holes(right,width,height),
     contourPercent:100*diff/Math.max(union,1),color:color/(3*pixels),alpha:alpha/pixels}
 }
+
+const rings = (x,y) => {
+  const distance = dx=>Math.hypot(x-dx,y-128)
+  const ink = r=>r>45 && r<66
+  return ink(distance(89)) || ink(distance(167)) ? 0x382968ff : 0
+}
+const letter = (x,y) => {
+  if (x<18 || x>=238 || y<54 || y>=202) return 0
+  const frame=x<22 || x>=234 || y<58 || y>=198
+  const u=Math.abs(x-128)
+  const seam=Math.abs(y-147+0.82*u)<2.3 || (u>47 && Math.abs(y-69-1.18*u)<2)
+  return frame||seam ? 0x1d4087ff : 0
+}
+const cabin = (x,y) => {
+  if (x<18 || x>=238 || y<18 || y>=238) return 0
+  if (y>206) return 0x6a9354ff
+  if (Math.abs(x-128)<92 && y>42+Math.abs(x-128)*0.92 && y<=128) return 0x9e3d2bff
+  if (Math.abs(x-128)<71 && y>128) {
+    if (x>=73 && x<104 && y<171 && y>142) return 0x374c60ff
+    if (x>=139 && x<179 && y>147) return 0xa97049ff
+    return 0xffc954ff
+  }
+  return 0xaad6e5ff
+}
+const discs = (x,y) => {
+  const index=Number(x>=128)+2*Number(y>=128)
+  const distance=Math.hypot(x%128-64,y%128-64)
+  return distance<51 ? [0x269272ff,0x792e9aab,0x24539664,0xf8ad2796][index] : 0
+}
+
+export const alternateArt = {rings,letter,cabin,discs}

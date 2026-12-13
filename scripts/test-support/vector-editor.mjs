@@ -24,6 +24,10 @@ export async function editTracedPath(binary,home,file,edited) {
   const original=fileDigest(file)
   const query=editorCommand(binary,home,[file,'--query-all'])
   const pathIds = new Set([...fs.readFileSync(file,'utf8').matchAll(/<path id="([\w-]+)"/g)].map(match=>match[1]))
+  const needsConversion=!pathIds.size
+  if (needsConversion) {
+    for (const match of fs.readFileSync(file,'utf8').matchAll(/<circle id="([\w-]+)"/g)) pathIds.add(match[1])
+  }
   const nodes=query.stdout.trim().split('\n').map(line=>line.split(','))
     .filter(([id])=>pathIds.has(id) && /^[a-zA-Z][\w-]*-\d+$/.test(id))
     .sort((a,b)=>Number(b[3])*Number(b[4])-Number(a[3])*Number(a[4]))
@@ -31,7 +35,7 @@ export async function editTracedPath(binary,home,file,edited) {
   if (!first) throw Error('No selectable path id')
   const [id]=first
   const shape='M 5 7 L 68 11 L 23 83 Z'
-  const action=editorCommand(binary,home,[file,'--actions=select-by-id:'+id+';object-set-attribute:d,'+shape+
+  const action=editorCommand(binary,home,[file,'--actions=select-by-id:'+id+(needsConversion?';object-to-path':'')+';object-set-attribute:d,'+shape+
     ';export-filename:'+edited+';export-plain-svg;export-do'])
   const reopened=editorCommand(binary,home,[edited,'--query-all'])
   const changed=reopened.stdout.trim().split('\n').map(line=>line.split(',')).find(row=>row[0]===id)
@@ -45,6 +49,6 @@ export async function editTracedPath(binary,home,file,edited) {
   let altered=0
   for (let i=0;i<before.length;i+=4) if (before.readUInt32LE(i)!==after.readUInt32LE(i)) altered++
   if (!altered) throw Error('Editor output had no visible change')
-  return {pathId:id,priorBox:first.slice(1),newBox:changed.slice(1),changedPixels:altered,original,modified:fileDigest(edited),
+  return {pathId:id,needsConversion,priorBox:first.slice(1),newBox:changed.slice(1),changedPixels:altered,original,modified:fileDigest(edited),
     ms:query.ms+action.ms+reopened.ms,diagnostics:query.diagnostics+action.diagnostics+reopened.diagnostics}
 }
