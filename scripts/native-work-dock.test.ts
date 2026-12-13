@@ -76,6 +76,46 @@ try{
  // Save failure leaves the real compact window and draft intact, explicitly unsaved.
  failPersist=true;assert.equal((await controller.act(owner,{token,kind:'dock',edge:'left'})).success,false);assert.equal(ports[1].layout.width,72);assert.equal(ports[1].last!.geometry.width,72);assert.ok(ports[1].last!.layoutError)
  failPersist=false;assert.equal((await controller.act(owner,{token,kind:'recover'})).success,true);assert.equal(ports[1].last!.layoutError,undefined)
+
+ let writes=0,shows=0,layoutUpdates=0
+ const priorWrite=host.writeWorkLayout
+ host.writeWorkLayout=async(...args)=>{writes++;return priorWrite(...args)}
+ const hidden=ports[1]
+ hidden.port.visible=()=>false
+ hidden.port.show=()=>{shows++}
+ const setBounds=hidden.port.setBounds
+ hidden.port.setBounds=next=>{layoutUpdates++;setBounds(next)}
+ await controller.recoverDisplays()
+ assert.deepEqual({writes,shows,layoutUpdates},{writes:0,shows:0,layoutUpdates:0},'no changes or focus for a visible dock on metrics noise')
+ hidden.layout={...hidden.layout,x:-2400,y:50}
+ await controller.recoverDisplays()
+ assert.equal(hidden.layout.x,40,'removed display brings the dock back within the active work area')
+ assert.deepEqual({writes,shows,layoutUpdates},{writes:1,shows:0,layoutUpdates:1})
+ assert.equal(hidden.layout.pinned,true)
+ assert.equal(hidden.port.visible(),false)
+ const fresh=await host.readWorkSets(scope,device)
+ const added=await host.writeWorkSet({...scope,sessionToken:fresh.sessionToken,allowUpgrade:false,command:{kind:'create',value:{...value,name:'Second screen'}}},device)
+ const second=added.sets.find(s=>s.name==='Second screen')!
+ const next=await controller.open({...scope,id:second.id})
+ if(!next.success)throw Error(next.error)
+ const secondWindow=ports.at(-1)!
+ hidden.layout={...hidden.layout,x:-2000}
+ secondWindow.layout={...secondWindow.layout,x:2400}
+ hidden.port.setBounds=()=>{throw Error('PORT_UNAVAILABLE')}
+ const partial=await controller.recoverDisplays()
+ assert.equal(partial.success,false,'one position update failed')
+ assert.ok(secondWindow.layout.x+secondWindow.layout.width<=840,'another window still recovers')
+ assert.equal(shows,0)
+ assert.equal(ports[1].last?.set.id,id)
+ assert.ok(ports[1].last?.layoutError)
+ hidden.port.setBounds=setBounds
+ const recovered=await controller.recoverDisplays()
+ assert.equal(recovered.success,true)
+ assert.equal(ports[1].last?.layoutError,undefined)
+ assert.equal(ports[1].last?.geometry.x,40)
+ assert.equal(shows,0)
+ await controller.recover()
+ assert.equal(shows,1,'an explicit restore still opens a hidden window')
  await host.close();await rejected({token,kind:'undock'})
  console.log('Production temp-SQLite dock controller: strict actor/token/edge/bounds, port failure/unavailable, dirty draft protection, actual compact geometry/persistence, whole Host reopen/restore, fresh capability, work-area recovery/expand and explicit persistence failure. Controlled OS port; physical native/display acceptance separate.')
 }finally{

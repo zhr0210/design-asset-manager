@@ -10,7 +10,7 @@ import type { WorkspaceDraftScope } from '../../shared/contracts/workspace-draft
 import type {ActiveLibraryHost} from '../../shared/contracts/active-library.contract'
 import {validateWorkScope,validateWorkLayout,validateWorkWrite,validateWorkValue,validateWorkWindowControl,workRecord,workId,workRevision,workClipboardRequestId,type WorkScope,type WorkSetWrite,type WorkSetCatalog,type WorkWindowSnapshot,type WorkWindowAction,type WorkResult,type WorkWindowLayout,type WorkWindowControlState,type WorkWindowControlResult,type WorkClipboardEffect} from '../../shared/contracts/work-set.contract'
 import {validateNotebook,type NotebookSaveRequest} from '../../shared/contracts/asset-notebook.contract'
-import {visibleWorkBounds,dockWorkBounds,expandedWorkBounds,type WorkArea} from './work-window-bounds'
+import {recoverWorkBounds,visibleWorkBounds,dockWorkBounds,expandedWorkBounds,type WorkArea} from './work-window-bounds'
 export interface WorkWindowPort{setWindowMetadata?(value:Pick<WorkWindowLayout,'indicatorColor'|'alwaysShowIndicator'|'currentSpaceOnly'>):void;traceLayoutSave?(layout:WorkWindowLayout):(status:'committed'|'failed')=>void;freeze?(value:boolean):Promise<void>;bindShelfActions?(listener:(action:ShelfAction)=>Promise<ShelfReply>):void;openFocus?(assetId:string):void;closeFocus?():void;feedback?(message:string):void;bindNativeIntents?(listener:(intent:import('./native-shelf-work-window').NativeShelfIntent)=>void):void;showDetail?():void;readFileIcon?(verifiedFile:string):Promise<Uint8Array>;edgeDock?:boolean;configureDock?(layout:WorkWindowLayout,options?:{gestureId?:number;deltaX?:number}):void|Promise<void>;startDragFiles?(files:string[],icon:Uint8Array):void;startDrag?(file:string,icon:Uint8Array):void;publish(value:WorkWindowSnapshot|null):void;show():void;hide():void;destroy():void|Promise<void>;setPinned(value:boolean):void;bounds():WorkWindowLayout;setBounds(value:WorkWindowLayout):void;visible():boolean;isTrusted(event:unknown):boolean}
 class ClipboardAttachmentError extends Error{readonly code='CLIPBOARD_ATTACHMENT_INCOMPLETE';constructor(readonly effect:WorkClipboardEffect){super('图片已保存到素材库，但未确认加入工作集；未覆盖现有内容。请在资料库查看该图片并重新加入。')}}
 const savedValue=(s:{name:string;columns:number;assetIds:string[]})=>validateWorkValue({name:s.name,columns:s.columns,assetIds:s.assetIds})
@@ -93,7 +93,37 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
   port.publish(entry.state);port.show();deps.changed();await persist(entry);return entry.state
  })
  const restore=(input:unknown)=>result(async()=>{const r=workRecord(input,['libraryIdentity','generation','theme']);if(r.theme!==undefined&&!['light','dark'].includes(String(r.theme)))throw Error('INVALID_THEME');const scope=validateWorkScope({libraryIdentity:r.libraryIdentity,generation:r.generation}),catalog=await deps.host.readWorkSets(scope,deps.deviceId);let count=0;for(const set of catalog.sets.filter(s=>s.layout?.open)){const opened=await open({...scope,id:set.id,theme:r.theme});if(!opened.success)throw Error('WINDOW_RESTORE_FAILED');count++}return{count}})
- const recover=()=>result(async()=>{for(const e of entries.values()){await applyBounds(e,visibleWorkBounds(e.port.bounds(),deps.areas()));e.port.show();await persist(e)}return{count:entries.size}})
+ const reposition=(explicit:boolean)=>result(async()=>{
+  const areas=deps.areas()
+  if(!areas.length||draining)return{count:0}
+  const held=[...entries.values()]
+  const moves=await Promise.allSettled(held.map(async e=>{
+   const move=async()=>{
+    assertCurrent(e)
+    if(draining||e.fileRetiring)return false
+    const old=e.port.bounds(),next=recoverWorkBounds(old,areas)
+    const changed=old.x!==next.x||old.y!==next.y||old.width!==next.width||old.height!==next.height
+    if(changed)await applyBounds(e,next)
+    if(explicit)e.port.show()
+    return changed||Boolean(e.state.layoutError)
+   }
+   const task=e.queue.then(move)
+   e.queue=task.catch(()=>{})
+   try{if(await task)await persist(e)}
+   catch(error){
+    if(entries.get(e.state.set.id)===e&&!e.state.layoutError){
+     e.state={...e.state,layoutError:'窗口位置调整未完成，请重新找回窗口。'}
+     e.port.publish(e.state)
+     deps.changed()
+    }
+    throw error
+   }
+  }))
+  if(moves.some(move=>move.status==='rejected'))throw Object.assign(Error('部分工作窗口未能恢复位置，请核对后重试。'),{code:'WORK_WINDOW_RECOVERY_INCOMPLETE'})
+  return{count:held.length}
+ })
+ const recover=()=>reposition(true)
+ const recoverDisplays=()=>reposition(false)
  const scopedMediaEntry=(event:unknown,value:unknown)=>{
   const r=workRecord(value,['token','request']),e=locateEntry(event,workId(r.token)),q=r.request as Record<string,unknown>
   if(!q||typeof q!=='object')throw Error('INVALID_MEDIA_REQUEST')
@@ -381,5 +411,5 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
  const hasUnsaved=()=>[...entries.values()].some(entryUnsaved)
  const isTrusted=(event:unknown)=>{try{locateEntry(event);return true}catch{return false}}
  const permitsDraft=(event:unknown,scope:WorkspaceDraftScope)=>{try{const e=locateEntry(event);return scope.libraryIdentity===e.state.scope.libraryIdentity&&scope.generation===e.state.scope.generation&&(scope.kind==='work-set'?scope.entityId===e.state.set.id:(scope.kind==='work-media'&&e.state.set.assetIds.some(id=>scope.entityId===e.state.set.id+'~'+id&&!e.state.set.unavailableIds.includes(id))||scope.kind==='notebook'&&e.state.set.assetIds.includes(scope.entityId))&&!e.state.set.unavailableIds.includes(scope.entityId))}catch{return false}}
- return{retireWorkSetDrafts,memberTools,nativeMediaRead,nativeMediaWrite,nativeMediaCancel,nativeHandoff,nativeOpenFile,nativeDrag,nativeDragFiles,isTrusted,permitsDraft,hasUnsaved,read,write,windows,control,open,restore,recover,inspect,act,notebookRead,notebookSave,invalidate,refresh,drain,hideMain:()=>result(()=>{if(!entries.size)throw Error('NO_WORK_WINDOWS');entries.values().next().value?.port.show();deps.hideMain();return{count:entries.size}}),count:()=>entries.size}
+ return{retireWorkSetDrafts,memberTools,nativeMediaRead,nativeMediaWrite,nativeMediaCancel,nativeHandoff,nativeOpenFile,nativeDrag,nativeDragFiles,isTrusted,permitsDraft,hasUnsaved,read,write,windows,control,open,restore,recover,recoverDisplays,inspect,act,notebookRead,notebookSave,invalidate,refresh,drain,hideMain:()=>result(()=>{if(!entries.size)throw Error('NO_WORK_WINDOWS');entries.values().next().value?.port.show();deps.hideMain();return{count:entries.size}}),count:()=>entries.size}
 }

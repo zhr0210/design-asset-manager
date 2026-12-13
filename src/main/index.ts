@@ -421,7 +421,25 @@ app.whenReady().then(async () => {
       }
     })
     workWindows=createWorkWindowController({retireWorkSetDrafts:libraryIdentity=>workspaceDrafts!.retireWorkSetFields(libraryIdentity),configureAi:()=>{if(mainWindow&&!mainWindow.isDestroyed()){mainWindow.show();mainWindow.focus()}publishWorkspaceEvent('workspace:navigate',{path:'/ai-console'})},shelfDrafts:nativeShelfCandidate?createShelfDraftStore(join(app.getPath('userData'),'native-shelf-drafts')):undefined,memberTools:createWorkMemberTools({host:activeLibraryHost,visual:()=>visualAi,ocr:()=>ocr}),readClipboardImage:createNativeClipboardImageReader(clipboard),media:workMedia,host:activeLibraryHost,deviceId,beforeWorkspaceClose:beforeWorkspaceWindowClose,areas:()=>screen.getAllDisplays().map(d=>d.workArea),theme:()=>nativeTheme.shouldUseDarkColors?'dark':'light',createWindow:input=>(nativeShelfCandidate?createNativeShelfWorkWindow:createElectronWorkWindow)({...input,entryUrl:trustedRendererEntryUrl,preloadPath:join(__dirname,'../preload/work-window.cjs')}),changed:()=>{publishWorkspaceEvent('work-sets:changed')},hideMain:()=>{mainWindow?.hide()},locate:(scope,setId,assetId)=>{if(mainWindow&&!mainWindow.isDestroyed()){mainWindow.show();mainWindow.focus()}publishWorkspaceEvent('work-sets:locate',{...scope,setId,assetId})}})
-    screen.on('display-removed',()=>{void workWindows?.recover()});screen.on('display-metrics-changed',()=>{void workWindows?.recover()})
+    let displayTimer:ReturnType<typeof setTimeout>|undefined
+    function recoverDisplays(){
+      clearTimeout(displayTimer)
+      displayTimer=setTimeout(()=>{
+        void workWindows?.recoverDisplays()
+        assetCard?.recoverDisplays()
+      },150)
+    }
+    screen.on('display-added',recoverDisplays)
+    screen.on('display-removed',recoverDisplays)
+    screen.on('display-metrics-changed',recoverDisplays)
+    powerMonitor.on('resume',recoverDisplays)
+    app.once('will-quit',()=>{
+      clearTimeout(displayTimer)
+      screen.off('display-added',recoverDisplays)
+      screen.off('display-removed',recoverDisplays)
+      screen.off('display-metrics-changed',recoverDisplays)
+      powerMonitor.off('resume',recoverDisplays)
+    })
     assetCard = createAssetCardController({
       host: activeLibraryHost,
       createWindow: onClosed => createElectronAssetCardWindow({ entryUrl: trustedRendererEntryUrl, preloadPath: join(__dirname, '../preload/asset-card.cjs'), onClosed }),
