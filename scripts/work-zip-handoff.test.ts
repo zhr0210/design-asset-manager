@@ -57,6 +57,51 @@ try{
  await assert.rejects(createBoundedWorkZip([{name:'too-large',bytes:Buffer.alloc(WORK_ZIP_MAX_BYTES+1)}]),/总输入/)
  assert.deepEqual(workZipEntryNames(['../x.png','x.png','x.PNG','CON.png','e\u0301.png','é.png']),['x.png','x (2).png','x (3).PNG','_CON.png','é.png','é (2).png'])
  assert.ok(Buffer.byteLength(workZipEntryNames(['界'.repeat(100)+'.png'])[0])<=120)
+ const originalsScope={...scope,setId:set.id,assetId:ids[0]}
+ const batchOptions={...options,root:path.join(root,'batch')}
+ const deliveries=createWorkFileHandoffs(batchOptions)
+ const sources=ids.map(assetId=>({assetId,revision:assets.find(a=>a.id===assetId)!.revision}))
+ const batch={setRevision:set.revision,requestId:'batch:'+randomUUID(),position:1}
+ const one={...originalsScope,kind:'original' as const,action:'prepare' as const,expectedSources:[sources[0]],batch}
+ const [first,duplicate]=await Promise.all([deliveries.prepare('fixture-owner',one),deliveries.prepare('fixture-owner',one)])
+ assert.equal(first.id,duplicate.id)
+ assert.equal(first.fileName,'01 共同 原件副本.png')
+ assert.equal(first.sha256,sha(sourceBytes[0]))
+ assert.equal(first.batchRequestId,batch.requestId)
+ const cold=createWorkFileHandoffs(batchOptions)
+ assert.equal((await cold.prepare('fixture-owner',one)).id,first.id)
+ assert.equal((await cold.list(originalsScope)).find(item=>item.batchRequestId===one.batch.requestId)?.id,first.id)
+ await assert.rejects(cold.prepare('fixture-owner',{...one,assetId:ids[1],expectedSources:[sources[1]]}),/请求/)
+ await assert.rejects(cold.prepare('different-owner',one),/请求|窗口/)
+ assert.equal((await fs.readdir(batchOptions.root)).length,1)
+ const next=await cold.prepare('fixture-owner',{...one,assetId:ids[1],expectedSources:[sources[1]],batch:{...batch,position:2,requestId:'batch:'+randomUUID()}})
+ assert.equal(next.fileName,'02 共同 原件副本.png')
+ assert.equal(next.sha256,sha(sourceBytes[1]))
+ for(const bad of [{...one,action:'open'},{...one,expectedSources:undefined},{...one,kind:'ocr-text'},{...one,batch:{...batch,position:0}},
+  {...one,batch:{...batch,position:65}},{...one,batch:{...batch,requestId:'../test'}},{...one,batch:{...batch,ocr:{evidenceId:'other',revision:1}}}])
+   assert.throws(()=>validateWorkHandoff(bad))
+ await assert.rejects(cold.prepare('fixture-owner',{...one,batch:{...batch,setRevision:set.revision+1,requestId:'batch:'+randomUUID()}}),/工作集/)
+ const stale={...one,kind:'ocr-text' as const,batch:{...batch,requestId:'batch:'+randomUUID(),ocr:{evidenceId:'ocr:one',revision:2}}}
+ let ocrRevision=1
+ const withText=createWorkFileHandoffs({...batchOptions,host:{...host,readOcr:async()=>({
+  editedText:'第七版',revision:ocrRevision,evidence:{assetRevision:sources[0].revision,id:'ocr:one',observation:{engine:'test',version:'1'},createdAt:'2026-12-01'}
+ } as Awaited<ReturnType<typeof host.readOcr>>)}})
+ await assert.rejects(withText.prepare('fixture-owner',stale),/文字/)
+ ocrRevision=2
+ const textCopy=await withText.prepare('fixture-owner',stale)
+ assert.match(Buffer.from((await withText.readFile(textCopy.id)).bytes).toString(),/人工修正[\s\S]*第七版/)
+ ocrRevision=3
+ await assert.rejects(withText.readFile(textCopy.id),/文字/)
+ const archive=await cold.prepare('fixture-owner',{...request,expectedSources:sources,batch:{...batch,requestId:'batch:'+randomUUID()}})
+ assert.deepEqual(archive.archive?.items.map(item=>item.fileName),['共同.png','共同 (2).png','é.png'])
+ const zipMember=path.join(library,'Originals',links[1].originalRef.slice('managed-original:'.length))
+ await fs.writeFile(zipMember,sourceBytes[0])
+ try {
+  const historical=await cold.list(originalsScope)
+  assert.ok(historical.find(item=>item.id===archive.id)?.unavailable)
+  assert.ok(historical.find(item=>item.id===first.id&&!item.unavailable))
+  await assert.rejects(cold.readFile(archive.id))
+ } finally {await fs.writeFile(zipMember,sourceBytes[1])}
  let originalReads=0
  const oversizedHost={...host,readAssetContext:async(...args:Parameters<typeof host.readAssetContext>)=>{const result=await host.readAssetContext(...args);return {...result,assets:result.assets.map(a=>({...a,fileSize:60*1024**2}))}},readWorkMediaFile:async(...args:Parameters<typeof host.readWorkMediaFile>)=>{originalReads++;return host.readWorkMediaFile(...args)}}
  await assert.rejects(createWorkFileHandoffs({...options,host:oversizedHost}).prepare('fixture-owner',request),/ZIP总输入超过/);assert.equal(originalReads,0,'sum budget must reject before accumulating member buffers')

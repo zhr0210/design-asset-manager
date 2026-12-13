@@ -48,7 +48,11 @@ final class WorkShelfOCR:NSViewController {
         }
     }
     @objc func stop(){token=UUID();let generation=token;run.isEnabled=false;status.stringValue="正在等待取消确认…";guard let id=ids.first else{return};call(id,"cancel"){[weak self] reply in guard let self,self.isCurrent(generation) else{return};self.run.isEnabled=reply["ok"] as? Bool==true;self.status.stringValue=reply["ok"] as? Bool==true ? "取消已返回，已保存结果与人工修正保持。":reply["message"] as? String ?? "取消未确认"}}
-    @objc func copyText(){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text.string,forType:.string)}
+    @objc func copyText(){
+        guard !text.string.isEmpty else{status.stringValue="没有可复制的文字。";return}
+        NSPasteboard.general.clearContents()
+        status.stringValue=NSPasteboard.general.setString(text.string,forType:.string) ? "已复制文字。" : "未能确认剪贴板写入，请重试。"
+    }
     @objc func exportText(){
         shelf?.action("handoff",["assetIds":ids,"handoffKind":"ocr-text"],presentsReply:true){[weak self] reply in
             guard let self,reply["ok"] as? Bool==true,let receipts=reply["receipts"] as? [[String:String]] else{self?.failed(reply);return}

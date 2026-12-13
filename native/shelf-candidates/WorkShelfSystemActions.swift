@@ -1,6 +1,15 @@
 import AppKit
 import QuickLookUI
 
+enum WorkShelfClipboard {
+    static func put(_ urls:[URL],pathsOnly:Bool,on board:NSPasteboard) -> Bool {
+        guard (1...64).contains(urls.count),Set(urls).count==urls.count,urls.allSatisfy(\.isFileURL) else{return false}
+        board.clearContents()
+        if pathsOnly {return board.setString(urls.map(\.path).joined(separator:"\n"),forType:.string)}
+        return board.writeObjects(urls as [NSURL])
+    }
+}
+
 extension NativeWorkShelf {
     func addSystemMenu(to menu:NSMenu,ids:[String],summary:String) {
         for (title,operation) in [("打开","open"),("打开方式…","open-with"),("在 Finder 中显示","finder"),("文件信息…","info"),("快速查看","quick-look"),("DAM 大预览","dam-preview"),("共享…","share"),("复制文件","copy-files"),("复制副本路径","copy-paths"),("设为桌面图片","desktop"),("复制副本到…","copy"),("移动副本到…","move"),("副本改名…","rename"),("将副本移到废纸篓","trash"),("图像标注与遮挡…","annotate")] {
@@ -80,8 +89,11 @@ extension NativeWorkShelf {
                     let item=NSMenuItem(title:app.deletingPathExtension().lastPathComponent,action:#selector(self.openWithApplication(_:)),keyEquivalent:"");item.target=self;item.image=NSWorkspace.shared.icon(forFile:app.path);item.image?.size=NSSize(width:16,height:16);item.representedObject=["app":app,"ids":ids,"revision":targetRevision];menu.addItem(item)
                 }
                 if apps.isEmpty{self.inform("没有支持此组文件的本机应用。")}else{menu.popUp(positioning:nil,at:NSPoint(x:0,y:self.dropdown.bounds.height),in:self.dropdown)}
-            case "copy-files":NSPasteboard.general.clearContents();NSPasteboard.general.writeObjects(urls as [NSURL]);self.inform("已复制 \(urls.count) 项交付副本。")
-            case "copy-paths":NSPasteboard.general.clearContents();NSPasteboard.general.setString(urls.map(\.path).joined(separator:"\n"),forType:.string);self.inform("已复制交付副本路径。")
+            case "copy-files","copy-paths":
+                let pathsOnly=operation=="copy-paths"
+                if WorkShelfClipboard.put(urls,pathsOnly:pathsOnly,on:.general) {
+                    self.inform(pathsOnly ? "已复制交付副本路径。" : "已将 \(urls.count) 项副本放入剪贴板，请在接收应用核对。")
+                } else {self.inform("未能确认剪贴板写入，交付副本保留。")}
             case "desktop":
                 guard urls.count==1 else{return}
                 do{try NSWorkspace.shared.setDesktopImageURL(urls[0],for:self.bestScreen(self.window.frame),options:[:]);self.inform("已设置桌面图片；可在系统设置中恢复。")}catch{self.inform("系统未接受桌面图片：\(error.localizedDescription)")}
@@ -90,7 +102,11 @@ extension NativeWorkShelf {
                 alert.informativeText=urls.map{url in let value=try? url.resourceValues(forKeys:[.fileSizeKey,.contentTypeKey,.creationDateKey,.contentModificationDateKey]);return "\(url.lastPathComponent)\n\(url.path)\n\(value?.fileSize ?? 0) 字节 · \(value?.contentType?.localizedDescription ?? "未知类型")\n修改：\(value?.contentModificationDate?.description ?? "未知")"}.joined(separator:"\n\n")
                 alert.runModal()
             case "open":
-                for url in urls{if !NSWorkspace.shared.open(url){self.inform("系统无法打开 \(url.lastPathComponent)，副本保留。")}}
+                let failed=urls.enumerated().compactMap { index,url in
+                    NSWorkspace.shared.open(url) ? nil : "\(index+1) · \(url.lastPathComponent)"
+                }
+                let report="已请求打开 \(urls.count-failed.count)/\(urls.count) 项，实际接收请在目标应用核对。"
+                self.inform(failed.isEmpty ? report : report+" 未能打开 "+failed.joined(separator:"、")+"，副本保留。")
             default:self.inform("系统操作未提供。")
             }
         }
@@ -124,7 +140,10 @@ extension NativeWorkShelf {
         guard let value=sender.representedObject as? [String:Any],let app=value["app"] as? URL,let ids=value["ids"] as? [String],let targetRevision=value["revision"] as? Int else{return}
         withSystemFiles(ids,revision:targetRevision){[weak self] urls in
             NSWorkspace.shared.open(urls,withApplicationAt:app,configuration:NSWorkspace.OpenConfiguration()){[weak self] _,error in
-                DispatchQueue.main.async{if let error{self?.inform("打开请求未完成：\(error.localizedDescription)，副本保留。")}}
+                DispatchQueue.main.async{
+                    guard let self,!self.retired,!self.frozen,self.revision==targetRevision else{return}
+                    self.inform(error==nil ? "已请求打开 \(urls.count) 份副本，请在接收应用核对。" : "打开请求未能确认，请核对接收情况。副本保留。")
+                }
             }
         }
     }

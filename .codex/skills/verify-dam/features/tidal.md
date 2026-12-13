@@ -14,6 +14,10 @@
 
 按技能启动与自检要求，从仓库根分别执行 `./.codex/skills/verify-dam/verify.mjs tidal` 和 `./.codex/skills/verify-dam/verify.mjs tidal-web`。前者桌面起步，后者浏览器起步。两次独立构建。运行器校验[具体步骤](../../../../scripts/verify-tidal-path.mjs)和产物摘要。定位证据后缀 july、selection-readback、revision-conflict、unavailable-reference、archive、restored、delivery 与 restored-edit。
 
+恢复后再打开工作集的“批量交付”。核对名单顺序 Proof、七月版 Tidal、Blank，两份隐藏项、来源提示和回执。对照 `delivery-list`、`delivery-results` 与 `received-zip`、`received-stitch`、`received-pdf`。浏览器实际下载后独立核对三份原件、归档成员、拼接像素及每页 PDF。PDF 逐页核验使用系统 Core Graphics 与本机 Swift。
+
+如需复查设计软件接收，在运行命令时将 `DAM_VERIFY_INKSCAPE` 指向已经核实的本机 Inkscape.app 内 Contents/MacOS/inkscape 的绝对路径。仅对上述合成下载副本执行，使用隔离配置。核对 result.json 中的 `external editor reopened`、版本、逐页像素和诊断分类。未指定时跳过外部编辑器，不能从普通下载结果推断目标应用已收到。桌面本轮只准备副本。
+
 ## Gotchas
 
 - `all` 仍只跑原有四条路径。新命令独立使用另一组样本。不要据此推出已测真实模型、安装包、系统拖出、默认应用或设计软件接收。

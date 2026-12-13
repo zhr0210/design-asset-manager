@@ -9,7 +9,7 @@ const failed=(error:string):WorkResult<WorkHandoffReceipt>=>({success:false,erro
 /** Only explicit preparation creates copies. All controls share one in-flight/cache authority. */
 export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowSnapshot|null,ids:readonly string[]){
  const current=useRef({snapshot,ids});current.current={snapshot,ids}
- const live=useRef(true),pending=useRef(new Map<string,Promise<WorkResult<WorkHandoffReceipt>>>()),cache=useRef(new Map<string,WorkHandoffReceipt>()),unknown=useRef(new Set<string>()),invalidations=useRef(new Map<string,number>())
+ const live=useRef(true),pending=useRef(new Map<string,Promise<WorkResult<WorkHandoffReceipt>>>()),cache=useRef(new Map<string,WorkHandoffReceipt>()),unknown=useRef(new Map<string,WorkHandoffRequest>()),invalidations=useRef(new Map<string,number>())
  const states=useRef(new Map<string,WorkHandoffState>()),[,redraw]=useState(0),run=useRef<{stop:boolean;key:string}|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const previousMembers=useRef(new Map<string,string>()),lastKey=useRef('');const key=snapshot?scopeKey(snapshot):''
  if(lastKey.current!==key){lastKey.current=key;states.current.clear();cache.current.clear();unknown.current.clear();invalidations.current.clear();previousMembers.current.clear();if(run.current)run.current.stop=true}
@@ -25,6 +25,12 @@ export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowS
  useEffect(()=>{live.current=true;return()=>{live.current=false;if(run.current)run.current.stop=true}},[])
  const get=useCallback((id:string)=>{const s=current.current.snapshot,state=states.current.get(id);return s&&state&&current.current.ids.includes(id)&&state.token===scopeKey(s)&&state.member===memberKey(s,id)?state:undefined},[])
  const invalidate=useCallback((id:string)=>{invalidations.current.set(id,(invalidations.current.get(id)||0)+1);states.current.delete(id);if(live.current)redraw(n=>n+1)},[])
+ const acknowledgeUnknown=useCallback((raw:WorkHandoffRequest)=>{
+  const request=validateWorkHandoff(raw)
+  for(const [key,blocked] of unknown.current) {
+   if(JSON.stringify(request)===JSON.stringify(blocked))unknown.current.delete(key)
+  }
+ },[])
  const handoff=useCallback((raw:WorkHandoffRequest):Promise<WorkResult<WorkHandoffReceipt>>=>{
   let request:WorkHandoffRequest;try{request=validateWorkHandoff(raw)}catch(error){return Promise.resolve(failed(error instanceof Error?error.message:'交付选项无效。'))}
   const s=current.current.snapshot,id=request.assetId
@@ -37,7 +43,7 @@ export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowS
    expectedSources.push({assetId,revision:source.revision})
   }
   if(request.expectedSources && (request.expectedSources.length!==expectedSources.length || request.expectedSources.some((expected,i)=>expected.assetId!==expectedSources[i]?.assetId || expected.revision!==expectedSources[i]?.revision)))return Promise.resolve(failed('交付名单中的素材版本已变化，请重新核对。'))
-  request={...request,expectedSources}
+  request=validateWorkHandoff({...request,expectedSources})
   const cacheKey=[scopeKey(s),id,member,request.kind,request.frameId||'',JSON.stringify([request.imageTransform,request.composition,request.reviewDigest,request.expectedSources])].join('|'),version=invalidations.current.get(id)||0
   const existing=pending.current.get(cacheKey);if(existing)return existing
   if(unknown.current.has(cacheKey))return Promise.resolve({success:false,code:'WORK_HANDOFF_UNKNOWN',error:'上一份交付结果尚未确认，请核对保留记录。'})
@@ -56,7 +62,7 @@ export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowS
     return reply
    }catch{
     const error='交付结果尚未确认；请核对保留记录，暂不重复创建。'
-    unknown.current.add(cacheKey)
+    if(valid(s,id,member))unknown.current.set(cacheKey,request)
     if(valid(s,id,member)&&(invalidations.current.get(id)||0)===version)publish(id,{phase:'error',kind:request.kind,error,token:scopeKey(s),member})
     return {success:false as const,error,code:'WORK_HANDOFF_UNKNOWN'}
    }finally{pending.current.delete(cacheKey);if(live.current)redraw(n=>n+1)}
@@ -85,5 +91,5 @@ export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowS
  },[handoff])
  const stop=useCallback(()=>{if(run.current){run.current.stop=true;setMessage('正在等待当前副本结果；随后停止，已完成副本保留。')}},[])
  const isPreparing=[...pending.current.keys()].some(value=>key&&value.startsWith(key+'|'))
- return{get,invalidate,handoff,prepare,stop,busy,isPreparing,message}
+ return{get,invalidate,handoff,acknowledgeUnknown,prepare,stop,busy,isPreparing,message}
 }

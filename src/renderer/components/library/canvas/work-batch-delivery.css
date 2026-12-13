@@ -1,0 +1,26 @@
+.work-batch-delivery {min-width:0;border-block:1px solid var(--border);padding-block:6px}
+.work-batch-delivery summary {cursor:pointer;min-height:32px;line-height:32px;font-weight:600}
+.work-batch-delivery :is(input[type=checkbox],button,a,select) {min-width:24px;min-height:28px}
+.work-batch-delivery :is(button,a,select) {color:inherit;border:1px solid var(--border);border-radius:8px;padding:5px 10px;background:var(--surface)}
+.work-batch-delivery input[type=checkbox] {margin:0;min-height:24px}
+.work-batch-delivery input[type=number] {width:84px}
+.work-batch-delivery :disabled {opacity:.6;cursor:not-allowed}
+.delivery-review, .delivery-copy, .delivery-result {display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.delivery-review {padding-block:12px;line-height:1.55;text-align:start}
+.delivery-review :is(ol,p) {padding:0;margin:0}
+.delivery-review ol,.delivery-results {list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px}
+.delivery-review li,.delivery-result {border:1px solid var(--border);border-radius:12px;min-width:0;padding:12px}
+.delivery-review li {display:flex;flex-direction:column;gap:5px}
+.delivery-review .asset-usage {margin:0;padding:0;min-width:0}
+.delivery-review .asset-usage>summary {font-weight:500}
+.delivery-results {margin-top:8px;align-items:start}
+.delivery-review .delivery-result {align-content:start}
+.delivery-review :is(.delivery-result,li) details {min-width:0;margin:0;padding:0}
+.delivery-review code {overflow-wrap:anywhere;white-space:normal}
+.delivery-review .delivery-result:only-child {grid-column:1/-1}
+.delivery-controls,.delivery-row,.delivery-controls label,.delivery-row label {display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.delivery-row label {font-weight:600}
+.delivery-row span,.delivery-warning,.delivery-review [role=alert] {font-weight:550;border-inline-start:2px solid currentColor;padding-inline:7px}
+.delivery-copy [draggable=true] {cursor:grab;padding:6px 10px;border:1px dashed currentColor;border-radius:8px}
+.gallery-design .work-reference-fields {grid-template-columns:minmax(0,1fr)}
+@media (forced-colors:active) {.work-batch-delivery :disabled {color:GrayText;opacity:1}}

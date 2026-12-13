@@ -6,6 +6,26 @@ func emit(_ value:[String:Any]){events.append(value)}
  static func main() throws {
   _ = NSApplication.shared;NSApp.setActivationPolicy(.accessory)
   let root=URL(fileURLWithPath:NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString);try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true);defer{try? FileManager.default.removeItem(at:root)}
+  let board=NSPasteboard.withUniqueName()
+  defer {board.releaseGlobally()}
+  let urls=["六月","七月"].map{root.appendingPathComponent($0).appendingPathComponent("Tidal.png")}
+  for (index,url) in urls.enumerated() {
+   try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+   try Data([UInt8(index)]).write(to:url)
+  }
+  precondition(WorkShelfClipboard.put(urls,pathsOnly:false,on:board))
+  let received=board.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL]
+  precondition(received==urls)
+  for (index,url) in (received ?? []).enumerated() {
+   let data=try Data(contentsOf:url)
+   precondition(data==Data([UInt8(index)]))
+  }
+  precondition(WorkShelfClipboard.put(urls,pathsOnly:true,on:board))
+  precondition(board.string(forType:.string)==urls.map(\.path).joined(separator:"\n"))
+  let stamp=board.changeCount
+  precondition(!WorkShelfClipboard.put([],pathsOnly:true,on:board))
+  precondition(!WorkShelfClipboard.put([urls[0],urls[0]],pathsOnly:false,on:board))
+  precondition(board.changeCount==stamp)
   let shelf=NativeWorkShelf(root:root),area=NSScreen.main!.visibleFrame
   let compact=NSRect(x:area.midX-110,y:floor(area.midY)-120,width:220,height:240);shelf.window.setFrame(compact,display:false)
   func publish(_ count:Int,name:String="Public test")throws{try shelf.command(["op":"publish","name":name,"revision":1,"items":(0..<count).map{["id":"asset:\($0)","fileName":"public-\($0).png","fileType":"png"]}])}

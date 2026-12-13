@@ -60,6 +60,7 @@ function Delivery({scope,sourceRevision,frameId,video,actions=workspaceWorkMedia
   const [cancelling,setCancelling]=useState(false)
   const [uncertain,setUncertain]=useState(false)
   const [reconciled,setReconciled]=useState(false)
+  const submitted=useRef<WorkHandoffRequest>()
   const [blockedReceipt,setBlockedReceipt]=useState<string>()
   const [receipt,setReceipt]=useState<WorkHandoffReceipt>()
   const [historical,setHistorical]=useState(false)
@@ -186,6 +187,7 @@ function Delivery({scope,sourceRevision,frameId,video,actions=workspaceWorkMedia
       if(!latest.success)throw Error(latest.error)
       setRetained(latest.value)
       setListError('')
+      setNotice(latest.value.length?'已读回保留记录，请按名称与摘要核对。':'当前没有已保留的交付副本。')
       setReconciled(true)
     })
   }
@@ -196,16 +198,16 @@ function Delivery({scope,sourceRevision,frameId,video,actions=workspaceWorkMedia
     void run(async()=>{
       let replied=false
       try{
-        const result=action==='open'&&receipt
-          ? await actions.open!(receipt.id)
-          : await actions.handoff({...request(action),...(processing&&proof?{reviewDigest:proof.digest}:{})})
+        const opening=action==='open'&&receipt
+        if(!opening)submitted.current={...request(action),...(processing&&proof?{reviewDigest:proof.digest}:{})}
+        const result=opening?await actions.open!(opening.id):await actions.handoff(submitted.current!)
         if(!live.current)return
         if(result.success && action==='open' && receipt && result.value.id!==receipt.id)throw Error('打开回执不匹配。')
         replied=true
         if(!result.success){
-          if(processing&&!(action==='open'&&receipt)){
-            setProof(undefined)
-            if(unknownCodes.has(result.code??'')||result.code==='WORK_HANDOFF_UNKNOWN')flagUnknown()
+          if(!opening){
+            if(processing)setProof(undefined)
+            if(unknownCodes.has(result.code??'')||result.code==='WORK_HANDOFF_UNKNOWN'||result.code==='LIBRARY_OPERATION_FAILED')flagUnknown()
           }
           if(action==='open'&&unknownCodes.has(result.code??''))unknown.current.add(openingKey)
           throw Error(result.error)
@@ -220,7 +222,7 @@ function Delivery({scope,sourceRevision,frameId,video,actions=workspaceWorkMedia
         setListVersion(n=>n+1)
       }catch(cause){
         if(replied)throw cause
-        if(processing&&!(action==='open'&&receipt))flagUnknown()
+        if(!(action==='open'&&receipt))flagUnknown()
         setListVersion(n=>n+1)
         if(action==='open'){
           unknown.current.add(openingKey)
@@ -246,7 +248,7 @@ function Delivery({scope,sourceRevision,frameId,video,actions=workspaceWorkMedia
     <h3>交付文件</h3>
     <p>只交付独立副本。请在接收应用核对内容，读完后再清理。</p>
     <label>交付内容
-      <select aria-label="交付内容" value={kind} disabled={busy} onChange={e=>{
+      <select aria-label="交付内容" value={kind} disabled={busy||uncertain} onChange={e=>{
         onKindChange?.()
         setEditing(e.target.value==='processed-image')
         setKind(e.target.value as WorkHandoffKind)
@@ -275,7 +277,12 @@ function Delivery({scope,sourceRevision,frameId,video,actions=workspaceWorkMedia
     {uncertain&&<div>
       <p>上次交付尚未核实。请先查看已保留的副本，避免重复生成。</p>
       {actions.list&&<button disabled={busy} onClick={checkDelivery}>核对交付记录</button>}
-      {reconciled&&<button disabled={busy} onClick={()=>{setUncertain(false);choose()}}>已核对记录，返回编辑</button>}
+      {reconciled&&<button disabled={busy} onClick={()=>{
+        if(submitted.current)actions.acknowledgeUnknown?.(submitted.current)
+        submitted.current=undefined
+        setUncertain(false)
+        choose()
+      }}>已核对记录，返回编辑</button>}
     </div>}
     {historical&&<p>正在核对历史副本。<button disabled={busy} onClick={()=>choose()}>返回当前交付内容</button></p>}
     <div className="ui-actions">

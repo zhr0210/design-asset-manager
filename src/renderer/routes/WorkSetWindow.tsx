@@ -35,10 +35,11 @@ export default function WorkSetWindow(){
  const [mediaAsset,setMediaAsset]=useState<string|null>(null),[handoffAsset,setHandoffAsset]=useState<string|null>(null)
  const handoffKindChanged=useCallback(()=>{if(handoffAsset)handoffs.invalidate(handoffAsset)},[handoffAsset,handoffs.invalidate])
  const mediaActions=useMemo<WorkMediaActions|undefined>(()=>snapshot&&api?{
+   acknowledgeUnknown:handoffs.acknowledgeUnknown,
    list:request=>api.listFiles({token:snapshot.token,request}),
    reviewImage:request=>api.reviewImage({token:snapshot.token,request}),
    read:request=>api.mediaRead({token:snapshot.token,request}),write:request=>api.mediaWrite({token:snapshot.token,request}),cancel:()=>api.mediaCancel({token:snapshot.token}),handoff:handoffs.handoff,open:id=>api.openFile({token:snapshot.token,id}),drag:id=>api.dragFile({token:snapshot.token,id})
- }:undefined,[snapshot?.token,api,handoffs.handoff])
+ }:undefined,[snapshot?.token,api,handoffs.handoff,handoffs.acknowledgeUnknown])
  useEffect(()=>{if(!snapshot||!draft)return;const scope={...snapshot.scope,kind:'work-set' as const,entityId:snapshot.set.id};if(JSON.stringify(draft)!==JSON.stringify(valueOf(snapshot)))holdWorkspaceDraft(scope,draft,{revision:baseRef.current,value:valueOf(snapshot)});else removeWorkspaceDraft(scope)},[snapshot?.token,snapshot?.set.revision,draft])
  useEffect(()=>{alive.current=true;document.documentElement.classList.add('native-work-window');if(!api){setError('请从工作模式打开此窗口。');return}let received=0;const accept=(next:WorkWindowSnapshot|null)=>{if(!alive.current)return;if(!next){setSnapshot(null);setDraft(null);stateRef.current=null;return}const previous=stateRef.current,dirty=draftRef.current&&previous&&JSON.stringify(draftRef.current)!==JSON.stringify(valueOf(previous));if(!previous||previous.token!==next.token||!dirty){const d=next.draft||valueOf(next);draftRef.current=d;baseRef.current=next.draftRevision||next.set.revision;setDraft(d);}else if(next.set.revision!==baseRef.current&&!savingRef.current)setError('工作集已在其他位置更新。当前草稿保留，请核对后再保存或重新读取。');stateRef.current=next;setSnapshot(next)}
  const stop=api.onState(next=>{received++;accept(next)});const version=received;void api.inspect().then(r=>{if(version===received){if(r.success)accept(r.value);else setError(r.error)}}).catch(()=>setError('无法读取工作窗口。'))

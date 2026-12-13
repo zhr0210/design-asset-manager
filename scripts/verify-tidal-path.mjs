@@ -1,6 +1,97 @@
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import yauzl from 'yauzl'
+import {createHash} from 'node:crypto'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+
+async function openInEditor(home,input,label,expected,record) {
+  const binary=process.env.DAM_VERIFY_INKSCAPE
+  if(!binary)return
+  if(!binary.startsWith('/')||!binary.endsWith('/Inkscape.app/Contents/MacOS/inkscape'))
+    throw Error('Expected an absolute Inkscape application executable')
+  const work=await fs.mkdtemp(join(home,'editor-'))
+  const env={HOME:work,USERPROFILE:work,CFFIXED_USER_HOME:work,PATH:'/usr/bin:/bin',TMPDIR:work,
+    XDG_CONFIG_HOME:join(work,'.config'),XDG_CACHE_HOME:join(work,'.cache'),INKSCAPE_PROFILE_DIR:join(work,'profile'),LANG:'en_US.UTF-8'}
+  const run=(...args)=>promisify(execFile)(binary,args,{env,cwd:work,timeout:60000,maxBuffer:65536})
+  const version=(await run('--version')).stdout.match(/^Inkscape [\d.]+/)?.[0]
+  if(!version)throw Error('Unrecognized editor')
+  const pdf=label==='pdf'
+  const file=join(work,'received.'+(pdf?'pdf':'png'))
+  const hash=async path=>createHash('sha256').update(await fs.readFile(path)).digest('hex')
+  const received=await hash(input)
+  await fs.copyFile(input,file)
+  const pages=[]
+  for (const [i,reference] of expected.entries()) {
+    const output=join(work,'opened-'+i+'.png')
+    const {data,info}=await sharp(reference).ensureAlpha().raw().toBuffer({resolveWithObject:true})
+    const {stderr}=await run(file,...(pdf?['--pages='+(i+1)]:[]),'--export-area-page','--export-filename='+output,
+      '--export-width='+info.width,'--export-height='+info.height)
+    const opened=await sharp(output).ensureAlpha().raw().toBuffer()
+    if(!opened.equals(data))throw Error('Editor pixels diverged from delivery')
+    pages.push({page:i+1,width:info.width,height:info.height,rgba:createHash('sha256').update(opened).digest('hex'),
+      diagnostic:!stderr.trim()?'none':stderr.includes("Couldn't parse text in PDF from UTF16")?'pdf-text-warning':'editor-warning'})
+  }
+  if((await hash(file))!==received)throw Error('Editor unexpectedly changed the input')
+  record('T27 · external editor reopened '+label,{version,received,pages})
+}
+
+async function readArchive(file) {
+  const bytes=await fs.readFile(file)
+  return new Promise((resolve,reject)=>{
+    yauzl.fromBuffer(bytes,{lazyEntries:true},(error,zip)=>{
+      if(error)return reject(error)
+      const items=[]
+      zip.on('error',reject)
+      zip.on('end',()=>resolve(items))
+      zip.on('entry',entry=>zip.openReadStream(entry,(error,stream)=>{
+        if(error)return reject(error)
+        const digest=createHash('sha256')
+        stream.on('data',block=>digest.update(block))
+        stream.on('error',reject)
+        stream.on('end',()=>{
+          items.push({name:entry.fileName,sha256:digest.digest('hex')})
+          zip.readEntry()
+        })
+      }))
+      zip.readEntry()
+    })
+  })
+}
+
+// System PDF reader checks page order and pixels independently of the encoder.
+async function checkPages(file,images,home) {
+  const script=`import CoreGraphics
+import Foundation
+import ImageIO
+let files=Array(CommandLine.arguments.dropFirst()).map{URL(fileURLWithPath:$0)}
+guard files.count==4,let book=CGPDFDocument(files[0] as CFURL),book.numberOfPages==3 else{exit(1)}
+let width=768,height=1080
+func render(_ paint:(CGContext)->Void)->Data {
+    let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,
+        space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.interpolationQuality = .none
+    context.setFillColor(gray:1,alpha:1)
+    context.fill(CGRect(x:0,y:0,width:width,height:height))
+    paint(context)
+    return Data(bytes:context.data!,count:width*height*4)
+}
+for index in 1...3 {
+    guard let page=book.page(at:index),let source=CGImageSourceCreateWithURL(files[index] as CFURL,nil),
+          let original=CGImageSourceCreateImageAtIndex(source,0,nil) else{exit(2)}
+    let bounds=page.getBoxRect(.mediaBox)
+    guard bounds==CGRect(x:0,y:0,width:width,height:height) else{exit(3)}
+    let pageBytes=render{$0.drawPDFPage(page)}
+    let imageBytes=render{$0.draw(original,in:bounds)}
+    if pageBytes != imageBytes {exit(3+Int32(index))}
+}
+print("verified")`
+  const env={HOME:home,TMPDIR:home,CLANG_MODULE_CACHE_PATH:join(home,'pdf-modules'),PATH:'/usr/bin:/bin'}
+  const {stdout}=await promisify(execFile)('/usr/bin/swift',['-e',script,file,...images],{env,timeout:120000})
+  if(stdout.trim()!=='verified')throw Error('PDF page check incomplete')
+}
+
 
 const subjects = [
   ['Tidal', 'JUNE', '潮汐 六月版'],
@@ -400,6 +491,88 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
     requireThat((await items.allTextContents()).join() === ordered.map(s => '交付 ' + s).join(), 'Order changed')
     await proof(page, 'references')
   }
+  async function batchCopies(page) {
+    begin('T27 · prepare the restored references and check received files in work-set order')
+    const review=role(page,'dialog','工作集 '+setName)
+    const summary=exact(review,'批量交付')
+    await summary.click()
+    const batch=region(page,'批量交付核对')
+    const rows=role(batch,'list','交付名单').getByRole('listitem')
+    const ids=[3,1,4]
+    await visible(rows.nth(2))
+    requireThat(await rows.count()===3,'Unexpected delivery list size')
+    for(const [i,title] of ordered.entries()) {
+      const contents=await rows.nth(i).innerText()
+      requireThat(contents.includes(title+'.png'),'Unexpected delivery order')
+      requireThat(contents.includes('画布当前未显示')===(i!==1),'Unexpected hidden target')
+    }
+    await exact(rows.nth(1),'来源与使用条件').click()
+    await visible(exact(rows.nth(1),'限内部校对'))
+    await visible(rows.nth(1).getByText(/使用说明对应旧版本/))
+    await exact(rows.nth(1),'来源与使用条件').click()
+    await summary.scrollIntoViewIfNeeded()
+    await proof(page,'delivery-list')
+    const take=async position=>{
+      const event=web.waitForEvent('download')
+      await link(batch,'下载副本 '+position).click()
+      const download=await event
+      const file=await download.path()
+      requireThat(file&&!(await download.failure()),'Browser download was incomplete')
+      return file
+    }
+    const prepare=button(batch,'按名单准备副本')
+    await prepare.click()
+    await visible(batch.getByText('已准备 3/3 份副本 · 回执待核对 0 份',{exact:true}))
+    if(page===web){
+      const received=[]
+      for(const [i,id] of ids.entries()){
+        const file=await take(i+1)
+        const sha256=await digest(file)
+        requireThat(sha256===hashes[id],'Received the wrong original')
+        await openInEditor(home,file,'original-'+(i+1),[source(id)],record)
+        received.push(sha256)
+      }
+      record('T27 · browser received three ordered originals',{received})
+    }else{
+      for(const n of [1,2,3])await visible(button(batch,'打开副本 '+n))
+      requireThat(await batch.getByRole('link').count()===0,'Desktop unexpectedly exposed a download action')
+      record('T27 · desktop prepared three copies without requesting an external application')
+    }
+    await button(batch,'复制已准备清单').scrollIntoViewIfNeeded()
+    await proof(page,'delivery-results')
+    if(page===web)for(const format of ['zip','stitch','pdf']){
+      begin('T27 · verify downloaded '+format)
+      await button(batch,'重新选择交付内容').click()
+      await role(batch,'combobox','批量交付内容').selectOption(format)
+      await prepare.click()
+      const file=await take(1)
+      const sha256=await digest(file)
+      await exact(batch,'核对内容摘要').click()
+      await visible(exact(batch,'SHA-256 · '+sha256))
+      if(format==='zip'){
+        const entries=await readArchive(file)
+        requireThat(entries.length===3&&entries.every((entry,i)=>entry.name===ordered[i]+'.png'&&entry.sha256===hashes[ids[i]]),'ZIP member mismatch')
+        record('T27 · independently unpacked ordered ZIP entries',{sha256,entries})
+      }else if(format==='stitch'){
+        const decoded=await sharp(file).removeAlpha().raw().toBuffer({resolveWithObject:true})
+        requireThat(decoded.info.width===768&&decoded.info.height===3240&&decoded.info.channels===3,'Unexpected composite size')
+        const pixels=768*1080*3
+        for(const [index,id] of ids.entries()){
+          const rgb=await sharp(source(id)).removeAlpha().raw().toBuffer()
+          requireThat(decoded.data.subarray(index*pixels,(index+1)*pixels).equals(rgb),'Composite image mismatch')
+        }
+        await openInEditor(home,file,'stitch',[file],record)
+        record('T27 · decoded vertical PNG matches all three originals in order',{sha256,width:768,height:3240})
+      }else{
+        await checkPages(file,ids.map(source),home)
+        await openInEditor(home,file,'pdf',ids.map(source),record)
+        record('T27 · Core Graphics independently rendered all three PDF pages in order',{sha256,pages:3})
+      }
+      await exact(batch,'核对内容摘要').scrollIntoViewIfNeeded()
+      await proof(page,'received-'+format)
+    }
+    await summary.click()
+  }
   begin('T01 · read references from the second client')
   await openSet(other)
   await button(other, '返回工作模式').click()
@@ -572,6 +745,7 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
     await mergedNotes(page)
     await closeNotes(page)
     await openSet(page)
+    await batchCopies(page)
     await button(page, '交付 Tidal').click()
     const panel = region(page, '交付文件')
     requireThat(await role(panel, 'combobox', '交付内容').inputValue() === 'original', 'Wrong output mode')

@@ -221,3 +221,21 @@ stale-focus-red 验证专注期间同 ID 更新时无失效提示。现暂停旧
 `usage-host-red`、`usage-inspector-red` 和 `usage-review-red` 建立检查。候选 `dam-345ae824550fb84d` 的 `doctor-nNSvwD`、`tidal-RjyNxt`、`tidal-web-uuNSga` 通过，共 117 对证据。双向分别读取七月海报的 PIER 09 Studio、Harbor 2026 和手工说明，升级选择默认关闭。恢复新目录后两端摘要等于原始样本，旧修订和文件声明差异仍显示待核对。
 
 后续 `usage-freshness-red` 在等长覆盖原件后仍能写入已核对记录，读取失败后仍能提交。改为首次升级与普通写入前重新验证原件，拒绝失配且保留未核实的说明入口，读取失败撤下上次信息。`usage-freshness-green` 19 组通过，含 v1 直升、重开、合成资料、双端冲突、受控中断、备份恢复与草稿整理。这次加强后需用后续整体验收覆盖正式入口。Windows 实机升级未验。
+
+<a id="empty-start"></a>
+
+## #38、#72 · 空库与设置启动
+
+2026-12-14。doctor-f7c9XY 先在桌面发现加载素材错误。doctor-HatzOP 在 dam-333be9b4e0520e5e 双端空配置各记录 1 次。empty-authority-red 的两项导入实测在工作区授权就绪前各读一次素材和标签。改由既有会话在 ready 后读，加载失败仍报错。doctor-SsqXYV 在 dam-7797883f101fa462 的 Store 错误归零。页面普通事件未给出 404，单独统计 Chromium 资源日志定位到浏览器默认 /favicon.ico 的一次 404。没有导出请求、授权地址或控制台内容。
+
+launch-icon-red 复现过渡页未指定图标。过渡页显式不取图标，工作台以本地 SVG 显示导航图形。doctor-ACJksw 和 dam-c863a9119adb4328 上的 doctor-EVwjk0 均以隔离配置完成桌面和本地浏览器空库、设置往返及正常退出。两端 Store 加载错误、HTTP 错误与缺失图标各为零。后者的桌面仍记录 1 次 Electron 开发环境警告。历史报告未记请求 URL，不能倒推 10 月报告中每个提示的具体来源。
+
+empty-authority-1 同时发现标签执行消费了此前未登记的已知版本判断。只登记已核对的纯版本谓词，追加多绑定及直接持有库会话的反例。batch-replace-1 的权限基线、HTTP、批量名单和类型检查通过。
+
+## #64 · 批量交付与接收应用
+
+- batch-request-red 到 batch-request-1 通过六组。逐项请求冻结序号、工作集修订和完整来源，OCR 绑定证据与文字修订。同请求并发、回执遗失与服务重新创建均核对原有副本。批次逐项结果区分未开始、准备、失败、回执未知与不可用。来源变更不能回退到缩略图，组合文件要求所有勾选项有效。部分失败和停止保留成功项。
+- batch-ui-red 到 batch-ui-3，native-handoff-reset-red 到 native-handoff-reset-2。390 宽浏览器、两种同名原件、成员隐藏和失效、来源版本、重名后缀、回执不确定、停止、部分重试及变更时暂停。AppKit 真实返回与接收确认分开。paste-receipt-1 的五套测试用独立 NSPasteboard 读回两个同名合成文件，次序和内容一致，空或重复引用被拒绝。系统报告两条 sandbox_extension_consume 的 Operation not permitted 诊断，进程退出 0。没有写入系统通用剪贴板。batch-regression 的 36 组命令全过。
+- dam-f7d3b0009f4c4656 的 doctor-tERMld、tidal-web-VSdia2、tidal-bjRH7a 通过。复核发现长修订号长期露出、逐份结果纵向过长，改为展开核对与按可用宽度排列。batch-refresh-red 复现目录读取失败时误重置，补全失败保护后 batch-refresh-1 七组通过。tidal-web-niAis4 在原件转 ZIP 时出现名单刷新失败。batch-replace-red 单独证明同数据数组替换误取消回读，改为核对成员身份、版本、格式与 OCR 证据，成员漏项撤下旧资料。batch-replace-1 四组通过。
+- 最终 macOS 隔离候选 dam-c863a9119adb4328。doctor-EVwjk0、tidal-web-JP0Cep、tidal-JRYXIK 通过，5 + 63 + 63 对画面和可访问性快照，正常退出、证据复核和临时资料清理。两种起点在恢复副本分别核对 Proof、七月版 Tidal、Blank 的顺序，两份隐藏项、人工使用说明与旧修订提示。浏览器实际下载三份原件，逐份比 SHA-256，独立解 ZIP 对比名称、顺序与摘要。768 × 3240 的纵向 PNG 按序逐像素核对。系统 Core Graphics 独立解三页 768 × 1080 的 PDF，对照各原件。
+- 两次均以隔离 Inkscape 1.4.4 实际打开下载的三份原件、拼接图和 PDF。逐页重新导出并比对 RGBA，每轮七幅画面一致，输入摘要不变。默认 PDF 导入器每页各报一次 UTF16 文字解析警告，文件只含图像。独立合成样本的第二页用 Poppler 导入也一致，不能据此断定其他 PDF 无警告。桌面工作区本轮只准备原件副本。未测真实拖到外部窗口、用户剪贴板、其他设计软件、真实项目、Windows 或真人复用效果。

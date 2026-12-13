@@ -24,6 +24,8 @@ Work Set 的有效内容为 name/assetIds/columns，Native 栅格固定两列。
 
 `WorkShelfCapsule` 使用公共 AppKit vibrancy 和 Core Animation，不宣称胶囊本身是 NSGlassEffectView。`WorkShelfSystemActions` 消费当前范围/修订与 Host 准备的副本；动态 NSWorkspace 打开方式、Quick Look、NSSharingServicePicker、系统文件选择器属于原生表面。文件信息目前为 AppKit 信息面板，不宣称 Finder Get Info 自动化。没有任意 Renderer 路径、SQL 或系统脚本入口。
 
+页面工作集的批量交付按已保存顺序冻结工作集版本、成员版本和输出计划。原件与 OCR 一项一份，文字还绑定生效证据与修订。组合文件整份核对。Host 按客户端和请求编号串行查重，核对完整参数和受管来源，再复用仍可读的回执。同号不同请求被拒绝。副本历史在回收、重开、重新打开或下载时核对原件、来源版本、帧和副本摘要。无法证明有效的历史仍可管理。工作集刷新只在当前请求成功时才返回新目录。
+
 `work-file-handoff` 的副本移动/改名保留实际位置及物理身份，更新记录在移除旧副本之前；重名不覆盖，未知确认保留完成副本。Trash 与记录清理分开，已回收副本不可再次交付。新 PDF/拼接/OCR文本仍沿用保留预算、来源/成员重验和任务取消；`work-image-document` 生成真实 RGB PDF 页和有界拼接，默认原尺寸纵向居中，等比/横向为显式配置。
 
 `WorkShelfOCR` 复用既有本机 RapidOCR 与资源准入，原版 Vision 仅作为对标证据；不新增云服务。`WorkShelfRedaction` 提供手动遮挡与消费真实 OCR 多边形的智能选区，独立 PNG 通过 Host 原图尺寸生成，不写回素材原件或 Notebook。代码/受控测试资格与正式设备通过仍分别记录。

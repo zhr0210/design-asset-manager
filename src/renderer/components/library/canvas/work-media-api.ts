@@ -3,6 +3,7 @@ import type { WorkResult } from '../../../../shared/contracts/work-set.contract'
 import { getWorkspaceClient, requireWorkspaceClient, workspaceMediaUrl } from '../../../workspace-client';
 export interface WorkMediaActions {
     readonly downloadOnly?: boolean;
+    acknowledgeUnknown?(request:WorkHandoffRequest):void;
     read(input: WorkMediaScope): Promise<WorkResult<WorkMediaSnapshot>>;
     write(input: WorkMediaWrite): Promise<WorkResult<WorkMediaSnapshot>>;
     cancel(): Promise<WorkResult<{

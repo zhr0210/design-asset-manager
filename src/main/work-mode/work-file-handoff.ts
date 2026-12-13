@@ -3,11 +3,12 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
+import {batchOutputName} from '../../shared/contracts/work-delivery-names'
 import {ocrText} from '../../shared/contracts/asset-ocr.contract';
 import {previewPng,readWorkImagePositions,renderWorkImage} from './work-image-processing'
 import {composeWorkImages} from './work-image-document';
 import type { ActiveLibraryHost } from '../../shared/contracts/active-library.contract';
-import type { WorkHandoffReceipt, WorkHandoffRequest, WorkHandoffImageResult, WorkImageTransform, WorkMediaScope, WorkImageReview } from '../../shared/contracts/work-media.contract';
+import type { BatchOutputKind, WorkHandoffReceipt, WorkHandoffRequest, WorkHandoffImageResult, WorkImageTransform, WorkMediaScope, WorkImageReview } from '../../shared/contracts/work-media.contract';
 import { validateWorkHandoff } from '../../shared/contracts/work-media.contract';
 import type { VisualAdmission } from '../visual-ai/visual-admission';
 import { readVerifiedOwnedFile } from '../platform/verified-owned-file';
@@ -136,6 +137,16 @@ export function createWorkFileHandoffs(input: {
         if(request.expectedSources.some(s=>current.get(s.assetId)!==s.revision))
             throw Object.assign(Error('交付名单中的素材版本已变化或不可用，请重新核对。'),{code:'WORK_HANDOFF_SOURCE_UNAVAILABLE'});
     };
+    const verifyBatchText = async (request:WorkHandoffRequest,scope:WorkMediaScope) => {
+        const expected=request.batch?.ocr
+        if (!expected) return
+        const snapshot=await input.host.readOcr(scope)
+        if (snapshot.revision!==expected.revision || snapshot.evidence?.id!==expected.evidenceId ||
+            snapshot.evidence.assetRevision!==request.expectedSources?.[0].revision) {
+            throw Object.assign(Error('识别文字或来源已变化，请重新核对。'),{code:'WORK_HANDOFF_SOURCE_UNAVAILABLE'})
+        }
+        return snapshot
+    }
     const verifyOriginal = async (scope:WorkMediaScope,expected:string) => {
         const source = await input.host.readWorkMediaFile(scope);
         if (source.sourceGeneration !== expected || expected !== 'sha256:' + sha(source.bytes))
@@ -184,6 +195,7 @@ export function createWorkFileHandoffs(input: {
         const {record,restoredScope} = await loadReceipt(id,fresh);
         const info = await input.host.readWorkMedia(restoredScope);
         await checkVersions(record.scope);
+        await verifyBatchText(record.scope,restoredScope)
         if (info.sourceGeneration !== record.sourceGeneration)
             throw Object.assign(Error('素材来源已变化，请重新准备交付。'),{code:'WORK_HANDOFF_SOURCE_UNAVAILABLE'});
         if (['zip','pdf','stitch'].includes(record.scope.kind)) {
@@ -197,8 +209,15 @@ export function createWorkFileHandoffs(input: {
                 const stored = workRecord(member, ['assetId', 'sourceGeneration', 'digest']), item = workRecord(archive.items[index], ['fileName', 'bytes', 'sha256']);
                 if (workId(stored.assetId) !== ids[index] || typeof stored.digest !== 'string' || !/^[a-f0-9]{64}$/.test(stored.digest) || stored.sourceGeneration !== 'sha256:' + stored.digest || item.sha256 !== stored.digest || item.fileName !== names[index] || !Number.isSafeInteger(item.bytes) || Number(item.bytes) < 0) throw Error('ZIP交付成员记录无效。');
                 total += Number(item.bytes); if (total > WORK_ZIP_MAX_BYTES) throw Error('ZIP交付成员预算无效。');
-                const memberScope = { ...restoredScope, assetId: ids[index] }, currentMember = await input.host.readWorkMedia(memberScope), original = await input.host.readWorkMediaFile(memberScope);
-                if (currentMember.sourceGeneration !== stored.sourceGeneration || original.sourceGeneration !== stored.sourceGeneration || original.bytes.length !== item.bytes || sha(original.bytes) !== stored.digest) throw Error('ZIP成员来源已变化，请重新准备交付。');
+                const memberScope = { ...restoredScope, assetId: ids[index] };
+                try {
+                    const currentMember = await input.host.readWorkMedia(memberScope)
+                    const original = await input.host.readWorkMediaFile(memberScope)
+                    if (currentMember.sourceGeneration !== stored.sourceGeneration || original.sourceGeneration !== stored.sourceGeneration ||
+                        original.bytes.length !== item.bytes || sha(original.bytes) !== stored.digest) throw Error('SOURCE_CHANGED')
+                } catch (cause) {
+                    throw Object.assign(Error('交付参考已移除、不可用或来源已变化，请重新核对。'),{code:'WORK_HANDOFF_SOURCE_UNAVAILABLE',cause})
+                }
             }
         } else {
             if (record.sourceMembers !== undefined || record.receipt.archive !== undefined) throw Error('交付记录无效。');
@@ -274,6 +293,26 @@ export function createWorkFileHandoffs(input: {
             guard();return{message:record.receipt.message,receipt:record.receipt}
         }catch(error){throw Object.assign(Error(`副本已写入 ${target}，后续转移或确认未完成。请核对目的与保留记录，不要盲目重试。`),{code:'WORK_FILE_ACTION_UNCERTAIN',cause:error})}
     })
+    // The prepare queue serializes receipt lookup and creation, including after a reconnect.
+    async function findBatchCopy(actor:string,request:WorkHandoffRequest) {
+        let entries:Awaited<ReturnType<typeof retainedDirectories>>
+        try { entries=await retainedDirectories() }
+        catch (error) {
+            if ((error as NodeJS.ErrnoException).code==='ENOENT') return
+            throw error
+        }
+        for (const directory of entries.directories) {
+            const id='handoff:'+directory.name
+            const bytes=(await readReceipt(id)).bytes
+            const held=JSON.parse(Buffer.from(bytes).toString()) as HeldHandoff
+            if (held.scope.batch?.requestId!==request.batch!.requestId) continue
+            if (held.actor!==actor || JSON.stringify(validateWorkHandoff(held.scope))!==JSON.stringify(request))
+                throw Error('交付请求已用于其他窗口或名单，请重新核对。')
+            const {record}=await read(id)
+            return describeReceipt(record)
+        }
+    }
+
     const produce = (actor: string, value: WorkHandoffRequest, preview: boolean): Promise<WorkHandoffReceipt | WorkImageReview> => {
         const abort = new AbortController(); let finish!: () => void;
         const job: Job = { abort, done: new Promise<void>(resolve => { finish = resolve; }), finish: () => finish() };
@@ -292,6 +331,11 @@ export function createWorkFileHandoffs(input: {
             if (!asset)
                 throw Error('素材不可用。');
             let sourceWidth: number | undefined, sourceHeight: number | undefined
+            if (request.batch) {
+                if (before.setRevision!==request.batch.setRevision) throw Error('工作集已变化，请核对本次交付名单。')
+                const prior=await wait(()=>findBatchCopy(actor,request))
+                if (prior) return prior
+            }
             const selectedFrame = request.frameId ? before.frames.find(frame => frame.id === request.frameId) : undefined;
             if (request.frameId && !selectedFrame)
                 throw Error('所选参考帧已变化，请重新选择。');
@@ -325,7 +369,7 @@ export function createWorkFileHandoffs(input: {
                 }
             }
             else if(request.kind==='ocr-text'){
-                const snapshot=await wait(()=>input.host.readOcr({...scope}));if(!snapshot.evidence)throw Error('素材还没有已完成的 OCR 结果。')
+                const snapshot=await wait(()=>verifyBatchText(request,scope))??await wait(()=>input.host.readOcr(scope));if(!snapshot.evidence)throw Error('素材还没有已完成的 OCR 结果。')
                 const text=snapshot.editedText??ocrText(snapshot.evidence.observation)
                 bytes=Buffer.from(`${asset.fileName}\n${snapshot.evidence.observation.engine} ${snapshot.evidence.observation.version} · ${snapshot.evidence.createdAt}\n${snapshot.editedText!==null?'人工修正':'识别原文'}\n\n${text || '（有效空结果：未识别到文字）'}\n`,'utf8');extension='txt'
             }
@@ -413,10 +457,10 @@ export function createWorkFileHandoffs(input: {
                 throw Error('交付副本达到保留上限（64份或1 GiB），请在接收应用读完后清理。');
             const id = 'handoff:' + randomUUID(), directory = path.join(input.root, id.slice(8));
             const stem = path.basename(asset.fileName, path.extname(asset.fileName)).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/[. ]+$/g, '').slice(0, 100) || '素材';
-            const fileName = stem + ' ' + (request.kind === 'original' ? '原件副本' : request.kind === 'preview' ? '预览副本' : request.kind === 'reference-frame' ? '参考帧 ' + (selectedFrame!.actualTicks / 1e7).toFixed(7) + 's' : request.kind === 'processed-image' ? '图像处理副本' : request.kind === 'zip' ? 'ZIP归档' : request.kind==='pdf'?'PDF':request.kind==='ocr-text'?'识别文字':request.kind==='stitch'?'拼接副本':'兼容导出') + '.' + extension;
+            const fileName = request.batch ? batchOutputName(asset.fileName,request.kind as BatchOutputKind,request.batch.position,extension) : stem + ' ' + (request.kind === 'original' ? '原件副本' : request.kind === 'preview' ? '预览副本' : request.kind === 'reference-frame' ? '参考帧 ' + (selectedFrame!.actualTicks / 1e7).toFixed(7) + 's' : request.kind === 'processed-image' ? '图像处理副本' : request.kind === 'zip' ? 'ZIP归档' : request.kind==='pdf'?'PDF':request.kind==='ocr-text'?'识别文字':request.kind==='stitch'?'拼接副本':'兼容导出') + '.' + extension;
             const file = path.join(directory, fileName);
             const details = image ? `${imageOperations?.includes('size-not-reduced')?'大小未减少；':''}图像处理生成${image.width}×${image.height} ${image.format.toUpperCase()}独立副本。${image.format === 'png' ? 'PNG无损，质量设置不适用。' : ''}${image.jpegAlphaFlattened ? 'JPEG不支持透明，已铺白底。' : ''}${image.metadataPolicy === 'stripped' ? '已移除元数据。' : '仅部分保留元数据；输出含' + (image.retainedMetadata.join('、') || '无支持的元数据块') + '，不保证完整保留。'}` : archive ? `${request.kind==='zip'?'ZIP归档':request.kind==='pdf'?'PDF逐图一页':'图像拼接'}已按所选顺序生成${archive.count}份来源的独立副本；库中原件保持。` : '';
-            const receipt: WorkHandoffReceipt = { id, fileName, bytes: bytes.length, sha256: sha(bytes), kind: request.kind, status: 'prepared', message: details + '交付副本已准备；不会自动清理，请在接收应用读完后明确清理。', ...(image ? { image } : {}), ...(archive ? { archive } : {}) };
+            const receipt: WorkHandoffReceipt = { id, ...(request.batch?{batchRequestId:request.batch.requestId}:{}), fileName, bytes: bytes.length, sha256: sha(bytes), kind: request.kind, status: 'prepared', message: details + '交付副本已准备；不会自动清理，请在接收应用读完后明确清理。', ...(image ? { image } : {}), ...(archive ? { archive } : {}) };
             const held: HeldHandoff = { receipt, scope: request, actor, sourceGeneration: before.sourceGeneration, ...(sourceMembers ? { sourceMembers } : {}), provenance: { sourceUrl: before.sourceUrl, transform: request.kind === 'zip' ? 'archiver/7.0.1/zip/deflate-6/utf8/v1' : request.kind==='pdf'?'image-pages/pdf-1.4/v1':request.kind==='stitch'?'sharp-stitch/v1' : request.kind === 'processed-image' ? 'sharp-processed-image/v1' : request.kind === 'compatible-png' ? 'sharp-auto-orient/full-resolution/png' : request.kind === 'preview' ? 'required-preview' : selectedFrame?.transform ?? 'byte-identical-original-copy', ...(archive ? { archive: { method: 'archiver/7.0.1/zip/deflate-6/utf8/v1', inputs: sourceMembers! } } : {}), ...(image ? { sourceSha256, image: { request: request.imageTransform!, result: image, operations: imageOperations!, sourceWidth, sourceHeight } } : {}), ...(selectedFrame ? { frame: { actualTicks: selectedFrame.actualTicks, requestedTicks: selectedFrame.requestedTicks, timeBase: selectedFrame.timeBase, method: selectedFrame.method } } : {}) } };
             const serializeReceipt = () => { const json = JSON.stringify(held, null, 2) + '\n'; if (Buffer.byteLength(json) > receiptLimit(request)) throw Error('交付记录超过' + (receiptLimit(request) / 1024) + ' KiB，不能保存；已有资料和副本保留。'); return json; };
             const preparedJson = serializeReceipt();
@@ -426,6 +470,11 @@ export function createWorkFileHandoffs(input: {
             }
             await wait(()=>checkVersions(request));
             await wait(() => verifyPositions(scope,request.imageTransform,sourceWidth,sourceHeight))
+            if (request.batch) {
+                await wait(()=>verifyBatchText(request,scope))
+                if ((await wait(()=>input.host.readWorkMedia(scope))).setRevision!==request.batch.setRevision)
+                    throw Error('工作集已变化，本次未生成副本，请核对名单。')
+            }
             check(); await persistPreparedCopy(directory, fileName, bytes, preparedJson, signal);
             records.set(id, held); committed = receipt;
             if (request.action === 'open') {

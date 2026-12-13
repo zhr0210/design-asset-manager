@@ -102,7 +102,15 @@ export interface WorkHandoffImageResult {
     retainedMetadata: Array<'exif' | 'icc' | 'iptc' | 'xmp'>;
 }
 export type WorkHandoffKind = 'original' | 'preview' | 'compatible-png' | 'reference-frame' | 'processed-image' | 'zip' | 'pdf' | 'stitch' | 'ocr-text';
+export type BatchOutputKind = Extract<WorkHandoffKind,'original'|'ocr-text'|'zip'|'pdf'|'stitch'>
+export interface BatchDelivery {
+    requestId:string
+    setRevision:number
+    position:number
+    ocr?: {evidenceId:string;revision:number}
+}
 export type WorkHandoffRequest = WorkMediaScope & {
+    batch?:BatchDelivery
     kind: WorkHandoffKind;
     frameId?: string;
     imageTransform?: WorkImageTransform;
@@ -113,6 +121,7 @@ export type WorkHandoffRequest = WorkMediaScope & {
     action: 'prepare' | 'open';
 };
 export interface WorkHandoffReceipt {
+    batchRequestId?:string;
     unavailable?: string;
     id: string;
     fileName: string;
@@ -182,7 +191,7 @@ export function validateWorkMediaWrite(value: unknown): WorkMediaWrite {
     throw Error('视频操作无效。');
 }
 export function validateWorkHandoff(value: unknown): WorkHandoffRequest {
-    const r = workRecord(value, ['libraryIdentity', 'generation', 'setId', 'assetId', 'kind', 'frameId', 'imageTransform', 'assetIds', 'composition','action','expectedSources','reviewDigest']);
+    const r = workRecord(value, ['libraryIdentity', 'generation', 'setId', 'assetId', 'kind', 'frameId', 'imageTransform', 'assetIds', 'composition','action','expectedSources','reviewDigest','batch']);
     const scope = validateWorkMediaScope({ libraryIdentity: r.libraryIdentity, generation: r.generation, setId: r.setId, assetId: r.assetId });
     if (typeof r.kind !== 'string' || typeof r.action !== 'string' || !['original', 'preview', 'compatible-png', 'reference-frame', 'processed-image', 'zip','pdf','stitch','ocr-text'].includes(r.kind) || !['prepare', 'open'].includes(r.action) || (r.kind === 'reference-frame' && r.frameId === undefined) || (r.frameId !== undefined && r.kind !== 'reference-frame' && r.kind !== 'processed-image') || (r.kind === 'processed-image') !== (r.imageTransform !== undefined) || (['zip','pdf','stitch'].includes(r.kind)) !== (r.assetIds !== undefined) || (r.kind==='stitch') !== (r.composition!==undefined))
         throw Error('文件交付选项无效。');
@@ -199,10 +208,24 @@ export function validateWorkHandoff(value: unknown): WorkHandoffRequest {
     const expectedSources=r.expectedSources===undefined?undefined:validateWorkSources(r.expectedSources,ids);
     if(expectedSources && (expectedSources.length!==ids.length || expectedSources.some((s,i)=>s.assetId!==ids[i])))
         throw Error('待核对版本与交付名单不一致。');
+    let batch:BatchDelivery|undefined
+    if (r.batch!==undefined) {
+        const entry=workRecord(r.batch,['requestId','setRevision','position','ocr'])
+        if (!expectedSources || r.action!=='prepare' || !['original','ocr-text','zip','pdf','stitch'].includes(r.kind) ||
+            (r.kind==='ocr-text')!==(entry.ocr!==undefined)) throw Error('请按所选名单和版本核对交付。')
+        const requestId=workId(entry.requestId),position=workRevision(entry.position)
+        if (!/^batch:[a-f0-9-]{36}$/.test(requestId) || position>64 || (assetIds && position!==1))
+            throw Error('批量交付的请求或顺序无效。')
+        batch={requestId,position,setRevision:workRevision(entry.setRevision)}
+        if (entry.ocr!==undefined) {
+            const ocr=workRecord(entry.ocr,['evidenceId','revision'])
+            batch.ocr={evidenceId:workId(ocr.evidenceId),revision:workRevision(ocr.revision)}
+        }
+    }
     const imageTransform = r.imageTransform === undefined ? undefined : validateWorkImageTransform(r.imageTransform)
     if (r.frameId !== undefined && imageTransform && !expectedSources) throw Error('请先核对参考帧所属素材的版本。')
     if (r.frameId !== undefined && imageTransform?.ocr) throw Error('参考帧不能使用其他画面的文字位置。')
-    return { ...scope, ...(typeof r.reviewDigest === 'string' ? {reviewDigest: r.reviewDigest} : {}),...(expectedSources?{expectedSources}:{}),...(composition?{composition}:{}), kind: r.kind as WorkHandoffKind, action: r.action as WorkHandoffRequest['action'], ...(r.frameId !== undefined ? { frameId: workId(r.frameId) } : {}), ...(imageTransform ? {imageTransform} : {}), ...(assetIds ? { assetIds } : {}) };
+    return { ...scope, ...(batch?{batch}:{}), ...(typeof r.reviewDigest === 'string' ? {reviewDigest: r.reviewDigest} : {}),...(expectedSources?{expectedSources}:{}),...(composition?{composition}:{}), kind: r.kind as WorkHandoffKind, action: r.action as WorkHandoffRequest['action'], ...(r.frameId !== undefined ? { frameId: workId(r.frameId) } : {}), ...(imageTransform ? {imageTransform} : {}), ...(assetIds ? { assetIds } : {}) };
 }
 function imageRect(r: Record<string,unknown>): WorkImageRect {
     const {x, y, width, height} = r

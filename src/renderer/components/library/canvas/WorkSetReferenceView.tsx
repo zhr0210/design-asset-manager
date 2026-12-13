@@ -14,6 +14,7 @@ import {useWorkSetAssets} from './useWorkSetAssets'
 import {WorkSetAssetChoices} from './WorkSetAssetChoices'
 import {WorkMediaPanel} from './WorkMediaPanel'
 import {WorkFileHandoffPanel} from './WorkFileHandoffPanel'
+import {WorkBatchDelivery} from './WorkBatchDelivery'
 import './work-set-reference.css'
 
 type Baseline = { revision: number; value: WorkSetValue }
@@ -21,8 +22,9 @@ const valueOf = (set: SavedWorkSet): WorkSetValue => ({ name: set.name, assetIds
 const same = (a: WorkSetValue, b: WorkSetValue) => JSON.stringify(a) === JSON.stringify(b)
 
 /** Same reference presentation as the native window, through the workspace's scoped Host commands. */
-export function WorkSetReferenceView({ id, model, assets, close, preview, locate,initialMediaAssetId }: {
+export function WorkSetReferenceView({ id, model, assets, close, preview, locate,initialMediaAssetId,shown }: {
   initialMediaAssetId?:string|null
+  shown?:ReadonlySet<string>
   id: string; model: WorkSetModel; assets: Asset[]; close: () => void
   preview: (asset: Asset, orderedIds: string[]) => void; locate: (asset: Asset) => void
 }) {
@@ -138,6 +140,11 @@ export function WorkSetReferenceView({ id, model, assets, close, preview, locate
         onPin={() => void control({ kind: 'pin', pinned: !native?.pinned } as Omit<WorkWindowControlInput, 'libraryIdentity' | 'generation' | 'id'>)} onHide={() => void control({ kind: 'hide' })} onSave={() => void save()}
         onTransfer={assetId => { const asset = references.assets.find(a => a.id === assetId); if (asset) void leave().then(left => { if (left) locate(asset) }) }} transferLabel="在资料库检查"
         extra={<div className="work-reference-fields"><label>名称<input aria-label="工作参考名称" value={value.name} maxLength={80} onChange={e => update({ ...value, name: e.target.value })}/></label>
+          <WorkBatchDelivery scope={model.scope} current={current} assetIds={value.assetIds} shown={shown} assets={references.assets}
+            dirty={dirty||conflict} refresh={async()=>{
+              const saved=(await model.refresh())?.sets.find(set=>set.id===id)
+              return !!saved && references.recheck(saved.assetIds)
+            }}/>
           <section aria-label="工作参考交付">{value.assetIds.map(assetId=>{const asset=references.assets.find(a=>a.id===assetId);return asset&&<div key={assetId}><button disabled={!current?.assetIds.includes(assetId)} onClick={()=>setHandoffAsset(handoffAsset===assetId?null:assetId)}>交付 {asset.title}</button>{asset.fileType==='mp4'&&<button disabled={!current?.assetIds.includes(assetId)} onClick={()=>setMediaAsset(assetId)}>视频与参考帧 {asset.title}</button>}</div>})}</section>
           {handoffAsset&&current?.assetIds.includes(handoffAsset)&&value.assetIds.includes(handoffAsset)&&references.assets.some(a=>a.id===handoffAsset)&&<WorkFileHandoffPanel key={handoffAsset} sourceRevision={references.assets.find(a=>a.id===handoffAsset)?.revision} previewRef={references.assets.find(a=>a.id===handoffAsset)?.thumbnailPath} scope={{...model.scope,setId:id,assetId:handoffAsset}} video={references.assets.find(a=>a.id===handoffAsset)?.fileType==='mp4'}/>}
           {add && <section aria-label="添加工作参考"><label>查找素材<input aria-label="查找工作参考" value={query} onChange={e => setQuery(e.target.value)}/></label><WorkSetAssetChoices search={references} pick={id=>update({...value,assetIds:[...value.assetIds,id]})}/></section>}
