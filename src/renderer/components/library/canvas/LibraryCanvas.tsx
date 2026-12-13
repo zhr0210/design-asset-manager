@@ -36,7 +36,7 @@ interface Props{
  resume?:CanvasSession|null
  suggestedColor?:{hex:string};dismissColor?:()=>void
  smart?:{open:boolean;close:()=>void;detach:()=>void;changed:(id:string)=>void;coverage:RetrievalCoverage|null}
- browse?:{resultVersion:number;site:string;options:SearchOptions;pauseExternalExample:()=>void;ready:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
+ browse?:{resultVersion:number;site:string;options:SearchOptions;pauseExternalExample:()=>void;ready:boolean;canceled?:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
  locationNotice?:React.ReactNode
  revealWorkAsset?:number;workSets?:WorkSetModel;openWorkSet?:(id:string)=>void;editWorkSet?:(intent:WorkSetIntent)=>void;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;openFocus:(a:Asset,orderedIds?:string[])=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:React.ReactNode;work:React.ReactNode;workMode:boolean;showWork:()=>void;showAll:()=>void;register:(id:string,e:HTMLElement|null)=>void}
 function labelTone(asset:Asset){const hex=asset.dominantColor?.replace('#','');if(!hex||!/^([0-9a-f]{6})$/i.test(hex))return undefined;const r=parseInt(hex.slice(0,2),16),g=parseInt(hex.slice(2,4),16),b=parseInt(hex.slice(4,6),16);return (r*299+g*587+b*114)/1000<145?'dark':'light'}
@@ -83,7 +83,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    return [...p.matches].sort((a,b)=>(ranks.get(a.asset.id)??Infinity)-(ranks.get(b.asset.id)??Infinity))
  },[p.matches,order])
  const descriptions=useMemo(()=>new Map(shown.map(({asset,explanation},index)=>{
-   const match=explanation?.evidence.map(e=>e.label).join(' · ')
+   const match=explanation?.evidence.map(e=>e.match==='exact'?'精确命中 · '+e.label:e.label).join(' · ')
    const source=asset.sourceSiteName==='Local File'?'本地素材':asset.sourceSiteName||'本地素材'
    return [asset.id,{position:index+1,detail:match||(asset.aiCaptionIsUserEdited&&asset.aiCaption?'人工描述 · '+asset.aiCaption:source)}]
  })),[shown])
@@ -162,6 +162,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    }
    if(p.searchBusy)return
    const saved=restoring
+   if(p.browse.canceled){setRestoring(null);return}
    if(p.browse.error){setRestoring(null);setNotice('未能恢复上次位置。已保留查找条件，请核对后重试。');return}
    if(!p.browse.ready)return
    if(p.browse.more&&shown.length<saved.depth){void p.browse.loadMore();return}
@@ -185,7 +186,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
      setRestoring(null)
    })
    return()=>cancelAnimationFrame(frame)
- },[restoring,assetPage,manage,p.query,p.tagQueries,p.browse?.site,p.browse?.options,p.browse?.ready,p.browse?.error,p.browse?.more,p.searchBusy,shown])
+ },[restoring,assetPage,manage,p.query,p.tagQueries,p.browse?.site,p.browse?.options,p.browse?.ready,p.browse?.canceled,p.browse?.error,p.browse?.more,p.searchBusy,shown])
  const loadTrash=async()=>{const seq=++trashEpoch.current,scope=p.scope;setTrashStatus('loading');try{const rows=await requireWorkspaceClient().library.trashList();if(!alive.current||seq!==trashEpoch.current||currentScope.current!==scope)return;if(!Array.isArray(rows))throw Error();setTrash(rows);setTrashStatus('ready')}catch{if(alive.current&&seq===trashEpoch.current&&currentScope.current===scope){setTrash([]);setTrashStatus('error')}}}
  useEffect(()=>{
    if(!missing&&destination==='trash')void loadTrash()
@@ -269,14 +270,14 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
      <div ref={galleryRef} className="library-content lc-gallery-scroll">{currentFolder&&folderChildren.length>0&&<div className="child-folder-list">{renderFolders()}</div>}
       {p.loaded&&p.status==='error'&&<div className="gallery-notice" role="alert">刷新失败，保留已载入素材。<button onClick={()=>void p.retry()}>重试</button></div>}
       {p.loaded&&p.status==='loading'&&<div className="subtle" role="status">正在刷新素材…</div>}
-      {firstLoading?<div className="empty" role="status" aria-label="正在读取素材列表">正在读取素材列表…</div>:firstError?<div className="empty" role="alert" aria-label="素材库加载失败"><p>{p.error||'素材库读取失败'}</p><button onClick={()=>void p.retry()}>重新加载</button></div>:p.loaded&&!p.assets.length&&p.status!=='ready'?<div className="empty" role={p.status==='error'?'alert':'status'}>{p.status==='error'?'暂时无法确认素材列表':'正在更新素材列表…'}<button onClick={()=>void p.retry()}>重新加载</button></div>:!shown.length?<div className="empty" role="region" aria-label={filtered?'筛选无匹配素材':currentFolder||location.ai?'文件夹为空':'素材库为空'}><Inbox/><h2>{filtered?'没有找到匹配素材':currentFolder||location.ai?'此文件夹暂无素材':'素材库还没有内容'}</h2><p>{filtered?'调整搜索或标签筛选再试一次。':location.ai?'分析标签会在这里动态归类，无需复制或确认标签。':currentFolder?'在全部中选择素材，使用加入文件夹。':'复制导入素材后，参考会出现在这里。'}</p><button onClick={filtered?clear:currentFolder||location.ai?()=>go({destination:'all'}):()=>setManage(true)}>{filtered?'清除搜索与筛选':currentFolder||location.ai?'从全部选择素材':'添加素材'}</button></div>:<AnchoredGrid items={shown.map(m=>m.asset)} tileSize={density} anchor={p.selected?anchor:null} render={a=><article className={`asset-tile lc-card ${p.selected?.id===a.id?'inspected':''} ${p.bulkIds.includes(a.id)?'selected':''}`} data-asset-id={a.id}>
+      {firstLoading?<div className="empty" role="status" aria-label="正在读取素材列表">正在读取素材列表…</div>:firstError?<div className="empty" role="alert" aria-label="素材库加载失败"><p>{p.error||'素材库读取失败'}</p><button onClick={()=>void p.retry()}>重新加载</button></div>:p.loaded&&!p.assets.length&&p.status!=='ready'?<div className="empty" role={p.status==='error'?'alert':'status'}>{p.status==='error'?'暂时无法确认素材列表':'正在更新素材列表…'}<button onClick={()=>void p.retry()}>重新加载</button></div>:!shown.length&&p.browse&&!p.browse.ready?<div className="empty" role="status">{p.browse.canceled?'已停止查找。':p.browse.error?'未能确认查询结果，请核对检索状态。':'正在确认查询结果…'}</div>:!shown.length?<div className="empty" role="region"  aria-label={filtered?'筛选无匹配素材':currentFolder||location.ai?'文件夹为空':'素材库为空'}><Inbox/><h2>{filtered?'没有找到匹配素材':currentFolder||location.ai?'此文件夹暂无素材':'素材库还没有内容'}</h2><p>{filtered?'调整搜索或标签筛选再试一次。':location.ai?'分析标签会在这里动态归类，无需复制或确认标签。':currentFolder?'在全部中选择素材，使用加入文件夹。':'复制导入素材后，参考会出现在这里。'}</p><button onClick={filtered?clear:currentFolder||location.ai?()=>go({destination:'all'}):()=>setManage(true)}>{filtered?'清除搜索与筛选':currentFolder||location.ai?'从全部选择素材':'添加素材'}</button></div>:<AnchoredGrid items={shown.map(m=>m.asset)} tileSize={density} anchor={p.selected?anchor:null} render={a=><article className={`asset-tile lc-card ${p.selected?.id===a.id?'inspected':''} ${p.bulkIds.includes(a.id)?'selected':''}`} data-asset-id={a.id}>
        <div className="lc-card-body">
          <div className="asset-art"><button id={`asset-card-open-${a.id}`} ref={e=>p.register(a.id,e)} className="asset-open lc-card-open" aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} aria-label={`查看 ${a.title}`} onClick={e=>selectCard(a,e.detail)} onDoubleClick={()=>{if(clickTimer.current)clearTimeout(clickTimer.current);pendingSelection.current=null;inspect(a);p.openFocus(a,shown.map(m=>m.asset.id))}} onKeyDown={e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();e.stopPropagation();p.openFocus(a,shown.map(m=>m.asset.id))}}} onKeyUp={e=>{if(e.code==='Space')e.preventDefault()}}><LibraryMedia asset={a}/></button></div>
          <label className="select-asset"><input id={`asset-card-select-${a.id}`} type="checkbox" aria-checked={p.bulkIds.includes(a.id)} aria-label={`选择 ${a.title}`} aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} checked={p.bulkIds.includes(a.id)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();p.toggleBulk(a.id)}}} onChange={()=>p.toggleBulk(a.id)}/><span><Check size={13}/></span></label>
          {(a.tags.length>0||Boolean(currentTagSuggestions(a)?.pendingTags.length))&&<div className="asset-overlay-tags">{[...new Set([...a.tags,...(currentTagSuggestions(a)?.pendingTags||[])])].slice(0,3).map(t=><button key={t} data-tone={labelTone(a)} className={`glass ${tagNames.includes(t)?'active':''}`} aria-pressed={tagNames.includes(t)} title={a.tags.includes(t)?'已确认标签':'AI 建议标签，尚未确认'} aria-label={`按标签筛选 ${t}`} onClick={()=>toggleTag(t)}><span>{!a.tags.includes(t)&&<Sparkles size={10}/>}{t}</span></button>)}</div>}
          <span className="asset-format"><ImageIcon size={12}/>{a.fileType.toUpperCase()}</span>
        </div>
-       <div className="asset-meta"><strong>{a.title}</strong><span className="lc-position" id={`asset-position-${a.id}`}>第 {descriptions.get(a.id)?.position} 份，{a.width>0&&a.height>0&&`${a.width} × ${a.height}，`}</span><span className="lc-match" id={`asset-description-${a.id}`}>{descriptions.get(a.id)?.detail}</span></div>
+       <div className="asset-meta"><strong>{a.title}</strong><span className="lc-position" id={`asset-position-${a.id}`}>第 {descriptions.get(a.id)?.position} 份，{a.width>0&&a.height>0&&`${a.width} × ${a.height}，`}</span><span className="lc-match" title={descriptions.get(a.id)?.detail} id={`asset-description-${a.id}`}>{descriptions.get(a.id)?.detail}</span></div>
       </article>}/>}
      </div>
     </>}

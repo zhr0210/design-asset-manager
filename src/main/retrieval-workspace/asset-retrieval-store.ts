@@ -23,6 +23,21 @@ export interface RetrievalRuntimePort {
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const storageCode=(error:unknown)=>['ENOSPC','EDQUOT','SQLITE_FULL'].includes((error as NodeJS.ErrnoException)?.code??'')?
   'RETRIEVAL_STORAGE_FULL':publicCode(error)
+function textFallbackReason(error:unknown) {
+  const code=publicCode(error)
+  switch(code){
+    case 'LOCAL_MODEL_CHANGED':case 'RETRIEVAL_NOT_QUALIFIED':
+    case 'RETRIEVAL_RUNTIME_UNAVAILABLE':case 'RETRIEVAL_PYTHON_REQUIRED':
+    case 'RETRIEVAL_RUNTIME_EXITED':case 'RETRIEVAL_STREAM_FAILED':case 'RETRIEVAL_RUNTIME_FAILED':
+    case 'RETRIEVAL_LOAD_TIMEOUT':case 'RETRIEVAL_EXECUTION_FAILED':
+      return '本机图文模型或运行器不可用，请核对模型。'
+    case 'RETRIEVAL_RUNTIME_BUSY':case 'AI_MEMORY_WAIT':case 'LOCAL_OOM':case 'RETRIEVAL_RESOURCE_ESTIMATE_EXCEEDED':
+      return '图文运行器忙或可用资源不足。'
+    case 'RETRIEVAL_QUERY_TOO_LONG':
+      return '搜索词超出图文模型可处理的长度。'
+  }
+  return undefined
+}
 const imageAsset=(a:ActiveLibraryAssetProjection)=>a.fileType?.toLowerCase()!=='mp4'
 const vectorBytes=(vector:number[])=>{const bytes=Buffer.alloc(768*4);vector.forEach((v,i)=>bytes.writeFloatLE(v,i*4));return bytes}
 const cosine=(a:number[],b:number[])=>a.reduce((sum,v,i)=>sum+v*b[i],0)
@@ -45,6 +60,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     running:Promise<void>|undefined,jobAbort:AbortController|undefined,rebuildAbort:AbortController|undefined,indexBuilding=false,closed=false
   const controllers=new Map<string,AbortController>(),retired=new Set<Database.Database>(),readers=new Map<Database.Database,number>()
   const snapshots=new Map<string,{owner:string;key:string;expires:number;total:number;space:string;mode:AssetSemanticSearchPage['mode'];indexGeneration:string;imageSource?:QueryImageSource}>()
+  const textPages=new Map<string,{owner:string;key:string;cursor:string;expires:number;reason:string}>()
   const cursors=new Map<string,{snapshot:string;offset:number;owner:string}>()
   const owned=(name:string,prefix:string)=>{
     if(!new RegExp(`^${prefix}-[a-f0-9-]{36}\\.sqlite$`).test(name))throw Error('RETRIEVAL_STORAGE_IDENTITY_LOST')
@@ -225,7 +241,9 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     running=new Promise<void>(resolve=>setImmediate(resolve)).then(()=>generate(job,signal)).finally(()=>{running=undefined;jobAbort=undefined})
     return coverage()
   }
-  function expire(){for(const [id,s] of snapshots)if(s.expires<Date.now()){snapshots.delete(id);canonical.prepare('DELETE FROM hits WHERE snapshot=?').run(id)}
+  function expire(){
+    for(const [id,page] of textPages)if(page.expires<Date.now())textPages.delete(id)
+    for(const [id,s] of snapshots)if(s.expires<Date.now()){snapshots.delete(id);canonical.prepare('DELETE FROM hits WHERE snapshot=?').run(id)}
     for(const [id,c] of cursors)if(!snapshots.has(c.snapshot))cursors.delete(id)}
   function dropSnapshot(id:string){snapshots.delete(id);canonical.prepare('DELETE FROM hits WHERE snapshot=?').run(id)}
   return {
@@ -271,6 +289,21 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       authorization?.addEventListener('abort',revoke,{once:true})
       controllers.set(requestKey,controller);const deadline=setTimeout(()=>controller.abort(),60000)
       let snapshotId='',offset=0
+      const textPage=async(reason:string,cursor?:string):Promise<AssetSemanticSearchPage>=>{
+        controller.signal.throwIfAborted()
+        d.assertAuthority()
+        const lexical=await d.lexical({...input,cursor},controller.signal)
+        controller.signal.throwIfAborted()
+        d.assertAuthority()
+        let nextCursor:string|null=null
+        if(lexical.nextCursor){
+          if(textPages.size>=512)textPages.delete(textPages.keys().next().value!)
+          nextCursor=randomUUID()
+          textPages.set(nextCursor,{owner,key,cursor:lexical.nextCursor,expires:Date.now()+300000,reason})
+        }
+        return {...lexical,nextCursor,mode:'lexical-only',coverage:coverage(),
+          notice:reason+'本次仅按文字和筛选查找。重新查询后可再试图文检索。'}
+      }
       const assertImageSource=(source:QueryImageSource|undefined)=>{
         if(!source)return
         const current=readAssets(d.database,[source.id])[0]
@@ -280,16 +313,23 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         if(input.mode==='image'&&input.imageAssetId){const reference=readAssets(d.database,[input.imageAssetId])[0];if(reference&&!imageAsset(reference))throw Error('RETRIEVAL_QUERY_VIDEO_UNSUPPORTED')}
         if(input.color&&!input.cursor)await d.synchronizeColors?.(controller.signal)
         controller.signal.throwIfAborted()
+        if(input.cursor){
+          const page=textPages.get(input.cursor)
+          if(page){
+            if(page.owner!==owner||page.key!==key)throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
+            return await textPage(page.reason,page.cursor)
+          }
+          if(!cursors.has(input.cursor))throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
+        }
         const selected=migration.servingSpace()
         if(!space||!runtime||!selected||!input.cursor&&coverage().indexed===0){
           if(input.smartFilter)throw Error('RETRIEVAL_SMART_FILTER_UNAVAILABLE')
-          if(input.cursor&&cursors.has(input.cursor))throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
+          if(input.cursor)throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
           if (input.mode === 'image') {
             return {matches:[],total:0,nextCursor:null,index:d.lexicalStatus(),mode:'image',coverage:coverage(),
               notice:'以图查找需要可用的图文模型和索引。请先准备模型，或移除例图后按文字查找。'}
           }
-          const lexical=await d.lexical(input,controller.signal);controller.signal.throwIfAborted();d.assertAuthority()
-          return {...lexical,mode:'lexical-only',coverage:coverage(),notice:'语义空间尚未准备，当前返回文字检索结果。'}
+          return await textPage('图文模型或索引尚未就绪。')
         }
         if(input.cursor){const cursor=cursors.get(input.cursor),snapshot=cursor&&snapshots.get(cursor.snapshot)
           if(!cursor||cursor.owner!==owner||!snapshot||snapshot.key!==key||snapshot.space!==space)throw Error('ASSET_SEARCH_CURSOR_EXPIRED');snapshotId=cursor.snapshot;offset=cursor.offset
@@ -318,7 +358,14 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               if(!external||!input.externalGrant)throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
               embedded=await runtime.embedImages([external],controller.signal,'foreground',space)
             }
-          }else embedded=await runtime.embedTexts([input.query],controller.signal,'foreground',space)
+          }else{
+            try{embedded=await runtime.embedTexts([input.query],controller.signal,'foreground',space)}
+            catch(error){
+              const reason=textFallbackReason(error)
+              if(!reason||input.smartFilter)throw error
+              return await textPage(reason)
+            }
+          }
           migration.assertResponse(space,embedded.space)
           validateRetrievalVectors(embedded.vectors,1);controller.signal.throwIfAborted();d.assertAuthority()
           assertImageSource(imageSource)
@@ -390,12 +437,17 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         if(space!==activeSpace())throw Error('RETRIEVAL_SPACE_CHANGED')
         migration.assertResponse(space,selected)
         const lexicalIndex=d.lexicalStatus()
-        return {matches:safe,total:snapshot.total,nextCursor,index:lexicalIndex,...(input.color?{colors:d.colorCoverage?.()}:{ }),mode:snapshot.mode,coverage:coverage(),notice:'相似度用于排序，不表示正确率。语义候选最多 200 项，精确文字命中另行保留。'}
+        const status=coverage()
+        const partial=status.indexed<status.total?'全库图片仅部分覆盖，'+(status.total-status.indexed)+' 份未参与图文排序。':''
+        const lane=snapshot.mode==='hybrid'?'文字命中另行保留。':snapshot.mode==='image'?'按例图相似度查找。':'按画面含义查找。'
+        return {matches:safe,total:snapshot.total,nextCursor,index:lexicalIndex,...(input.color?{colors:d.colorCoverage?.()}:{ }),
+          mode:snapshot.mode,coverage:status,notice:partial+lane+'相似度只用于排序，图文候选最多 200 项。'}
       }catch(e){if(snapshotId&&!closed&&(!input.cursor||e instanceof Error&&e.message==='RETRIEVAL_QUERY_IMAGE_EXPIRED'))dropSnapshot(snapshotId);throw e}
       finally{authorization?.removeEventListener('abort',revoke);clearTimeout(deadline);controllers.delete(requestKey)}
     },
     cancel(queryId:string,owner='host'){controllers.get(owner+':'+queryId)?.abort()},
     cancelOwner(owner:string){for(const [key,c] of controllers)if(key.startsWith(owner+':'))c.abort()
+      for(const [id,page] of textPages)if(page.owner===owner)textPages.delete(id)
       for(const [id,s] of snapshots)if(s.owner===owner)dropSnapshot(id)},
     async rebuild(){
       d.assertAuthority();if(indexBuilding||running||switching)throw Error('RETRIEVAL_INDEX_BUSY');indexBuilding=true
@@ -462,7 +514,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       try{
         await migration.verify(spaceId,reviewId,total(),switching.signal)
         for(const controller of controllers.values())controller.abort(Error('RETRIEVAL_SPACE_CHANGED'))
-        cursors.clear()
+        cursors.clear();textPages.clear()
         for(const id of snapshots.keys())dropSnapshot(id)
       }finally{clearTimeout(deadline);switching=undefined}
       return coverage()

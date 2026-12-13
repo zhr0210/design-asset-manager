@@ -181,7 +181,10 @@ function createRankedMatch<T extends AssetDiscoveryAssetLike>(
       .map((field) => rankEvidence(field, query, query))
   ].sort((left, right) => right.rank - left.rank)
 
-  const evidence = deduplicateEvidence(allEvidence).slice(0, 3)
+  // Keep exact identity evidence within the bounded explanation without changing rank.
+  const exactIdentity=(e:AssetDiscoveryEvidence)=>e.match==='exact'&&['title','filename','tag'].includes(e.kind)
+  const evidence=deduplicateEvidence(allEvidence)
+    .sort((a,b)=>Number(exactIdentity(b))-Number(exactIdentity(a))).slice(0,3)
   const coverageRank = termEvidence.reduce((sum, items) => sum + items[0].rank, 0)
   const phraseRank = fields.reduce((best, field) => {
     const normalized = normalizeText(field.value)
@@ -292,13 +295,14 @@ export function createDiscoveryScorer(request:SearchConditions) {
 export function refreshAssetDiscoveryMatch<T extends AssetDiscoveryAssetLike>(previous:AssetDiscoveryMatch<T>,asset:T,
  request:Omit<AssetDiscoveryRequest<T>,'assets'>):AssetDiscoveryMatch<T>|null{
  if(!projectAssetDiscovery({...request,assets:[asset],query:''}).matches.length)return null
- const lexical=projectAssetDiscovery({...request,assets:[asset]}).matches[0]
+ const lexical=projectAssetDiscovery({...request,assets:[asset],
+   query:previous.explanation?.lane==='semantic'?'':request.query}).matches[0]
  const retained=previous.explanation?.evidence.filter(e=>['color','semantic','image-example'].includes(e.kind))??[]
  const vector=retained.some(e=>e.match==='vector')
  if(!vector&&!lexical)return null
  if(!retained.length)return{asset,explanation:lexical?.explanation??null}
  return{asset,explanation:{...previous.explanation!,lane:vector?(previous.explanation?.lane==='hybrid'&&lexical?.explanation?'hybrid':'semantic'):'lexical',
-   evidence:[...retained,...(lexical?.explanation?.evidence??[])]}}
+   evidence:[...(lexical?.explanation?.evidence??[]),...retained]}}
 }
 
 function rankEvidence(field: LexicalField, matchedTerm: string, fullQuery: string): RankedEvidence {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {canSearchByImage} from '../../../../shared/contracts/retrieval-workspace.contract'
-import { requireWorkspaceClient } from '../../../workspace-client'
+import { getWorkspaceClient, requireWorkspaceClient } from '../../../workspace-client'
 import { mapSearchAsset, type Asset } from '../../../stores/asset.store'
 import type { AssetSearchIndexStatus, AssetSearchPage, AssetSearchRequest,AssetColorCoverage,AssetSearchScope } from '../../../../shared/contracts/asset-search.contract'
 import {refreshAssetDiscoveryMatch,type AssetDiscoveryMatch} from '../../../../shared/workflows/asset-discovery.workflow'
@@ -24,17 +24,21 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   const [resultVersion,setResultVersion]=useState(0)
   const expiredKey=useRef('')
   const matchesRef=useRef(matches);matchesRef.current=matches
+  const [cancelNotice,setCancelNotice]=useState('')
+  const connected=useRef(true),connectionEpoch=useRef(0),pendingFirstPage=useRef(false)
+  const cancelMessage=()=>accepted.current?'查询已取消，已有结果保留。':'查询已取消。'
   const [refresh,setRefresh]=useState(0), epoch=useRef(0), current=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null),canceled=useRef(-1),lastScope=useRef('')
   const accepted=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null)
   const pendingSearch=useRef<null|(()=>void)>(null)
   const queryTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
   const resultKey=(conditions:SearchOptions)=>JSON.stringify([authority.identity,authority.generation,query,site,tags,conditions])
   const key=resultKey(options)
+  const interacted=useRef(0)
   const restoring=useRef('')
   const returnable=Boolean(recoverExample&&options.example&&!options.smartFilter&&accepted.current&&
     acceptedKey===resultKey({...options,example:undefined}))
   const accept=(page:Awaited<ReturnType<ReturnType<typeof requireWorkspaceClient>['searchAssetsPage']>>|AssetSemanticSearchPage)=>{
-    setIndex(page.index);setTotal(page.total);setCursor(page.nextCursor);setColors(page.colors??null)
+    setCancelNotice('');setIndex(page.index);setTotal(page.total);setCursor(page.nextCursor);setColors(page.colors??null)
     if('coverage' in page){setCoverage(page.coverage);setNotice(page.notice);setLane(page.mode)}else{setNotice(null);setCoverage(null);setLane('lexical-only')}
   }
   const discardResults=()=>{
@@ -46,6 +50,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     setCoverage(null)
     setColors(null)
     setNotice(null)
+    setCancelNotice('')
     setLane('lexical-only')
     setHasUpdates(false)
     setRenewed(false)
@@ -56,6 +61,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     epoch.current++
     if(queryTimer.current!==null)clearTimeout(queryTimer.current)
     pendingSearch.current=null
+    pendingFirstPage.current=false
     current.current=null
     discardResults()
     setBusy(false)
@@ -107,8 +113,31 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     setError(searchError(error,Boolean(request.smartFilter)))
   }
   useEffect(()=>{
+    const api=getWorkspaceClient()
+    connected.current=api?.connectionState?.().connected??true
+    return api?.onConnectionChanged?.(state=>{
+      if(connected.current===state.connected)return
+      connected.current=state.connected
+      connectionEpoch.current++
+      if(!state.connected){
+        if(canceled.current===epoch.current)setCancelNotice(cancelMessage())
+        epoch.current++
+        if(queryTimer.current!==null)clearTimeout(queryTimer.current)
+        pendingSearch.current=null
+        queryTimer.current=null
+        setBusy(false)
+        return
+      }
+      if(pendingFirstPage.current)setRefresh(value=>value+1)
+    })
+  },[])
+  useEffect(()=>{
     const seq=++epoch.current
-    if(authority.state!=='ready'||!authority.identity||!authority.generation){current.current=null;accepted.current=null;setMatches([]);setCursor(null);setIndex(null);setCoverage(null);setColors(null);setNotice(null);setTotal(0);setError('');setBusy(false);return}
+    setCancelNotice('')
+    pendingFirstPage.current=false
+    if(authority.state!=='ready'||!authority.identity||!authority.generation){
+      current.current=null;discardResults();setIndex(null);setError('');setBusy(false);return
+    }
     if(restoring.current){
       const retain=restoring.current===key&&acceptedKey===key&&accepted.current
       restoring.current=''
@@ -130,25 +159,36 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       tagScope:options.includePending||options.fields?.includes('ai-tags')?'includes-pending':'confirmed-only',color:options.color,fields:options.fields,limit:80}
     const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||options.mode!=='lexical'&&query.trim()?{...lexical,
       mode:options.example?'image':options.mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
-    current.current=request;setBusy(true);setError('');setNotice(null);setHasUpdates(false)
+    const beforeInteraction=interacted.current
+    current.current=request
+    pendingFirstPage.current=true
+    if(!connected.current){setBusy(false);setError('连接已中断，正在等待重新核对资料库。');return}
+    setBusy(true);setError('');setHasUpdates(false)
     const run=()=>{
       if(pendingSearch.current!==run)return
       clearTimeout(timer)
       pendingSearch.current=null
       queryTimer.current=null
       if(seq!==epoch.current||canceled.current===seq)return
-      void ('mode' in request?requireWorkspaceClient().retrieval.query(request):requireWorkspaceClient().searchAssetsPage(request)).then(page=>{
+      void ('mode' in request?requireWorkspaceClient().retrieval.query(request):requireWorkspaceClient().searchAssetsPage(request)).then((page:AssetSearchPage|AssetSemanticSearchPage)=>{
         if(seq!==epoch.current||canceled.current===seq)return
         if(obsolete(page))return
         if(imageResponseUnavailable(request,page)){
           reportFailure(Error(request.smartFilter?'RETRIEVAL_SMART_FILTER_UNAVAILABLE':'RETRIEVAL_NOT_QUALIFIED'),request)
           return
         }
+        if(beforeInteraction!==interacted.current&&accepted.current&&acceptedKey===key&&
+          'coverage' in page&&coverage&&page.mode===lane&&
+          (lane==='lexical-only'||page.coverage.spaceId===coverage.spaceId&&page.coverage.servingGeneration===coverage.servingGeneration)){
+          current.current=accepted.current
+          setHasUpdates(true)
+          return
+        }
         accepted.current=request;setAcceptedKey(key);setResultVersion(value=>value+1)
         setMatches(page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation})))
         accept(page)
       },e=>{if(seq===epoch.current&&canceled.current!==seq)reportFailure(e,request)})
-        .finally(()=>{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setNotice('查询已取消；已有结果保留。')}})
+        .finally(()=>{if(seq===epoch.current){pendingFirstPage.current=false;setBusy(false);if(canceled.current===seq)setCancelNotice(cancelMessage())}})
     }
     const timer=setTimeout(run,180)
     pendingSearch.current=run
@@ -160,12 +200,12 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   // only the rows already displayed; they never run another embedding query or
   // throw away a user's later pages. Library revocation still clears everything.
   useEffect(()=>{
-    const request=accepted.current,seq=epoch.current,ids=matchesRef.current.map(m=>m.asset.id)
+    const request=accepted.current,connection=connectionEpoch.current,ids=matchesRef.current.map(m=>m.asset.id)
     if(!request)return
     const reference='mode' in request&&request.mode==='image'?request.imageAssetId:undefined
     if(reference&&!ids.includes(reference))ids.unshift(reference)
     let valid=true
-    const stillCurrent=()=>valid&&seq===epoch.current&&accepted.current===request
+    const stillCurrent=()=>valid&&connected.current&&connection===connectionEpoch.current&&accepted.current===request
     void(async()=>{
       if(request.smartFilter){
         const response=await requireWorkspaceClient().library.smartFilters({
@@ -205,20 +245,20 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     return()=>{valid=false}
   },[sourceChange])
   const loadMore=async()=>{
-    if(busy||acceptedKey!==key||!cursor||!accepted.current)return
+    if(!connected.current||busy||acceptedKey!==key||!cursor||!accepted.current)return
     const seq=++epoch.current,request=accepted.current
     current.current=request
-    setBusy(true);setError('')
+    setCancelNotice('');setBusy(true);setError('')
     try{
       const page=await ('mode' in request?requireWorkspaceClient().retrieval.query({...request,cursor}):requireWorkspaceClient().searchAssetsPage({...request,cursor}))
-      if(seq!==epoch.current||canceled.current===seq)return
+      if(seq!==epoch.current||canceled.current===seq||accepted.current!==request)return
       if(obsolete(page))return
       if(imageResponseUnavailable(request,page))
         throw Error(request.smartFilter?'RETRIEVAL_SMART_FILTER_UNAVAILABLE':'RETRIEVAL_NOT_QUALIFIED')
       setMatches(old=>[...new Map([...old,...page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation}))].map(m=>[m.asset.id,m])).values()])
       accept(page)
     }catch(error){
-      if(seq!==epoch.current||canceled.current===seq)return
+      if(seq!==epoch.current||canceled.current===seq||accepted.current!==request)return
       if(String(error).includes('ASSET_SEARCH_CURSOR_EXPIRED')){
         if('mode' in request){
           discardResults()
@@ -230,7 +270,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
         setRefresh(v=>v+1)
       }else reportFailure(error,request)
     }
-    finally{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setNotice('查询已取消；已有结果保留。')}}
+    finally{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setCancelNotice(cancelMessage())}}
   }
   const rebuild=async()=>{
     if(busy||authority.state!=='ready')return
@@ -240,13 +280,13 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     finally{if(seq===epoch.current)setBusy(false)}
   }
   const cancel=()=>{const request=current.current;if(!request)return
-    const seq=epoch.current;canceled.current=seq
-    if(queryTimer.current!==null){pendingSearch.current=null;clearTimeout(queryTimer.current);queryTimer.current=null;setBusy(false);setNotice('查询已取消；已有结果保留。');return}
-    if(!('mode' in request)||!request.queryId){setBusy(false);setNotice('查询已取消。');return}
-    setNotice('正在取消查询；已有结果保留，执行占用会在实际结束后释放。')
+    const seq=epoch.current;canceled.current=seq;pendingFirstPage.current=false
+    if(queryTimer.current!==null){pendingSearch.current=null;clearTimeout(queryTimer.current);queryTimer.current=null;setBusy(false);setCancelNotice(cancelMessage());return}
+    if(!('mode' in request)||!request.queryId){setBusy(false);setCancelNotice('查询已取消。');return}
+    setCancelNotice('正在取消查询，执行占用会在实际结束后释放。')
     void requireWorkspaceClient().retrieval.cancel(request,request.queryId).catch(e=>{if(seq===epoch.current)setError(searchError(e))})}
   const ready=acceptedKey===key&&authority.state==='ready'
-  return {resultVersion,observeCoverage,matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
+  return {resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
 function searchError(error:unknown,smart=false){const message=error instanceof Error?error.message:String(error)
   const reasons:Record<string,string>={

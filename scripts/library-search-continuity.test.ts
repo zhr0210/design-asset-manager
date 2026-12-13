@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import type {Page} from 'playwright'
+import {withLibraryRoute} from './test-support/library-route'
+
+const run=(exercise:(page:Page)=>Promise<void>)=>withLibraryRoute(exercise,{withSmartFilters:true})
+async function setup(page:Page,behavior:'fallback'|'delayed'|'error'|'hybrid'){
+  page.setDefaultTimeout(3450)
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('查看 Blue poster').waitFor()
+  await page.evaluate(behavior=>{
+    const w=window as any
+    const api=w.damClient,run=api.retrieval.query
+    const test=w.searchTest={behavior,calls:[],revision:0,canceled:0} as any
+    api.library.organizationRead=async()=>({success:true,value:{
+      folders:[{kind:'palette',name:'色板'+test.revision,id:'pal',assetIds:[],colors:[],parentId:null}],
+      revision:test.revision,sessionToken:'test',requiresUpgrade:false}})
+    api.retrieval.cancel=async()=>{test.canceled++}
+    api.retrieval.query=async(input:any)=>{
+      test.calls.push(input)
+      const response=await run(input)
+      if(test.reverse)response.matches.reverse()
+      const mode=test.behavior
+      if(mode==='error')throw Error('RETRIEVAL_QUERY_BUSY')
+      if(mode==='delayed')await new Promise(resolve=>{test.release=resolve})
+      const fallback=mode==='fallback'
+      response.matches=response.matches.slice(input.cursor?1:0,input.cursor?2:1).map((match:any)=>({
+        ...match,explanation:{lane:fallback?'lexical':'hybrid',evidence:[
+          {kind:'title',match:'exact',label:'标题：'+match.asset.title},
+          ...fallback?[]:[{kind:'semantic',match:'vector',label:'画面含义 · SigLIP2 · cosine 0.720'}]
+        ]}}))
+      return {...response,nextCursor:response.total>1&&!input.cursor?'next':null,mode:fallback?'lexical-only':'hybrid',
+        notice:fallback?'模型不可用，本次仅按文字和筛选查找。':'文字命中另行保留。'}
+    }
+  },behavior)
+  await button('查找方式与检索筛选').click()
+  await page.getByRole('combobox',{name:'素材查找方式'}).selectOption('hybrid')
+  await button('收起检索设置').click()
+  const search=page.getByRole('textbox',{name:'搜索素材'})
+  await search.fill('Blue poster')
+  await search.press('Enter')
+  const status=page.getByRole('region',{name:'检索状态'})
+  const next=button('加载更多搜索结果')
+  const settle=()=>page.waitForFunction(()=>!(document.querySelector<HTMLElement>('.library-search-status')?.innerText??'').includes('正在查询'))
+  const set=(behavior:string)=>page.evaluate(value=>{(window as any).searchTest.behavior=value},behavior)
+  const callCount=()=>page.evaluate(()=>(window as any).searchTest.calls.length)
+  const waitHeld=()=>page.waitForFunction(()=>!!(window as any).searchTest.release)
+  const release=()=>page.evaluate(()=>{(window as any).searchTest.release()})
+  if(behavior==='delayed')await waitHeld()
+  else if(behavior==='error')await status.getByRole('alert').waitFor()
+  else await next.waitFor()
+  return {button,search,next,status,set,settle,callCount,waitHeld,release}
+}
+
+await test('a failed first query is not a confirmed 0/0 or a no-results empty state',()=>run(async page=>{
+  const {status}=await setup(page,'error')
+  assert.doesNotMatch(await page.locator('body').innerText(),/没有找到匹配素材|素材库还没有内容|此文件夹暂无素材/)
+  assert.doesNotMatch(await status.innerText(),/已显示 0\/0/)
+  assert.equal(await page.getByRole('article').count(),0)
+}))
+
+await test('the retained lexical page stays labelled through a failed retry and cancellation',()=>run(async page=>{
+  const {status,button,set,next,waitHeld,release,settle}=await setup(page,'fallback')
+  assert.match(await status.innerText(),/仅按文字/)
+  await set('error')
+  await button('重新查询').click()
+  await status.getByRole('alert').waitFor()
+  assert.equal(await page.getByRole('article').count(),1)
+  assert.match(await status.innerText(),/仅按文字/)
+  await set('delayed')
+  await button('重新查询').click()
+  await waitHeld()
+  await button('取消查询').click()
+  await release()
+  await settle()
+  assert.match(await status.innerText(),/取消/)
+  assert.match(await status.innerText(),/仅按文字/)
+  await set('fallback')
+  await next.click()
+  await button('查看 Red cover').waitFor()
+  assert.match(await status.innerText(),/仅按文字/)
+}))
+
+await test('a response from before reconnect cannot reintroduce an asset recycled by the other client',()=>run(async page=>{
+  const {button,set,release,settle}=await setup(page,'delayed')
+  await set('hybrid')
+  await page.evaluate(async()=>{
+    const {qa}=(window as any).__libraryQA
+    await qa.listeners.connection({connected:false,reconciling:false})
+    qa.rows.shift()
+    await qa.listeners.connection({connected:false,reconciling:true})
+    await qa.listeners.connection({connected:true,reconciling:false})
+  })
+  await page.waitForFunction(()=>(window as any).__libraryQA.store.getState().assets.length===1)
+  await release()
+  await settle()
+  assert.equal(await button('查看 Blue poster').count(),0)
+  await button('查看 Red cover').waitFor()
+}))
+
+await test('refreshing the original rows and loading the next page must both take effect',()=>run(async page=>{
+  const {button,next}=await setup(page,'hybrid')
+  await page.evaluate(()=>{
+    const w=window as any
+    w.damClient.readSearchAssets=async()=>{
+      await new Promise(resolve=>{w.searchTest.releaseRows=resolve})
+      return []
+    }
+    w.__libraryQA.store.setState((s:any)=>({assets:[...s.assets]}))
+  })
+  await page.waitForFunction(()=>!!(window as any).searchTest.releaseRows)
+  await next.click()
+  await button('查看 Red cover').waitFor()
+  await page.evaluate(()=>(window as any).searchTest.releaseRows())
+  await button('查看 Blue poster').waitFor({state:'detached'})
+  assert.equal(await button('查看 Red cover').count(),1)
+}))
+
+await test('an unrelated palette edit keeps loaded depth, selection and exact match reasons',()=>run(async page=>{
+  const {button,next,callCount}=await setup(page,'hybrid')
+  await next.click()
+  await button('查看 Red cover').waitFor()
+  const select=page.getByRole('checkbox',{name:'选择 Blue poster'})
+  await select.check()
+  const calls=await callCount()
+  await page.evaluate(()=>{
+    const w=window as any
+    w.searchTest.revision++
+    w.__libraryQA.store.setState((s:any)=>({assets:[...s.assets]}))
+  })
+  await page.waitForTimeout(480)
+  assert.equal(await callCount(),calls)
+  assert.equal(await button('查看 Red cover').count(),1)
+  assert.ok(await select.isChecked())
+  const detail=page.locator('[data-asset-id="fixture-blue"] .lc-match')
+  assert.match(await detail.innerText(),/精确/)
+  assert.match(await detail.innerText(),/画面含义/)
+  assert.equal(await detail.getAttribute('title'),await detail.innerText())
+}))
+
+await test('a canceled request stays stopped through a connection loss and late response',()=>run(async page=>{
+  const {button,set,release,callCount,settle,status}=await setup(page,'delayed')
+  await button('取消查询').click()
+  const calls=await callCount()
+  await set('hybrid')
+  await page.evaluate(async()=>{
+    const {qa}=(window as any).__libraryQA
+    await qa.listeners.connection({connected:false,reconciling:true})
+    await qa.listeners.connection({connected:true,reconciling:false})
+    await qa.listeners.connection({connected:false,reconciling:true})
+    await qa.listeners.connection({connected:true,reconciling:false})
+  })
+  await release()
+  await settle()
+  await page.waitForTimeout(350)
+  assert.equal(await callCount(),calls)
+  assert.match(await status.innerText(),/已取消/)
+  assert.equal(await page.getByRole('article').count(),0)
+  await button('重新查询').click()
+  await button('查看 Blue poster').waitFor()
+}))
+
+await test('canceling an automatic return to page two leaves page one open without another dispatch',async()=>{
+  await withLibraryRoute(async page=>{
+    page.setDefaultTimeout(4000)
+    const button=(name:string)=>page.getByRole('button',{name,exact:true})
+    await button('查看 Blue poster').waitFor()
+    await page.evaluate(()=>{(window as any).__libraryQA.smart.pageSize=1})
+    const search=page.getByRole('textbox',{name:'搜索素材'})
+    await search.fill('e')
+    await search.press('Enter')
+    await button('加载更多搜索结果').click()
+    await button('查看 Red cover').waitFor()
+    await page.getByRole('link',{name:'打开设置'}).click()
+    await page.getByRole('link',{name:'返回素材工作区'}).waitFor()
+    await page.evaluate(()=>{
+      const w=window as any,original=w.damClient.searchAssetsPage
+      w.pagingAttempts=0
+      w.damClient.searchAssetsPage=async(input:any)=>{
+        if(input.cursor&&++w.pagingAttempts===1)await new Promise(resolve=>{w.resumePage=resolve})
+        return original(input)
+      }
+    })
+    await page.getByRole('link',{name:'返回素材工作区'}).click()
+    await page.waitForFunction(()=>!!(window as any).resumePage)
+    await button('取消查询').click()
+    await page.evaluate(()=>(window as any).resumePage())
+    await button('查看 Blue poster').waitFor()
+    await page.waitForTimeout(300)
+    assert.equal(await page.evaluate(()=>(window as any).pagingAttempts),1)
+    assert.equal(await button('查看 Red cover').count(),0)
+    await button('加载更多搜索结果').click()
+    await button('查看 Red cover').waitFor()
+  },{withSmartFilters:true,withSettings:true})
+})
+
+await test('selection made while a replacement is computing pins the visible page until another explicit refresh',()=>run(async page=>{
+  const {button,status,set,waitHeld,release,settle}=await setup(page,'hybrid')
+  const selected=page.getByRole('checkbox',{name:'选择 Blue poster'})
+  await set('delayed')
+  await page.evaluate(()=>{(window as any).searchTest.reverse=true})
+  await button('重新查询').click()
+  await waitHeld()
+  await selected.check()
+  await release()
+  await settle()
+  assert.equal(await button('查看 Blue poster').count(),1,'held selection must keep page one visible')
+  assert.ok(await selected.isChecked())
+  assert.match(await status.innerText(),/重新查询可更新排序|重新查询.*排序/)
+  await set('hybrid')
+  await button('重新查询').click()
+  await button('查看 Red cover').waitFor()
+  assert.equal(await selected.count(),0)
+  await button('加载更多搜索结果').click()
+  await selected.waitFor()
+  assert.ok(await selected.isChecked())
+}))
