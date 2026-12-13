@@ -1,0 +1,626 @@
+#!/usr/bin/env node
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { once } from 'node:events'
+import fs from 'node:fs/promises'
+import { release } from 'node:os'
+import { basename, join, dirname, relative } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import electron from 'electron'
+import { _electron, chromium } from 'playwright'
+import sharp from 'sharp'
+
+const run = promisify(execFile)
+const repo = fileURLToPath(new URL('../../../', import.meta.url))
+const mode = process.argv[2]
+if (process.argv.length !== 3 || !['doctor', 'intake', 'search', 'focus', 'caption', 'all'].includes(mode)) {
+  console.error('Usage: verify.mjs doctor|intake|search|focus|caption|all')
+  process.exit(2)
+}
+if (process.platform !== 'darwin' || process.env.PWDEBUG || process.env.DEBUG) {
+  console.error('Use a macOS GUI session with DEBUG and PWDEBUG unset.')
+  process.exit(2)
+}
+
+const base = join(repo, '.scratch', 'verify-dam')
+await fs.mkdir(base, { recursive: true })
+if (await fs.realpath(base) !== base) throw Error('Evidence directory must be local, without symlinks')
+const evidence = await fs.mkdtemp(join(base, mode + '-'))
+console.log('Evidence', relative(repo, evidence))
+const root = await fs.realpath(await fs.mkdtemp('/tmp/dam-verify-'))
+const candidate = join(root, 'app')
+const profile = join(root, 'profile')
+const home = join(root, 'home')
+const temp = join(root, 'tmp')
+const library = join(home, 'library')
+const sources = join(home, 'sources')
+const env = {
+  PATH: process.env.PATH, LANG: 'en_US.UTF-8', HOME: home, USERPROFILE: home,
+  XDG_CONFIG_HOME: join(home, '.config'), XDG_CACHE_HOME: join(home, '.cache'),
+  TMPDIR: temp, TEMP: temp, TMP: temp,
+}
+const report = {
+  mode, started: new Date().toISOString(), system: [process.platform, release(), process.arch],
+  node: process.version, checks: [], evidence: [], cleanup: {}, pageErrors: 0, foreignRequests: 0,
+}
+let app, host, exited, browser, desktop, web, receipt, stopped, step = 'prepare'
+const role = (scope, kind, name) => scope.getByRole(kind, { name, exact: true })
+const button = (scope, name) => role(scope, 'button', name)
+const region = (page, name) => role(page, 'region', name)
+const link = (page, name) => role(page, 'link', name)
+const textbox = (page, name) => role(page, 'textbox', name)
+const visible = locator => locator.waitFor({ state: 'visible' })
+const hidden = locator => locator.waitFor({ state: 'hidden' })
+const exact = (scope, text) => scope.getByText(text, { exact: true })
+const surface = page => page === desktop ? 'desktop' : 'browser'
+const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+const digest = async path => hash(await fs.readFile(path))
+const json = async path => JSON.parse(await fs.readFile(path, 'utf8'))
+const alive = () => host && host.exitCode === null && host.signalCode === null
+const swatches = {
+  'tidal-june.png': [35, 138, 168],
+  'tidal-july.jpg': [50, 114, 186],
+  'ember.webp': [211, 86, 52],
+  'meadow.png': [101, 171, 104],
+}
+const names = Object.keys(swatches)
+const titles = names.map(name => name.split('.')[0])
+const caption = '珊瑚潮汐 Blueharbor'
+const discarded = 'Discardedharbor'
+const selected = feature => mode === feature || mode === 'all'
+
+function requireThat(ok, reason) {
+  if (!ok) throw Error(reason)
+}
+function record(action, details = {}) {
+  report.checks.push({ at: new Date().toISOString(), action, ...details })
+}
+function begin(action) {
+  if (stopped) throw Error(stopped)
+  step = action
+  console.log(action)
+  record(action)
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopped = signal })
+
+async function proof(page, label) {
+  const snapshot = await page.locator('body').ariaSnapshot()
+  requireThat(snapshot.length && !/本机浏览器启动地址|目录路径|https?:\/\/|\/Users\/|\/private\/|\/tmp\//i.test(snapshot),
+    'Private or empty view, evidence withheld')
+  const name = String(report.evidence.length + 1).padStart(2, '0') + '-' + surface(page) + '-' + label
+  const png = await page.screenshot({ timeout: 5000 })
+  await fs.writeFile(join(evidence, name + '.png'), png)
+  await fs.writeFile(join(evidence, name + '.aria.txt'), snapshot)
+  report.evidence.push({ step, name, png: hash(png), aria: hash(snapshot) })
+  return png
+}
+
+async function build() {
+  begin('build isolated candidate')
+  for (const dir of [candidate, home, temp]) await fs.mkdir(dir)
+  const inputs = [
+    'src', 'native/shelf-candidates', 'ai-service/tools', 'build/installer.nsh',
+    'package.json', 'package-lock.json', 'electron.vite.config.ts', 'tsconfig.json',
+    'postcss.config.js', 'tailwind.config.js', 'scripts/windows-backup-build-closure.mjs',
+    'scripts/build-shelf-candidates.mjs', 'scripts/build-macos-runtime.mjs', 'scripts/build-identity.mjs',
+    'scripts/launch-local-dam.mjs', 'scripts/local-dam-launch-command.mjs', 'scripts/run-electron-builder.mjs',
+    'scripts/electron-builder-runner-options.mjs', 'scripts/native-package-inputs.mjs',
+    'pi-runtime/worker.mjs', 'pi-runtime/provider-policy.json', 'pi-runtime/auth-interaction.mjs', 'pi-runtime/auth-protocol.json',
+    'pi-runtime/openai-chatgpt-auth.mjs', 'pi-runtime/model-reasoning.mjs', 'pi-runtime/release.json',
+  ]
+  const git = async args => (await run('git', args, { cwd: repo })).stdout
+  report.verifier = await digest(fileURLToPath(import.meta.url))
+  report.revision = (await git(['rev-parse', 'HEAD'])).trim()
+  const files = (await git(['ls-files', '-cz', '--others', '--exclude-standard', '--', ...inputs])).split('\0').filter(Boolean)
+  const inputsHash = createHash('sha256')
+  for (const file of files.sort()) {
+    const source = join(repo, file)
+    const dest = join(candidate, file)
+    requireThat(await fs.realpath(source) === source && (await fs.stat(source)).isFile(), 'Non-regular build input')
+    await fs.mkdir(dirname(dest), { recursive: true })
+    await fs.copyFile(source, dest)
+    inputsHash.update(file + '\0' + await digest(dest))
+  }
+  report.inputs = inputsHash.digest('hex')
+  await fs.symlink(join(repo, 'node_modules'), join(candidate, 'node_modules'), 'dir')
+  const buildHome = join(root, 'build-home')
+  await fs.mkdir(buildHome)
+  const result = await run('npm', ['run', 'build'], {
+    cwd: candidate, env: { PATH: env.PATH, HOME: buildHome, LANG: env.LANG, TMPDIR: temp, npm_config_offline: 'true' },
+    timeout: 240000, maxBuffer: 4 * 1024 * 1024,
+  }).catch(error => {
+    const lines = (error.stderr || '').replaceAll(root, '<tmp>').replaceAll(repo, '<repo>/')
+      .replace(/\/Users\/[^\s]+|https?:\S+/g, '<private>').split('\n')
+    console.error(lines.filter(line => /error|ENOENT|failed|not found|cannot|resolve/i.test(line)).slice(0, 5).join('\n').slice(0, 800))
+    throw error
+  })
+  report.build = result.stdout.match(/"buildId":"(dam-[a-f\d]{16})"/)?.[1]
+  requireThat(report.build, 'No build identity in build output')
+  report.version = (await json(join(candidate, 'package.json'))).version
+  report.bundle = await bundle()
+  report.playwright = (await json(join(repo, 'node_modules/playwright/package.json'))).version
+  report.electron = (await json(join(repo, 'node_modules/electron/package.json'))).version
+}
+async function bundle() {
+  const files = ['main/index.js', 'preload/index.cjs', 'renderer/index.html']
+  return Promise.all(files.map(file => digest(join(candidate, 'out', file))))
+}
+
+async function inspectHost() {
+  requireThat(alive(), 'Launched Host exited')
+  const info = await json(join(profile, 'host-startup.json'))
+  requireThat(info.schema === 1 && info.pid === host.pid && info.buildId === report.build &&
+    info.version === report.version && info.platform === process.platform && info.arch === process.arch,
+    'Host receipt does not match the launch')
+  requireThat(/^http:\/\/127\.0\.0\.1:\d+$/.test(info.origin), 'Unexpected Host origin')
+  const { stdout } = await run('/usr/sbin/lsof', [
+    '-nP', '-a', '-p', String(host.pid), '-iTCP:' + new URL(info.origin).port, '-sTCP:LISTEN', '-Fp',
+  ])
+  requireThat(stdout.split('\n').includes('p' + host.pid), 'Host does not own the listener')
+  const isolated = await app.evaluate(({ app }, { profile, home, candidate }) => {
+    const os = process.getBuiltinModule('node:os')
+    const paths = ['userData', 'sessionData', 'logs', 'crashDumps'].map(k => app.getPath(k))
+    return os.homedir() === home && app.getAppPath() === candidate &&
+      paths.every(p => p === profile || p.startsWith(profile + '/'))
+  }, { profile, home, candidate })
+  requireThat(isolated, 'Refusing a shared home, build or profile')
+  requireThat((await bundle()).join() === report.bundle.join(), 'Application bundle changed')
+  return info
+}
+
+function observe(page) {
+  page.setDefaultTimeout(12000)
+  page.on('pageerror', () => report.pageErrors++)
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (['http:', 'https:'].includes(url.protocol) && url.origin !== receipt.origin) report.foreignRequests++
+  })
+}
+
+async function about(page) {
+  await link(page, '打开设置').click()
+  await button(page, '帮助与关于').click()
+  const panel = region(page, '当前构建')
+  await visible(exact(panel, report.build))
+  await visible(panel.getByText(/普通运行/))
+  await proof(page, 'build')
+}
+
+async function launch() {
+  begin('launch Electron with a new profile')
+  process.env.TMPDIR = temp
+  app = await _electron.launch({
+    executablePath: electron, args: ['.', '--dam-profile=' + profile], cwd: candidate, env, timeout: 30000,
+  })
+  host = app.process()
+  exited = once(host, 'exit')
+  desktop = await app.firstWindow({ timeout: 15000 })
+  await button(desktop, '打开已有素材库').waitFor({ timeout: 15000 })
+  receipt = await inspectHost()
+  observe(desktop)
+  await about(desktop)
+  begin('connect a fresh local browser through Settings')
+  const installed = await fs.access(chromium.executablePath()).then(() => true, () => false)
+  const executablePath = installed ? chromium.executablePath() : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  await fs.access(executablePath)
+  browser = await chromium.launch({ executablePath, headless: true, env, timeout: 30000 })
+  report.browser = (installed ? 'Chromium ' : 'Chrome ') + browser.version()
+  web = await browser.newPage({ viewport: { width: 1440, height: 930 }, locale: 'zh-CN' })
+  observe(web)
+  await button(desktop, '高级维护').click()
+  await button(desktop, '准备浏览器入口').click()
+  const entry = await textbox(desktop, '本机浏览器启动地址').inputValue()
+  requireThat(entry === receipt.origin + '/launch', 'Unexpected browser entry')
+  await web.goto(entry, { waitUntil: 'domcontentloaded' })
+  await link(desktop, '返回素材工作区').click()
+  await visible(button(web, '打开已有素材库'))
+  await about(web)
+  await link(web, '返回素材工作区').click()
+}
+
+async function doctor() {
+  begin('doctor · check both empty workspaces')
+  requireThat((await inspectHost()).origin === receipt.origin && browser.isConnected() &&
+    new URL(web.url()).origin === receipt.origin, 'Browser and Host do not match')
+  for (const page of [desktop, web]) {
+    const empty = region(page, '资料库管理')
+    await visible(button(empty, '打开已有素材库'))
+    await visible(button(empty, '创建素材库'))
+    requireThat(await button(empty, '创建素材库').isEnabled() && await button(empty, '打开已有素材库').isEnabled() &&
+      await textbox(page, '搜索素材').isDisabled() && !(await page.getByRole('article').count()),
+      'Expected an empty, responsive workspace')
+    await proof(page, 'ready')
+  }
+  requireThat(!report.pageErrors && !report.foreignRequests, 'Page error or unexpected renderer origin')
+  report.doctor = { build: report.build, ordinary: true, isolated: true, ownedListener: true, connected: true }
+  console.log('READY', report.build, 'desktop + browser')
+}
+
+async function seed() {
+  begin('prepare four generated source images and an empty destination')
+  await fs.mkdir(library)
+  await fs.mkdir(sources)
+  report.sources = {}
+  for (const [i, name] of names.entries()) {
+    const path = join(sources, name)
+    const [r, g, b] = swatches[name]
+    await sharp({ create: { width: 480 + 20 * i, height: 320, channels: 3, background: { r, g, b } } }).toFile(path)
+    report.sources[name] = await digest(path)
+  }
+}
+
+async function copies(files) {
+  const folder = join(library, 'Originals')
+  const entries = await fs.readdir(folder, { recursive: true, withFileTypes: true })
+  const originals = entries.filter(item => item.isFile())
+  const hashes = await Promise.all(originals.map(item => digest(join(item.parentPath, item.name))))
+  for (const name of names) {
+    requireThat(await digest(join(sources, name)) === report.sources[name], 'Source file changed')
+  }
+  const expected = files.map(name => report.sources[name])
+  requireThat(hashes.sort().join() === expected.sort().join(), 'Unexpected, missing or changed library copy')
+  record('Originals hashes match and all sources unchanged', { files, hashes })
+}
+
+async function picture(scope, name) {
+  const image = role(scope, 'img', name)
+  await visible(image)
+  const dimensions = await image.evaluate(async img => {
+    await img.decode()
+    return [img.naturalWidth, img.naturalHeight]
+  })
+  requireThat(dimensions.every(value => value > 0), 'Broken image')
+  return image
+}
+
+async function cards(page, expected) {
+  const count = expected.length
+  await visible(exact(region(page, '检索状态'), '已显示 ' + count + '/' + count))
+  for (const title of expected) await picture(button(page, '查看 ' + title), title)
+  requireThat(await page.getByRole('article').count() === count, 'Unexpected card count')
+  record('visible cards and decoded thumbnails', { surface: surface(page), expected })
+}
+
+async function choose(page, file) {
+  await button(page, '打开文件夹 sources').click()
+  const listing = role(page, 'group', '目录内容')
+  await visible(exact(page, '仅选择当前列表中的文件，不包含子文件夹。'))
+  await hidden(button(page, '打开文件夹 sources'))
+  for (const name of names) {
+    requireThat(await button(listing, name).isVisible(), 'Missing seed ' + name)
+  }
+  requireThat(await listing.getByRole('button').count() === names.length, 'Seed directory mismatch')
+  if (file) await button(listing, file).click()
+  else await button(page, '选择当前列表全部文件').click()
+  await button(page, '选择文件').click()
+  await visible(button(page, '确认复制并收录'))
+  for (const name of file ? [file] : names) await visible(exact(page, name))
+}
+
+async function intake() {
+  await seed()
+  begin('desktop · create library via empty folder')
+  await button(desktop, '创建素材库').click()
+  await button(desktop, '打开文件夹 library').click()
+  await visible(exact(desktop, '此目录中没有可选择的项目。'))
+  await button(desktop, '选择此文件夹').click()
+  await button(desktop, '确认创建并打开').click()
+  for (const page of [desktop, web]) {
+    await visible(region(page, '素材库为空'))
+    await cards(page, [])
+    await proof(page, 'empty')
+  }
+  const manager = page => role(page, 'dialog', '资料库管理')
+  begin('desktop · empty state, bulk selection, cancel before writing')
+  await button(region(desktop, '素材库为空'), '添加素材').click()
+  await button(manager(desktop), '添加素材').click()
+  await choose(desktop)
+  await proof(desktop, 'bulk-review')
+  await button(desktop, '取消').click()
+  await hidden(button(desktop, '确认复制并收录'))
+  await cards(desktop, [])
+  await copies([])
+  await proof(desktop, 'cancelled')
+  const routes = ['empty', 'toolbar', 'library', 'menu']
+  for (const [i, route] of routes.entries()) {
+    const page = i < 2 ? desktop : web
+    const other = page === desktop ? web : desktop
+    begin(surface(page) + ' · ' + route + ' → copy ' + names[i])
+    if (route === 'library') await link(page, '资料库管理').click()
+    if (route === 'menu') {
+      await button(page, '更多功能菜单').click()
+      await role(page, 'menuitem', '打开资料库与导入').click()
+    }
+    await button(route === 'toolbar' ? page : manager(page), '添加素材').click()
+    await choose(page, names[i])
+    await proof(page, route + '-review')
+    await button(page, '确认复制并收录').click()
+    await visible(exact(manager(page), '已收录 1 个素材，来源文件已保留。'))
+    await button(page, '关闭资料库管理').click()
+    const expected = titles.slice(0, i + 1)
+    await cards(page, expected)
+    await copies(names.slice(0, i + 1))
+    await proof(page, route + '-copied')
+    record('other view before explicit requery', { surface: surface(other), cards: await other.getByRole('article').count() })
+    await button(other, '重新查询').click()
+    await cards(other, expected)
+    await proof(other, route + '-requeried')
+  }
+}
+
+async function expectNoMatch(page, query, label) {
+  const input = textbox(page, '搜索素材')
+  await input.fill(query)
+  await visible(role(page, 'heading', '没有找到匹配素材'))
+  await cards(page, [])
+  const status = region(page, '检索状态')
+  requireThat(await input.inputValue() === query &&
+    await button(page, '查找方式与检索筛选').innerText() === '文字与标签' &&
+    !await exact(status, '文字索引仍在准备').isVisible() && !await status.getByRole('alert').count(),
+  'Unconfirmed text search result')
+  await proof(page, label)
+  await button(page, '清除搜索与筛选').click()
+  await cards(page, titles)
+  requireThat(await input.inputValue() === '', 'Filters were not cleared')
+}
+
+async function search() {
+  for (const page of [desktop, web]) {
+    const input = textbox(page, '搜索素材')
+    begin(surface(page) + ' · search tidal, verify matching filenames')
+    requireThat(await input.inputValue() === '', 'Expected an empty initial query')
+    await input.fill('tidal')
+    await cards(page, titles.slice(0, 2))
+    for (const [i, name] of names.slice(0, 2).entries()) {
+      const card = page.getByRole('article').filter({ has: button(page, '查看 ' + titles[i]) })
+      await visible(card.getByText('文件名：' + name))
+    }
+    await proof(page, 'hits')
+    begin(surface(page) + ' · clear query, search zzmissingzz, clear filters')
+    await button(page, '清除搜索').click()
+    await cards(page, titles)
+    requireThat(await input.inputValue() === '', 'Query was not cleared')
+    await expectNoMatch(page, 'zzmissingzz', 'miss')
+    await proof(page, 'restored')
+    for (const key of ['Meta', 'Control']) {
+      begin(surface(page) + ' · ' + key + '+F from a card, replace query, clear via menu')
+      await input.fill('ember')
+      await cards(page, ['ember'])
+      await button(page, '查看 ember').press(key + '+f')
+      requireThat(await input.evaluate(el => el.matches(':focus') &&
+        el.selectionStart === 0 && el.selectionEnd === el.value.length), 'Search shortcut did not select the query')
+      await page.keyboard.type('tidal')
+      await cards(page, titles.slice(0, 2))
+      requireThat(await input.inputValue() === 'tidal', 'Wrong replacement query')
+      await proof(page, key.toLowerCase() + '-hits')
+      await button(page, '更多功能菜单').click()
+      await role(page, 'menuitem', '清除所有筛选').click()
+      await cards(page, titles)
+      requireThat(await input.inputValue() === '', 'Menu did not clear the query')
+    }
+  }
+}
+
+async function focusProof(page, dialog, label, file) {
+  const title = file.split('.')[0]
+  const image = await picture(dialog, title)
+  const [x, y] = await image.evaluate(img => {
+    const box = img.getBoundingClientRect()
+    return [(box.left + box.width / 2) / innerWidth, (box.top + box.height / 2) / innerHeight]
+  })
+  const frame = sharp(await proof(page, label))
+  const { width, height } = await frame.metadata()
+  const center = { left: Math.floor(x * width), top: Math.floor(y * height), width: 1, height: 1 }
+  const observed = [...await frame.extract(center).removeAlpha().raw().toBuffer()]
+  const expected = swatches[file]
+  record('focused image center RGB', { surface: surface(page), title, expected, observed })
+  requireThat(expected.every((value, i) => Math.abs(observed[i] - value) <= 8), 'Wrong image in focus')
+}
+
+async function focus() {
+  for (const page of [desktop, web]) {
+    const dialog = role(page, 'dialog', '专注模式')
+    const card = button(page, '查看 tidal-june')
+    for (const route of ['details', 'double-click', 'space']) {
+      begin(surface(page) + ' · focus via ' + route)
+      await proof(page, route + '-before')
+      if (route === 'details') {
+        await card.click()
+        await button(region(page, '素材详细分析'), '专注查看').click()
+      } else if (route === 'double-click') await card.dblclick()
+      else await card.press('Space')
+      await visible(dialog)
+      await focusProof(page, dialog, route + '-june', 'tidal-june.png')
+      await button(dialog, '切换到 tidal-july').click()
+      await focusProof(page, dialog, route + '-july', 'tidal-july.jpg')
+      if (route === 'double-click') await button(dialog, '关闭专注模式').click()
+      else await page.keyboard.press('Escape')
+      await hidden(dialog)
+      if (await button(page, '关闭素材详情').isVisible()) await button(page, '关闭素材详情').click()
+      await cards(page, titles)
+      await proof(page, route + '-returned')
+    }
+  }
+}
+
+async function edit() {
+  begin('browser · confirm July has no description before editing June')
+  await checkBlank(web, 'tidal-july', 'july-before')
+  begin('browser · cancel a draft on June')
+  const editor = region(web, '素材编辑工具')
+  const empty = exact(editor, '暂无画面描述。点击编辑添加。')
+  async function startEditing(label) {
+    await button(web, '查看 tidal-june').click()
+    await empty.hover()
+    const pencil = button(editor, '编辑描述')
+    await visible(pencil)
+    const exposed = await pencil.evaluate(async button => {
+      await Promise.all(button.getAnimations().map(animation => animation.finished))
+      return Number(getComputedStyle(button).opacity) > 0
+    })
+    requireThat(exposed, 'Edit control was not revealed by hover')
+    await proof(web, label)
+    await pencil.click()
+  }
+  await startEditing('edit-revealed')
+  await textbox(editor, '素材描述').fill(discarded)
+  await proof(web, 'discard-edit')
+  await button(editor, '取消').click()
+  await visible(empty)
+  await proof(web, 'discarded')
+  await button(web, '关闭素材详情').click()
+  await expectNoMatch(desktop, discarded, 'discard-miss')
+  await reopen()
+  for (const page of [desktop, web]) {
+    begin(surface(page) + ' · verify cancellation after reopening before any save')
+    await checkBlank(page, 'tidal-june', 'discard-readback')
+    await expectNoMatch(page, discarded, 'discard-reopened-miss')
+  }
+  begin('browser · save the manual description on June')
+  await startEditing('edit-again')
+  await textbox(editor, '素材描述').fill(caption)
+  await proof(web, 'caption-draft')
+  await button(editor, '保存').click()
+  await visible(exact(editor, caption))
+  await hidden(textbox(editor, '素材描述'))
+  await proof(web, 'caption-saved')
+  await button(web, '关闭素材详情').click()
+  begin('desktop · retrieve the manual description from the second client')
+  await findCaption(desktop)
+}
+
+async function findCaption(page) {
+  await textbox(page, '搜索素材').fill('Blueharbor')
+  await cards(page, ['tidal-june'])
+  await visible(page.getByRole('article').getByText('人工描述：' + caption))
+  await proof(page, 'caption-match')
+  await button(page, '查看 tidal-june').click()
+  await visible(exact(region(page, '素材编辑工具'), caption))
+  await visible(region(page, '素材编辑工具').getByText(/用户已编辑/))
+  await proof(page, 'caption-readback')
+  await button(page, '关闭素材详情').click()
+  await button(page, '清除搜索').click()
+  await cards(page, titles)
+}
+
+async function checkBlank(page, title, label) {
+  await button(page, '查看 ' + title).click()
+  await visible(exact(region(page, '素材编辑工具'), '暂无画面描述。点击编辑添加。'))
+  await proof(page, label)
+  await button(page, '关闭素材详情').click()
+}
+
+async function readCaption(page) {
+  begin(surface(page) + ' · verify persistence after reopening and check July was untouched')
+  await findCaption(page)
+  await checkBlank(page, 'tidal-july', 'july-unchanged')
+}
+
+async function reopen() {
+  begin('desktop · close and reopen the last library')
+  await link(desktop, '资料库管理').click()
+  await button(desktop, '关闭素材库').click()
+  for (const page of [desktop, web]) {
+    await visible(button(page, '重新打开上次素材库'))
+    requireThat(!await page.getByRole('article').count(), 'Old cards survived close')
+    await proof(page, 'closed')
+  }
+  await button(desktop, '重新打开上次素材库').click()
+  for (const page of [desktop, web]) {
+    await cards(page, titles)
+    await proof(page, 'reopened')
+  }
+}
+
+async function quit() {
+  begin('quit via Settings with the browser connected')
+  await link(desktop, '打开设置').click()
+  await button(desktop, '退出整个 DAM').click()
+  const confirm = button(desktop, '保留草稿并退出 DAM')
+  await visible(confirm)
+  await proof(desktop, 'quit-review')
+  await confirm.click()
+  await waitForExit(15000)
+  requireThat(host.exitCode === 0, 'Host did not exit normally')
+  report.cleanup.normalExit = true
+}
+
+async function waitForExit(ms) {
+  if (!alive()) return
+  const timer = new AbortController()
+  try { await Promise.race([exited, delay(ms, null, { signal: timer.signal })]) }
+  finally { timer.abort() }
+}
+
+function failure(error) {
+  const message = String(error.message).split('\n')[0]
+  const reason = error.name === 'TimeoutError' ? 'Playwright timeout' :
+    error.code ? String(error.code) : /^[a-zA-Z][a-zA-Z0-9 .,()+-]{1,130}$/.test(message) ? message : 'Check failed'
+  const frame = String(error.stack).match(/verify\.mjs:(\d+:\d+)/)?.[1]
+  return { step, reason, frame }
+}
+
+async function cleanup() {
+  const c = report.cleanup
+  if (alive()) {
+    c.fallback = true
+    void app.evaluate(({ app }) => app.exit(1)).catch(() => {})
+    await waitForExit(5000)
+    if (alive()) { host.kill('SIGKILL'); await waitForExit(5000) }
+  }
+  c.hostStopped = !alive()
+  if (browser) await browser.close()
+  c.browserStopped = !browser?.isConnected()
+  requireThat(c.hostStopped && c.browserStopped, 'Owned processes still running')
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 4 })
+  c.tempRemoved = await fs.stat(root).then(() => false, error => error.code === 'ENOENT')
+  requireThat(c.tempRemoved, 'Temporary instance survived cleanup')
+  for (const { name, png, aria } of report.evidence) {
+    requireThat(await digest(join(evidence, name + '.png')) === png &&
+      await digest(join(evidence, name + '.aria.txt')) === aria, 'Proof missing or changed after cleanup')
+  }
+  c.evidenceVerified = report.evidence.length
+}
+
+try {
+  await build()
+  await launch()
+  await doctor()
+  if (mode !== 'doctor') {
+    await intake()
+    if (selected('search')) await search()
+    if (selected('focus')) await focus()
+    if (selected('caption')) await edit()
+    await reopen()
+    if (selected('caption')) {
+      await readCaption(desktop)
+      await readCaption(web)
+    }
+    await copies(names)
+  }
+  await inspectHost()
+  requireThat(report.verifier === await digest(fileURLToPath(import.meta.url)), 'Helper changed during verification')
+  requireThat(!report.pageErrors && !report.foreignRequests, 'Page error or unexpected renderer origin')
+  await quit()
+} catch (error) {
+  report.failure = failure(error)
+  if (report.doctor) {
+    for (const page of [desktop, web]) {
+      if (page && !page.isClosed()) await proof(page, 'failure').catch(() => {})
+    }
+  }
+} finally {
+  try { await cleanup() } catch (error) {
+    report.cleanup.failure = failure(error)
+    if (!report.cleanup.tempRemoved) console.error('Retained owned scratch', basename(root))
+  }
+  if (stopped) report.interrupted = stopped
+  report.passed = !report.failure && !report.cleanup.failure && !stopped && report.cleanup.normalExit === true &&
+    !report.pageErrors && !report.foreignRequests
+  report.finished = new Date().toISOString()
+  await fs.writeFile(join(evidence, 'result.json'), JSON.stringify(report, null, 2) + '\n')
+  if (!report.passed) process.exitCode = 1
+  console.log(report.passed ? 'PASS' : 'FAIL', report.failure || report.interrupted || '', report.cleanup)
+}
