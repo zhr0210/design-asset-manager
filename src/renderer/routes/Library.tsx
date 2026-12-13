@@ -170,6 +170,7 @@ export default function Library() {
   const [searchOptions,setSearchOptions]=useState<SearchOptions>({mode:'lexical'})
   const [searchFolderScope,setSearchFolderScope]=useState<import('../../shared/contracts/asset-search.contract').AssetSearchScope>({}),[referencedAssets,setReferencedAssets]=useState<Asset[]>([])
   const detachSmart=()=>setSearchOptions(previous=>previous.smartFilter?{...previous,smartFilter:undefined}:previous)
+  const searchTag=(query:string)=>{detachSmart();addActiveTagSearchQuery(query)}
   const editOptions=(options:SearchOptions)=>setSearchOptions({...options,smartFilter:undefined})
   useEffect(()=>{
     setSmartOpen(false)
@@ -333,7 +334,7 @@ export default function Library() {
   const focusItems=quickIds.map(id=>displayAssets.find(a=>a.id===id)).filter((a):a is Asset=>Boolean(a))
   const analysis=selectedAsset&&aiScope?<VisualAiPanel key={`${scope}:${selectedAsset.id}`} scope={aiScope} assetIds={bulkSelectedAssetIds.length?bulkSelectedAssetIds:[selectedAsset.id]} promptDraft={view.prompts[selectedAsset.id]??''} onUsePrompt={value=>view.setPrompt(selectedAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>:undefined
   const workspaceTools=selectedAsset&&aiScope?<ImageToolsPanel key={`tools:${scope}:${selectedAsset.id}`} scope={{...aiScope,assetId:selectedAsset.id}}/>:undefined
-  const legacyDetails=selectedAsset?<AssetInspectorDrawer key={`${scope}:${selectedAsset.id}`} selectedAsset={selectedAsset} setSelectedAsset={setSelectedAsset} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited} generateAiSuggestions={generateAiSuggestions} deleteAsset={deleteAsset} activeLibraryMode embedded workspaceTools={workspaceTools} onPreview={()=>openQuick(selectedAsset)} retainTriggerFocus/>:null
+  const legacyDetails=selectedAsset?<AssetInspectorDrawer onSearchTag={searchTag} key={`${scope}:${selectedAsset.id}`} selectedAsset={selectedAsset} setSelectedAsset={setSelectedAsset} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited} generateAiSuggestions={generateAiSuggestions} deleteAsset={deleteAsset} activeLibraryMode embedded workspaceTools={workspaceTools} onPreview={()=>openQuick(selectedAsset)} retainTriggerFocus/>:null
   const details=selectedAsset?<LibraryDetails ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} preview={()=>openQuick(selectedAsset)} editor={legacyDetails} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} deleteAsset={deleteAsset}/></>} addWork={()=>setWorkSetIntent({kind:'add',assetIds:[selectedAsset.id]})}/>:null
   const notebook=useMemo(()=>libraryNotebookSession({libraryIdentity:libraryProjection.identity||'',generation:libraryProjection.generation||''},()=> getWorkspaceClient()?.library),[scope,libraryProjection.identity,libraryProjection.generation])
 
@@ -383,7 +384,7 @@ export default function Library() {
         {hostedSearch.busy&&<button onClick={hostedSearch.cancel}>取消查询</button>}
         {hostedSearch.hasMore&&<button disabled={hostedSearch.busy} onClick={()=>void hostedSearch.loadMore()}>加载更多搜索结果</button>}
       </section>}
-      query={searchQuery} setQuery={query=>{detachSmart();setSearchQuery(query)}} tagQueries={activeTagSearchQueries} addTag={addActiveTagSearchQuery} removeTag={removeActiveTagSearchQuery} clearFilters={handleClearFilters}
+      query={searchQuery} setQuery={query=>{detachSmart();setSearchQuery(query)}} tagQueries={activeTagSearchQueries} addTag={searchTag} removeTag={query=>{detachSmart();removeActiveTagSearchQuery(query)}} clearFilters={handleClearFilters}
       bulkIds={bulkSelectedAssetIds} toggleBulk={toggleBulkSelectedAssetId} clearBulk={clearBulkSelectedAssetIds} bulkAction={setBulkActionType} status={assetLoadStatus} error={assetLoadError} loaded={hasLoadedAssets} retry={refreshReadyLibrary}
       controls={<>{libraryError&&<div role="alert" className="lc-notice">{libraryError}<button onClick={()=>void refreshReadyLibrary()}>重新检查</button></div>}<ActiveLibraryControls ref={libraryControlsRef} projection={libraryProjection} onAuthorityWillChange={authorityWillChange} onAuthorityReady={async()=>{await refreshReadyLibrary();hostedSearch.reload()}} onAuthorityChangeComplete={()=>session.refresh('authority-change')} refreshProjection={refreshLibraryState}/></>}
       details={details} work={work} workMode={view.mode==='card'} showWork={()=>changeMode('card')} showAll={()=>view.setMode('library')} register={registerCardTrigger}/>

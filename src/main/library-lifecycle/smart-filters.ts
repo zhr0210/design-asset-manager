@@ -117,6 +117,7 @@ export function writeSmartFilter(a:FilterLibrary,input:SmartFilterWrite):SmartCa
     if(saved.command_digest!==hash)conflict('同一保存请求不能用于不同的修改。')
     return readSmartFilters(a,input)
   }
+  if(input.retryOf && receipt(a,input.retryOf))return conflict('原请求已经保存，请先核对当前筛选。')
   const id=command.kind==='create'?'filter:'+randomUUID():command.id
   const previous=command.kind==='create'?undefined:find(a,id)
   if(command.kind!=='create'&&(!previous||previous.revision!==command.expectedRevision))conflict()
@@ -131,8 +132,10 @@ export function writeSmartFilter(a:FilterLibrary,input:SmartFilterWrite):SmartCa
       criteria_json=excluded.criteria_json,dependencies_json=excluded.dependencies_json`)
       .run(id,command.name,revision,JSON.stringify(command.criteria),JSON.stringify(refs))
   }
-  db.prepare('INSERT INTO smart_filter_receipts(request_id,command_digest,filter_id,revision,kind) VALUES(?,?,?,?,?)')
-    .run(requestId,hash,id,revision,command.kind)
+  const record=db.prepare('INSERT INTO smart_filter_receipts(request_id,command_digest,filter_id,revision,kind) VALUES(?,?,?,?,?)')
+  record.run(requestId,hash,id,revision,command.kind)
+  // Reserve the first attempt in the same transaction so a delayed write cannot create a second filter.
+  if(input.retryOf)record.run(input.retryOf,hash,id,revision,command.kind)
   return readSmartFilters(a,input)
 }
 

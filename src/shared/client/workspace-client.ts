@@ -3,7 +3,7 @@ import type {WorkMediaScope,WorkMediaWrite,WorkMediaSnapshot,WorkHandoffRequest,
 import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
 import type { WorkspaceDraftApi, WorkspaceDraftInput, WorkspaceDraftScope } from '../contracts/workspace-draft.contract'
 import type { TransitionReview } from '../contracts/workspace-transition.contract'
-import {SMART_FILTER_READ,SMART_FILTER_WRITE,type SmartFilterRead,type SmartFilterWrite} from '../contracts/smart-filter.contract'
+import {SMART_FILTER_READ,SMART_FILTER_WRITE,type SmartFilterRead,type SmartFilterWrite,type SmartCatalog} from '../contracts/smart-filter.contract'
 import {ORGANIZATION_COLORS,ORGANIZATION_READ,ORGANIZATION_WRITE,type OrganizationScope,type OrganizationWrite} from '../contracts/library-organization.contract'
 import {NOTEBOOK_READ,NOTEBOOK_SAVE,type NotebookScope,type NotebookSaveRequest} from '../contracts/asset-notebook.contract'
 import type { WorkspaceTransport, ClientEvent } from './workspace-transport'
@@ -129,6 +129,8 @@ import { createModelLibraryWorkspacePreloadApi } from
 import { createLegacyReadOnlyWorkspaceClient } from './legacy-readonly-workspace.client'
 
 // Named product operations shared by Desktop and Browser. The transport stays private.
+type SmartFilterResult = {success:true;value:SmartCatalog} | {success:false;error:string;code:string}
+
 export function createWorkspaceClient(transport: WorkspaceTransport) {
 const legacyClient=createLegacyReadOnlyWorkspaceClient({invoke:(channel,request)=>transport.invoke(channel,request)})
 return Object.freeze({
@@ -308,8 +310,8 @@ return Object.freeze({
   },
   library: {
     previewColors:(scope:OrganizationScope & {assetId:string})=>transport.invoke(ORGANIZATION_COLORS,scope),
-    smartFilters:(scope:SmartFilterRead)=>transport.invoke(SMART_FILTER_READ,scope),
-    saveSmartFilter:(input:SmartFilterWrite)=>transport.invoke(SMART_FILTER_WRITE,input),
+    smartFilters:(scope:SmartFilterRead):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_READ,scope),
+    saveSmartFilter:(input:SmartFilterWrite):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_WRITE,input),
     organizationRead:(scope:OrganizationScope)=>transport.invoke(ORGANIZATION_READ,scope),
     organizationWrite:(input:OrganizationWrite)=>transport.invoke(ORGANIZATION_WRITE,input),
     notebookRead:(scope:NotebookScope)=>transport.invoke(NOTEBOOK_READ,scope),

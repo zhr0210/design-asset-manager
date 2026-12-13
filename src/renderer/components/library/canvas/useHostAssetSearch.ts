@@ -26,12 +26,27 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     setIndex(page.index);setTotal(page.total);setCursor(page.nextCursor);setColors(page.colors??null)
     if('coverage' in page){setCoverage(page.coverage);setNotice(page.notice);setLane(page.mode)}else{setNotice(null);setCoverage(null);setLane('lexical-only')}
   }
+  const discardResults=()=>{
+    accepted.current=null
+    setAcceptedKey('')
+    setMatches([])
+    setCursor(null)
+    setTotal(0)
+    setCoverage(null)
+    setColors(null)
+    setNotice(null)
+    setLane('lexical-only')
+    setHasUpdates(false)
+    setRenewed(false)
+  }
+  const reportFailure=(error:unknown,request:AssetSearchRequest)=>{
+    if(request.smartFilter)discardResults()
+    setError(searchError(error,Boolean(request.smartFilter)))
+  }
   useEffect(()=>{
     const seq=++epoch.current
     if(authority.state!=='ready'||!authority.identity||!authority.generation){current.current=null;accepted.current=null;setMatches([]);setCursor(null);setIndex(null);setCoverage(null);setColors(null);setNotice(null);setTotal(0);setError('');setBusy(false);return}
-    if(acceptedKey!==key){
-      accepted.current=null;setMatches([]);setCursor(null);setTotal(0);setCoverage(null);setColors(null);setNotice(null);setLane('lexical-only')
-    }
+    if(acceptedKey!==key)discardResults()
     setRenewed(expiredKey.current===key)
     expiredKey.current=''
     if(options.example&&!options.example.assetId&&!options.example.grant){
@@ -59,7 +74,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
         accepted.current=request;setAcceptedKey(key)
         setMatches(page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation})))
         accept(page)
-      },e=>{if(seq===epoch.current&&canceled.current!==seq)setError(searchError(e))})
+      },e=>{if(seq===epoch.current&&canceled.current!==seq)reportFailure(e,request)})
         .finally(()=>{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setNotice('查询已取消；已有结果保留。')}})
     }
     const timer=setTimeout(run,180)
@@ -74,16 +89,27 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   useEffect(()=>{
     const request=accepted.current,seq=epoch.current,ids=matchesRef.current.map(m=>m.asset.id)
     if(!request)return
-    if(!ids.length){setHasUpdates(true);return}
     let valid=true
+    const stillCurrent=()=>valid&&seq===epoch.current&&accepted.current===request
     void(async()=>{
+      if(request.smartFilter){
+        const response=await requireWorkspaceClient().library.smartFilters({
+          libraryIdentity:request.libraryIdentity,generation:request.generation
+        })
+        if(!stillCurrent())return
+        if(!response?.success)throw Error('SMART_FILTER_CHECK_FAILED')
+        const filter=response.value.filters.find(item=>item.id===request.smartFilter!.id)
+        if(!filter||filter.revision!==request.smartFilter.revision)throw Error('smart-filter-conflict')
+        if(filter.problem||!filter.criteria)throw Error('smart-filter-paused')
+      }
+      if(!ids.length){setHasUpdates(true);return}
       const fresh=new Map<string,Asset>()
       for(let start=0;start<ids.length;start+=100){
         const rows=await requireWorkspaceClient().readSearchAssets({libraryIdentity:request.libraryIdentity,generation:request.generation,ids:ids.slice(start,start+100)})
-        if(!valid||seq!==epoch.current||accepted.current!==request)return
+        if(!stillCurrent())return
         for(const row of rows)fresh.set(row.id,mapSearchAsset(row,request))
       }
-      if(!valid||seq!==epoch.current||accepted.current!==request)return
+      if(!stillCurrent())return
       setMatches(old=>old.flatMap(match=>{
         if(!ids.includes(match.asset.id))return[match]
         const asset=fresh.get(match.asset.id)
@@ -91,7 +117,11 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
         const current=refreshAssetDiscoveryMatch(match,asset,request);return current?[current]:[]
       }))
       setHasUpdates(true)
-    })().catch(()=>{if(valid&&seq===epoch.current)setError('当前结果刷新未完成，分页与已有内容保留。可重新查询。')})
+    })().catch(error=>{
+      if(!stillCurrent())return
+      if(request.smartFilter)reportFailure(error,request)
+      else setError('当前结果刷新未完成，分页与已有内容保留。可重新查询。')
+    })
     return()=>{valid=false}
   },[sourceChange])
   const loadMore=async()=>{
@@ -110,7 +140,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
         expiredKey.current=key
         setCursor(null)
         setRefresh(v=>v+1)
-      }else setError(searchError(error))
+      }else reportFailure(error,request)
     }
     finally{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setNotice('查询已取消；已有结果保留。')}}
   }
@@ -130,10 +160,12 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   const ready=acceptedKey===key&&authority.state==='ready'
   return {matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
-function searchError(error:unknown){const message=error instanceof Error?error.message:String(error)
+function searchError(error:unknown,smart=false){const message=error instanceof Error?error.message:String(error)
   const reasons:Record<string,string>={
     'smart-filter-paused':'智能筛选的依赖已变化，请在智能筛选中核对条件。',
     'smart-filter-conflict':'智能筛选已修改或删除，请重新打开。',
+    RETRIEVAL_SMART_FILTER_CONFLICT:'智能筛选已修改或删除，请重新打开。',
+    RETRIEVAL_SMART_FILTER_PAUSED:'智能筛选的依赖已变化，请在智能筛选中核对条件。',
     RETRIEVAL_SMART_FILTER_UNAVAILABLE:'图文检索空间未准备好，智能筛选已暂停。',
     RETRIEVAL_QUERY_TOO_LONG:'这次查询超过模型的64个词元限制。内容没有被截短，请缩短查询后再试。',
     RETRIEVAL_NOT_QUALIFIED:'图文模型尚未取得当前运行资格，文字检索仍可用。请在“AI 与模型”验证。',
@@ -142,5 +174,5 @@ function searchError(error:unknown){const message=error instanceof Error?error.m
     RETRIEVAL_SPACE_CHANGED:'检索模型与当前空间不一致，旧结果保留。请核对图文覆盖或选择已准备的空间。',
     LOCAL_MODEL_CHANGED:'检索文件或运行环境已变化，旧向量保留；需要重新验证当前环境。',
     AI_MEMORY_WAIT:'当前设备余量不足，等待其他任务释放资源后可重新查询。'}
-  return Object.entries(reasons).find(([code])=>message.includes(code))?.[1]??'索引查询暂未完成，已有结果保留。可重新查询或核对检索覆盖。'
+  return Object.entries(reasons).find(([code])=>message.includes(code))?.[1]??(smart?'无法核对智能筛选，结果已暂停显示。可重新查询或退出筛选。':'索引查询暂未完成，已有结果保留。可重新查询或核对检索覆盖。')
 }

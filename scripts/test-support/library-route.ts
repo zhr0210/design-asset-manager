@@ -54,7 +54,7 @@ const qa = { rows, calls: [] as unknown[], searches: [] as any[], listeners: {} 
   projection: {state:'ready',identity:'qa-library',generation:'qa-generation'} as any,
   inspect: () => Promise.resolve(qa.projection) }
 const filters = {sessionToken:'fixture-session',schemaVersion:17,filters:[] as any[]}
-const smart = {filters,receipts:new Map(),lose:true,reads:[] as any[],writes:[] as any[],drafts:[] as any[],releasedGrants:[] as string[]}
+const smart = {filters,receipts:new Map(),lose:true,nextWrite:null as null|'drop-before-host'|'fail-after-commit',pageSize:0,assetTags:{} as Record<string,any[]>,reads:[] as any[],writes:[] as any[],drafts:[] as any[],releasedGrants:[] as string[]}
 const subscribers = new Map<string, Set<(value: any) => unknown>>()
 const listen = (name: string) => (callback: (value: any) => unknown) => {
   const group=subscribers.get(name)??new Set();subscribers.set(name,group);group.add(callback)
@@ -80,6 +80,7 @@ const settings = {
     smartFilters:async(input:any)=>{smart.reads.push(input);return {success:true,value:structuredClone({...filters,receipt:smart.receipts.get(input.requestId)})}},
     saveSmartFilter:async(request:any)=>{
       smart.writes.push(request)
+      if(${Boolean(fixture.withSmartFilters)}&&smart.nextWrite==='drop-before-host'){smart.nextWrite=null;throw Error('connection interrupted before host')}
       const c=request.command,id=c.id||'filter:'+smart.writes.length,prior=filters.filters.find(v=>v.id===id)
       if(c.kind!=='create'&&prior?.revision!==c.expectedRevision)return {success:false,code:'smart-filter-conflict',error:'智能筛选已变化。'}
       if(prior&&!prior.criteria&&c.kind==='save')return {success:false,code:'smart-filter-paused',error:'不能覆盖其它版本保存的定义，请使用兼容版本。'}
@@ -88,6 +89,7 @@ const settings = {
       if(c.kind!=='delete')filters.filters.push({name:c.name,id,revision,criteria:c.criteria})
       const receipt={requestId:request.requestId,kind:c.kind,id,revision}
       smart.receipts.set(request.requestId,receipt)
+      if(${Boolean(fixture.withSmartFilters)}&&smart.nextWrite==='fail-after-commit'){smart.nextWrite=null;return {success:false,code:'LIBRARY_OPERATION_FAILED',error:'The Active Library operation failed.'}}
       if(smart.lose){smart.lose=false;throw Error('connection interrupted after commit')}
       return {success:true,value:structuredClone({...filters,receipt})}
     },
@@ -125,19 +127,27 @@ const settings = {
       const saved = filters.filters.find(v => v.id === request.smartFilter.id)
       if (!saved || saved.revision !== request.smartFilter.revision) throw Error('smart-filter-conflict')
       if (!saved.criteria || saved.problem) throw Error('smart-filter-paused')
+      if (${Boolean(fixture.withSmartFilters)} && JSON.stringify(request.tagQueries ?? []) !== JSON.stringify(saved.criteria.tagQueries ?? [])) throw Error('smart-filter-paused')
     }
     if(request.query==='expire'){
       if(request.cursor)throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
       const times=qa.searches.filter(r=>r.query==='expire'&&!r.cursor).length
       return {matches:[{asset:projections()[times===1?0:1],explanation:null}],total:2,nextCursor:times===1?'expired':null,index:{state:'ready'}}
     }
-    const matches=projections().filter(row=>(supplied ? row.title+' '+row.aiCaption : row.title).toLowerCase().includes(request.query.toLowerCase()))
+    const matches=projections().filter(row=>(supplied ? row.title+' '+row.aiCaption : row.title).toLowerCase().includes(request.query.toLowerCase())
+      && (!${Boolean(fixture.withSmartFilters)} || !(request.tagQueries?.length) || request.tagQueries.every((q:string)=>!q.startsWith('tag:')||row.tags.includes(q.slice(4)))))
       .map(asset=>({asset,explanation:null}))
     if(request.query==='old') await new Promise(resolve=>setTimeout(resolve,400))
+    if(${Boolean(fixture.withSmartFilters)} && smart.pageSize>0){
+      const offset=request.cursor?Number(String(request.cursor).replace('page:',''))||0:0
+      const slice=matches.slice(offset,offset+smart.pageSize)
+      const next=offset+smart.pageSize<matches.length?'page:'+(offset+smart.pageSize):null
+      return {matches:slice,total:matches.length,nextCursor:next,index:{state:'ready',indexed:rows.length,total:rows.length}}
+    }
     return {matches,total:matches.length,nextCursor:null,index:{state:'ready',indexed:rows.length,total:rows.length}}
   },
   tagList: async () => ({ success: true, tags: [] }),
-  assetTagListByAsset: async () => ({ success: true, relations: [] }),
+  assetTagListByAsset: ${Boolean(fixture.withSmartFilters)} ? async (assetId: string) => ({ success: true, relations: smart.assetTags[assetId] ?? [] }) : async () => ({ success: true, relations: [] }),
   onAiTaskSynced: () => () => {},
   settingsLoad: async () => settings,
   aiModelList: async () => [],

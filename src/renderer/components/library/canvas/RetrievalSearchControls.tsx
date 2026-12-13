@@ -11,6 +11,9 @@ export default function RetrievalSearchControls(p:{onStatus?:(status:{busy:boole
   useEffect(()=>{let live=true;setCoverage(null);setFile(null);setError('');const refresh=()=>void requireWorkspaceClient().retrieval.coverage(p.scope).then(v=>{if(live)setCoverage(v)}).catch(()=>{})
     refresh();const timer=setInterval(refresh,3000);return()=>{live=false;clearInterval(timer)}},[key])
   useEffect(()=>()=>{if(file)void requireWorkspaceClient().retrieval.releaseFile(file.grant).catch(()=>{})},[file?.grant])
+  useEffect(()=>{
+    if(file&&p.options.example?.grant!==file.grant)setFile(null)
+  },[file,p.options.example?.grant])
   const act=async(action:()=>Promise<RetrievalCoverage>)=>{setBusy(true);setError('');try{setCoverage(await action());setConfirm(false);p.reload()}catch(e){setError(controlError(e))}finally{setBusy(false)}}
   const chooseFile=async()=>{setBusy(true);setError('');try{const value=await requireWorkspaceClient().retrieval.selectFile(p.scope);if(value){setFile(value);p.setOptions({...p.options,example:{grant:value.grant}})}}catch(e){setError(controlError(e))}finally{setBusy(false)}}
   const clearExample=()=>{p.setOptions({...p.options,example:undefined});setFile(null)}
@@ -21,7 +24,7 @@ export default function RetrievalSearchControls(p:{onStatus?:(status:{busy:boole
         <option value="lexical">文字与标签</option><option value="semantic">画面含义 · 中英文</option><option value="hybrid">文字＋画面含义</option></select></label>
       <button disabled={!p.selectedAsset||busy} onClick={()=>{if(p.selectedAsset?.fileType?.toLowerCase()==='mp4'){setError('当前以图检索支持图片。MP4可用文字搜索找回，视频与参考帧在工作模式使用。');return}setError('');setFile(null);p.setOptions({...p.options,example:{assetId:p.selectedAsset!.id}})}}>查找当前素材的相似图</button>
       <button disabled={busy} onClick={()=>void chooseFile()}>选择一张图找相似</button>
-      {p.options.example&&<><span>{file?`示例图：${file.name}`:'使用当前库内素材作为示例'} · 本机临时查询</span><button onClick={clearExample}>清除示例图</button></>}
+      {p.options.example&&<><span>{p.options.example.assetId?'使用当前库内素材作为示例':file&&file.grant===p.options.example.grant?`示例图：${file.name}`:'请重新选择外部例图'} · 本机临时查询</span><button onClick={clearExample}>清除示例图</button></>}
     </div>
     <details><summary>图文覆盖与恢复{coverage?` · ${coverage.indexed}/${coverage.total}`:''}</summary>
       <p>按明确范围生成当前受控预览的持久图像向量；名称、标签、描述及 OCR 继续由文字检索覆盖。已保存向量不随模型卸载清除，重建索引会复用它们。</p>

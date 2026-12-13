@@ -1,6 +1,7 @@
 import {DAM_BUILD_IDENTITY} from '../shared/build-identity.generated'
 import {workMediaResponse} from './work-mode/media-response'
 import {createAiDiagnostics,measureAiStage} from './local-ai-resources/ai-diagnostics'
+import {workspaceRetrievalQuery} from './local-host/active-library-commands'
 import { createLocalDamServer } from './local-host/local-dam-server'
 import { clientRequestScope, isBrowserContext, type MainInvokeContext } from './local-host/client-context'
 import { createFileSelection } from './local-host/file-selection'
@@ -713,11 +714,11 @@ function setupIpcHandlers() {
     if(!/^[a-f0-9-]{36}$/.test(input.id))throw Error('RETRIEVAL_ACTION_INVALID');return activeLibraryHost!.cancelSemanticQuery(scope,input.id,draftOwner(context))
   })
   registerWorkspaceCommand('asset-retrieval:rebuild-index',(_context,input)=>{checkRetrievalScope(input);return activeLibraryHost!.rebuildRetrievalIndex()})
-  registerWorkspaceCommand('asset-retrieval:query',(context,input)=>{
+  registerWorkspaceCommand('asset-retrieval:query',(context,input)=>workspaceRetrievalQuery(async()=>{
     const value=parseAssetSemanticSearch(input),owner=draftOwner(context)
     if(value.externalGrant)return queryFileGrants!.use(owner,value,value.externalGrant,bytes=>activeLibraryHost!.searchSemanticPage(value,owner,bytes))
     return activeLibraryHost!.searchSemanticPage(value,owner)
-  })
+  }))
   registerWorkspaceCommand('query-file:select',(context,input)=>queryFileGrants!.select(draftOwner(context),checkRetrievalScope(input)))
   registerWorkspaceCommand('query-file:release',(context,id)=>{if(typeof id!=='string'||!/^query-file:[a-f0-9-]{36}$/.test(id))throw Error('RETRIEVAL_ACTION_INVALID');queryFileGrants!.release(draftOwner(context),id)})
   registerWorkspaceCommand('managed-models:read',context=>{
@@ -831,6 +832,7 @@ function setupIpcHandlers() {
       host: activeLibraryHost,
       onAuthorityWillChange: libraryQuiescence.onAuthorityWillChange,
       onAuthorityDidChange: async () => { await libraryQuiescence.onAuthorityDidChange(); publishWorkspaceEvent('workspace:changed', activeLibraryHost?.inspect()) },
+      onWorkSetFieldsRetired: identity => workWindows!.retireWorkSetDrafts(identity),
       onAssetsChanged: () => { void assetCard?.refresh();void workWindows?.refresh(); publishWorkspaceEvent('workspace:changed', activeLibraryHost?.inspect()) },
       isTrustedSender: isTrustedWorkspace
     },

@@ -4,6 +4,8 @@ import path from 'node:path'
 import os from 'node:os'
 import Database from 'better-sqlite3'
 import sharp from 'sharp'
+import {createActiveLibraryCommands, workspaceRetrievalQuery} from '../src/main/local-host/active-library-commands'
+import {SMART_FILTER_READ, SMART_FILTER_WRITE} from '../src/shared/contracts/smart-filter.contract'
 import {createActiveLibraryHost} from '../src/main/library-lifecycle'
 import {createProductionActiveLibraryHostDependencies} from '../src/main/library-lifecycle/production-active-library-dependencies'
 import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
@@ -43,12 +45,32 @@ try{
   assert.equal((await host.readSmartFilters(scope)).schemaVersion,1)
   await assert.rejects(host.writeSmartFilter({...pending,command:{...command,criteria:{...criteria,folderId:'gone'}}}),/文件夹/)
   assert.equal((await host.readSmartFilters(scope)).schemaVersion,1)
-  await host.writeSmartFilter(pending)
+  const retired:string[]=[]
+  const commands=createActiveLibraryCommands({host,onWorkSetFieldsRetired:async identity=>{
+    retired.push(identity)
+    if(retired.length===1)throw Error('simulated archive interruption')
+  }})
+  const result=await commands.invoke(SMART_FILTER_WRITE,pending)
+  assert.deepEqual(retired,[scope.libraryIdentity])
+  assert.equal(result.code,'LIBRARY_OPERATION_FAILED')
+  assert.equal(result.success,false)
+  const checked=await commands.invoke(SMART_FILTER_READ,{...scope,requestId:pending.requestId})
+  assert.equal(checked.value.receipt.requestId,pending.requestId)
+  assert.deepEqual(retired,[scope.libraryIdentity,scope.libraryIdentity])
   const confirmed=await host.readSmartFilters({...scope,requestId:pending.requestId})
   assert.equal(confirmed.schemaVersion,17)
   assert.equal(confirmed.receipt?.id,confirmed.filters[0].id)
   assert.deepEqual(await host.writeSmartFilter(pending),confirmed)
   await assert.rejects(host.writeSmartFilter({...pending,command:{...command,name:'other'}}),/请求/)
+  const earlier = {...pending, requestId:'request:slow'}
+  const revised = {...pending, requestId:'request:explicit-retry', retryOf:earlier.requestId, command:{...command,name:'重新编辑'}}
+  const retried = await host.writeSmartFilter(revised)
+  assert.equal(retried.receipt?.requestId,revised.requestId)
+  assert.deepEqual(await host.writeSmartFilter(revised),retried)
+  await assert.rejects(host.writeSmartFilter(earlier),/请求/)
+  await assert.rejects(host.writeSmartFilter({...revised,requestId:'request:another',retryOf:pending.requestId}),/请求/)
+  assert.equal((await host.readSmartFilters(scope)).filters.length,2)
+  await host.writeSmartFilter({...pending,requestId:'request:remove-retry',command:{kind:'delete',id:retried.receipt!.id,expectedRevision:1}})
   const {id}=confirmed.filters[0],smartFilter={id,revision:1}
   const run=async()=>host.searchAssetPage({...scope,query:'Tidal',sort:'oldest',tagScope:'confirmed-only',mediaType:'image',
     limit:80,smartFilter})
@@ -67,8 +89,14 @@ try{
   await assert.rejects(host.writeSmartFilter({...pending,requestId:'request:stale-delete',command:{kind:'delete',id,expectedRevision:1}}),/已变化/)
   assert.equal((await host.readSmartFilters(scope)).filters.find(s=>s.id===id)?.revision,2)
   await assert.rejects(run(),/已变化/)
+  await assert.rejects(workspaceRetrievalQuery(()=>host.searchSemanticPage({
+    ...scope,query:'Tidal',mode:'semantic',tagScope:'confirmed-only',limit:80,smartFilter
+  },'owner:test')), {message:'RETRIEVAL_SMART_FILTER_CONFLICT'})
   smartFilter.revision=2
   assert.equal((await run()).total,2)
+  await assert.rejects(workspaceRetrievalQuery(()=>host.searchSemanticPage({
+    ...scope,query:'Tidal',mode:'semantic',tagScope:'confirmed-only',limit:80,smartFilter
+  },'owner:test')), {message:'RETRIEVAL_SMART_FILTER_PAUSED'})
   // External example grants must never be accepted when executing a saved smart filter, and unready spaces cannot save semantic/image filters.
   await assert.rejects(host.searchSemanticPage({...scope,query:'',mode:'image',tagScope:'confirmed-only',
     externalGrant:'query-file:11111111-1111-4111-8111-111111111111',limit:80,smartFilter},'owner:test'),/条件|筛选|外部|空间/)

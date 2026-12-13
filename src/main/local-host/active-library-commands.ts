@@ -28,11 +28,24 @@ import {
 
 const OPAQUE_ID = /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/u
 
+export async function workspaceRetrievalQuery<T>(query: () => Promise<T>): Promise<T> {
+  try {
+    return await query()
+  } catch (error) {
+    if (error instanceof ActiveLibraryHostError) {
+      if (error.code === 'smart-filter-conflict') throw Error('RETRIEVAL_SMART_FILTER_CONFLICT')
+      if (error.code === 'smart-filter-paused') throw Error('RETRIEVAL_SMART_FILTER_PAUSED')
+    }
+    throw error
+  }
+}
+
 export interface ActiveLibraryCommandDependencies {
   host: ActiveLibraryHost
   onAuthorityWillChange?(): void | Promise<void>
   onAuthorityDidChange?(): void | Promise<void>
   onAssetsChanged?(): void
+  onWorkSetFieldsRetired?(libraryIdentity:string):Promise<void>
 }
 
 export interface ActiveLibraryCommands {
@@ -80,8 +93,18 @@ export function createActiveLibraryCommands(
       return { success: false, error: 'The Active Library operation failed.', code: 'LIBRARY_OPERATION_FAILED' }
     }
   }
-  handle(SMART_FILTER_READ,input=>invoke(()=>dependencies.host.readSmartFilters(validateSmartRead(input))))
-  handle(SMART_FILTER_WRITE,input=>invoke(()=>dependencies.host.writeSmartFilter(validateSmartWrite(input))))
+  handle(SMART_FILTER_READ,input=>invoke(async()=>{
+    const scope=validateSmartRead(input)
+    const catalog=await dependencies.host.readSmartFilters(scope)
+    if(catalog.receipt)await dependencies.onWorkSetFieldsRetired?.(scope.libraryIdentity)
+    return catalog
+  }))
+  handle(SMART_FILTER_WRITE,input=>invoke(async()=>{
+    const request=validateSmartWrite(input)
+    const catalog=await dependencies.host.writeSmartFilter(request)
+    if(request.allowUpgrade)await dependencies.onWorkSetFieldsRetired?.(request.libraryIdentity)
+    return catalog
+  }))
   handle(ORGANIZATION_COLORS,(input)=>invoke(()=>dependencies.host.measurePreviewColors(validateColorRequest(input))))
   handle(ORGANIZATION_READ,(input)=>invoke(()=>dependencies.host.readOrganization(validateOrganizationScope(input))))
   handle(ORGANIZATION_WRITE,(input)=>invoke(()=>dependencies.host.writeOrganization(validateOrganizationWrite(input))))

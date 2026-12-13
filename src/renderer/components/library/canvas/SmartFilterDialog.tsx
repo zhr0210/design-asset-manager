@@ -4,7 +4,7 @@ import {
   type SmartFilter, type SmartFilterCommand, type SmartFilterDraft, type SmartFilterRead
 } from '../../../../shared/contracts/smart-filter.contract'
 import { requireWorkspaceClient } from '../../../workspace-client'
-import { currentWorkspaceDraft, holdWorkspaceDraft, removeWorkspaceDraft } from '../../../workspace-drafts'
+import { currentWorkspaceDraft, holdWorkspaceDraft, removeWorkspaceDraft, flushWorkspaceDrafts, suspendRecoveredWorkspaceDraft } from '../../../workspace-drafts'
 import { fieldNames, mediaName, modeNames, sortNames } from './smart-filter-view'
 import './smart-filter.css'
 
@@ -71,6 +71,7 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
   const [notice, setNotice] = useState('')
   const latest = catalog?.filters.find(item => item.id === draft?.id)
   const conflict = Boolean(catalog && draft?.id && latest?.revision !== draft.expectedRevision)
+  const [missingReceipt, setMissingReceipt] = useState(false)
   const waiting = Boolean(draft?.requestId)
   const needsUpgrade = Boolean(catalog && catalog.schemaVersion < 17)
 
@@ -81,6 +82,7 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
   const clear = () => {
     if (currentWorkspaceDraft(draftScope)) removeWorkspaceDraft(draftScope)
     setDraft(null)
+    setMissingReceipt(false)
     setError('')
     setUpgrade(false)
   }
@@ -88,9 +90,20 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
     const receipt = confirmed(proposal, result)
     if (!receipt) return false
     setCatalog(result)
+    const now = result.filters.find(item => item.id === receipt.id)
+    if (now?.revision === receipt.revision && proposal.kind !== 'delete') {
+      const expected = toCommand(proposal)
+      if (expected.kind !== 'delete' && (now.name !== expected.name || !now.criteria ||
+        JSON.stringify(validateSmartCriteria(now.criteria)) !== JSON.stringify(expected.criteria))) {
+        const { requestId: _request, retryOf: _retry, ...unsaved } = proposal
+        edit(unsaved)
+        setMissingReceipt(false)
+        setError('原请求已保存其他内容。本次修改仍保留，请核对后再保存。')
+        return true
+      }
+    }
     clear()
     changed(receipt.id)
-    const now = result.filters.find(item => item.id === receipt.id)
     setNotice(proposal.kind === 'delete' ? '已删除筛选，素材和工作集保持不变。'
       : now?.revision === receipt.revision ? '已保存「' + now.name + '」'
       : '此请求已保存。之后内容又有变化，请核对当前列表。')
@@ -101,6 +114,7 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
     const run = mounted.current
     setWorking(true)
     setError('')
+    setMissingReceipt(false)
     try {
       const response = await requireWorkspaceClient().library.smartFilters({
         ...scope, ...(proposal?.requestId && { requestId: proposal.requestId })
@@ -112,7 +126,10 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
       }
       setCatalog(response.value)
       if (proposal?.requestId) {
-        if (!accept(response.value, proposal)) setError('暂未查到这次保存的回执。输入仍然保留，请稍后再核对。')
+        if (!accept(response.value, proposal)) {
+          setMissingReceipt(!response.value.receipt)
+          setError('暂未查到匹配的保存回执。输入仍保留，请核对当前列表。')
+        }
       } else setError(message)
     } catch {
       if (mounted.current === run) setError('暂时无法核对智能筛选，请检查连接后重试。')
@@ -171,16 +188,33 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
     setWorking(true)
     setError('')
     setNotice('')
+    setMissingReceipt(false)
     edit(proposal)
     try {
+      try {
+        await flushWorkspaceDrafts()
+      } catch {
+        if (mounted.current === run) {
+          edit(draft)
+          setError('草稿暂存失败，尚未发送保存请求。请检查连接后重试。')
+        }
+        return
+      }
+      if (mounted.current !== run) return
       const result = await requireWorkspaceClient().library.saveSmartFilter({
-        ...scope, sessionToken: catalog.sessionToken, allowUpgrade: needsUpgrade && upgrade, requestId, command
+        ...scope, sessionToken: catalog.sessionToken, allowUpgrade: needsUpgrade && upgrade, requestId, command,
+        ...(draft.retryOf && { retryOf: draft.retryOf })
       })
       if (mounted.current !== run) return
       if (result?.success === false) {
-        edit(draft)
-        if (result.code === 'smart-filter-conflict') await read(undefined, result.error)
-        else setError(result.error || '未能保存，修改仍然保留。')
+        if (!['smart-filter-conflict', 'smart-filter-paused', 'smart-filter-upgrade-required',
+          'library-generation-conflict', 'library-identity-conflict'].includes(result.code)) {
+          setError('保存回执尚未确认，请先核对原请求。')
+          return
+        }
+        const { requestId: _request, retryOf: _retry, ...original } = proposal
+        edit(original)
+        await read(undefined, result.error || '未能保存，修改仍然保留。')
       } else if (!result?.value || !accept(result.value, proposal)) {
         setError('保存回执尚未确认，请先核对。')
       }
@@ -192,7 +226,23 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
     }
   }
 
-  const leave = () => { if (!busy.current) close() }
+  const leave = async () => {
+    if (busy.current || working) return
+    busy.current = true
+    const run = mounted.current
+    setWorking(true)
+    try {
+      await flushWorkspaceDrafts()
+      if (run !== mounted.current) return
+      suspendRecoveredWorkspaceDraft(draftScope)
+      close()
+    } catch {
+      if (run === mounted.current) setError('草稿暂存失败。请检查连接，当前输入仍保留。')
+    } finally {
+      busy.current = false
+      if (run === mounted.current) setWorking(false)
+    }
+  }
   return <dialog ref={dialog} className="organization-modal smart-dialog" aria-label="智能筛选"
     onCancel={e => { e.preventDefault(); leave() }}>
     <header><h2>智能筛选</h2><button type="button" aria-label="关闭智能筛选" disabled={working} onClick={leave}>关闭</button></header>
@@ -238,7 +288,24 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
           {catalog.schemaVersion < 16 && '升级还会清理工作集的历史备注和用色。素材备注、独立色板和原件保留。'}</span></label>}
       {waiting ? <>
         <p>保存结果待核对，已保留输入。</p>
-        <footer><button type="button" disabled={working} onClick={() => void read(draft)}>核对保存结果</button></footer>
+        {missingReceipt && <section className="smart-conflict">
+          <p>以下是当前已保存的筛选。若尚未收到回执，原请求仍可能完成。放弃只会移除本地草稿。</p>
+          <ul>{catalog.filters.map(item => <li key={item.id}>{item.name} · 版本 {item.revision} · {item.criteria?.query || '无关键词'}</li>)}</ul>
+          {!catalog.filters.length && <p>尚无已保存的筛选。</p>}
+        </section>}
+        <footer>
+          {missingReceipt && <>
+            <button type="button" disabled={working} onClick={clear}>放弃本次修改</button>
+            <button type="button" disabled={working} onClick={() => {
+              const { requestId, ...editable } = draft
+              edit({ ...editable, retryOf: draft.retryOf ?? requestId })
+              setMissingReceipt(false)
+              setError('')
+              setNotice('已返回编辑。再次保存会核对原请求，避免重复创建。')
+            }}>返回编辑</button>
+          </>}
+          <button type="button" disabled={working} onClick={() => void read(draft)}>核对保存结果</button>
+        </footer>
       </> : <>
         {conflict && <section className="smart-conflict">
           <p>原筛选已变化，当前修改仍保留。</p>

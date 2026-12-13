@@ -28,6 +28,7 @@ export interface SmartFilterWrite extends OrganizationScope {
   sessionToken:string
   allowUpgrade:boolean
   requestId:string
+  retryOf?:string
   command:SmartFilterCommand
 }
 export interface SmartCatalog {
@@ -73,10 +74,10 @@ export function validateSmartRead(value:unknown):SmartFilterRead {
   return requestId===undefined?scope:{...scope,requestId:id(requestId)}
 }
 export function validateSmartWrite(value:unknown):SmartFilterWrite {
-  const {sessionToken,allowUpgrade,requestId,command,...rest}=record(value,
-    ['libraryIdentity','generation','sessionToken','allowUpgrade','requestId','command'])
-  if(typeof allowUpgrade!=='boolean')return invalid()
-  const scope={...validateOrganizationScope(rest),sessionToken:id(sessionToken),requestId:id(requestId),allowUpgrade}
+  const {sessionToken,allowUpgrade,requestId,retryOf,command,...rest}=record(value,
+    ['libraryIdentity','generation','sessionToken','allowUpgrade','requestId','retryOf','command'])
+  if(typeof allowUpgrade!=='boolean'||retryOf===requestId)return invalid()
+  const scope={...validateOrganizationScope(rest),sessionToken:id(sessionToken),requestId:id(requestId),allowUpgrade,...(retryOf===undefined?{}:{retryOf:id(retryOf)})}
   const c=record(command,['kind','id','expectedRevision','criteria','name'])
   const target=():Target=>{
     if(!Number.isSafeInteger(c.expectedRevision)||Number(c.expectedRevision)<1)return invalid()
@@ -103,10 +104,11 @@ export interface SmartFilterDraft {
   criteria:SmartCriteria|null
   query:string
   requestId?:string
+  retryOf?:string
 }
 
 export function validateSmartDraft(value:unknown):SmartFilterDraft {
-  const d=record(value,['kind','id','expectedRevision','name','criteria','query','requestId'])
+  const d=record(value,['kind','id','expectedRevision','name','criteria','query','requestId','retryOf'])
   if(d.kind!=='save'&&d.kind!=='create'&&d.kind!=='delete')return invalid()
   if(typeof d.name!=='string'||d.name.length>80||typeof d.query!=='string'||d.query.length>1024)return invalid()
   if(d.kind==='create'){
@@ -117,5 +119,6 @@ export function validateSmartDraft(value:unknown):SmartFilterDraft {
   }
   if(d.kind!=='delete'||d.criteria!==null)validateSmartCriteria(d.criteria)
   if(d.requestId!==undefined)id(d.requestId)
+  if(d.retryOf!==undefined&&id(d.retryOf)===d.requestId)return invalid()
   return d as unknown as SmartFilterDraft
 }

@@ -9,10 +9,11 @@ import {
 } from '../../../shared/workflows/asset-tagging.workflow'
 
 interface AssetTagPanelProps {
+  onSearchTag?: (query:string)=>void
   assetId: string
 }
 
-export default function AssetTagPanel({ assetId }: AssetTagPanelProps) {
+export default function AssetTagPanel({ assetId, onSearchTag }: AssetTagPanelProps) {
   const assetRelations = useAssetStore((s) => s.assetRelations)
   const { addTagToAsset, removeTagFromAsset, createTag, addActiveTagSearchQuery } = useAssetStore()
 
@@ -81,7 +82,7 @@ export default function AssetTagPanel({ assetId }: AssetTagPanelProps) {
             status={tag.status}
             modelName={tag.modelName}
             onRemove={() => handleRemoveTag(tag.tagId)}
-            onClick={() => addActiveTagSearchQuery(tag.searchQuery)}
+            onClick={() => (onSearchTag ?? addActiveTagSearchQuery)(tag.searchQuery)}
           />
         ))}
 
