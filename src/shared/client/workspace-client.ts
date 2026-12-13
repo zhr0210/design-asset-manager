@@ -4,7 +4,7 @@ import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
 import type { WorkspaceDraftApi, WorkspaceDraftInput, WorkspaceDraftScope } from '../contracts/workspace-draft.contract'
 import type { TransitionReview } from '../contracts/workspace-transition.contract'
 import {SMART_FILTER_READ,SMART_FILTER_WRITE,type SmartFilterRead,type SmartFilterWrite,type SmartCatalog} from '../contracts/smart-filter.contract'
-import {AI_FOLDERS_READ,type AiFolderSummary,ORGANIZATION_COLORS,ORGANIZATION_READ,ORGANIZATION_WRITE,type OrganizationScope,type OrganizationWrite} from '../contracts/library-organization.contract'
+import {AI_FOLDERS_READ,type AiFolderSummary,type PreviewColorRequest,ORGANIZATION_COLORS,ORGANIZATION_READ,ORGANIZATION_WRITE,type OrganizationScope,type OrganizationWrite} from '../contracts/library-organization.contract'
 import {NOTEBOOK_READ,NOTEBOOK_SAVE,type NotebookScope,type NotebookSaveRequest} from '../contracts/asset-notebook.contract'
 import type { WorkspaceTransport, ClientEvent } from './workspace-transport'
 import type { AiBackendConfig } from '../types/ai-backend.types'
@@ -309,7 +309,7 @@ return Object.freeze({
     onLocate:(listener:(value:WorkScope & {setId:string;assetId?:string})=>void)=>{const receive=(_event:unknown,value:any)=>listener(value);transport.on('work-sets:locate',receive);return()=>transport.removeListener('work-sets:locate',receive)}
   },
   library: {
-    previewColors:(scope:OrganizationScope & {assetId:string})=>transport.invoke(ORGANIZATION_COLORS,scope),
+    previewColors:(scope:PreviewColorRequest)=>transport.invoke(ORGANIZATION_COLORS,scope),
     smartFilters:(scope:SmartFilterRead):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_READ,scope),
     saveSmartFilter:(input:SmartFilterWrite):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_WRITE,input),
     aiFolders:(scope:OrganizationScope):Promise<{success:true;value:AiFolderSummary[]}|{success:false;error:string}> =>

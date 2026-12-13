@@ -160,6 +160,8 @@ export default function Library() {
     return () => { active = false }
   }, [])
 
+  const [suggestedColor,setSuggestedColor]=useState<{hex:string}>()
+  const findColor=(hex:string)=>setSuggestedColor({hex})
   const [smartOpen,setSmartOpen]=useState(false)
   const [searchOptions,setSearchOptions]=useState<SearchOptions>({mode:'lexical'})
   const [searchFolderScope,setSearchFolderScope]=useState<import('../../shared/contracts/asset-search.contract').AssetSearchScope>({}),[referencedAssets,setReferencedAssets]=useState<Asset[]>([])
@@ -168,6 +170,7 @@ export default function Library() {
   const editOptions=(options:SearchOptions)=>setSearchOptions({...options,smartFilter:undefined})
   useEffect(()=>{
     setSmartOpen(false)
+    setSuggestedColor(undefined)
     setSearchOptions({mode:'lexical'})
   },[libraryProjection.identity,libraryProjection.generation])
   const hostedSearch = useHostAssetSearch(libraryProjection,searchQuery,filterSite,activeTagSearchQueries,assets,{...searchOptions,...searchFolderScope})
@@ -312,7 +315,7 @@ export default function Library() {
   const analysis=selectedAsset&&aiScope?<VisualAiPanel key={`${scope}:${selectedAsset.id}`} scope={aiScope} assetIds={bulkSelectedAssetIds.length?bulkSelectedAssetIds:[selectedAsset.id]} promptDraft={view.prompts[selectedAsset.id]??''} onUsePrompt={value=>view.setPrompt(selectedAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>:undefined
   const workspaceTools=selectedAsset&&aiScope?<ImageToolsPanel key={`tools:${scope}:${selectedAsset.id}`} scope={{...aiScope,assetId:selectedAsset.id}}/>:undefined
   const legacyDetails=selectedAsset?<AssetInspectorDrawer onSearchTag={searchTag} key={`${scope}:${selectedAsset.id}`} selectedAsset={selectedAsset} setSelectedAsset={setSelectedAsset} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited} generateAiSuggestions={generateAiSuggestions} deleteAsset={deleteAsset} activeLibraryMode embedded workspaceTools={workspaceTools} onPreview={()=>openQuick(selectedAsset)} retainTriggerFocus/>:null
-  const details=selectedAsset?<LibraryDetails ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} preview={()=>openQuick(selectedAsset)} editor={legacyDetails} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} deleteAsset={deleteAsset}/></>} addWork={()=>setWorkSetIntent({kind:'add',assetIds:[selectedAsset.id]})}/>:null
+  const details=selectedAsset?<LibraryDetails findColor={findColor} ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} preview={()=>openQuick(selectedAsset)} editor={legacyDetails} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} deleteAsset={deleteAsset}/></>} addWork={()=>setWorkSetIntent({kind:'add',assetIds:[selectedAsset.id]})}/>:null
   const notebook=useMemo(()=>libraryNotebookSession({libraryIdentity:libraryProjection.identity||'',generation:libraryProjection.generation||''},()=> getWorkspaceClient()?.library),[scope,libraryProjection.identity,libraryProjection.generation])
 
 
@@ -328,6 +331,7 @@ export default function Library() {
     onConfigureAi={()=>navigate(appPath('ai-console'))} error={cardError}/>:<p className="lc-empty">请先导入或选择一个素材。</p>
   return <>
     <LibraryCanvas revealWorkAsset={revealWorkAsset} workSets={workSets} openWorkSet={setReferenceSet} editWorkSet={setWorkSetIntent} organization={organization} organize={setOrganizationIntent} addFiles={()=>libraryControlsRef.current?.addFiles()} key={scope} scope={scope} authority={libraryProjection} assets={displayAssets} matches={discovery.matches} tags={tags} selected={selectedAsset} pick={setSelectedAsset} openFocus={openQuick}
+      suggestedColor={suggestedColor} dismissColor={()=>setSuggestedColor(undefined)}
       smart={{open:smartOpen,close:()=>setSmartOpen(false),detach:detachSmart,coverage:hostedSearch.coverage,
         changed:id=>{if(searchOptions.smartFilter?.id===id)hostedSearch.reload()}}}
       browse={{site:filterSite,options:searchOptions,ready:hostedSearch.ready,error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
@@ -339,7 +343,7 @@ export default function Library() {
       filtersActive={Boolean(searchOptions.color||searchOptions.example||searchOptions.fields||searchOptions.includePending)}
       includePending={searchOptions.includePending||searchOptions.fields?.includes('ai-tags')} submitSearch={hostedSearch.submit} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} searchMethodLabel={searchOptions.example?'以图查找':searchOptions.mode==='semantic'?'画面含义':searchOptions.mode==='hybrid'?'文字＋画面':'文字与标签'}
       searchControl={libraryProjection.state==='ready'&&<section aria-label="检索控件" className="retrieval-options">
-        <SearchFilters key={scope} options={searchOptions} setOptions={editOptions} colors={hostedSearch.colors}/>
+        <SearchFilters key={scope} suggestedColor={suggestedColor} options={searchOptions} setOptions={editOptions} colors={hostedSearch.colors}/>
         <RetrievalSearchControls onStatus={setRetrievalFeedback} scope={{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}} options={searchOptions} setOptions={editOptions} selectedIds={bulkSelectedAssetIds} selectedAsset={bulkSelectedAssetIds.length===1?displayAssets.find(a=>a.id===bulkSelectedAssetIds[0])??selectedAsset:selectedAsset} reload={hostedSearch.reload}/>
         <details><summary>文字索引维护</summary><p>索引由当前素材与有效分析重建，不删除素材、人工内容或保存结果。</p><button disabled={hostedSearch.busy} onClick={()=>void hostedSearch.rebuild()}>重建文字索引</button></details>
       </section>}
@@ -365,7 +369,7 @@ export default function Library() {
       bulkIds={bulkSelectedAssetIds} toggleBulk={toggleBulkSelectedAssetId} clearBulk={clearBulkSelectedAssetIds} bulkAction={setBulkActionType} status={assetLoadStatus} error={assetLoadError} loaded={hasLoadedAssets} retry={refreshReadyLibrary}
       controls={<>{libraryError&&<div role="alert" className="lc-notice">{libraryError}<button onClick={()=>void refreshReadyLibrary()}>重新检查</button></div>}<ActiveLibraryControls ref={libraryControlsRef} projection={libraryProjection} onAuthorityWillChange={authorityWillChange} onAuthorityReady={async()=>{await refreshReadyLibrary();hostedSearch.reload()}} onAuthorityChangeComplete={()=>session.refresh('authority-change')} refreshProjection={refreshLibraryState}/></>}
       details={details} work={work} workMode={view.mode==='card'} showWork={()=>changeMode('card')} showAll={()=>view.setMode('library')} register={registerCardTrigger}/>
-    {focused&&libraryProjection.state==='ready'&&createPortal(<LibraryFocus key={scope} asset={focused} items={focusItems} change={id=>{const a=displayAssets.find(a=>a.id===id);if(a)setQuickLookAsset(a)}} close={closeQuick} notebook={notebook} details={<LibraryDetails libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} organize={setOrganizationIntent} key={focused.id} asset={focused} focus editor={<button onClick={()=>{closeQuick();setSelectedAsset(focused)}}>在侧栏编辑与分析</button>}/>}/>,document.body)}
+    {focused&&libraryProjection.state==='ready'&&createPortal(<LibraryFocus key={scope} asset={focused} items={focusItems} change={id=>{const a=displayAssets.find(a=>a.id===id);if(a)setQuickLookAsset(a)}} close={closeQuick} notebook={notebook} details={<LibraryDetails findColor={hex=>{closeQuick();findColor(hex)}} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} organize={setOrganizationIntent} key={focused.id} asset={focused} focus editor={<button onClick={()=>{closeQuick();setSelectedAsset(focused)}}>在侧栏编辑与分析</button>}/>}/>,document.body)}
     {referenceSet&&workSets.catalog&&<WorkSetReferenceView key={scope+referenceSet} id={referenceSet} initialMediaAssetId={recoveredMediaAsset} model={workSets} assets={displayAssets} close={()=>{setReferenceSet(null);setRecoveredMediaAsset(null)}} preview={openQuick} locate={asset=>{setSelectedAsset(asset);view.setMode('library');setRevealWorkAsset(v=>v+1)}}/>}
     {workSetIntent&&!workSets.catalog&&<div className="work-intent-pending" role="status">{workSets.error||'正在读取工作集…'}<button onClick={()=>void workSets.refresh()}>重试</button><button onClick={()=>setWorkSetIntent(null)}>取消</button></div>}
     {workSetIntent&&workSets.catalog&&<WorkSetModal key={scope+JSON.stringify(workSetIntent)} model={workSets} intent={workSetIntent} assets={displayAssets} close={()=>setWorkSetIntent(null)}/>}

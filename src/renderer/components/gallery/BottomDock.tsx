@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Search, Shuffle, Tags, Folder, SlidersHorizontal, MoreHorizontal, X, Plus, Moon, Palette, RotateCcw } from 'lucide-react'
 
 type MenuItem = { id:string; label:string; Icon:React.ComponentType<any> }
-export function BottomDock({assetActions=true,query,setQuery,submitSearch,tags,chosen,toggleTag,quick,toggleQuick,shuffle,category,setCategory,menuAction,menuItems,searchRef,unclassifiedUnavailable,searchUnavailable,searchControl,searchStatus,searchMethodLabel}:{
+export function BottomDock({assetActions=true,query,setQuery,submitSearch,tags,chosen,toggleTag,quick,toggleQuick,shuffle,category,setCategory,menuAction,menuItems,searchRef,unclassifiedUnavailable,searchUnavailable,searchControl,searchStatus,searchMethodLabel,suggestedColor,dismissColor}:{
+  suggestedColor?:{hex:string};dismissColor?:()=>void
   assetActions?:boolean; submitSearch?:()=>void; query:string; setQuery:(v:string)=>void; tags:string[]; chosen:string[]; toggleTag:(v:string)=>void;
   quick:string[]; toggleQuick:(v:string)=>void; shuffle:()=>void; category:string; setCategory:(v:string)=>void;
   menuAction:(v:string)=>void; menuItems?:MenuItem[]; searchRef?:React.Ref<HTMLInputElement>;
@@ -13,6 +14,18 @@ export function BottomDock({assetActions=true,query,setQuery,submitSearch,tags,c
   const [filterOpen,setFilterOpen]=useState(false),[menuOpen,setMenuOpen]=useState(false),[searchOpen,setSearchOpen]=useState(false)
   const [ghosts,setGhosts]=useState<{id:number;tag:string;x:number;y:number}[]>([])
   const timers=useRef<ReturnType<typeof setTimeout>[]>([]),root=useRef<HTMLDivElement>(null),lastTrigger=useRef<HTMLElement|null>(null)
+  const wasOpen=useRef(false)
+  useEffect(()=>{
+    if(!suggestedColor)return
+    lastTrigger.current=root.current?.querySelector<HTMLButtonElement>('.search-method')??null
+    setFilterOpen(false)
+    setMenuOpen(false)
+    setSearchOpen(true)
+  },[suggestedColor])
+  useEffect(()=>{
+    if(wasOpen.current&&!searchOpen)dismissColor?.()
+    wasOpen.current=searchOpen
+  },[searchOpen,dismissColor])
   const close = (restore=false) => {setFilterOpen(false);setMenuOpen(false);setSearchOpen(false);if(restore)lastTrigger.current?.focus()}
   useEffect(()=>()=>timers.current.forEach(clearTimeout),[])
   useEffect(()=>{
@@ -21,8 +34,12 @@ export function BottomDock({assetActions=true,query,setQuery,submitSearch,tags,c
     return()=>document.removeEventListener('pointerdown',out)
   },[])
   useEffect(()=>{
+    if(searchOpen&&suggestedColor){
+      root.current?.querySelector<HTMLInputElement>('.search-color-fields input')?.focus()
+      return
+    }
     if(filterOpen||menuOpen||searchOpen)root.current?.querySelector<HTMLElement>('[data-dock-popup]:not([hidden]) :is(button:not(:disabled),input:not(:disabled),select:not(:disabled))')?.focus()
-  },[filterOpen,menuOpen,searchOpen])
+  },[filterOpen,menuOpen,searchOpen,suggestedColor])
   useEffect(()=>{
     if(!filterOpen&&!menuOpen&&!searchOpen)return
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();close(true)}}

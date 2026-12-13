@@ -6,10 +6,11 @@ import type {FolderKind,OrganizationCommand,LibraryFolder} from '../../../../sha
 import type {OrganizationModel} from './useLibraryOrganization'
 import {useTransientWorkspaceEdit} from '../../../workspace-edit-guards'
 import {BatchTargets,useBatchTargets,type BatchContext} from './BatchTargets'
-export type OrganizationIntent={kind:'create';folderKind:FolderKind;parentId:string|null}|{kind:'edit';folderId:string}|{kind:'assign';assetIds:string[]}|{kind:'unassign';folderId:string;assetIds:string[]}|{kind:'color';hex?:string;sourceAssetId:string|null;folderId?:string}
+export type OrganizationIntent={kind:'create';folderKind:FolderKind;parentId:string|null}|{kind:'edit';folderId:string}|{kind:'assign';assetIds:string[]}|{kind:'unassign';folderId:string;assetIds:string[]}|{kind:'color';hex?:string;sourceAssetId:string|null;folderId?:string;adjust?:boolean}
 export function folderLabel(folder:LibraryFolder,folders:LibraryFolder[]){const names=[folder.name];let id=folder.parentId;const seen=new Set<string>([folder.id]);while(id&&!seen.has(id)){seen.add(id);const p=folders.find(f=>f.id===id);if(!p)break;names.unshift(p.name);id=p.parentId}return names.join(' / ')}
 export function OrganizationModal({model,intent,close,context}:{context:BatchContext;model:OrganizationModel;intent:OrganizationIntent;close:()=>void}) {
  const theme=useUIStore(s=>s.theme)
+ const adjusting=intent.kind==='color'&&intent.adjust
  const assigning=intent.kind==='assign'||intent.kind==='unassign'
  const removing=intent.kind==='unassign'
  const targets=useBatchTargets(assigning?intent.assetIds:[],context)
@@ -24,7 +25,7 @@ export function OrganizationModal({model,intent,close,context}:{context:BatchCon
  const [name,setName]=useState(folder?.name||''),[parentId,setParent]=useState(folder?.parentId||(intent.kind==='create'?intent.parentId:null)),[target,setTarget]=useState(removing?intent.folderId:intent.kind==='color'&&intent.folderId?intent.folderId:''),[hex,setHex]=useState(intent.kind==='color'?intent.hex||'#808080':'#808080'),[upgrade,setUpgrade]=useState(false),[error,setError]=useState(''),[deleting,setDeleting]=useState(false)
  useTransientWorkspaceEdit(name!==(folder?.name||'')||parentId!==(folder?.parentId||(intent.kind==='create'?intent.parentId:null))||Boolean(target)||intent.kind==='assign'||intent.kind==='color'||deleting)
  useEffect(()=>{const previous=document.activeElement as HTMLElement;dialog.current?.showModal();return()=>previous?.focus({preventScroll:true})},[])
- const title=intent.kind==='create'?(kind==='palette'?'新建色板文件夹':'新建文件夹'):intent.kind==='edit'?'编辑文件夹':intent.kind==='assign'?'加入文件夹':removing?'从此文件夹移除':'收藏颜色'
+ const title=intent.kind==='create'?(kind==='palette'?'新建色板文件夹':'新建文件夹'):intent.kind==='edit'?'编辑文件夹':intent.kind==='assign'?'加入文件夹':removing?'从此文件夹移除':adjusting?'调整收藏颜色':'收藏颜色'
  const isDescendant=(f:LibraryFolder)=>{let id:string|null=f.id;const seen=new Set<string>();while(id&&!seen.has(id)){if(id===folder?.id)return true;seen.add(id);id=folders.find(x=>x.id===id)?.parentId||null}return false}
  const eligible=folders.filter(f=>f.kind===kind&&!isDescendant(f))
  const destination=eligible.find(f=>f.id===target)
@@ -57,7 +58,14 @@ export function OrganizationModal({model,intent,close,context}:{context:BatchCon
     command=target?{kind:removing?'remove-assets':'add-assets',folderId:target,assetIds:needed}
       :{kind:'create',folderKind:'assets',name,parentId,assetIds:needed}
   }
-  else if(intent.kind==='color')command=target?{kind:'add-color',folderId:target,hex,sourceAssetId:intent.sourceAssetId}:{kind:'create',folderKind:'palette',name,parentId,color:{hex,sourceAssetId:intent.sourceAssetId}}
+  else if(adjusting&&intent.kind==='color'){
+    if(!target||!intent.hex||!destination?.colors.some(color=>color.hex===intent.hex)){
+      setError('要调整的收藏颜色已变化，请关闭后重新选择。')
+      return
+    }
+    command={kind:'adjust-color',folderId:target,previousHex:intent.hex,hex}
+  }
+  else if(intent.kind==='color')command=target?{kind:'add-color',folderId:target,hex,sourceAssetId:hex.toUpperCase()===intent.hex?intent.sourceAssetId:null}:{kind:'create',folderKind:'palette',name,parentId,color:{hex,sourceAssetId:hex.toUpperCase()===intent.hex?intent.sourceAssetId:null}}
   else if(intent.kind==='create')command={kind:'create',folderKind:kind,name,parentId}
   else {setError('文件夹已不存在，请关闭后刷新。');return}
   let submitted=false
@@ -102,7 +110,8 @@ export function OrganizationModal({model,intent,close,context}:{context:BatchCon
  }
  return createPortal(<div className={`gallery-design minimal-prototype organization-dialog-root ${theme==='dark'?'dark':''}`}><dialog ref={dialog} className="organization-modal glass" aria-label={title} onCancel={e=>{e.preventDefault();if(!busy)close()}}><form onSubmit={submit}><header><h2>{title}</h2><button type="button" className="icon" aria-label="关闭文件夹操作" disabled={busy} onClick={close}><X/></button></header>
   <fieldset disabled={busy||model.loading}>
-  {(intent.kind==='assign'||intent.kind==='color')&&<label>保存到<select aria-label="目标文件夹" value={target} onChange={e=>setTarget(e.target.value)}><option value="">新建{kind==='palette'?'色板':''}文件夹</option>{eligible.map(f=><option key={f.id} value={f.id}>{folderLabel(f,folders)}</option>)}</select></label>}
+  {adjusting&&intent.kind==='color'&&<p>将「{destination?.name}」中的 {intent.hex} 改为手选颜色。素材及预览取色保持不变。</p>}
+  {(intent.kind==='assign'||intent.kind==='color'&&!adjusting)&&<label>保存到<select aria-label="目标文件夹" value={target} onChange={e=>setTarget(e.target.value)}><option value="">新建{kind==='palette'?'色板':''}文件夹</option>{eligible.map(f=><option key={f.id} value={f.id}>{folderLabel(f,folders)}</option>)}</select></label>}
   {assigning&&<>
     {removing&&<p>仅从「{destination?folderLabel(destination,folders):'原文件夹'}」移出引用，不会删除素材或原件。</p>}
     {unavailable&&<p>目标文件夹已不可用。请重新选择文件夹。</p>}

@@ -735,9 +735,13 @@ export function createActiveLibraryHost(
   const inspectTrash = (assetId: string) => run((active) => active.trash.inspect({ designAssetIdentity: assetId }))
 
   const measurePreviewColors:ActiveLibraryHost['measurePreviewColors']=input=>run(async active=>{
-    if(input.libraryIdentity!==active.identity||input.generation!==active.generation)throw hostError('library-generation-conflict')
-    if(!active.database.prepare("SELECT 1 FROM asset_lifecycle WHERE design_asset_identity=? AND lifecycle_state='active'").get(input.assetId))throw hostError('library-operation-failed')
-    return measureColors(await readPreview(input.assetId))
+    assertLibraryScope(active,input)
+    const readRevision=active.database.prepare("SELECT revision FROM asset_lifecycle WHERE design_asset_identity=? AND lifecycle_state='active'").pluck()
+    const revision=readRevision.get(input.assetId)
+    if(revision==null||input.revision!==undefined&&String(revision)!==input.revision)throw hostError('library-operation-failed')
+    const colors=await measureColors(await readPreview(input.assetId))
+    if(readRevision.get(input.assetId)!==revision)throw hostError('library-operation-failed')
+    return colors
   })
   const readOcr:ActiveLibraryHost['readOcr']=scope=>run(active=>readSavedOcr(active,scope))
   const commitOcr:ActiveLibraryHost['commitOcr']=(input,signal)=>run(active=>{

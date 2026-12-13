@@ -373,6 +373,7 @@
     "test-smart-filter-host": "node scripts/run-electron-node-test.mjs scripts/smart-filter-host.test.ts",
     "test-library-organization": "node scripts/run-electron-node-test.mjs scripts/library-organization.test.ts",
     "test-organization-state": "node scripts/organization-state.test.mjs",
+    "test-library-color-band": "node scripts/run-ts-test.mjs scripts/library-color-band.test.ts",
     "test-preview-colors": "node scripts/run-ts-test.mjs scripts/measure-preview-colors.test.ts",
     "test-work-sets": "node scripts/run-electron-node-test.mjs scripts/work-sets.test.ts",
     "test-work-frame-provenance": "node scripts/run-electron-node-test.mjs scripts/work-frame-provenance.test.ts",

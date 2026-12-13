@@ -8,7 +8,7 @@ import type {TagDecisionPrepare,TagDecisionCommit,TagDecisionContext} from './ta
 import type {TagExecutionUpgrade,TagClaimRequest,TagAttemptClaim,TagEffectCommit,TagEffectReceipt,TagAttemptFinish,TagExecutionSnapshot,TagAttemptRef,TagExecutionRequest} from './tag-execution.contract'
 import type {WorkScope,WorkSetCatalog,WorkSetWrite,WorkLayoutWrite,WorkWindowLayout} from './work-set.contract'
 import type {SmartFilterRead,SmartFilterWrite,SmartCatalog} from './smart-filter.contract'
-import type {AiFolderSummary,OrganizationScope,OrganizationSnapshot,OrganizationWrite,MeasuredPreviewColors} from './library-organization.contract'
+import type {AiFolderSummary,PreviewColorRequest,OrganizationScope,OrganizationSnapshot,OrganizationWrite,MeasuredPreviewColors} from './library-organization.contract'
 import type {NotebookScope, NotebookSnapshot, NotebookSaveRequest} from './asset-notebook.contract'
 import type { IntakeRecoveryState, IntakeRecoveryReview } from './intake-recovery.contract'
 import type { ImageVariantInput } from './image-tools.contract'
@@ -239,7 +239,7 @@ export interface ActiveLibraryHost {
   readWorkSets(scope:WorkScope,deviceId:string):Promise<WorkSetCatalog>
   writeWorkSet(input:WorkSetWrite,deviceId:string,layout?:WorkWindowLayout):Promise<WorkSetCatalog>
   writeWorkLayout(input:WorkLayoutWrite,deviceId:string):Promise<void>
-  measurePreviewColors(scope:OrganizationScope & {assetId:string}):Promise<MeasuredPreviewColors>
+  measurePreviewColors(scope:PreviewColorRequest):Promise<MeasuredPreviewColors>
   readSmartFilters(scope:SmartFilterRead):Promise<SmartCatalog>
   writeSmartFilter(input:SmartFilterWrite):Promise<SmartCatalog>
   readAiFolders(scope:OrganizationScope):Promise<AiFolderSummary[]>

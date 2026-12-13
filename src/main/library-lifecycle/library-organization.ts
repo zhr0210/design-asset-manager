@@ -41,6 +41,15 @@ export function writeOrganization(a:Binding,input:OrganizationWrite):Organizatio
   case 'add-assets':addAssets(c.folderId,c.assetIds);break
   case 'remove-assets':for(const id of c.assetIds)db.prepare('DELETE FROM library_folder_assets WHERE folder_id=? AND asset_id=?').run(c.folderId,id);break
   case 'add-color':addColor(c.folderId,c.hex,c.sourceAssetId);break
+  case 'adjust-color':{
+   const folder=find(c.folderId)
+   if(folder.kind!=='palette'||!folder.colors.some(color=>color.hex===c.previousHex))fail('要调整的颜色已不在此色板，请重新核对。')
+   if(c.previousHex===c.hex)break
+   if(folder.colors.some(color=>color.hex===c.hex))fail('色板已包含该颜色，请选用其他色值。')
+   db.prepare('UPDATE library_palette_colors SET hex=?,source_asset_id=NULL WHERE folder_id=? AND hex=?')
+     .run(c.hex,c.folderId,c.previousHex)
+   break
+  }
   case 'remove-color':db.prepare('DELETE FROM library_palette_colors WHERE folder_id=? AND hex=?').run(c.folderId,c.hex);break
   }
   db.prepare('UPDATE library_organization_state SET revision=revision+1 WHERE singleton=1').run();return readOrganization(a,r)
