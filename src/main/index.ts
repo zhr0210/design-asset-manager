@@ -211,7 +211,7 @@ const workspaceTransitions = createWorkspaceTransitions({
   }
 })
 const workspaceHandlers = new Map<string, MainIpcHandler>()
-const browserDeniedChannels = new Set(['work-files:open-existing','work-files:drag','app:prepare-browser-entry','asset-card:inspect', 'asset-card:action', 'work-window:inspect', 'work-window:member', 'work-window:action', 'work-window:note-read', 'work-window:note-save','work-window:media-read','work-window:media-write','work-window:media-cancel','work-window:file-handoff','work-window:open-file','work-window:drag-file','work-window:drag-files'])
+const browserDeniedChannels = new Set(['work-files:open-existing','work-files:drag','app:prepare-browser-entry','asset-card:inspect', 'asset-card:action', 'work-window:inspect', 'work-window:member', 'work-window:action', 'work-window:note-read', 'work-window:note-save','work-window:media-read','work-window:media-write','work-window:media-cancel','work-window:file-handoff','work-window:review-image','work-window:open-file','work-window:drag-file','work-window:drag-files'])
 const nativeDraftChannels = new Set(['drafts:put', 'drafts:remove', 'workspace:ready', 'workspace:flush-ack'])
 const nativeCardChannels = new Set([
   'asset-card:inspect', 'asset-card:action', 'tag-decision:prepare', 'tag-decision:confirm', 'tag-decision:discard',

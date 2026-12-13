@@ -11,6 +11,12 @@ export function registerWorkMediaIpc(input:{controller?:ReturnType<typeof create
       return operation==='drag'?input.controller.dragFile(actor,value,guard):input.controller.openFile(actor,value,guard)
     })
   }
+  input.handle('work-files:review-image',async(event,value)=>{
+    if(!input.isMain(event) || !input.controller)return denied
+    const actor=input.owner(event)
+    const review=await input.controller.reviewImage(actor,value)
+    return input.isMain(event) && input.owner(event)===actor ? review : denied
+  })
   input.handle('work-files:list',(event,value)=>input.isMain(event)?input.controller?.listFiles(value)??{success:false,error:'交付服务尚未就绪。'}:denied)
   for(const name of ['status','enable','read','write','cancel','handoff','clear'] as const){
     const channel=name==='handoff'?'work-files:handoff':name==='clear'?'work-files:clear':'work-media:'+name

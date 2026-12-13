@@ -36,9 +36,9 @@ export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowS
    if(!source?.revision||!memberKey(s,assetId))return Promise.resolve(failed('交付名单中的素材版本不可用，请重新核对。'))
    expectedSources.push({assetId,revision:source.revision})
   }
-  if(request.expectedSources?.some((expected,i)=>expected.revision!==expectedSources[i].revision))return Promise.resolve(failed('交付名单中的素材版本已变化，请重新核对。'))
+  if(request.expectedSources && (request.expectedSources.length!==expectedSources.length || request.expectedSources.some((expected,i)=>expected.assetId!==expectedSources[i]?.assetId || expected.revision!==expectedSources[i]?.revision)))return Promise.resolve(failed('交付名单中的素材版本已变化，请重新核对。'))
   request={...request,expectedSources}
-  const cacheKey=[scopeKey(s),id,member,request.kind,request.frameId||'',JSON.stringify(request.imageTransform||null),JSON.stringify(request.assetIds||null)].join('|'),version=invalidations.current.get(id)||0
+  const cacheKey=[scopeKey(s),id,member,request.kind,request.frameId||'',JSON.stringify([request.imageTransform,request.composition,request.reviewDigest,request.expectedSources])].join('|'),version=invalidations.current.get(id)||0
   const existing=pending.current.get(cacheKey);if(existing)return existing
   if(unknown.current.has(cacheKey))return Promise.resolve(failed('上一份交付结果尚未确认；请核对保留记录，不能自动重复创建。'))
   if(request.action==='prepare'){

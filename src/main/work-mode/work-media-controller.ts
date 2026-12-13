@@ -79,6 +79,7 @@ export function createWorkMediaController(input: {
             return {message:'已请求系统拖出副本，请在接收应用核对内容。'}
         }),
         listFiles: (value: unknown) => result(() => input.files.list(validateWorkMediaScope(value))),
+        reviewImage: (actor: string, value: unknown) => result(() => input.files.reviewImage(actor, validateWorkHandoff(value))),
         handoff: (actor: string, value: unknown) => result(() => input.files.prepare(actor, validateWorkHandoff(value))),
         clear: (value: unknown) => result(() => { const r = workRecord(value, ['id', 'receiverFinished']); if (r.receiverFinished !== true)
             throw Error('请先确认接收应用已经读完交付副本。'); return input.files.clear(workId(r.id)); }),

@@ -210,6 +210,21 @@ try {
     frameId: frameB.id,
     action: 'prepare'
   })
+  const editFrame = { ...clipScope, kind:'processed-image' as const, action:'prepare' as const, frameId:frameA.id,
+    expectedSources:[{assetId:clip.id,revision:clip.revision}],
+    imageTransform:{format:'png' as const,quality:90,stripMetadata:true,rotation:90 as const,mirror:true,
+      annotations:[{kind:'redact' as const,x:0,y:0,width:0.5,height:0.5,color:'#000000'}]}}
+  const frameReview=await files.reviewImage(actor,editFrame)
+  assert.equal(frameReview.sourceSha256,sha(frameABytes))
+  assert.equal(frameReview.frameTicks,frameA.actualTicks)
+  assert.equal(frameReview.positions,undefined)
+  assert.deepEqual([frameReview.image.width,frameReview.image.height],[24,32])
+  await assert.rejects(files.prepare(actor,{...editFrame,frameId:frameB.id,reviewDigest:frameReview.digest}),/核对|变化/)
+  const frameProcessed=await files.prepare(actor,{...editFrame,reviewDigest:frameReview.digest})
+  assert.equal(frameProcessed.sha256,frameReview.sha256)
+  const redacted=await sharp((await files.readFile(frameProcessed.id)).bytes).removeAlpha().raw().toBuffer()
+  assert.deepEqual([...redacted.subarray(0,3)],[0,0,0])
+  assert.deepEqual([...redacted.subarray(-3)],[217,56,41])
   const baselineDirs = (await fs.readdir(handoffRoot)).sort()
 
   await test('baseline intact single-item handoffs allow readback and re-open', async () => {
@@ -319,6 +334,9 @@ try {
       command: { kind: 'remove', frameId: frameA.id }
     })
     await assert.rejects(host.readWorkMediaFile({ ...clipScope, frameId: frameA.id }))
+    await assert.rejects(files.prepare(actor,{...editFrame,reviewDigest:frameReview.digest}),/参考帧/)
+    await assert.rejects(files.readFile(frameProcessed.id),/参考帧/)
+    await assert.rejects(createWorkFileHandoffs(handoffOptions).openExisting(actor,frameProcessed.id),/参考帧/)
 
     const cold = createWorkFileHandoffs(handoffOptions)
     for (const instance of [files, cold]) {
@@ -397,6 +415,18 @@ try {
     assert.equal((await desk.drag(alphaOriginal.id)).success,false)
     current=true
     const browser={kind:'browser-client' as const,id:'local',role:'workspace' as const}
+    const reviewRequest={...alphaScope,kind:'processed-image' as const,action:'prepare' as const,expectedSources:[{assetId:alpha.id,revision:alpha.revision}],
+      imageTransform:{quality:95,format:'png' as const,stripMetadata:true,rotation:90 as const}}
+    const browserWork=createWorkspaceClient({...transport,invoke:async(channel:string,...args:unknown[])=>registered.get(channel)!(browser,...args)}).workSets
+    const review=await browserWork.reviewImage(reviewRequest)
+    assert.equal(review.success,true)
+    if(!review.success)throw Error('Missing image review')
+    assert.equal(review.value.image.width,32)
+    assert.equal(review.value.image.height,40)
+    assert.equal((await browserWork.reviewImage({...reviewRequest,action:'open'})).success,false)
+    current=false
+    assert.equal((await browserWork.reviewImage(reviewRequest)).success,false)
+    current=true
     const fromBrowser=await registered.get('work-files:handoff')!(browser,{...alphaScope,kind:'original',action:'open'}) as {success:boolean}
     assert.equal(fromBrowser.success,false,'browser cannot request a native open by creating a fresh handoff')
     for(const name of ['open-existing','drag']){

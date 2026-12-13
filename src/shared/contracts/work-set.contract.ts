@@ -23,6 +23,7 @@ export interface WorkWindowApi {
  mediaRead(input:{token:string;request:import('./work-media.contract').WorkMediaScope}):Promise<WorkResult<import('./work-media.contract').WorkMediaSnapshot>>
  mediaWrite(input:{token:string;request:import('./work-media.contract').WorkMediaWrite}):Promise<WorkResult<import('./work-media.contract').WorkMediaSnapshot>>
  mediaCancel(input:{token:string}):Promise<WorkResult<{message:string}>>
+ reviewImage(input:{token:string;request:import('./work-media.contract').WorkHandoffRequest}):Promise<WorkResult<import('./work-media.contract').WorkImageReview>>
  fileHandoff(input:{token:string;request:import('./work-media.contract').WorkHandoffRequest}):Promise<WorkResult<import('./work-media.contract').WorkHandoffReceipt>>
  openFile(input:{token:string;id:string}):Promise<WorkResult<import('./work-media.contract').WorkHandoffReceipt>>
  dragFiles(input:{token:string;ids:string[]}):Promise<WorkResult<{message:string}>>

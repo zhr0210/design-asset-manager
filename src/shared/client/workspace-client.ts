@@ -1,6 +1,6 @@
 import type { AiResourcePolicy } from '../contracts/local-ai-resources.contract'
 import type {WorkScope,WorkSetWrite,WorkResult,WorkWindowControlState,WorkWindowControlInput,WorkWindowControlResult} from '../contracts/work-set.contract'
-import type {WorkMediaScope,WorkMediaWrite,WorkMediaSnapshot,WorkHandoffRequest,WorkHandoffReceipt} from '../contracts/work-media.contract'
+import type {WorkMediaScope,WorkMediaWrite,WorkMediaSnapshot,WorkHandoffRequest,WorkHandoffReceipt,WorkImageReview} from '../contracts/work-media.contract'
 import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
 import type { WorkspaceDraftApi, WorkspaceDraftInput, WorkspaceDraftScope } from '../contracts/workspace-draft.contract'
 import type { TransitionReview } from '../contracts/workspace-transition.contract'
@@ -300,6 +300,7 @@ return Object.freeze({
     mediaRead:(scope:WorkMediaScope):Promise<WorkResult<WorkMediaSnapshot>>=>transport.invoke('work-media:read',scope),
     mediaWrite:(input:WorkMediaWrite):Promise<WorkResult<WorkMediaSnapshot>>=>transport.invoke('work-media:write',input),
     mediaCancel:():Promise<WorkResult<{message:string}>>=>transport.invoke('work-media:cancel',{}),
+    reviewImage:(input:WorkHandoffRequest):Promise<WorkResult<WorkImageReview>>=>transport.invoke('work-files:review-image',input),
     fileHandoff:(input:WorkHandoffRequest):Promise<WorkResult<WorkHandoffReceipt>>=>transport.invoke('work-files:handoff',input),
     clearHandoff:(id:string):Promise<WorkResult<{message:string}>>=>transport.invoke('work-files:clear',{id,receiverFinished:true}),
     read:(scope:WorkScope)=>transport.invoke('work-sets:read',scope),

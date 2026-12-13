@@ -60,9 +60,29 @@ export type WorkMediaWrite = WorkMediaScope & {
 export type WorkMediaFile = WorkMediaScope & {
     frameId?: string;
 };
-export interface WorkImageAnnotation {kind:'redact';x:number;y:number;width:number;height:number;color:string;text?:string}
+export interface WorkImageRect { x: number; y: number; width: number; height: number }
+export interface WorkImageAnnotation extends WorkImageRect { kind: 'redact' | 'outline'; color: string }
+export interface WorkImageOcrSource { evidenceId: string; revision: number }
+export interface WorkImageReview {
+    digest: string;
+    sha256: string;
+    sourceSha256: string;
+    sourceWidth: number;
+    sourceHeight: number;
+    image: WorkHandoffImageResult;
+    sourcePng: string;
+    outputPng: string;
+    frameTicks?: number;
+    positions?: WorkImageOcrSource & { blocks: Array<{ text: string; rect: WorkImageRect }> };
+}
 export interface WorkImageTransform {
-    annotations?:WorkImageAnnotation[];
+    /** Rectangles cover the auto-oriented source, before user rotation, mirror and crop. */
+    annotations?: WorkImageAnnotation[];
+    ocr?: WorkImageOcrSource;
+    rotation?: 0 | 90 | 180 | 270;
+    mirror?: boolean;
+    /** Normalized on the rotated and mirrored frame. */
+    crop?: WorkImageRect;
     format: 'png' | 'jpeg' | 'webp';
     /** PNG is lossless: this setting is accepted but is not applied to PNG. */
     quality: number;
@@ -86,6 +106,7 @@ export type WorkHandoffRequest = WorkMediaScope & {
     kind: WorkHandoffKind;
     frameId?: string;
     imageTransform?: WorkImageTransform;
+    reviewDigest?: string;
     assetIds?: string[];
     expectedSources?: WorkSetSource[];
     composition?:{direction:'vertical'|'horizontal';gap:number;scale?:'original'|'uniform'};
@@ -101,6 +122,14 @@ export interface WorkHandoffReceipt {
     status: 'prepared' | 'open-requested' | 'open-rejected';
     message: string;
     image?: WorkHandoffImageResult;
+    processing?: {
+        sourceSha256:string;
+        sourceWidth:number;
+        sourceHeight:number;
+        frameTicks?:number;
+        transform: WorkImageTransform;
+        operations:string[];
+    };
     archive?: { count: number; items: Array<{ fileName: string; bytes: number; sha256: string }> };
 }
 export const WORK_MEDIA_READ = 'work-media:read', WORK_MEDIA_WRITE = 'work-media:write', WORK_MEDIA_CANCEL = 'work-media:cancel', WORK_FILE_HANDOFF = 'work-files:handoff';
@@ -153,9 +182,9 @@ export function validateWorkMediaWrite(value: unknown): WorkMediaWrite {
     throw Error('视频操作无效。');
 }
 export function validateWorkHandoff(value: unknown): WorkHandoffRequest {
-    const r = workRecord(value, ['libraryIdentity', 'generation', 'setId', 'assetId', 'kind', 'frameId', 'imageTransform', 'assetIds', 'composition','action','expectedSources']);
+    const r = workRecord(value, ['libraryIdentity', 'generation', 'setId', 'assetId', 'kind', 'frameId', 'imageTransform', 'assetIds', 'composition','action','expectedSources','reviewDigest']);
     const scope = validateWorkMediaScope({ libraryIdentity: r.libraryIdentity, generation: r.generation, setId: r.setId, assetId: r.assetId });
-    if (typeof r.kind !== 'string' || typeof r.action !== 'string' || !['original', 'preview', 'compatible-png', 'reference-frame', 'processed-image', 'zip','pdf','stitch','ocr-text'].includes(r.kind) || !['prepare', 'open'].includes(r.action) || (r.kind === 'reference-frame') !== (r.frameId !== undefined) || (r.kind === 'processed-image') !== (r.imageTransform !== undefined) || (['zip','pdf','stitch'].includes(r.kind)) !== (r.assetIds !== undefined) || (r.kind==='stitch') !== (r.composition!==undefined))
+    if (typeof r.kind !== 'string' || typeof r.action !== 'string' || !['original', 'preview', 'compatible-png', 'reference-frame', 'processed-image', 'zip','pdf','stitch','ocr-text'].includes(r.kind) || !['prepare', 'open'].includes(r.action) || (r.kind === 'reference-frame' && r.frameId === undefined) || (r.frameId !== undefined && r.kind !== 'reference-frame' && r.kind !== 'processed-image') || (r.kind === 'processed-image') !== (r.imageTransform !== undefined) || (['zip','pdf','stitch'].includes(r.kind)) !== (r.assetIds !== undefined) || (r.kind==='stitch') !== (r.composition!==undefined))
         throw Error('文件交付选项无效。');
     let assetIds: string[] | undefined;
     if (r.assetIds !== undefined) {
@@ -164,14 +193,28 @@ export function validateWorkHandoff(value: unknown): WorkHandoffRequest {
         if (assetIds[0] !== scope.assetId || new Set(assetIds).size !== assetIds.length) throw Error('ZIP参考顺序或成员无效，请重新选择。');
     }
     let composition:WorkHandoffRequest['composition'];if(r.composition!==undefined){const c=workRecord(r.composition,['direction','gap','scale']);if(!['vertical','horizontal'].includes(String(c.direction))||!Number.isInteger(c.gap)||Number(c.gap)<0||Number(c.gap)>256)throw Error('拼接参数无效');if(c.scale!==undefined&&!['original','uniform'].includes(String(c.scale)))throw Error('拼接缩放策略无效');composition={...(c.scale?{scale:c.scale as 'original'|'uniform'}:{}),direction:c.direction as 'vertical'|'horizontal',gap:Number(c.gap)}}
+    if (r.reviewDigest !== undefined && (r.kind !== 'processed-image' || typeof r.reviewDigest !== 'string' || !/^[a-f0-9]{64}$/.test(r.reviewDigest)))
+        throw Error('处理预览核对信息无效。')
     const ids=assetIds??[scope.assetId];
     const expectedSources=r.expectedSources===undefined?undefined:validateWorkSources(r.expectedSources,ids);
     if(expectedSources && (expectedSources.length!==ids.length || expectedSources.some((s,i)=>s.assetId!==ids[i])))
         throw Error('待核对版本与交付名单不一致。');
-    return { ...scope,...(expectedSources?{expectedSources}:{}),...(composition?{composition}:{}), kind: r.kind as WorkHandoffKind, action: r.action as WorkHandoffRequest['action'], ...(r.frameId !== undefined ? { frameId: workId(r.frameId) } : {}), ...(r.imageTransform !== undefined ? { imageTransform: validateWorkImageTransform(r.imageTransform) } : {}), ...(assetIds ? { assetIds } : {}) };
+    const imageTransform = r.imageTransform === undefined ? undefined : validateWorkImageTransform(r.imageTransform)
+    if (r.frameId !== undefined && imageTransform && !expectedSources) throw Error('请先核对参考帧所属素材的版本。')
+    if (r.frameId !== undefined && imageTransform?.ocr) throw Error('参考帧不能使用其他画面的文字位置。')
+    return { ...scope, ...(typeof r.reviewDigest === 'string' ? {reviewDigest: r.reviewDigest} : {}),...(expectedSources?{expectedSources}:{}),...(composition?{composition}:{}), kind: r.kind as WorkHandoffKind, action: r.action as WorkHandoffRequest['action'], ...(r.frameId !== undefined ? { frameId: workId(r.frameId) } : {}), ...(imageTransform ? {imageTransform} : {}), ...(assetIds ? { assetIds } : {}) };
 }
+function imageRect(r: Record<string,unknown>): WorkImageRect {
+    const {x, y, width, height} = r
+    if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number'
+        || ![x,y,width,height].every(Number.isFinite) || x < 0 || y < 0 || x >= 1 || y >= 1
+        || width <= 0 || height <= 0 || x + width > 1 + 1e-10 || y + height > 1 + 1e-10)
+        throw Error('图像区域无效，请在画面范围内重新选择。')
+    return {x, y, width, height}
+}
+
 export function validateWorkImageTransform(value: unknown): WorkImageTransform {
-    const r = workRecord(value, ['format', 'quality', 'resize', 'stripMetadata','annotations']);
+    const r = workRecord(value, ['format', 'quality', 'resize', 'stripMetadata','annotations','rotation','mirror','crop','ocr']);
     if (typeof r.format !== 'string' || !['png', 'jpeg', 'webp'].includes(r.format) || !Number.isInteger(r.quality) || Number(r.quality) < 1 || Number(r.quality) > 100 || typeof r.stripMetadata !== 'boolean')
         throw Error('图像处理选项无效。');
     let resize: WorkImageTransform['resize'];
@@ -181,7 +224,31 @@ export function validateWorkImageTransform(value: unknown): WorkImageTransform {
             throw Error('图像缩放尺寸无效，请使用1–4096像素的边界。');
         resize = { fit: 'inside', width: Number(s.width), height: Number(s.height) };
     }
-    let annotations:WorkImageAnnotation[]|undefined
-    if(r.annotations!==undefined){if(!Array.isArray(r.annotations)||r.annotations.length>100)throw Error('标注数量超过100项。');annotations=r.annotations.map(value=>{const a=workRecord(value,['kind','x','y','width','height','color','text']);if(!['redact'].includes(String(a.kind))||['x','y','width','height'].some(k=>typeof a[k]!=='number'||!Number.isFinite(a[k])||Number(a[k])<0||Number(a[k])>1)||Number(a.width)<=0||Number(a.height)<=0||Number(a.x)+Number(a.width)>1.000001||Number(a.y)+Number(a.height)>1.000001||typeof a.color!=='string'||!/^#[0-9a-f]{6}$/i.test(a.color)||a.text!==undefined&&(typeof a.text!=='string'||a.text.length>200))throw Error('图像标注无效。');return{kind:a.kind as WorkImageAnnotation['kind'],x:Number(a.x),y:Number(a.y),width:Number(a.width),height:Number(a.height),color:a.color as string,...(a.text!==undefined?{text:a.text as string}:{})}})}
-    return { ...(annotations?{annotations}:{}),format: r.format as WorkImageTransform['format'], quality: Number(r.quality), stripMetadata: r.stripMetadata, ...(resize ? { resize } : {}) };
+    let annotations: WorkImageAnnotation[] | undefined
+    if (r.annotations !== undefined) {
+        if (!Array.isArray(r.annotations) || r.annotations.length > 100) throw Error('标注数量超过100项。')
+        annotations = r.annotations.map(value => {
+            const mark = workRecord(value,['kind','x','y','width','height','color'])
+            if ((mark.kind !== 'redact' && mark.kind !== 'outline') || typeof mark.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(mark.color))
+                throw Error('图像标注无效。')
+            return {kind: mark.kind, ...imageRect(mark), color: mark.color}
+        })
+    }
+    const hasMasks = annotations?.some(mark => mark.kind === 'redact')
+    if (hasMasks && !r.stripMetadata) throw Error('遮挡副本必须删除元数据。')
+    let ocr: WorkImageOcrSource | undefined
+    if (r.ocr !== undefined) {
+        if (!hasMasks) throw Error('请先核对要遮挡的文字区域。')
+        const source = workRecord(r.ocr,['evidenceId','revision'])
+        ocr = {evidenceId: workId(source.evidenceId), revision: workRevision(source.revision)}
+    }
+    const crop = r.crop === undefined ? undefined : imageRect(workRecord(r.crop,['x','y','width','height']))
+    if (r.rotation !== undefined && ![0,90,180,270].includes(r.rotation as number)) throw Error('旋转角度无效。')
+    if (r.mirror !== undefined && typeof r.mirror !== 'boolean') throw Error('镜像选项无效。')
+    return {
+        format: r.format as WorkImageTransform['format'], quality: Number(r.quality), stripMetadata: r.stripMetadata,
+        ...(annotations ? {annotations} : {}), ...(resize ? {resize} : {}), ...(ocr ? {ocr} : {}),
+        ...(crop ? {crop} : {}), ...(r.rotation !== undefined ? {rotation: r.rotation as WorkImageTransform['rotation']} : {}),
+        ...(r.mirror !== undefined ? {mirror: r.mirror} : {})
+    }
 }
