@@ -249,12 +249,13 @@ export function createSqliteCapturePersistenceAdapter(
           thumbnail_path,
           source_site_id,
           source_site_name,
+          width, height,
           file_size,
           file_type,
           capture_method,
           created_at,
           updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         input.designAssetIdentity,
         createAssetTitle(row.receivedFileName),
@@ -263,6 +264,8 @@ export function createSqliteCapturePersistenceAdapter(
         input.gridThumbnailPath,
         'local-file-copy',
         'Local File',
+        input.dimensions?.width ?? null,
+        input.dimensions?.height ?? null,
         row.sourceBytes,
         row.sourceFormat,
         row.captureMethod,

@@ -1,3 +1,4 @@
+import {focusMediaPrefix,parseFocusReference} from '../shared/contracts/focus-media.contract'
 import type { WorkspaceTransport } from '../shared/client/workspace-transport'
 import { WorkspaceConnectionError } from '../shared/client/workspace-connection-error'
 import { isWorkspaceReadCommand } from '../shared/client/workspace-read-commands'
@@ -78,6 +79,10 @@ export async function createBrowserTransport(): Promise<WorkspaceTransport> {
     },
     removeListener(channel, listener) { listeners.get(channel)?.delete(listener) },
     mediaUrl(reference) {
+      if(reference.startsWith(focusMediaPrefix)){
+        const path=reference.slice(focusMediaPrefix.length)
+        try{parseFocusReference(path);return '/media/focus/'+path}catch{return ''}
+      }
       const media=/^dam-workmedia:\/\/media\/([^?#]+)$/.exec(reference)
       if(media&&[4,5].includes(media[1].split('/').length))return '/media/work/'+media[1]
       if (/^\/media\/(?:active|legacy)\/[A-Za-z0-9%._:~/-]+$/.test(reference)) return reference

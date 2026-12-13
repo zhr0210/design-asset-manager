@@ -119,6 +119,20 @@ try {
   const clip = assets.find(a => a.fileName === 'synthetic-clip.mp4')!
   assert.ok(alpha && beta && clip)
 
+  const focusAlpha={...scope,assetId:alpha.id,revision:alpha.revision}
+  await test('focus authorizes an exact active original before any work set is created',async()=>{
+    assert.deepEqual([alpha.width,alpha.height],[40,32])
+    assert.deepEqual([clip.width,clip.height],[32,24])
+    const image=await host.readFocusMedia(focusAlpha)
+    assert.equal(image.type,'image/png')
+    assert.deepEqual(Buffer.from(image.bytes),alphaSourceBytes)
+    const video=await host.readFocusMedia({...scope,assetId:clip.id,revision:clip.revision})
+    assert.equal(video.type,'video/mp4')
+    assert.deepEqual(Buffer.from(video.bytes),await fs.readFile(videoSource))
+    for(const patch of [{generation:'elsewhere'},{libraryIdentity:'other'},{revision:'old'},{assetId:'missing'}])
+      await assert.rejects(host.readFocusMedia({...focusAlpha,...patch}))
+  })
+
   const device = 'device:handoff-source-integrity'
   const catalog = await host.readWorkSets(scope, device)
   const set = (
@@ -210,6 +224,7 @@ try {
     const backup=await fs.readFile(alphaOriginalPath)
     await fs.unlink(alphaOriginalPath)
     try{
+      await assert.rejects(host.readFocusMedia(focusAlpha))
       await assert.rejects(files.prepare(actor,{...alphaScope,kind:'preview',action:'prepare'}))
       assert.deepEqual((await fs.readdir(handoffRoot)).sort(),baselineDirs)
     }finally{await fs.writeFile(alphaOriginalPath,backup)}
@@ -263,6 +278,7 @@ try {
     try {
       for (const mutated of [replacementBytes, sameLengthReplaced]) {
         await fs.writeFile(alphaOriginalPath, mutated)
+        await assert.rejects(host.readFocusMedia(focusAlpha))
         const cold = createWorkFileHandoffs(handoffOptions)
         for (const instance of [files, cold]) {
           await assert.rejects(

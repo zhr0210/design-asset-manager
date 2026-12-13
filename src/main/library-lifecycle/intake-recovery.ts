@@ -96,7 +96,7 @@ export async function runIntakeRecovery(active: Binding, plan: PreparedIntake) {
   if (preview.kind !== 'ready') throw failure()
   await read(active, active.managed, relative, row.bytes, row.digest.slice(7))
   const assetId = `recovered-asset:${sha(row.id)}`
-  await persistence.commitReadyPromotion({ captureRequestIdentity: row.id, previewGenerationIdentity: preview.previewGenerationIdentity, gridThumbnailRef: preview.gridThumbnailRef, gridThumbnailPath: preview.gridThumbnailPath, designAssetIdentity: assetId, promotionLinkIdentity: `promotion-link:recovery:${sha(row.id)}`, managedOriginalPath: target })
+  await persistence.commitReadyPromotion({ captureRequestIdentity: row.id, previewGenerationIdentity: preview.previewGenerationIdentity, gridThumbnailRef: preview.gridThumbnailRef, gridThumbnailPath: preview.gridThumbnailPath, dimensions: preview.evidence.dimensions, designAssetIdentity: assetId, promotionLinkIdentity: `promotion-link:recovery:${sha(row.id)}`, managedOriginalPath: target })
   return { assetId }
 }
 function copy(active: Binding, id: string): CopyRow {

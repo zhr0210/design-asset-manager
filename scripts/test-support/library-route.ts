@@ -8,6 +8,7 @@ import { chromium, type Browser, type Page, type Route } from 'playwright'
 
 export interface LibraryFixture {
   assets?: {id:string;title:string;file_name:string;thumbnail_path:string;width:number;height:number;ai_caption:string;ai_caption_is_user_edited?:number;file_type:string}[]
+  withFocusMedia?:boolean
   withWorkSets?:boolean
   withSmartFilters?:boolean
   media?(route:Route): Promise<void>
@@ -118,7 +119,7 @@ const settings = {
   visualAi: { onChanged: listen('ai'), backends: async()=>({ok:true,value:[]}), results: async()=>({ok:true,value:[]}) },
   assetCard: { onChanged: listen('card'), onReturn: listen('return'), updateDraft: async () => ({ok:true,state:null}) },
   listAssets: async (request: unknown) => { qa.calls.push(request); return qa.rows },
-  mediaUrl: (url:string) => rows.find(row=>url.includes(row.id))?.thumbnail_path||'',
+  mediaUrl: (url:string) => ${Boolean(fixture.withFocusMedia)}&&url.startsWith('dam-workmedia://focus/')?url.replace('dam-workmedia://focus/','/media/focus/'):rows.find(row=>url.includes(row.id))?.thumbnail_path||'',
   readSearchAssets: async ({ids}:any) => projections().filter(row=>ids.includes(row.id)),
   searchAssetsPage: async (request:any) => {
     if (request.retainSnapshot === false) qa.calls.push(request)
@@ -201,7 +202,7 @@ export async function withLibraryRoute(exercise: (page: Page) => Promise<void>, 
     await context.route('**/*', (route) => {
       const requestUrl = new URL(route.request().url())
       if (requestUrl.origin === url) {
-        if (fixture.media && requestUrl.pathname.startsWith('/media/active/')) return fixture.media(route)
+        if (fixture.media && (requestUrl.pathname.startsWith('/media/active/') || fixture.withFocusMedia && requestUrl.pathname.startsWith('/media/focus/'))) return fixture.media(route)
         return route.continue()
       }
       if (requestUrl.hostname === 'fixture.invalid') {

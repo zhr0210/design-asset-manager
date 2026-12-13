@@ -1,4 +1,5 @@
 import {DAM_BUILD_IDENTITY} from '../shared/build-identity.generated'
+import {parseFocusReference} from '../shared/contracts/focus-media.contract'
 import {workMediaResponse} from './work-mode/media-response'
 import {createAiDiagnostics,measureAiStage} from './local-ai-resources/ai-diagnostics'
 import {workspaceRetrievalQuery} from './local-host/active-library-commands'
@@ -445,6 +446,7 @@ app.whenReady().then(async () => {
         return clientRequestScope.run(context, () => Promise.resolve(workspaceHandlers.get(channel)!(context, ...args)))
       },
       media: async (_context, reference) => {
+        if(reference.startsWith('focus/'))return activeLibraryHost!.readFocusMedia(parseFocusReference(reference.slice(6)))
         if(reference.startsWith('work/')){
           const parts=reference.split('/').map(decodeURIComponent)
           if((parts.length!==5&&parts.length!==6)||parts.some(part=>!/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(part)))throw Error('MEDIA_DENIED')
@@ -501,9 +503,19 @@ app.whenReady().then(async () => {
   })
 
   protocol.handle('dam-workmedia',async request=>{
-    try{if(!activeLibraryHost)throw Error();const url=new URL(request.url),parts=url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
-      if(url.host!=='media'||url.search||url.hash||url.username||url.password||url.port||(parts.length!==4&&parts.length!==5))throw Error('MEDIA_DENIED')
-      const [libraryIdentity,generation,setId,assetId,frameId]=parts,file=await activeLibraryHost.readWorkMediaFile({libraryIdentity,generation,setId,assetId,...(frameId?{frameId}:{})})
+    try{
+      if(!activeLibraryHost||!['GET','HEAD'].includes(request.method))throw Error('MEDIA_DENIED')
+      const url=new URL(request.url)
+      if(url.search||url.hash||url.username||url.password||url.port)throw Error('MEDIA_DENIED')
+      const path=url.pathname.slice(1)
+      let file:{bytes:Uint8Array;type:string}
+      if(url.host==='focus')file=await activeLibraryHost.readFocusMedia(parseFocusReference(path))
+      else{
+        const parts=path.split('/').map(decodeURIComponent)
+        if(url.host!=='media'||(parts.length!==4&&parts.length!==5))throw Error('MEDIA_DENIED')
+        const [libraryIdentity,generation,setId,assetId,frameId]=parts
+        file=await activeLibraryHost.readWorkMediaFile({libraryIdentity,generation,setId,assetId,...(frameId?{frameId}:{})})
+      }
       const result=workMediaResponse(file,request.headers.get('Range'))
       return new Response(request.method==='HEAD'?null:Buffer.from(result.bytes),{status:result.status,headers:result.headers})
     }catch{return new Response('Unavailable',{status:403})}

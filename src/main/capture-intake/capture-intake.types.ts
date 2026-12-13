@@ -160,6 +160,7 @@ export interface ActiveLibraryContext {
 }
 
 export interface SystemPreviewEvidence {
+  dimensions?: {width:number;height:number}
   sourceGeneration: string
   format: SupportedCaptureFormat
 }
@@ -211,6 +212,7 @@ export interface CapturePersistenceAdapter {
     managedOriginalRef: string
   }): Promise<CaptureBatchSnapshot>
   commitReadyPromotion(input: {
+    dimensions?: SystemPreviewEvidence['dimensions']
     captureRequestIdentity: string
     previewGenerationIdentity: string
     gridThumbnailRef: string

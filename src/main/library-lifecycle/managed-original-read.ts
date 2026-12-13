@@ -8,6 +8,31 @@ import { MAX_IMAGE_TOOL_BYTES as MAX_IMAGE_SOURCE_BYTES } from '../../shared/con
 type Binding = { root: string; managed: string; database: Database.Database }
 type OriginalRow = { reference: string; sourceGeneration: string; sourceBytes: number; revision: string; preview: string }
 
+type Source = {
+    revision: string;
+    preview: string;
+    sourceGeneration: string;
+    format: string;
+};
+
+export function findManagedSource(active: Binding,assetId:string){
+    return active.database.prepare(`SELECT l.revision,c.grid_thumbnail_ref AS preview,r.source_generation AS sourceGeneration,r.source_format AS format
+    FROM asset_lifecycle l JOIN promotion_links p ON p.design_asset_identity=l.design_asset_identity
+    JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity
+    WHERE l.design_asset_identity=? AND l.lifecycle_state='active' AND l.ownership='managed'`).get(assetId) as Source | undefined;
+}
+
+const focusTypes = new Map([['png','image/png'],['jpeg','image/jpeg'],['webp','image/webp'],['mp4','video/mp4']])
+
+export async function readFocusOriginal(active: Binding,assetId:string,revision:string,videoLimit:number){
+  const source=findManagedSource(active,assetId)
+  const type=source&&focusTypes.get(source.format)
+  if(!source||!type||source.revision!==revision)throw unavailable()
+  const original=await readManagedOriginal(active,assetId,revision,source.preview,
+    source.format==='mp4'?videoLimit:MAX_IMAGE_SOURCE_BYTES)
+  return {bytes:original.bytes,type}
+}
+
 /** Main only. Caller holds the exact Active Library lease throughout this read. */
 export async function readManagedOriginal(active: Binding, assetId: string, revision: string, preview: string, maximumBytes=MAX_IMAGE_SOURCE_BYTES): Promise<{ bytes: Uint8Array; identity: string }> {
   const inspect = () => active.database.prepare(`

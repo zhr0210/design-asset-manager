@@ -324,6 +324,7 @@ export interface ActiveLibraryHost {
   readVisualSession(scope:import('./visual-ai.contract').VisualAiScope):Promise<{sessionToken:string;leaseIdentity:string}>
   readVisualPreview(input:import('./tag-execution.contract').TagExecutionScope&{assetRevision:string;previewGeneration:string}):Promise<Uint8Array>
   /** Main-only image tool reader; not exposed as a Preload channel. */
+  readFocusMedia(input:{libraryIdentity:string;generation:string;assetId:string;revision:string}):Promise<{bytes:Uint8Array;type:string}>
   readManagedOriginal(assetId: string, revision: string, previewGeneration: string): Promise<{ bytes: Uint8Array; identity: string }>
   /** Main-only bounded PNG bytes from the explicit clipboard-image action. */
   importClipboardImageFromReader(input: { requestId: string; libraryIdentity: string; generation: string; fileName: string }, read: () => Promise<Uint8Array>): Promise<{ assetId: string }>

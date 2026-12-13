@@ -224,6 +224,7 @@ async function captureAndPromoteItem(
     previewGenerationIdentity: preview.previewGenerationIdentity,
     gridThumbnailRef: preview.gridThumbnailRef,
     gridThumbnailPath: preview.gridThumbnailPath,
+    dimensions: preview.evidence.dimensions,
     designAssetIdentity: dependencies.createIdentity('design-asset'),
     promotionLinkIdentity: dependencies.createIdentity('promotion-link'),
     managedOriginalPath: finalPath

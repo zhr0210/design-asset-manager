@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import type { WorkMediaScope, WorkMediaSnapshot, WorkMediaWrite, WorkMediaFile, ReferenceFrame } from '../../shared/contracts/work-media.contract';
 import { validateWorkMediaScope, validateWorkMediaWrite } from '../../shared/contracts/work-media.contract';
 import { readWorkSets } from '../library-lifecycle/work-sets';
-import { readManagedOriginal } from '../library-lifecycle/managed-original-read';
+import { findManagedSource, readManagedOriginal } from '../library-lifecycle/managed-original-read';
 import { readVerifiedOwnedFile } from '../platform/verified-owned-file';
 import { assertExistingDirectoryInsideManagedRoot } from '../platform/filesystem-guard';
 import { MAX_VIDEO_BYTES, type WorkVideoRuntime } from './windows-video-runtime';
@@ -21,22 +21,13 @@ type Binding = {
     generation: string;
     notebookSession: string;
 };
-type Source = {
-    revision: string;
-    preview: string;
-    sourceGeneration: string;
-    format: string;
-};
 const fail = (message: string): never => { throw new ActiveLibraryHostError('library-operation-failed', message); };
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 function context(active: Binding, input: WorkMediaScope) {
     const scope = validateWorkMediaScope(input), catalog = readWorkSets(active, scope, 'device:media-read'), set = catalog.sets.find(set => set.id === scope.setId);
     if (!set || !set.assetIds.includes(scope.assetId) || set.unavailableIds.includes(scope.assetId))
         return fail('参考已移除或素材不可用，请重新打开工作集。');
-    const source = active.database.prepare(`SELECT l.revision,c.grid_thumbnail_ref AS preview,r.source_generation AS sourceGeneration,r.source_format AS format
-    FROM asset_lifecycle l JOIN promotion_links p ON p.design_asset_identity=l.design_asset_identity
-    JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity
-    WHERE l.design_asset_identity=? AND l.lifecycle_state='active' AND l.ownership='managed'`).get(scope.assetId) as Source | undefined;
+    const source = findManagedSource(active,scope.assetId);
     if (!source)
         return fail('此来源目前不支持受管视频或原件交付；请使用已允许的来源预览。');
     return { scope, set, source };

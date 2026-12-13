@@ -376,6 +376,8 @@
     "test-library-color-band": "node scripts/run-ts-test.mjs scripts/library-color-band.test.ts",
     "test-preview-colors": "node scripts/run-ts-test.mjs scripts/measure-preview-colors.test.ts",
     "test-work-sets": "node scripts/run-electron-node-test.mjs scripts/work-sets.test.ts",
+    "test-original-dimensions": "node scripts/run-electron-node-test.mjs scripts/original-dimensions.test.ts",
+    "test-library-focus-media": "node scripts/run-ts-test.mjs scripts/library-focus-media.test.ts",
     "test-work-media-draft": "node scripts/run-ts-test.mjs scripts/work-media-draft.test.ts",
     "test-work-media-conflicts": "node --test scripts/work-media-handoff-conflict.test.mjs",
     "test-work-frame-provenance": "node scripts/run-electron-node-test.mjs scripts/work-frame-provenance.test.ts",
