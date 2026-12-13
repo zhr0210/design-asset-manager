@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import sharp from 'sharp'
+import Database from 'better-sqlite3'
 import { createActiveLibraryHost } from '../src/main/library-lifecycle'
 import { createProductionActiveLibraryHostDependencies } from '../src/main/library-lifecycle/production-active-library-dependencies'
 import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
@@ -11,10 +12,10 @@ import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
 // These are Host effects/lifecycle tests, independent of desktop load.
 const fixtureAdmission=()=>createVisualAdmission({memory:()=>({free:16*1024**3,total:24*1024**3})})
 
-async function fixture(admission?:ReturnType<typeof createVisualAdmission>) {
+async function fixture(admission?:ReturnType<typeof createVisualAdmission>, count=3) {
   const resources=admission??fixtureAdmission()
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-search-host-'))), library = path.join(root,'library')
-  const files = [1,2,3].map(n=>path.join(root,`generated-${n}.png`))
+  const files = Array.from({length:count},(_,i)=>path.join(root,`generated-${i+1}.png`))
   for (const file of files) await sharp({create:{width:32,height:24,channels:3,background:'#aabbcc'}}).png().toFile(file)
   const sourceBytes = await Promise.all(files.map(file=>fs.readFile(file)))
   const host = createActiveLibraryHost(createProductionActiveLibraryHostDependencies({
@@ -36,6 +37,44 @@ async function fixture(admission?:ReturnType<typeof createVisualAdmission>) {
     await fs.rm(root,{recursive:true,force:true})
   } }
 }
+
+await test('Host applies each quick condition before paging, even if the only match is row 81',async()=>{
+  const f=await fixture(undefined,81)
+  try {
+    const page=await f.query('',80)
+    assert.equal(page.total,81)
+    const firstIds=page.matches.map(m=>m.asset.id)
+    const last=(await f.query('',80,page.nextCursor!)).matches[0].asset
+    const tag=await f.host.createTag({name:'入选'})
+    await f.host.batchAddTagsToAssets(firstIds,[tag.id])
+    const org=await f.host.readOrganization(f.scope)
+    const created=await f.host.writeOrganization({...f.scope,sessionToken:org.sessionToken,expectedRevision:org.revision,
+      allowUpgrade:true,command:{kind:'create',folderKind:'assets',parentId:null,name:'入选',assetIds:firstIds}})
+    const folderId=created.folders.find(v=>v.name==='入选')!.id
+    // Media metadata fixture only. No video decoding or MP4 intake is asserted.
+    const db=new Database(path.join(f.library,'.dam','library.sqlite'),{fileMustExist:true})
+    try {db.prepare('UPDATE assets SET file_type=? WHERE id=?').run('mp4',last.id)} finally {db.close()}
+    await f.host.rebuildSearchIndex()
+    const base={...f.scope,query:'',tagScope:'confirmed-only' as const,limit:80}
+    for(const condition of [{untagged:true},{unclassified:true},{mediaType:'video' as const},
+        {untagged:true,unclassified:true,mediaType:'video' as const}]){
+      for(const options of [{},{limit:1,sort:'oldest' as const},{query:'generated',limit:17},{retainSnapshot:false}]){
+        const found=await f.host.searchAssetPage({...base,...condition,...options})
+        assert.equal(found.total,1)
+        assert.deepEqual(found.matches.map(m=>m.asset.id),[last.id])
+        assert.equal(found.nextCursor,null)
+      }
+      assert.equal((await f.host.searchAssetPage({...base,...condition,folderId})).total,0)
+    }
+    const first=await f.host.searchAssetPage({...base,limit:1,mediaType:'image'})
+    assert.equal(first.total,80)
+    assert.ok(first.nextCursor)
+    await assert.rejects(f.host.searchAssetPage({...base,limit:1,mediaType:'video',cursor:first.nextCursor!}))
+    for(const invalid of [{untagged:1},{unclassified:'yes'},{mediaType:'*'},{sort:'random'}]){
+      await assert.rejects(f.host.searchAssetPage({...base,...invalid} as never))
+    }
+  } finally {await f.close()}
+})
 
 await test('Host color filtering measures controlled previews, persists coverage and enforces percentage without a model',async()=>{
   const f=await fixture()

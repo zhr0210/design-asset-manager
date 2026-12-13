@@ -237,6 +237,7 @@
     "test-desktop-viewport-policy": "node scripts/run-ts-test.mjs scripts/desktop-viewport-policy.test.ts",
     "test-app-navigation-workflow": "node scripts/run-ts-test.mjs scripts/app-navigation-workflow.test.ts",
     "test-asset-discovery-workflow": "node scripts/run-ts-test.mjs scripts/asset-discovery-workflow.test.ts",
+    "test-offline-workspace": "npm run test-asset-store-loading && npm run test-asset-library-keyboard && npm run test-legacy-readonly-workspace && npm run test-asset-notebook && npm run test-notebook-session && node scripts/run-electron-node-test.mjs scripts/closed-library-backup.test.ts && node scripts/run-electron-node-test.mjs scripts/asset-search-host.test.ts && node scripts/run-electron-node-test.mjs scripts/asset-retrieval-host.test.ts && node scripts/run-ts-test.mjs scripts/asset-discovery-workflow.test.ts && node scripts/run-ts-test.mjs scripts/local-dam-notebook-reconcile.test.ts && node scripts/local-dam-notebook-reconcile-view.test.mjs",
     "test-asset-store-loading": "node scripts/run-ts-test.mjs scripts/asset-store-loading.test.ts",
     "test-asset-workspace-session": "node scripts/run-ts-test.mjs scripts/asset-workspace-session.test.ts",
     "test-library-view-draft-lifetime": "node scripts/run-ts-test.mjs scripts/library-view-draft-lifetime.test.ts",

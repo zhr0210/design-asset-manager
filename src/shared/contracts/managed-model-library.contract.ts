@@ -17,13 +17,33 @@ export interface ManagedModelSummary {
   qualifiedAt: string | null
   active: boolean
   retired: boolean
+  removing: boolean
   sourceFreshness: {
     kind: 'fresh' | 'stale' | 'unknown' | 'not-applicable'
     checkedAt: number | null
     error: string | null
   }
 }
+export interface ModelDependency {
+  name: string
+  bytes: number
+  sha256: string
+}
+export interface ModelEngineOption {
+  variant: string
+  release: string
+  license: string
+  installed: boolean
+  files: ModelDependency[]
+  downloadBytes: number
+  requiredBytes: number
+}
 export interface ModelAcquisitionReview {
+  files: Array<ModelDependency & { role: 'projector' | 'weights' | 'tokenizer' | 'configuration' }>
+  stagingBytes: number
+  reusedBytes: number
+  requiredBytes: number
+  requirements: { engine: 'llama.cpp' | 'transformers'; options: ModelEngineOption[] }
   review: string
   model: string
   ownership: ModelOwnership
@@ -99,6 +119,8 @@ export interface HuggingFaceModelBundle {
 }
 export type ManagedModelAction =
   | { kind: 'cancel-preparation' }
+  | { kind: 'remove'; modelEntryId: string; fingerprint: string; decision: 'remove-archived-model' }
+  | { kind: 'set-binding-lock'; modelEntryId: string; fingerprint: string; locked: boolean }
   | { kind: 'refresh-catalog' }
   | { kind: 'auto-select'; preference: 'efficient' | 'quality' }
   | { kind: 'review-import'; ownership: 'reference' | 'managed-copy' }
@@ -116,6 +138,14 @@ export type ManagedModelAction =
 export function parseManagedModelAction(value: unknown): ManagedModelAction {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('MODEL_ACTION_INVALID')
   const record = value as Record<string, unknown>, keys = Object.keys(record).sort().join(',')
+  if (record.kind === 'remove' && keys === 'decision,fingerprint,kind,modelEntryId' && record.decision === 'remove-archived-model' &&
+    typeof record.modelEntryId === 'string' && /^model-entry:[a-f0-9-]{36}$/.test(record.modelEntryId) &&
+    typeof record.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(record.fingerprint))
+    return { kind: record.kind, modelEntryId: record.modelEntryId, fingerprint: record.fingerprint, decision: record.decision }
+  if (record.kind === 'set-binding-lock' && keys === 'fingerprint,kind,locked,modelEntryId' &&
+    typeof record.modelEntryId === 'string' && /^model-entry:[a-f0-9-]{36}$/.test(record.modelEntryId) &&
+    typeof record.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(record.fingerprint) && typeof record.locked === 'boolean')
+    return { kind: record.kind, modelEntryId: record.modelEntryId, fingerprint: record.fingerprint, locked: record.locked }
   if (record.kind === 'cancel-preparation' && keys === 'kind') return { kind: record.kind }
   if (record.kind === 'refresh-catalog' && keys === 'kind') return { kind: record.kind }
   if (record.kind === 'recommend-gguf' && keys === 'kind,preference' &&

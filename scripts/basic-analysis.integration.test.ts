@@ -103,7 +103,7 @@ async function fixture(upgrade = true) {
 // below are the actual production controllers and SQLite Host.
 async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provider: VisionProvider, options: { resourceReadiness?: (rule: any) => {ready:boolean;reason:string} | undefined } = {}) {
   const settings = createNewInstallAppSettingsDefaults();
-  settings.aiBackends = [{ id: "generated-test", name: "Generated test service", type: "openai-compatible", enabled: true, baseUrl: "http://127.0.0.1:1/v1", defaultModel: "test-model", timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: false, modelManagement: false } }];
+  settings.aiBackends = [{ id: "generated-test", name: "Generated test service", type: "openai-compatible", enabled: true, processingLocation: 'local-service', baseUrl: "http://127.0.0.1:1/v1", defaultModel: "test-model", timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: false, modelManagement: false } }];
   settings.aiTaskModels = { tags: { backendId: "generated-test", model: "test-model" }, analyze: { backendId: "generated-test", model: "test-model" } };
   const admission = createVisualAdmission({ memory: () => ({ free: 16 * 1024 ** 3, total: 32 * 1024 ** 3 }) });
   const legacy = { suspendAndDrain: async () => {}, resume() {} };

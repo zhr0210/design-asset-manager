@@ -1,6 +1,24 @@
 import {createHash} from 'node:crypto'
 import type {AiBackendConfig} from '../../shared/types/ai-backend.types'
 /** Legacy byte identity retained; new connections also freeze transport and credential identity. */
-export function backendExecutionBinding(b:AiBackendConfig,model:string){return createHash('sha256').update(JSON.stringify({baseUrl:b.baseUrl,type:b.type,model,vision:b.capabilities.vision,...(b.transport||b.credentialRef?{transport:b.transport??'legacy',processingLocation:b.processingLocation??null,providerKind:b.providerKind??'openai-compatible',authMode:b.authMode??'none',credentialRef:b.credentialRef??b.id,credentialRevision:b.credentialRevision??0}:{}),...(b.reasoning!==undefined?{reasoning:b.reasoning}:{}),...(b.runtimeFingerprint?{runtimeFingerprint:b.runtimeFingerprint}:{})})).digest('hex')}
+export function backendExecutionBinding(b:AiBackendConfig,model:string){return createHash('sha256').update(JSON.stringify({baseUrl:b.baseUrl,type:b.type,model,vision:b.capabilities.vision,...(b.transport||b.credentialRef?{transport:b.transport??'legacy',processingLocation:b.processingLocation??null,providerKind:b.providerKind??'openai-compatible',authMode:b.authMode??'none',credentialRef:b.credentialRef??b.id,credentialRevision:b.credentialRevision??0}:b.processingLocation?{processingLocation:b.processingLocation}:{}),...(b.reasoning!==undefined?{reasoning:b.reasoning}:{}),...(b.runtimeFingerprint?{runtimeFingerprint:b.runtimeFingerprint}:{})})).digest('hex')}
 
-export function backendLocation(b:AiBackendConfig):'local'|'external'{return b.processingLocation!=='external-service'&&['localhost','127.0.0.1','[::1]'].includes(new URL(b.baseUrl).hostname)?'local':'external'}
+export function localEndpoint(url: string): boolean {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)
+}
+
+export function backendLocation(backend: AiBackendConfig): 'local' | 'external' {
+  const loopback = localEndpoint(backend.baseUrl)
+  if (backend.processingLocation === 'external-service') return 'external'
+  if (backend.processingLocation === 'local-service') {
+    if (loopback && (!backend.providerKind || backend.providerKind === 'openai-compatible') && backend.authMode !== 'oauth') return 'local'
+    throw Error('AI_LOCATION_UNCONFIRMED')
+  }
+  if (loopback) throw Error('AI_LOCATION_UNCONFIRMED')
+  return 'external'
+}
+
+export function executionCostNotice(backend: AiBackendConfig, count: number): string {
+  if (backendLocation(backend) === 'local') return ''
+  return `外部服务可能收费，每份最多 2 次请求，本次最多 ${count * 2} 次。费用取决于服务计价和实际用量，无法预估总额。请先核对服务端费用限制。 `
+}

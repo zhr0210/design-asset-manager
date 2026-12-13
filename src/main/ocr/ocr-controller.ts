@@ -103,7 +103,7 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
    let permit:{release():void}|undefined,unknown=false,claim:BackgroundOcrClaim|null=null,record:Record|undefined
    try{
     if(input.reserveBytes<OCR_HOST_RESERVE_BYTES)throw Error('OCR_RESOURCE_BUDGET')
-    permit=await reserve(input.reserveBytes,abort.signal);abort.signal.throwIfAborted()
+    permit=await reserve(input.reserveBytes,abort.signal,'background');abort.signal.throwIfAborted()
     const runtime=await deps.runtime.current();if(!runtime||runtime.fingerprint!==input.runtimeFingerprint)throw Error('OCR_MODEL_CHANGED')
     if(version!==epoch)throw Error('OCR_SCOPE_EXPIRED');requireScope(input.scope);abort.signal.throwIfAborted()
     claim=await input.claim();if(!claim)return null

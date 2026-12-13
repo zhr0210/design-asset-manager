@@ -28,7 +28,7 @@ import {measureAiStage,type AiStageSink} from '../../local-ai-resources/ai-diagn
 export const MANAGED_VISION_ID = "dam-local-qwen-cpu";
 export const MANAGED_VISION_MODEL = "Qwen3-VL-4B-Instruct";
 export const MANAGED_COMPUTE_BYTES = 1024 ** 3;
-type Configuration = ManagedVisionConfiguration;
+type Configuration = ManagedVisionConfiguration & { bindingLocked?: boolean };
 const modelName = (c: Configuration | null) => c?.model ?? MANAGED_VISION_MODEL;
 const loadBytes = (c: Configuration) => c.gguf ? c.native?.plan.cost.ramBytes ?? c.gguf.bytes + 3 * 1024 ** 3 : VISION_MODEL_PROFILES[c.modelId ?? 'qwen3-vl-4b-instruct'].loadRamBytes;
 interface Measurement {
@@ -162,6 +162,7 @@ export function createManagedVisionRuntime(d: {
   const touch = () => {
     clearTimeout(idleTimer);
     if (state === "ready" && !pending && !prepared.size) {
+      resident?.setPhase('idle');
       const mode = d.admission.resourceStatus().policy.mode;
       if (rebalancePending) {
         rebalancePending = false;
@@ -189,7 +190,7 @@ export function createManagedVisionRuntime(d: {
     d.admission.canAdmitModel(c.native.plan.cost) && d.admission.canAdmitVision({
       residentBytes: c.native.plan.cost.ramBytes, computeBytes: MANAGED_COMPUTE_BYTES }, false));
   const selectVerifiedPlan = (c: Configuration) => {
-    if (!c.gguf || !c.entryId || !d.models) return c;
+    if (c.bindingLocked || !c.gguf || !c.entryId || !d.models) return c;
     const resource = d.admission.resourceStatus(), devices = resource.devices;
     const candidates = d.models.verifiedConfigurations(c.entryId).filter(value => value.native &&
       (!value.native.plan.deviceId || devices.some(device => device.id === value.native!.plan.deviceId && device.state === 'known'&&device.driver===value.native!.plan.driverVersion&&device.computeCapability===value.native!.plan.computeCapability)) &&
@@ -253,6 +254,7 @@ export function createManagedVisionRuntime(d: {
       return;
     }
     state = "stopping";
+    resident?.setPhase("releasing");
     unloadStartedAt ??= Date.now();
     const owned = child;
     const ownedClosed = closed;
@@ -290,6 +292,7 @@ export function createManagedVisionRuntime(d: {
     input.signal.throwIfAborted();
     if (!child || pending) throw Error("LOCAL_RUNTIME_BUSY");
     clearTimeout(idleTimer);
+    resident?.setPhase('executing');
     const owned = child,
       id = randomUUID(),
       cancel = () => {
@@ -349,9 +352,11 @@ export function createManagedVisionRuntime(d: {
         const mode = requested?.mode ?? c.native?.plan.mode ?? 'cpu';
         const devices = d.admission.resourceStatus().devices;
         const deviceId = requested?.deviceId ?? c.native?.plan.deviceId;
-        const device = devices.find(value => value.id === deviceId) ?? devices.find(value => ggufDeviceReady(value));
+        const device = deviceId ? devices.find(value => value.id === deviceId) : devices.find(ggufDeviceReady);
         if (mode !== 'cpu' && (!ggufDeviceReady(device))) throw Error('AI_DEVICE_UNKNOWN');
         const plan = createGgufLoadPlan(c.gguf, mode, device);
+        if (c.bindingLocked && plan.identity !== c.native?.plan.identity) throw Error('MODEL_BINDING_LOCKED');
+        if (!requested && (!c.native || !d.ggufPackages.isInstalled(c.native.binding))) throw Error('NATIVE_RUNTIME_REVIEW_REQUIRED');
         if (!d.admission.canAdmitModel(plan.cost) || !d.admission.canAdmitVision({ residentBytes: plan.cost.ramBytes, computeBytes: MANAGED_COMPUTE_BYTES }, false)) throw Error('AI_MEMORY_WAIT');
         const preparing = d.admission.reserveResident('native-runtime-preparation:' + randomUUID(), 128 * 1024 ** 2, abort.signal);
         let binding;
@@ -361,7 +366,9 @@ export function createManagedVisionRuntime(d: {
         // cannot change that binding while its consumer is preparing execution.
         // Deliberate plan selection happens before a new request is frozen.
         c = { ...c, native: { binding, plan, threads: requested || !c.native ? d.admission.resourceStatus().computeThreads : c.native.threads } };
-        c.fingerprint = nativeVisionFingerprint(c);
+        const fingerprint = nativeVisionFingerprint(c);
+        if (c.bindingLocked && fingerprint !== c.fingerprint) throw Error('MODEL_BINDING_LOCKED');
+        c.fingerprint = fingerprint;
         d.models?.assertTrusted(c);
         measurementFingerprint = c.fingerprint;
       }
@@ -591,7 +598,7 @@ export function createManagedVisionRuntime(d: {
             permit.release();
           }
           d.models?.assertTrusted(c);
-          d.models?.qualified(c);
+          d.models?.qualified(c, (measurement as Measurement | null)?.peakRamBytes);
         }
         d.models?.assertTrusted(c);
         save({ ...c, enabled: true });
@@ -659,6 +666,9 @@ export function createManagedVisionRuntime(d: {
         model: modelName(c),
         source: c?.source ?? "user-import",
         modelEntryId: c?.entryId ?? null,
+        bindingLocked: c?.bindingLocked === true,
+        bindingFingerprint: c?.fingerprint ?? null,
+        enabled: c?.enabled === true,
         computing: !!pending,
         switching,
         library: d.models?.summary(c?.entryId),
@@ -678,7 +688,19 @@ export function createManagedVisionRuntime(d: {
           c?.gguf ? 'Qwen3-VL GGUF · 固定受管 llama.cpp；完整语言/视觉组合与实际加载方案经真实图像验证后可用。' : "Qwen3-VL 2B/4B · 已安装可信 Transformers · CPU float32；验证会真实加载与识别双色图。",
       };
     },
+    setBindingLock(id: string, fingerprint: string, locked: boolean) {
+      if (configuring || activation || switching || pending) throw Error('LOCAL_RUNTIME_BUSY');
+      const selected = config();
+      if (!selected || selected.entryId !== id || selected.fingerprint !== fingerprint) throw Error('LOCAL_RUNTIME_BINDING_CHANGED');
+      if (locked) {
+        d.models?.assertTrusted(selected);
+        if (selected.gguf && !selected.native) throw Error('MODEL_NO_QUALIFIED_COMBINATION');
+      }
+      save({ ...selected, bindingLocked: locked });
+      d.changed();
+    },
     async configure() {
+      if (config()?.bindingLocked) throw Error('MODEL_BINDING_LOCKED');
       if (configuring || activation || child || switching) throw Error("LOCAL_RUNTIME_BUSY");
       configuring = true;
       abort = new AbortController();
@@ -701,6 +723,12 @@ export function createManagedVisionRuntime(d: {
     activate: () => { if (switching) throw Error('LOCAL_RUNTIME_BUSY'); return activate(); },
     async activateModel(id: string, requested?: { mode: GgufLoadMode; deviceId?: string }) {
       if (!d.models || configuring || activation || pending || switching) throw Error('LOCAL_RUNTIME_BUSY');
+      const current = config();
+      if (current?.bindingLocked) {
+        if (current.entryId !== id || requested && (current.native?.plan.mode !== requested.mode ||
+          requested.deviceId && current.native.plan.deviceId !== requested.deviceId)) throw Error('MODEL_BINDING_LOCKED');
+        return activate();
+      }
       switching = true; transitionAbort = new AbortController();
       try {
         const candidate = await d.models.configuration(id, transitionAbort.signal);
@@ -720,6 +748,21 @@ export function createManagedVisionRuntime(d: {
         throw failure;
       } finally { switching = false; transitionAbort = undefined; }
     },
+    async removeModel(id: string, fingerprint: string) {
+      if (!d.models || configuring || activation || switching || pending) throw Error('LOCAL_RUNTIME_BUSY');
+      const selected = config();
+      if (selected?.entryId === id && (child || selected.enabled || selected.bindingLocked)) throw Error('MODEL_BINDING_LOCKED');
+      switching = true;
+      try {
+        await d.models.remove(id, fingerprint);
+        if (selected?.entryId === id) {
+          d.database.prepare('DELETE FROM managed_vision_runtime WHERE singleton=1').run();
+          state = 'unconfigured';
+          error = null;
+          d.changed();
+        }
+      } finally { switching = false; }
+    },
     async revokeModel(id: string, retire = false) {
       if (!d.models) throw Error('LOCAL_RUNTIME_UNAVAILABLE');
       d.models.setTrust(id, false);
@@ -733,7 +776,9 @@ export function createManagedVisionRuntime(d: {
     },
     async autoSelect(preference: 'efficient' | 'quality'): Promise<void> {
       if (!d.models || switching || activation || configuring || pending) throw Error('LOCAL_RUNTIME_BUSY');
-      const current = config(), inventory = d.models.summary(current?.entryId);
+      const current = config();
+      if (current?.bindingLocked) throw Error('MODEL_BINDING_LOCKED');
+      const inventory = d.models.summary(current?.entryId);
       const candidates = inventory.models.filter(model => model.trust === 'accepted' && !model.sourceBlock && !model.retired && model.qualifiedAt);
       if (!candidates.length) throw Error('MODEL_NO_QUALIFIED_COMBINATION');
       // Reuse a compatible loaded model to avoid another cold load; an explicit quality preference may choose the larger profile.
@@ -825,6 +870,11 @@ export function createManagedVisionRuntime(d: {
       if(!failure||failure.error!==cause||failure.consumed||!before?.gguf||!before.native||!before.entryId||!d.models||pending||activation||switching||
         cause.failure.backendId!==input.backendId||input.model!==before.model||failure.operationId!==(input.operationId??null)||
         failure.inputSha256!==createHash('sha256').update(input.imageDataUrl).digest('hex')||before.fingerprint!==cause.failure.fingerprint)return false
+      if (before.bindingLocked) {
+        failure.consumed = true;
+        recoveryAudit(cause.failure.id, { state: 'not-retried', errorCode: 'MODEL_BINDING_LOCKED' });
+        return false;
+      }
       if(failure.requestFingerprint!==requestFingerprint(input))return false
       failure.consumed=true;input.signal.throwIfAborted();d.models.assertTrusted(before)
       const gpuCost=(c:Configuration)=>Object.values(c.native?.plan.cost.gpuBytes??{}).reduce((a,b)=>a+b,0)

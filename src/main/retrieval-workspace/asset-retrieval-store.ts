@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import Database from 'better-sqlite3'
 import type {VisualAdmission} from '../visual-ai/visual-admission'
 import {readAssets} from '../library-lifecycle/active-library-asset-queries'
-import {validateRetrievalVectors} from './retrieval-runtime'
+import {decodeVector,validateRetrievalVectors} from './vector-storage'
 import {publicCode} from './retrieval-model-library'
 import {searchFolderMembers} from '../asset-search/folder-scope'
 import {projectAssetDiscovery,refreshAssetDiscoveryMatch,type AssetDiscoveryExplanation,type AssetDiscoveryEvidence} from '../../shared/workflows/asset-discovery.workflow'
@@ -21,7 +21,6 @@ const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).d
 const view=(a:Pick<ActiveLibraryAssetProjection,'id'|'revision'|'thumbnailRef'>)=>hash({id:a.id,revision:a.revision,preview:a.thumbnailRef,recipe:'siglip2-rgb-224-v1'})
 const imageAsset=(a:ActiveLibraryAssetProjection)=>a.fileType?.toLowerCase()!=='mp4'
 const vectorBytes=(vector:number[])=>{const bytes=Buffer.alloc(768*4);vector.forEach((v,i)=>bytes.writeFloatLE(v,i*4));return bytes}
-const decodeVector=(bytes:Buffer)=>{if(!Buffer.isBuffer(bytes)||bytes.length!==768*4)throw Error('RETRIEVAL_VECTOR_INVALID');const vector=Array.from({length:768},(_,i)=>bytes.readFloatLE(i*4));validateRetrievalVectors([vector],1);return vector}
 const cosine=(a:number[],b:number[])=>a.reduce((sum,v,i)=>sum+v*b[i],0)
 interface Registry {version:1;identity:string;storeId:string;canonical:string;index:string}
 interface Job {id:string;spaceId:string;state:'running'|'paused'|'interrupted'|'failed'|'complete';total:number;completed:number;failed:number;error:string|null}
@@ -217,7 +216,11 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       try{
         if(input.mode==='image'&&input.imageAssetId){const reference=readAssets(d.database,[input.imageAssetId])[0];if(reference&&!imageAsset(reference))throw Error('RETRIEVAL_QUERY_VIDEO_UNSUPPORTED')}
         if(input.color&&!input.cursor)await d.synchronizeColors?.(controller.signal)
-        if(!space||!runtime||!runtime.currentSpace()){
+        if(!space||!runtime||!runtime.currentSpace()||!input.cursor&&coverage().indexed===0){
+          if (input.mode === 'image') {
+            return {matches:[],total:0,nextCursor:null,index:d.lexicalStatus(),mode:'image',coverage:coverage(),
+              notice:'以图查找需要可用的图文模型和索引。请先准备模型，或移除例图后按文字查找。'}
+          }
           const lexical=await d.lexical(input,controller.signal);controller.signal.throwIfAborted();d.assertAuthority()
           return {...lexical,mode:'lexical-only',coverage:coverage(),notice:'语义空间尚未准备，当前返回文字检索结果。'}
         }
@@ -254,12 +257,12 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
             permit=await d.admission?.reserveLocalWork('index',(input.color?64:32)*1024**2,controller.signal)
             let after=''
             for(;;){controller.signal.throwIfAborted();d.assertAuthority();const {rows,valid,source}=validRows(sourceIndex,space,after);if(!rows.length)break;after=rows.at(-1)!.id
-              const members=searchFolderMembers(d.database,input.folderId,valid.map(r=>r.id),input.aiFolderId)
+              const members=searchFolderMembers(d.database,input,valid.map(r=>r.id))
               const colors=input.color?await d.filterColors?.(valid.filter(r=>members.has(r.id)).map(r=>r.id),input.color,controller.signal):null
               if(input.color&&!colors)throw Error('ASSET_SEARCH_COLOR_UNAVAILABLE')
               for(const row of valid){const asset=source.get(row.id)!
                 if(!members.has(row.id)||input.color&&!colors?.has(row.id))continue
-                if(!projectAssetDiscovery({assets:[asset],query:'',tagScope:input.tagScope,tagQueries:input.tagQueries,sourceSiteId:input.sourceSiteId}).matches.length)continue
+                if(!projectAssetDiscovery({...input,assets:[asset],query:''}).matches.length)continue
                 const similarity=cosine(embedded.vectors[0],decodeVector(row.vector)),candidate={id:asset.id,view:row.view,similarity}
                 let low=0,high=candidates.length
                 while(low<high){const mid=(low+high)>>>1,other=candidates[mid];if(other.similarity>similarity||other.similarity===similarity&&other.id<asset.id)low=mid+1;else high=mid}
@@ -278,15 +281,15 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         while(matches.length<input.limit&&offset<snapshot.total&&scanned<500){
           const rows=canonical.prepare('SELECT id,view,similarity,lexical FROM hits WHERE snapshot=? ORDER BY rank DESC,id LIMIT ? OFFSET ?').all(snapshotId!,input.limit-matches.length,offset) as Array<{id:string;view:string;similarity:number|null;lexical:string|null}>
           const current=new Map(readAssets(d.database,rows.map(row=>row.id)).map(a=>[a.id,a]));offset+=rows.length;scanned+=rows.length
-          const initialMembers=searchFolderMembers(d.database,input.folderId,rows.map(r=>r.id),input.aiFolderId)
+          const initialMembers=searchFolderMembers(d.database,input,rows.map(r=>r.id))
           const permit=input.color?await d.admission?.reserveLocalWork('index',32*1024**2,controller.signal):undefined
           let colors:Map<string,AssetDiscoveryEvidence|null>|null|undefined
           try{colors=input.color?await d.filterColors?.(rows.filter(row=>{const a=current.get(row.id);return a&&view(a)===row.view&&initialMembers.has(row.id)}).map(row=>row.id),input.color,controller.signal,false):null}finally{permit?.release()}
           if(input.color&&!colors)throw Error('ASSET_SEARCH_COLOR_UNAVAILABLE')
           controller.signal.throwIfAborted();d.assertAuthority()
           const latest=new Map(readAssets(d.database,rows.map(row=>row.id)).map(a=>[a.id,a]))
-          const members=searchFolderMembers(d.database,input.folderId,rows.map(r=>r.id),input.aiFolderId)
-          for(const row of rows){const asset=latest.get(row.id);if(!asset||!members.has(row.id)||view(asset)!==row.view||!projectAssetDiscovery({assets:[asset],query:'',sourceSiteId:input.sourceSiteId,tagScope:input.tagScope,tagQueries:input.tagQueries}).matches.length)continue
+          const members=searchFolderMembers(d.database,input,rows.map(r=>r.id))
+          for(const row of rows){const asset=latest.get(row.id);if(!asset||!members.has(row.id)||view(asset)!==row.view||!projectAssetDiscovery({...input,assets:[asset],query:''}).matches.length)continue
             if(input.color&&!colors?.has(row.id))continue
             const lexical=row.lexical?projectAssetDiscovery({assets:[asset],query:input.query,tagScope:input.tagScope,tagQueries:input.tagQueries,fields:input.fields}).matches[0]?.explanation??null:null
             if(row.similarity===null){if(lexical){const color=colors?.get(row.id);matches.push({asset,explanation:color?{...lexical,evidence:[color,...lexical.evidence]}:lexical})}continue}
@@ -298,7 +301,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         if(offset<snapshot.total){nextCursor=randomUUID();cursors.set(nextCursor,{snapshot:snapshotId!,offset,owner})}
         if(!nextCursor&&!input.cursor)dropSnapshot(snapshotId!)
         const latest=new Map(readAssets(d.database,matches.map(m=>m.asset.id)).map(a=>[a.id,a]))
-        const members=searchFolderMembers(d.database,input.folderId,matches.map(m=>m.asset.id),input.aiFolderId)
+        const members=searchFolderMembers(d.database,input,matches.map(m=>m.asset.id))
         const safe=matches.flatMap(match=>{const asset=latest.get(match.asset.id)
           if(!asset||!members.has(asset.id)||view(asset)!==view(match.asset))return[]
           const current=refreshAssetDiscoveryMatch(match,asset,input);return current?[current]:[]})

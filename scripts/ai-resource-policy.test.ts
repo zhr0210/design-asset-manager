@@ -79,6 +79,7 @@ await test('model replacement forecast credits only fresh owned observations and
 
 await test("eligible background work runs after three foreground units while foreground keeps priority", async () => {
   const admission = createVisualAdmission({
+      memory: () => ({ free: 30 * GiB, total: 32 * GiB }),
       policy: { mode: "quiet", reserveFraction: 0.1 },
     }),
     signal = new AbortController().signal,
@@ -168,3 +169,70 @@ await test("stale residency observations stop admission without clearing ownersh
     /MEMORY_WAIT/,
   );
 });
+
+await test('vision, retrieval encoding and OCR yield one compute slot to foreground work, without blocking a plain lookup', async () => {
+  const timer = clock()
+  const admission = createVisualAdmission({ clock: timer, memory: () => ({ free: 24 * GiB, total: 32 * GiB }) })
+  const signal = new AbortController().signal
+  const active = await admission.reserveManagedProbe(signal)
+  const order: string[] = []
+  const background = admission.reserveOcr(64, signal, 'background').then(permit => { order.push('ocr'); permit.release() })
+  timer.advance(22)
+  const foreground = admission.reserveLocalWork('retrieval', 128, signal).then(permit => { order.push('retrieval'); permit.release() })
+  timer.advance(9)
+  const before = admission.resourceStatus()
+  assert.equal(before.waiting, 2)
+  assert.equal(before.work.active, 'vision')
+  assert.deepEqual(before.work.queue.map(item => [item.priority, item.reason, item.waitMs]),
+    [['background', 'inference', 31], ['foreground', 'inference', 9]])
+  const lookup = await admission.reserveLocalWork('index', 32, signal)
+  lookup.release()
+  active.release()
+  await Promise.all([background, foreground])
+  assert.deepEqual(order, ['retrieval', 'ocr'])
+  const after = admission.resourceStatus()
+  assert.equal(after.requests, 0)
+  assert.deepEqual(after.work.peakWaitMs, { foreground: 9, background: 31 })
+  assert.equal(after.work.active, null)
+})
+
+await test('uncertain process exit blocks new inference, keeps measured peaks and cannot free a subsequent instance', async () => {
+  const timer = clock()
+  const admission = createVisualAdmission({ clock: timer, memory: () => ({ free: 24 * GiB, total: 32 * GiB }) })
+  const signal = new AbortController().signal
+  const owner = admission.reserveResident('retrieval-runtime', 4 * GiB, signal)
+  owner.observe(GiB, 2 * GiB)
+  owner.markUnconfirmed()
+  assert.equal(admission.canAdmitModel({ ramBytes: GiB, gpuBytes: {} }), false)
+  assert.equal(admission.canAdmitVision(), false)
+  assert.throws(() => admission.reserveResident('managed-vision:other', GiB, signal), /AI_MEMORY_WAIT/)
+  const waiting = admission.reserveManagedProbe(signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason, 'exit-unconfirmed')
+  const lookup = await admission.reserveLocalWork('index', 32, signal)
+  lookup.release()
+  timer.advance(300)
+  owner.release()
+  const granted = await waiting
+  granted.release()
+  const next = admission.reserveResident('retrieval-runtime', 3 * GiB, signal)
+  owner.release()
+  owner.markUnconfirmed()
+  const status = admission.resourceStatus()
+  assert.equal(status.residentBytes, 3 * GiB)
+  assert.equal(status.residents[0].unconfirmed, false)
+  assert.equal(status.work.recentReleases[0].peakBytes, 2 * GiB)
+  assert.equal(status.work.recentReleases[0].heldMs, 300)
+  next.release()
+})
+
+await test('telemetry failure suspends expensive work and queue cancellation is immediate', async () => {
+  const timer = clock()
+  const admission = createVisualAdmission({ clock: timer, memory() { throw Error('sampling down') } })
+  assert.equal(admission.resourceStatus().sample.kind, 'unknown')
+  const stop = new AbortController()
+  const queued = admission.reserveLocalWork('retrieval', 32, stop.signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason, 'memory-unknown')
+  stop.abort()
+  await assert.rejects(queued, /ADMISSION_CANCELLED/)
+  assert.equal(admission.resourceStatus().waiting, 0)
+})

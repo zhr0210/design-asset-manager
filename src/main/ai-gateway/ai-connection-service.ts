@@ -63,7 +63,7 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
    const expected=new URL(b.baseUrl);expected.pathname=expected.pathname.replace(/\/+$/,'')+'/chat/completions';if(expected.href!==input.endpoint)throw Error('AI_CONNECTION_CHANGED')
    return tracked(b.id,input.signal,async signal=>{
     if(d.managed?.owns(b.id))return d.managed.invokeOnce({...input,signal})
-    if(b.transport!=='pi'){const c=await credential(b);if(c?.type==='oauth')throw Error('AI_LEGACY_OAUTH_UNSUPPORTED');const result=await openAiVisionProvider.invokeOnce({...input,signal,apiKey:c?.key});signal.throwIfAborted();if(result&&typeof result==='object'){const{piUsage:_untrusted,...rest}=result as any;return rest}return result}
+    if(b.transport!=='pi'){const c=await credential(b);if(c?.type==='oauth')throw Error('AI_LEGACY_OAUTH_UNSUPPORTED');const result=await openAiVisionProvider.invokeOnce({...input,signal,apiKey:c?.key});signal.throwIfAborted();return result}
     const result=await execute<any>(b,{kind:'infer',model:input.model,systemPrompt:input.systemPrompt,userPrompt:input.userPrompt,imageDataUrl:input.imageDataUrl,maxTokens:input.maxTokens,temperature:input.temperature,allowAuthRefresh:!noRefresh},signal);return{...result,piUsage:piUsageSummary(result.usage,b.authMode!=='oauth'&&b.providerKind!==undefined&&b.providerKind!=='openai-compatible')}
    })
  }

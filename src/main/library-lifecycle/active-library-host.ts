@@ -82,6 +82,7 @@ import {
   inspectLibraryControlStore
 } from './library-open-control-store.internal'
 import { readLibraryManifestDeclaration } from './library-manifest.tracer'
+import {backupClosedLibrary,restoreLibraryArchive} from './closed-library-backup'
 import { openReadonlyLibraryDatabase } from './readonly-library-database.internal'
 import {
   createSqliteAssetTrashWorkflow,
@@ -102,7 +103,7 @@ import { LIBRARY_DATABASE_FILE, MANIFEST_FILE, CONTROL_DIRECTORY_NAME, ORIGINALS
 type HostIdentityKind = CaptureIdentityKind | 'tag' | 'trash-plan' | 'revision'
 
 export interface LibraryDirectorySelectionAdapter {
-  selectLibraryDirectory(): Promise<
+  selectLibraryDirectory(purpose?:'backup-destination'|'restore-source'|'restore-destination'): Promise<
     | { kind: 'cancelled' }
     | { kind: 'selected'; directory: string }
   >
@@ -260,7 +261,6 @@ export function createActiveLibraryHost(
     let materialized: MaterializedLibrary | undefined
     try {
       materialized = await materializeLibrary(plan.targetDirectory, check.review, receipt, dependencies.onCreationClaimed, dependencies.onBootstrapLocked)
-      selectedDirectory = materialized.root
       const result = await openDirectory(materialized.root)
       creationPlan = undefined
       return result
@@ -278,13 +278,28 @@ export function createActiveLibraryHost(
     if (binding || state.state === 'opening' || state.state === 'quiescing') throw hostError('library-opening')
     const selected = await dependencies.selectLibraryDirectory()
     if (selected.kind === 'cancelled') return { kind: 'cancelled' as const }
-    selectedDirectory = selected.directory
     return openDirectory(selected.directory)
   })
 
   const reopen = (): Promise<CreateLibraryResult> => enqueueLifecycle(async () => {
     if (!selectedDirectory) throw hostError('library-not-open')
     return openDirectory(selectedDirectory)
+  })
+
+  const archive:ActiveLibraryHost['archive'] = kind => enqueueLifecycle(async () => {
+    if (binding || state.state==='opening' || state.state==='quiescing') throw hostError('library-opening')
+    if (kind==='backup' && (!selectedDirectory || state.state!=='closed')) throw hostError('library-not-open')
+    const source = kind==='restore' ? await dependencies.selectLibraryDirectory('restore-source') :
+      {kind:'selected' as const,directory:selectedDirectory!}
+    if(source.kind==='cancelled')return source
+    const destination=await dependencies.selectLibraryDirectory(kind==='restore'?'restore-destination':'backup-destination')
+    if(destination.kind==='cancelled')return destination
+    try {
+      return await (kind==='backup'?backupClosedLibrary:restoreLibraryArchive)(source.directory,destination.directory)
+    } catch (error) {
+      const full=error instanceof Error && (error.message==='LIBRARY_BACKUP_SPACE'||'code' in error&&error.code==='ENOSPC')
+      throw new ActiveLibraryHostError('library-operation-failed',full?'存储空间不足，未完成复制。':'副本未通过核对，请检查来源、位置与库占用状态。')
+    }
   })
 
   const close = (): Promise<void> => enqueueLifecycle(async () => {
@@ -398,8 +413,8 @@ export function createActiveLibraryHost(
     assertAuthority(){if(binding!==active||inspect().state!=='ready'||schemaMaintenance.isAdmissionClosed()||businessSuspensions.size)throw hostError('library-quiescing')},
     readPreview:asset=>readVisualPreview({libraryIdentity:active.identity,generation:active.generation,sessionToken:active.notebookSession,
       assetId:asset.id,assetRevision:asset.revision,previewGeneration:asset.thumbnailRef}),
-    lexical:(input,signal)=>{const {libraryIdentity,generation,query,tagScope,sourceSiteId,tagQueries,folderId,aiFolderId,color,fields,limit,cursor}=input
-      return searchIndex(active).search({libraryIdentity,generation,query,tagScope,sourceSiteId,tagQueries,folderId,aiFolderId,color,fields,limit,cursor},signal)},
+    lexical:(input,signal)=>{const {libraryIdentity,generation,query,tagScope,sourceSiteId,tagQueries,folderId,aiFolderId,untagged,unclassified,mediaType,sort,color,fields,limit,cursor}=input
+      return searchIndex(active).search({libraryIdentity,generation,query,tagScope,sourceSiteId,tagQueries,folderId,aiFolderId,untagged,unclassified,mediaType,sort,color,fields,limit,cursor},signal)},
     filterColors:(ids,color,signal,measure)=>searchIndex(active).filterColors(ids,color,signal,measure),colorCoverage:()=>searchIndex(active).colorCoverage(),
     synchronizeColors:signal=>searchIndex(active).sync(signal),
     lexicalStatus:()=>searchIndex(active).status()})
@@ -732,7 +747,7 @@ export function createActiveLibraryHost(
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
     readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
     workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,
-    inspect, prepareCreate, confirmCreate, open, reopen, close, searchAssetPage, readSearchIndex, rebuildSearchIndex,
+    inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
     readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,
     prepareAddAssets, prepareDroppedAssets, dispatchDroppedAssets, resolveDroppedAssetReferences, dispatchAddAssets, inspectCapture,
     readAssetContext,readBackgroundAnalysis,configureBackgroundAnalysis,changeBackgroundIntent,readTagRecovery,readTagEffectReceipt, readTagDecisionContext,decideTag,holdBusinessAdmission,enableTagExecution,claimTagExecution,markTagExecutionSent,commitTagExecution,finishTagExecution,readTagExecutionRequest,readTagOutbox,ackTagOutbox,readTagExecution, readTagIntentContext, readTagIntents, saveTagIntent,saveTagBatch, listAssets, searchAssets, listTags, searchTags, getTag, listTrash, readPreview, readVisualSession,readVisualPreview, readManagedOriginal, createTag, updateTag, addTagToAsset,
@@ -780,6 +795,7 @@ export function createActiveLibraryHost(
         const recovered=await acquired.lock.lease.runWhileHeld(async()=>{reconcileTagExecutions(database!);reconcileBasicAnalysis(database!)})
         if(recovered.kind!=='completed')throw hostError('library-lock-invalid')
         binding = { notebookSession:randomUUID(), manifestDeclaration:declaration, root, control, managed, staging, previews, identity: declaration.libraryIdentity, generation: store.generation, database, lock: acquired.lock, session, capture, trash }
+        selectedDirectory = root
         state = { state: 'ready', identity: declaration.libraryIdentity, generation: store.generation }
         return { identity: declaration.libraryIdentity, generation: store.generation }
       } catch (error) {

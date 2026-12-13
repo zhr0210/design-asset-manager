@@ -12,6 +12,7 @@ import {prepareVisualJpeg} from '../src/main/visual-ai/visual-preparation'
 import {readBoundedPreviewBytes} from '../src/main/library-lifecycle/bounded-preview-reader'
 const liveTimers=new Map<number,string>()
 const hooks=createHook({init(id,type){if(type==='Timeout')liveTimers.set(id,new Error('owned timer origin').stack??'')},destroy(id){liveTimers.delete(id)}});hooks.enable()
+const memory = () => ({ free: 16 * 1024 ** 3, total: 24 * 1024 ** 3 })
 const session={sessionToken:'synthetic-session',leaseIdentity:'synthetic-lease'}
 const gate=()=>{let resolve!:()=>void;const promise=new Promise<void>(r=>{resolve=r});return{promise,resolve}}
 const tick=()=>new Promise<void>(r=>setImmediate(r))
@@ -30,7 +31,7 @@ for(const format of ['png','jpeg','webp'] as const)await test(`owned codec conve
  assert.ok(result.additionalRss<=bytes.length+4*result.pixels+profile.codecBytes)
 })
 await test('combined and tags share two real request permits; queued cancellation and active disposal do not free early',async()=>{
- const admission=createVisualAdmission({codec:async()=>({jpeg:new Uint8Array(1024),pixels:1,additionalRss:1})})
+ const admission=createVisualAdmission({memory,codec:async()=>({jpeg:new Uint8Array(1024),pixels:1,additionalRss:1})})
  const leases=['one','two','three','four'].map(owner=>admission.open(owner,session))
  try{
   assert.throws(()=>admission.open('fifth',session),/VISUAL_ADMISSION_BUSY/)
@@ -51,7 +52,7 @@ await test('combined and tags share two real request permits; queued cancellatio
  assert.deepEqual(admission.inspect(),{materialBytes:0,frozenBytes:0,preparing:0,requests:0,tags:0,receipts:0,waiting:0,accepting:true})
 })
 await test('frozen JPEG totals are bounded and rejecting a third receipt leaks no material',async()=>{
- const admission=createVisualAdmission({codec:async()=>({jpeg:new Uint8Array(profile.maxJpegBytes),pixels:1,additionalRss:1})})
+ const admission=createVisualAdmission({memory,codec:async()=>({jpeg:new Uint8Array(profile.maxJpegBytes),pixels:1,additionalRss:1})})
  const leases=['one','two','three'].map(owner=>admission.open(owner,session))
  try{
   for(const lease of leases.slice(0,2))for(let i=0;i<8;i++)await lease.prepare(String(i),async()=>new Uint8Array([1]))
@@ -63,7 +64,7 @@ await test('frozen JPEG totals are bounded and rejecting a third receipt leaks n
 })
 await test('TTL during a codec call retains reservation until the codec has really settled',async()=>{
  let expire!:()=>void;const running=gate(),entered=gate()
- const admission=createVisualAdmission({clock:{now:()=>0,scheduleTimeout:callback=>{expire=callback;return()=>{}}},codec:async()=>{entered.resolve();await running.promise;return{jpeg:new Uint8Array(1),pixels:1,additionalRss:1}}})
+ const admission=createVisualAdmission({memory,clock:{now:()=>0,scheduleTimeout:callback=>{expire=callback;return()=>{}}},codec:async()=>{entered.resolve();await running.promise;return{jpeg:new Uint8Array(1),pixels:1,additionalRss:1}}})
  const lease=admission.open('owner',session),preparing=lease.prepare('asset',async()=>new Uint8Array([1]));await entered.promise
  const reserved=admission.inspect().materialBytes;assert.ok(reserved>0);expire();assert.equal(admission.inspect().materialBytes,reserved)
  running.resolve();await assert.rejects(preparing);assert.equal(admission.inspect().materialBytes,0);assert.equal(admission.inspect().receipts,0)
@@ -89,7 +90,7 @@ await test('response object expansion is reserved, including adversarial JSON sh
 })
 
 await test('one resume cannot release another lifecycle or cutover barrier',()=>{
- const admission=createVisualAdmission(),first=admission.hold(),second=admission.hold()
+ const admission=createVisualAdmission({memory}),first=admission.hold(),second=admission.hold()
  admission.resume();assert.throws(()=>admission.open('blocked',session),/SUSPENDED/)
  first();first();assert.throws(()=>admission.open('still-blocked',session),/SUSPENDED/)
  second();const lease=admission.open('fresh',session);lease.dispose();assert.equal(admission.inspect().receipts,0)

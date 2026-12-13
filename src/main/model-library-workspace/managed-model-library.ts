@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { ManagedModelLibrarySummary, ManagedVisionModelId, ModelAcquisitionReview,
   ModelAcquisitionTask, ModelOwnership, HuggingFaceDiscoveryEntry } from '../../shared/contracts/managed-model-library.contract'
-import { inspectVisionModel, VISION_MODEL_PROFILES, type VisionModelArtifact } from '../model-library/vision-model-artifact'
+import { inspectVisionModel, VISION_MODEL_PROFILES, type VisionModelArtifact, type VisionModelFile } from '../model-library/vision-model-artifact'
 import { bindVisionEnvironment, nativeVisionFingerprint, type ManagedVisionConfiguration } from '../model-library/vision-model-binding'
 import { inspectGgufModel, bindGgufArtifact } from '../model-library/gguf-model-artifact'
 import { modelSourceBinding, validateUpstreamReleasePolicy, UPSTREAM_MODEL_RELEASES, verifyUpstreamRelease,
@@ -12,7 +12,8 @@ import { modelSourceBinding, validateUpstreamReleasePolicy, UPSTREAM_MODEL_RELEA
 import { discoverHuggingFaceModels, HF_MODEL_SCOPE } from './huggingface-model-discovery'
 import { assembleGgufBundles } from './huggingface-gguf-bundles'
 import { assertChinaModelUrl } from './china-model-mirror'
-import { transferModelFile } from './model-file-transfer'
+import { transferModelFile, verifyTransferredFile } from './model-file-transfer'
+import { nativeEngineOptions, type createManagedGgufPackages } from '../services/ai-runtime/managed-gguf-packages'
 import { recommendGgufBundles } from '../local-ai-resources/gguf-load-plan'
 import type { VisualAdmission } from '../visual-ai/visual-admission'
 import type { ModelRecommendationPreference } from '../../shared/contracts/local-ai-resources.contract'
@@ -20,12 +21,13 @@ import type { ModelRecommendationPreference } from '../../shared/contracts/local
 interface ModelRecord {
   id: string; configuration: ManagedVisionConfiguration; artifact: VisionModelArtifact; ownership: ModelOwnership;
   release: UpstreamModelRelease | null; sourceCheckedAt: number | null; sourceBinding: string | null;
-  trusted: boolean; retired: boolean; qualifiedAt: string | null
+  trusted: boolean; retired: boolean; removing?: boolean; qualifiedAt: string | null
   sourceRefreshError?: string | null
   sourceBlock?: string | null
-  validatedPlans?: Array<{ configuration: ManagedVisionConfiguration; qualifiedAt: string }>
+  validatedPlans?: Array<{ configuration: ManagedVisionConfiguration; qualifiedAt: string; peakRamBytes?: number }>
 }
 interface Review {
+  reuse?: Array<{ name: string; id: string }>
   expires: number; ownership: ModelOwnership; artifact?: VisionModelArtifact; python?: string;
   release?: UpstreamModelRelease; configuration?: Omit<ManagedVisionConfiguration, 'enabled'>;
   sourceCheckedAt?: number; sourceBinding?: string
@@ -44,6 +46,7 @@ export function createManagedModelLibrary(d: {
   selectModel(): Promise<string | null>; selectPython(): Promise<string | null>;
   reserve(id: string, signal: AbortSignal): { release(): void }; changed(): void;
   admission?: VisualAdmission;
+  ggufPackages?: ReturnType<typeof createManagedGgufPackages>;
 }) {
   d.database.exec(`
     CREATE TABLE IF NOT EXISTS managed_model_store(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL);
@@ -158,6 +161,43 @@ export function createManagedModelLibrary(d: {
     preparationDone = done
     try { return await done } finally { if (preparationDone === done) preparationDone = undefined }
   }
+  const installFiles = (review: Review) => review.artifact?.files ?? review.release!.files
+  function remainingBytes(review: Review, progress = 0) {
+    let total = 0
+    for (const file of installFiles(review)) {
+      if (!review.reuse?.some(item => item.name === file.name)) total += Math.max(0, file.bytes - progress)
+      progress = Math.max(0, progress - file.bytes)
+    }
+    return total
+  }
+  async function reusableFile(id: string, file: VisionModelFile, signal: AbortSignal) {
+    const model = read(id)
+    assertTrusted(model.configuration)
+    const transfer = transfers().find(task => task.modelEntryId === id && task.state === 'complete')
+    if (model.ownership === 'reference' || !transfer ||
+        !installFiles(transfer.review).some(value => value.name === file.name && value.bytes === file.bytes && value.sha256 === file.sha256))
+      throw Error('MODEL_REVIEW_EXPIRED')
+    const directory = await checkedStage(transfer, false, true)
+    if (directory !== model.artifact.root) throw Error('MODEL_STORAGE_IDENTITY_LOST')
+    const source = path.join(directory, file.name)
+    await verifyTransferredFile(source, file, signal)
+    return source
+  }
+  async function planReuse(review: Review, signal: AbortSignal) {
+    if (review.ownership === 'reference') return
+    const available = models().filter(record => record.ownership !== 'reference' && record.trusted && !record.retired && !record.sourceBlock)
+    review.reuse = []
+    for (const file of installFiles(review)) {
+      for (const record of available) {
+        if (!record.artifact.files.some(prior => prior.name === file.name && prior.bytes === file.bytes && prior.sha256 === file.sha256)) continue
+        try {
+          await reusableFile(record.id, file, signal)
+          review.reuse.push({ name: file.name, id: record.id })
+          break
+        } catch { signal.throwIfAborted() }
+      }
+    }
+  }
   async function createReview(operation: (signal: AbortSignal) => Promise<Review>) {
     for (const [id, review] of reviews) if (review.expires < Date.now()) reviews.delete(id)
     if (reviews.size >= 4) throw Error('MODEL_REVIEW_LIMIT')
@@ -165,12 +205,20 @@ export function createManagedModelLibrary(d: {
       const value = await operation(signal)
       signal.throwIfAborted()
       const files = value.artifact?.files ?? value.release!.files
-      const bytes = files.reduce((sum, file) => sum + file.bytes, 0), additionalBytes = value.ownership === 'reference' ? 0 : bytes
+      await planReuse(value, signal)
+      const bytes = files.reduce((sum, file) => sum + file.bytes, 0), additionalBytes = value.ownership === 'reference' ? 0 : remainingBytes(value)
       const freeDiskBytes = await diskBudget(additionalBytes)
       const id = `model-import-review:${randomUUID()}`
       reviews.set(id, value)
       const profile = VISION_MODEL_PROFILES[value.artifact?.modelId ?? value.release!.id]
-      return { review: id, model: value.artifact?.model ?? value.release!.name, ownership: value.ownership,
+      const gguf = value.release?.gguf ?? value.artifact?.gguf
+      return { reusedBytes: value.ownership === 'reference' ? 0 : bytes - additionalBytes, stagingBytes: additionalBytes, requiredBytes: additionalBytes + HEADROOM,
+        files: files.map(({ name, bytes, sha256 }) => ({ name, bytes, sha256,
+          role: /(^|\/)mmproj-/i.test(name) ? 'projector' : /\.(gguf|safetensors)$/i.test(name) ? 'weights'
+            : /tokenizer|vocab|merges/i.test(name) ? 'tokenizer' : 'configuration' })),
+        requirements: gguf ? { engine: 'llama.cpp', options: nativeEngineOptions(d.ggufPackages?.status().installed) }
+          : { engine: 'transformers', options: [] },
+        review: id, model: value.artifact?.model ?? value.release!.name, ownership: value.ownership,
         source: value.release ? 'huggingface-upstream' : 'user-import', revision: value.release?.revision ?? null,
         repository: value.release?.repository ?? null,
         license: value.release?.license ?? value.artifact!.license, bytes, additionalBytes, freeDiskBytes,
@@ -228,7 +276,7 @@ export function createManagedModelLibrary(d: {
     if (!stat.isDirectory() || stat.isSymbolicLink() || !marker.isFile() || marker.isSymbolicLink() || marker.size > 512 ||
       await fs.readFile(path.join(stage, STORE_MARKER), 'utf8') !== JSON.stringify({ identity, taskId: record.id })) throw Error('MODEL_STAGING_UNSAFE')
     const files = record.review.artifact?.files ?? record.review.release!.files
-    const allowed = new Set([STORE_MARKER, ...files.flatMap(file => [file.name, file.name + '.part'])])
+    const allowed = new Set([STORE_MARKER, ...files.flatMap(file => published ? [file.name] : [file.name, file.name + '.part'])])
     const directories = new Set(files.flatMap(file => {
       const parts = file.name.split('/'); return parts.slice(0, -1).map((_, index) => parts.slice(0, index + 1).join('/'))
     }))
@@ -252,11 +300,13 @@ export function createManagedModelLibrary(d: {
         review.sourceBinding = trusted.binding; review.sourceCheckedAt = trusted.verifiedAt
       }
       const files = review.artifact?.files ?? review.release!.files
-      await diskBudget(Math.max(0, files.reduce((sum, file) => sum + file.bytes, 0) - record.completedBytes))
+      await diskBudget(remainingBytes(review, record.completedBytes))
       let prior = 0, lastPersisted = 0
       for (const file of files) {
         signal.throwIfAborted()
+        const shared = review.reuse?.find(item => item.name === file.name)
         await transferModelFile({ file, stage, signal, fetch: d.fetch, release: review.release,
+          reuse: shared && (() => reusableFile(shared.id, file, signal)),
           sourceRoot: review.artifact?.root, progress: completed => {
             record.completedBytes = prior + completed
             if (Date.now() - lastPersisted > 500) { lastPersisted = Date.now(); saveTask(record); d.changed() }
@@ -312,8 +362,24 @@ export function createManagedModelLibrary(d: {
     recommendGguf(preference: ModelRecommendationPreference) {
       if (!d.admission) throw Error('AI_RESOURCE_UNAVAILABLE')
       if (!['balanced', 'efficient', 'quality'].includes(preference)) throw Error('MODEL_ACTION_INVALID')
-      const bundles = discoveries().flatMap(entry=>entry.bundles ?? [])
-      return recommendGgufBundles(bundles, d.admission, preference)
+      const bundles = new Map(discoveries().flatMap(entry => entry.bundles ?? []).map(bundle => [bundle.id, bundle]))
+      const proven = new Map<string, { modelEntryId: string; peakRamBytes: number }>()
+      for (const record of models()) {
+        const bundle = record.artifact.gguf
+        if (!bundle || !record.trusted || record.retired || record.sourceBlock || !record.qualifiedAt) continue
+        bundles.set(bundle.id, bundle)
+        for (const { configuration, peakRamBytes } of record.validatedPlans ?? []) {
+          const native = configuration.native
+          if (!native || !peakRamBytes || !Number.isSafeInteger(peakRamBytes) || peakRamBytes <= 0 ||
+              configuration.entryId !== record.id || configuration.gguf?.id !== bundle.id ||
+              configuration.artifactFingerprint !== record.artifact.artifactFingerprint ||
+              nativeVisionFingerprint(configuration) !== configuration.fingerprint ||
+              !d.ggufPackages?.isInstalled(native.binding)) continue
+          try { assertTrusted(configuration) } catch { continue }
+          proven.set(native.plan.identity, { modelEntryId: record.id, peakRamBytes })
+        }
+      }
+      return recommendGgufBundles([...bundles.values()], d.admission, preference, proven)
     },
     summary(activeEntryId?: string): ManagedModelLibrarySummary & { preparing: boolean } {
       return { preparing, catalogRefreshing: !!catalogDone, catalogError,
@@ -325,7 +391,7 @@ export function createManagedModelLibrary(d: {
         source: record.release ? 'huggingface-upstream' : 'user-import', revision: record.release?.revision ?? null,
         license: record.release?.license ?? record.artifact.license, trust: record.trusted ? 'accepted' : 'revoked',
         sourceBlock: record.sourceBlock ?? null,
-        qualifiedAt: record.qualifiedAt, active: record.id === activeEntryId, retired: record.retired,
+        qualifiedAt: record.qualifiedAt, active: record.id === activeEntryId, retired: record.retired, removing: !!record.removing,
         sourceFreshness: {
           kind: !record.release ? 'not-applicable' : record.sourceCheckedAt === null ||
             !Number.isSafeInteger(record.sourceCheckedAt) || record.sourceCheckedAt < 0 || record.sourceCheckedAt > Date.now()
@@ -395,7 +461,11 @@ export function createManagedModelLibrary(d: {
       if (transfers().length >= 32) throw Error('MODEL_TASK_LIMIT')
       const record: TransferRecord = { id: `model-transfer:${randomUUID()}`, modelEntryId: `model-entry:${randomUUID()}`, review,
         state: 'paused', completedBytes: 0, error: null }
-      await diskBudget((review.artifact?.files ?? review.release!.files).reduce((sum, file) => sum + file.bytes, 0))
+      if (review.artifact && review.reuse?.length) {
+        const source = await inspectArtifact(review.artifact.root, review, signal)
+        if (source.artifactFingerprint !== review.artifact.artifactFingerprint) throw Error('LOCAL_MODEL_CHANGED')
+      }
+      await diskBudget(remainingBytes(review))
       saveTask(record)
       try { await checkedStage(record, true); signal.throwIfAborted() }
       catch (error) { record.state = 'failed'; record.error = publicError(error); saveTask(record); throw error }
@@ -443,6 +513,62 @@ export function createManagedModelLibrary(d: {
       }
       await clean(stage)
       await fs.rmdir(stage); record.state = 'abandoned'; record.error = null; saveTask(record); d.changed()
+    }) },
+    remove(id: string, fingerprint: string) { return withPreparation(async signal => {
+      const record = read(id)
+      if (running.size) throw Error('MODEL_LIBRARY_BUSY')
+      if (record.configuration.fingerprint !== fingerprint) throw Error('LOCAL_RUNTIME_BINDING_CHANGED')
+      if (!record.retired || record.trusted) throw Error('MODEL_REMOVE_REQUIRES_ARCHIVE')
+      const tasks = transfers()
+      const install = tasks.find(task => task.modelEntryId === id && task.state === 'complete')
+      if (tasks.some(task => task.state !== 'abandoned' && task.state !== 'complete' &&
+        task.review.reuse?.some(item => item.id === id))) throw Error('MODEL_DEPENDENCY_BUSY')
+      const drop = d.database.transaction(() => {
+        d.database.prepare('DELETE FROM managed_model_entries WHERE id=?').run(id)
+        if (install && record.ownership !== 'reference') d.database.prepare('DELETE FROM managed_model_transfers WHERE id=?').run(install.id)
+      })
+      if (record.ownership === 'reference') { drop(); return }
+      if (!install || install.review.ownership !== record.ownership || !install.artifact ||
+          install.artifact.artifactFingerprint !== record.artifact.artifactFingerprint) throw Error('MODEL_STORAGE_IDENTITY_LOST')
+      const directory = contained(path.join(root, 'artifacts', id.replace('model-entry:', '')))
+      if (directory !== record.artifact.root || record.configuration.root !== directory ||
+          models().some(other => other.id !== id && (other.artifact.root === directory || other.artifact.root.startsWith(directory + path.sep))))
+        throw Error('MODEL_STORAGE_IDENTITY_LOST')
+      const files = installFiles(install.review)
+      const marker = path.join(directory, STORE_MARKER)
+      if (record.removing) {
+        await ensureStore()
+        try {
+          const stat = await fs.lstat(directory)
+          if (!stat.isDirectory() || stat.isSymbolicLink()) throw Error('MODEL_STAGING_UNSAFE')
+        }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; drop(); return }
+        if (!(await fs.readdir(directory)).length) { await fs.rmdir(directory); drop(); return }
+      }
+      await checkedStage(install, false, true)
+      for (const file of files) {
+        try { await verifyTransferredFile(path.join(directory, file.name), file, signal) }
+        catch (error) { if (!record.removing || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+      }
+      signal.throwIfAborted()
+      const current = read(id)
+      if (!current.retired || current.trusted || current.configuration.fingerprint !== fingerprint) throw Error('MODEL_TASK_STATE_CHANGED')
+      save({ ...current, removing: true })
+      const parents = new Set<string>()
+      for (const file of files) {
+        const target = path.join(directory, file.name)
+        try { await fs.unlink(target) }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+        for (let p = path.dirname(target); p !== directory; p = path.dirname(p)) parents.add(p)
+      }
+      for (const dir of [...parents].sort((a, b) => b.length - a.length)) {
+        try { await fs.rmdir(dir) }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+      }
+      if ((await fs.readdir(directory)).some(name => name !== STORE_MARKER)) throw Error('MODEL_STAGING_UNSAFE')
+      await fs.unlink(marker)
+      await fs.rmdir(directory)
+      drop()
     }) },
     async configuration(id: string, signal = AbortSignal.timeout(30_000)) {
       let record = read(id)
@@ -517,19 +643,21 @@ export function createManagedModelLibrary(d: {
           c.artifactFingerprint === record.artifact.artifactFingerprint && nativeVisionFingerprint(c) === c.fingerprint
       }).map(value => structuredClone(value.configuration))
     },
-    qualified(configuration: ManagedVisionConfiguration) {
+    qualified(configuration: ManagedVisionConfiguration, peakRamBytes?: number) {
       if (configuration.entryId) { const record = read(configuration.entryId); assertTrusted(configuration);
         const qualifiedAt = new Date().toISOString()
         if (configuration.gguf) {
           record.configuration = { ...configuration, enabled: false }
           record.validatedPlans = [...(record.validatedPlans ?? []).filter(value =>
             value.configuration.fingerprint !== configuration.fingerprint),
-            { configuration: structuredClone(record.configuration), qualifiedAt }].slice(-16)
+            { configuration: structuredClone(record.configuration), qualifiedAt, peakRamBytes }].slice(-16)
         }
         record.qualifiedAt = qualifiedAt; save(record); d.changed() }
     },
     setTrust(id: string, trusted: boolean) {
-      const record = read(id); record.trusted = trusted; record.qualifiedAt = null; record.validatedPlans = []; if (trusted) record.retired = false; save(record); d.changed()
+      const record = read(id)
+      if (record.removing) throw Error('MODEL_REMOVE_INCOMPLETE')
+      record.trusted = trusted; record.qualifiedAt = null; record.validatedPlans = []; if (trusted) record.retired = false; save(record); d.changed()
     },
     retire(id: string) { const record = read(id); record.retired = true; save(record); d.changed() },
     migrateLegacy(configuration: ManagedVisionConfiguration) { return withPreparation(async signal => {

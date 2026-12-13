@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Search, Shuffle, Tags, Folder, SlidersHorizontal, MoreHorizontal, X, Plus, Moon, Palette, RotateCcw } from 'lucide-react'
 
 type MenuItem = { id:string; label:string; Icon:React.ComponentType<any> }
-export function BottomDock({assetActions=true,query,setQuery,tags,chosen,toggleTag,quick,toggleQuick,shuffle,category,setCategory,menuAction,menuItems,searchRef,unclassifiedUnavailable,searchUnavailable,searchControl,searchStatus,searchMethodLabel}:{
-  assetActions?:boolean; query:string; setQuery:(v:string)=>void; tags:string[]; chosen:string[]; toggleTag:(v:string)=>void;
+export function BottomDock({assetActions=true,query,setQuery,submitSearch,tags,chosen,toggleTag,quick,toggleQuick,shuffle,category,setCategory,menuAction,menuItems,searchRef,unclassifiedUnavailable,searchUnavailable,searchControl,searchStatus,searchMethodLabel}:{
+  assetActions?:boolean; submitSearch?:()=>void; query:string; setQuery:(v:string)=>void; tags:string[]; chosen:string[]; toggleTag:(v:string)=>void;
   quick:string[]; toggleQuick:(v:string)=>void; shuffle:()=>void; category:string; setCategory:(v:string)=>void;
   menuAction:(v:string)=>void; menuItems?:MenuItem[]; searchRef?:React.Ref<HTMLInputElement>;
   unclassifiedUnavailable?:string; searchUnavailable?:string; searchControl?:React.ReactNode; searchStatus?:React.ReactNode; searchMethodLabel?:string
 }) {
+  const composing=useRef(false)
+  const [composition,setComposition]=useState<string|null>(null)
   const [filterOpen,setFilterOpen]=useState(false),[menuOpen,setMenuOpen]=useState(false),[searchOpen,setSearchOpen]=useState(false)
   const [ghosts,setGhosts]=useState<{id:number;tag:string;x:number;y:number}[]>([])
   const timers=useRef<ReturnType<typeof setTimeout>[]>([]),root=useRef<HTMLDivElement>(null),lastTrigger=useRef<HTMLElement|null>(null)
@@ -55,7 +57,16 @@ export function BottomDock({assetActions=true,query,setQuery,tags,chosen,toggleT
     <div className="dock-tag-row"><button disabled={!assetActions} title={assetActions?'按标签筛选素材':'进入素材文件夹后筛选标签'} className={`glass ${filterOpen?'active':''}`} onClick={e=>open('filter',e)} aria-expanded={filterOpen}><SlidersHorizontal/>标签筛选</button>
       {chosen.map(t=><button className="tag-chip glass" key={t} onClick={e=>remove(e,t)} aria-label={`取消筛选 tag:${t}`}><span>{t}</span><X size={13}/></button>)}{!chosen.length&&<span className="dock-hint">以颜色、内容或灵感寻找</span>}
     </div>
-    <div className="dock-search-row glass"><label className="dock-search"><Search size={20}/><input type="text" ref={searchRef} disabled={Boolean(searchUnavailable)} title={searchUnavailable} aria-label="搜索素材" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索你的素材…"/>{query&&<button className="icon" aria-label="清除搜索" onClick={()=>setQuery('')}><X size={15}/></button>}</label>
+    <div className="dock-search-row glass"><label className="dock-search"><Search size={20}/><input type="text" ref={searchRef} disabled={Boolean(searchUnavailable)} title={searchUnavailable} aria-label="搜索素材" value={composition??query}
+        onCompositionStart={e=>{composing.current=true;setComposition(e.currentTarget.value)}}
+        onCompositionEnd={e=>{composing.current=false;setComposition(null);setQuery(e.currentTarget.value)}}
+        onChange={e=>composing.current?setComposition(e.target.value):setQuery(e.target.value)}
+        onKeyDown={e=>{
+          if(e.key==='Enter'&&!composing.current&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){
+            e.preventDefault()
+            submitSearch?.()
+          }
+        }} placeholder="搜索你的素材…"/>{query&&<button className="icon" aria-label="清除搜索" onClick={()=>setQuery('')}><X size={15}/></button>}</label>
       <div className="dock-actions">
         {searchControl&&<button className="search-method" aria-label="查找方式与检索筛选" aria-expanded={searchOpen} aria-controls="retrieval-popover" onClick={e=>open('search',e)}><SlidersHorizontal/>{searchMethodLabel||'查找方式'}</button>}
         <button disabled={!assetActions} aria-label="随机打乱" title="随机打乱" onClick={shuffle}><Shuffle/></button>

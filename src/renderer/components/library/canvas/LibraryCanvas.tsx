@@ -1,8 +1,11 @@
+import type { AssetMediaType, AssetSearchScope } from '../../../../shared/contracts/asset-search.contract'
 import { requireWorkspaceClient } from '../../../workspace-client'
 import { workspaceMediaUrl } from '../../../workspace-client'
 import {appPath,getAppNavigationItem} from '../../../../shared/workflows/app-navigation.workflow'
-import {holdCanvasSession,readCanvasSession,type CanvasLocation} from './canvas-session'
-import {currentTagSuggestions,assetInAiFolder} from '../../../../shared/workflows/ai-folders.workflow'
+import {holdCanvasSession,readCanvasSession,pushLocation,rememberSearch,type CanvasBookmark,type CanvasLocation} from './canvas-session'
+import SelectionReview from './SelectionReview'
+import type {SearchOptions} from './useHostAssetSearch'
+import {currentTagSuggestions} from '../../../../shared/workflows/ai-folders.workflow'
 import {projectAiFolders} from '../../../../shared/workflows/ai-folders.workflow'
 import type {WorkSetModel} from './useWorkSets'
 import type {WorkSetIntent} from './WorkSetModal'
@@ -24,16 +27,26 @@ import { FolderCard } from '../../gallery/FolderCard'
 import '../../gallery/tokens.css'
 import '../../gallery/gallery.css'
 import './library-canvas.css'
-interface Props{revealWorkAsset?:number;workSets?:WorkSetModel;openWorkSet?:(id:string)=>void;editWorkSet?:(intent:WorkSetIntent)=>void;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;openFocus:(a:Asset,orderedIds?:string[])=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:React.ReactNode;work:React.ReactNode;workMode:boolean;showWork:()=>void;showAll:()=>void;register:(id:string,e:HTMLElement|null)=>void}
+interface Props{
+ browse?:{site:string;options:SearchOptions;ready:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
+ revealWorkAsset?:number;workSets?:WorkSetModel;openWorkSet?:(id:string)=>void;editWorkSet?:(intent:WorkSetIntent)=>void;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;openFocus:(a:Asset,orderedIds?:string[])=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:React.ReactNode;work:React.ReactNode;workMode:boolean;showWork:()=>void;showAll:()=>void;register:(id:string,e:HTMLElement|null)=>void}
 function labelTone(asset:Asset){const hex=asset.dominantColor?.replace('#','');if(!hex||!/^([0-9a-f]{6})$/i.test(hex))return undefined;const r=parseInt(hex.slice(0,2),16),g=parseInt(hex.slice(2,4),16),b=parseInt(hex.slice(4,6),16);return (r*299+g*587+b*114)/1000<145?'dark':'light'}
 type Location = CanvasLocation
-export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:boolean;searchControl?:React.ReactNode;searchStatus?:React.ReactNode;searchMethodLabel?:string;searchFolder?:(scope:{folderId?:string;aiFolderId?:string})=>void}) {
+const mediaByCategory:Record<string,AssetMediaType|undefined> = {
+ 图片:'image',视频:'video',文字:'text',字体:'font',文档:'document'
+}
+export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:boolean;searchControl?:React.ReactNode;searchStatus?:React.ReactNode;searchMethodLabel?:string;searchFolder?:(scope:AssetSearchScope)=>void;submitSearch?:()=>void;includePending?:boolean}) {
  const navigate=useNavigate(),routeLocation=useLocation(),{toggleTheme,theme}=useUIStore()
  const consumedNavigation=useRef<string|null>(null)
  const [history,setHistory]=useState<Location[]>([{destination:'all'}]),[cursor,setCursor]=useState(0)
  const location=history[cursor],destination=location.destination
- useEffect(()=>{p.searchFolder?.(destination==='folders'&&!location.palettes?{folderId:location.folder,aiFolderId:location.ai}:{})},[p.scope,destination,location.folder,location.ai,location.palettes,p.searchFolder])
  const [density,setDensity]=useState(330),[anchor,setAnchor]=useState<GridAnchor|null>(null),[order,setOrder]=useState<string[]>([]),[quick,setQuick]=useState<string[]>([]),[category,setCategory]=useState('全部素材')
+ useEffect(()=>{
+   p.searchFolder?.({
+     ...(destination==='folders'&&!location.palettes?{folderId:location.folder,aiFolderId:location.ai}:{}),
+     untagged:quick.includes('untagged'),unclassified:quick.includes('unclassified'),mediaType:mediaByCategory[category]
+   })
+ },[p.scope,destination,location.folder,location.ai,location.palettes,p.searchFolder,quick,category])
  const [trash,setTrash]=useState<ActiveLibraryTrashEntryProjection[]>([]),[trashStatus,setTrashStatus]=useState(''),[notice,setNotice]=useState(''),[manage,setManage]=useState(false),[folderQuery,setFolderQuery]=useState('')
  const clickTimer=useRef<ReturnType<typeof setTimeout>|null>(null),pendingSelection=useRef<Asset|null>(null),latestAssets=useRef(p.assets),currentScope=useRef(p.scope),trashEpoch=useRef(0),alive=useRef(true),searchInput=useRef<HTMLInputElement>(null)
  const galleryRef=useRef<HTMLDivElement>(null),returnRef=useRef({scope:p.scope,value:{history,cursor,density,quick,category,scrollTop:0}})
@@ -46,18 +59,95 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const selectCard=(a:Asset,detail:number)=>{if(clickTimer.current)clearTimeout(clickTimer.current);if(detail===0){inspect(a);return}const scope=p.scope;pendingSelection.current=a;clickTimer.current=setTimeout(()=>{const fresh=latestAssets.current.find(x=>x.id===a.id);pendingSelection.current=null;if(alive.current&&currentScope.current===scope&&fresh)inspect(fresh)},220)}
  const folders=p.organization?.snapshot?.folders||[],currentFolder=folders.find(f=>f.id===location.folder),palettePage=currentFolder?.kind==='palette'
  const aiFolders=useMemo(()=>projectAiFolders(p.assets),[p.assets]),currentAi=aiFolders.find(f=>f.id===location.ai)
- const memberIds=useMemo(()=>new Set(currentAi?.assetIds||currentFolder?.assetIds||[]),[currentFolder,currentAi]),classifiedIds=useMemo(()=>new Set(folders.filter(f=>f.kind==='assets').flatMap(f=>f.assetIds)),[p.organization?.snapshot])
  const missing=p.authority.state!=='ready',assetPage=destination==='all'||destination==='folders'&&Boolean(currentFolder||location.ai)&&!palettePage,hasSide=!missing&&assetPage&&Boolean(p.selected)
  useEffect(()=>{if(!missing&&!manage&&!document.querySelector('dialog[open]'))searchInput.current?.focus()},[p.scope,missing,manage])
  const tagNames=p.tagQueries.map(q=>q.replace(/^tag:/,''))
  const toggleTag=(name:string)=>{const q=`tag:${name}`;p.tagQueries.includes(q)?p.removeTag(q):p.addTag(q)}
  const clear=()=>{setQuick([]);setCategory('全部素材');p.clearFilters()}
- const applyLocation=(next:Location)=>{p.clearBulk();if(next.destination!=='work')p.pick(null);setAnchor(null);setNotice('');setFolderQuery('');clear();if(next.destination!=='work')p.showAll();if(next.destination==='trash')void loadTrash()}
- const go=(next:Location)=>{if(clickTimer.current)clearTimeout(clickTimer.current);if(next.destination==='work'&&pendingSelection.current)p.pick(pendingSelection.current);pendingSelection.current=null;setHistory(v=>[...v.slice(0,cursor+1),next]);setCursor(cursor+1);applyLocation(next)}
- const travel=(delta:number)=>{const index=cursor+delta;if(index<0||index>=history.length)return;setCursor(index);applyLocation(history[index])}
+ const shown=useMemo(()=>{
+   if(!order.length)return p.matches
+   const ranks=new Map(order.map((id,index)=>[id,index]))
+   return [...p.matches].sort((a,b)=>(ranks.get(a.asset.id)??Infinity)-(ranks.get(b.asset.id)??Infinity))
+ },[p.matches,order])
+ const visibleIds=useMemo(()=>new Set(shown.map(match=>match.asset.id)),[shown])
+ const hiddenCount=p.bulkIds.filter(id=>!visibleIds.has(id)).length
+ const [review,setReview]=useState(false)
+ const [restoring,setRestoring]=useState<CanvasBookmark|null>(null)
+ const remember=():Location=>{
+   if(!assetPage||!p.browse)return location
+   const grid=galleryRef.current
+   const top=grid?.getBoundingClientRect().top??0
+   const slots=Array.from(grid?.querySelectorAll<HTMLElement>('[data-grid-asset]')??[])
+   const selected=anchor?.id??p.selected?.id
+   const focused=slots.find(el=>el.dataset.gridAsset===selected)??slots.find(el=>el.getBoundingClientRect().bottom>top)
+   const focusId=focused?.dataset.gridAsset
+   const at=shown.findIndex(m=>m.asset.id===focusId)
+   const neighbors=at<0?[]:[shown[at+1],shown[at-1]].flatMap(m=>m?[m.asset.id]:[])
+   return {...location,bookmark:{
+     query:p.query,site:p.browse.site,tags:p.tagQueries,options:rememberSearch(p.browse.options),
+     quick,category,order,focusId,inspect:Boolean(focusId&&focusId===selected),neighborIds:neighbors,
+     offset:focused?focused.getBoundingClientRect().top-top:undefined,
+     scrollTop:grid?.scrollTop??0,depth:shown.length,at:Date.now()
+   }}
+ }
+ const applyLocation=(next:Location,locate=false)=>{
+   if(clickTimer.current)clearTimeout(clickTimer.current)
+   if(next.destination==='work'&&pendingSelection.current)p.pick(pendingSelection.current)
+   pendingSelection.current=null
+   if(next.destination!=='work'&&!locate)p.pick(null)
+   setReview(false);setAnchor(null);setNotice('');setFolderQuery('')
+   const saved=next.bookmark
+   setRestoring(saved??null)
+   if(saved&&p.browse){
+     setQuick(saved.quick);setCategory(saved.category);setOrder(saved.order)
+     p.browse.restore(saved)
+   }else if(next.destination!=='work'){
+     clear();setOrder([])
+   }
+   if(next.destination!=='work')p.showAll()
+   if(next.destination==='trash')void loadTrash()
+ }
+ const go=(next:Location,locate=false)=>{
+   const steps=locate&&destination==='work'&&history[cursor-1]?.bookmark
+     ?[...history.slice(0,cursor),next]:pushLocation(history,cursor,remember(),next)
+   setHistory(steps);setCursor(steps.length-1);applyLocation(next,locate)
+ }
+ const travel=(delta:number)=>{
+   const index=cursor+delta
+   if(index<0||index>=history.length)return
+   const steps=history.slice()
+   steps[cursor]=remember()
+   setHistory(steps);setCursor(index);applyLocation(steps[index])
+ }
+ useEffect(()=>{
+   if(!restoring||!p.browse||!assetPage||p.searchBusy)return
+   const saved=restoring
+   if(p.browse.error){setRestoring(null);setNotice('未能恢复上次位置。已保留查找条件，请核对后重试。');return}
+   if(!p.browse.ready)return
+   if(p.browse.more&&shown.length<saved.depth){void p.browse.loadMore();return}
+   const original=shown.find(m=>m.asset.id===saved.focusId)
+   const target=original??saved.neighborIds.map(id=>shown.find(m=>m.asset.id===id)).find(Boolean)
+   const message=!original&&saved.focusId
+     ?target?'原素材已不在当前结果中，已定位到相邻素材。':'原位置已不可用，已保留原查找范围。'
+     :Date.now()-saved.at>=300000?'上次结果已到期，已按原条件重新查询，内容可能变化。':''
+   if(message)setNotice(message)
+   if(target&&saved.inspect)p.pick(target.asset)
+   const frame=requestAnimationFrame(()=>{
+     const grid=galleryRef.current
+     const trigger=target&&document.getElementById('asset-card-open-'+target.asset.id)
+     if(grid){
+       if(trigger&&saved.offset!==undefined){
+         const slot=trigger.closest('[data-grid-asset]')??trigger
+         grid.scrollTop+=slot.getBoundingClientRect().top-grid.getBoundingClientRect().top-saved.offset
+       }else grid.scrollTop=saved.scrollTop
+     }
+     if(trigger)trigger.focus({preventScroll:true})
+     setRestoring(null)
+   })
+   return()=>cancelAnimationFrame(frame)
+ },[restoring,assetPage,p.browse?.ready,p.browse?.error,p.browse?.more,p.searchBusy,shown])
  const loadTrash=async()=>{const seq=++trashEpoch.current,scope=p.scope;setTrashStatus('loading');try{const rows=await requireWorkspaceClient().library.trashList();if(!alive.current||seq!==trashEpoch.current||currentScope.current!==scope)return;if(!Array.isArray(rows))throw Error();setTrash(rows);setTrashStatus('ready')}catch{if(alive.current&&seq===trashEpoch.current&&currentScope.current===scope){setTrash([]);setTrashStatus('error')}}}
  const restore=async(row:ActiveLibraryTrashEntryProjection)=>{const scope=p.scope;setTrashStatus('busy');try{const result=await requireWorkspaceClient().library.trashDispatch({kind:'restore-design-asset',designAssetIdentity:row.id,expectedRevision:row.revision});if(result?.error)throw Error();if(!alive.current||scope!==currentScope.current)return;await p.retry();if(scope===currentScope.current)await loadTrash()}catch{if(alive.current&&scope===currentScope.current)setTrashStatus('error')}}
- const shown=useMemo(()=>{const list=p.matches.filter(({asset:a})=>(!quick.includes('untagged')||!a.tags.length)&&(!location.folder||memberIds.has(a.id))&&assetInAiFolder(a,location.ai)&&(!quick.includes('unclassified')||!classifiedIds.has(a.id))&&(category==='全部素材'||(category==='图片'&&!/^(mp4|webm|mov|txt|ttf|otf|pdf)$/i.test(a.fileType))||(category==='视频'&&/^(mp4|webm|mov)$/i.test(a.fileType))||(category==='文字'&&a.fileType==='txt')||(category==='字体'&&/^(ttf|otf)$/i.test(a.fileType))||(category==='文档'&&a.fileType==='pdf')));return order.length?[...list].sort((a,b)=>order.indexOf(a.asset.id)-order.indexOf(b.asset.id)):list},[p.matches,quick,category,location.folder,location.ai,order,memberIds,classifiedIds])
  const shuffle=()=>{const ids=(destination==='trash'?trash:p.assets).map(a=>a.id);for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}setOrder(ids)}
  const displayedTrash=order.length?[...trash].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)):trash
  const firstLoading=!p.loaded&&(p.status==='loading'||p.status==='idle')||Boolean(p.searchBusy&&!shown.length),firstError=!p.loaded&&p.status==='error',filtered=Boolean(p.filtersActive||p.query.trim()||p.tagQueries.length||quick.length||category!=='全部素材')
@@ -65,13 +155,18 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const menuItems=libraryActions
  const menuAction=(id:string)=>{if(missing&&['new-folder','new-palette','new-set','assign','palettes','refresh','clear'].includes(id)){setManage(true);setNotice('请先创建或打开素材库，再整理与检索素材。');return}if(id==='library')setManage(true);else if(id==='recovery')window.dispatchEvent(new Event('workspace-recovery-open'));else if(id==='quit')window.dispatchEvent(new Event('workspace-quit'));else if(id==='refresh')void p.retry();else if(id==='clear')clear();else if(id==='theme')toggleTheme();else if(id==='new-set')p.editWorkSet?.({kind:'add',assetIds:p.bulkIds.length?p.bulkIds:p.selected?[p.selected.id]:[]});else if(id==='palettes')go({destination:'folders',palettes:true});else if(id==='new-folder')p.organize?.({kind:'create',folderKind:'assets',parentId:currentFolder?.kind==='assets'?currentFolder.id:null});else if(id==='new-palette')p.organize?.({kind:'create',folderKind:'palette',parentId:currentFolder?.kind==='palette'?currentFolder.id:null});else if(id==='assign')p.organize?.({kind:'assign',assetIds:p.bulkIds.length?p.bulkIds:p.selected?[p.selected.id]:[]});}
  useEffect(()=>{if(consumedNavigation.current===routeLocation.key)return;consumedNavigation.current=routeLocation.key;const request=routeLocation.state as {libraryDestination?:Location['destination'];libraryManage?:boolean}|null;if(request?.libraryDestination&&['all','folders','work','trash'].includes(request.libraryDestination))go({destination:request.libraryDestination});if(request?.libraryManage)setManage(true)},[routeLocation.key])
- useEffect(()=>{if(p.workMode&&destination!=='work'){setHistory(v=>[...v.slice(0,cursor+1),{destination:'work'}]);setCursor(cursor+1)}},[p.workMode])
- useEffect(()=>{if(!p.revealWorkAsset)return;setHistory(v=>[...v.slice(0,cursor+1),{destination:'all'}]);setCursor(cursor+1);setAnchor(null);setManage(false);p.clearFilters()},[p.revealWorkAsset])
+ useEffect(()=>{if(p.workMode&&destination!=='work')go({destination:'work'})},[p.workMode])
+ const revealed=useRef(0)
+ useEffect(()=>{
+   if(!p.revealWorkAsset||p.revealWorkAsset===revealed.current)return
+   revealed.current=p.revealWorkAsset
+   setManage(false);go({destination:'all'},true)
+ },[p.revealWorkAsset])
  const folderChildren=folders.filter(f=>f.parentId===(currentFolder?.id||null)&&(!location.palettes||f.kind==='palette')&&(!folderQuery||folderLabel(f,folders).toLowerCase().includes(folderQuery.toLowerCase())))
  const assetById=useMemo(()=>new Map(p.assets.map(a=>[a.id,a])),[p.assets])
  const coverAssets=(ids:string[])=>{const covers:string[]=[];for(const id of ids){const a=assetById.get(id),src=a?controlledPreview(a):'';if(src)covers.push(src);if(covers.length===3)break}return covers}
  const visibleAiFolders=destination==='folders'&&!currentFolder&&!location.ai&&!location.palettes?aiFolders.filter(f=>!folderQuery||f.name.toLowerCase().includes(folderQuery.toLowerCase())):[]
- const renderFolder=(f:typeof folders[number])=><div className="saved-folder" key={f.id}><FolderCard name={f.name} count={f.kind==='palette'?f.colors.length:f.assetIds.filter(id=>p.assets.some(a=>a.id===id)).length} covers={f.kind==='assets'?coverAssets(f.assetIds):undefined} colors={f.kind==='palette'?f.colors.map(c=>c.hex):undefined} onOpen={()=>go({destination:'folders',folder:f.id})}/><button className="folder-edit" aria-label={`编辑文件夹 ${f.name}`} onClick={()=>p.organize?.({kind:'edit',folderId:f.id})}><Settings2 size={13}/></button></div>
+ const renderFolder=(f:typeof folders[number])=><div className="saved-folder" key={f.id}><FolderCard name={f.name} count={f.kind==='palette'?f.colors.length:f.assetIds.length} covers={f.kind==='assets'?coverAssets(f.assetIds):undefined} colors={f.kind==='palette'?f.colors.map(c=>c.hex):undefined} onOpen={()=>go({destination:'folders',folder:f.id})}/><button className="folder-edit" aria-label={`编辑文件夹 ${f.name}`} onClick={()=>p.organize?.({kind:'edit',folderId:f.id})}><Settings2 size={13}/></button></div>
  const renderFolders=()=> <div className="folder-gallery">{folderChildren.filter(f=>f.kind==='assets').map(renderFolder)}{visibleAiFolders.map(f=><FolderCard key={f.id} ai name={f.name} count={f.assetIds.length} covers={coverAssets(f.assetIds)} onOpen={()=>go({destination:'folders',ai:f.id})}/>)}{folderChildren.filter(f=>f.kind==='palette').map(renderFolder)}</div>
  const removeMembers=async()=>{if(!currentFolder||!p.bulkIds.length)return;try{await p.organization?.write({kind:'remove-assets',folderId:currentFolder.id,assetIds:p.bulkIds});p.clearBulk()}catch(e){setNotice(e instanceof Error?e.message:'移除失败，请重试。')}}
  const copyColor=async(hex:string)=>{try{await navigator.clipboard.writeText(hex);setNotice('已复制 '+hex)}catch{setNotice('复制失败，请重试。')}}
@@ -86,7 +181,8 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
     {!missing&&destination==='folders'&&p.bulkIds.length===0&&<div className="folder-context-controls"><span>{location.ai?`${currentAi?.name||'AI 分类'} · 动态引用`:currentFolder?folderLabel(currentFolder,folders):location.palettes?'色板':'文件夹'}</span>{!location.ai&&<button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>p.organize?.({kind:'create',folderKind:palettePage||location.palettes?'palette':'assets',parentId:currentFolder?.id||null})}><Plus size={14}/>新建{palettePage||location.palettes?'色板':'文件夹'}</button>}{!currentFolder&&!location.ai&&!location.palettes&&<button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>p.organize?.({kind:'create',folderKind:'palette',parentId:null})}>新建色板</button>}{currentFolder&&<button onClick={()=>p.organize?.({kind:'edit',folderId:currentFolder.id})}>编辑文件夹</button>}{palettePage&&<button onClick={()=>p.organize?.({kind:'color',folderId:currentFolder!.id,sourceAssetId:null})}>添加颜色</button>}</div>}
     {!missing&&p.organization?.error&&<div role="alert" className="organization-error">{p.organization.error}<button onClick={()=>void p.organization?.refresh()}>重新读取文件夹</button></div>}
     {!missing&&assetPage&&<>
-     {p.bulkIds.length>0&&<div className="selectionbar glass"><span><Check size={15}/>已选择 {p.bulkIds.length} 份</span><button onClick={()=>p.bulkAction('add')}>批量添加标签</button><button onClick={()=>p.bulkAction('remove')}>批量移除标签</button><button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>p.organize?.({kind:'assign',assetIds:p.bulkIds})}>加入文件夹</button>{currentFolder?.kind==='assets'&&<button disabled={p.organization?.busy} onClick={()=>void removeMembers()}>从此文件夹移除</button>}<button disabled={!p.workSets?.catalog||p.workSets.busy} onClick={()=>p.editWorkSet?.({kind:'add',assetIds:p.bulkIds})}>加入工作集</button><button onClick={p.clearBulk}>取消选择</button></div>}
+     {p.bulkIds.length>0&&<div className="selectionbar glass"><span><Check size={15}/>已选择 {p.bulkIds.length} 份</span>{hiddenCount>0&&<span role="status">当前未显示 {hiddenCount} 份</span>}<button onClick={()=>setReview(true)}>核对已选素材</button><button onClick={()=>p.bulkAction('add')}>批量添加标签</button><button onClick={()=>p.bulkAction('remove')}>批量移除标签</button><button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>p.organize?.({kind:'assign',assetIds:p.bulkIds})}>加入文件夹</button>{currentFolder?.kind==='assets'&&<button disabled={p.organization?.busy} onClick={()=>void removeMembers()}>从此文件夹移除</button>}<button disabled={!p.workSets?.catalog||p.workSets.busy} onClick={()=>p.editWorkSet?.({kind:'add',assetIds:p.bulkIds})}>加入工作集</button><button onClick={p.clearBulk}>取消选择</button></div>}
+     {review&&p.bulkIds.length>0&&<SelectionReview ids={p.bulkIds} assets={assetById} shown={visibleIds} remove={p.toggleBulk} close={()=>setReview(false)}/>}
      <div ref={galleryRef} onScroll={event=>{returnRef.current.value.scrollTop=event.currentTarget.scrollTop}} className="library-content lc-gallery-scroll">{currentFolder&&folderChildren.length>0&&<div className="child-folder-list">{renderFolders()}</div>}
       {p.loaded&&p.status==='error'&&<div className="gallery-notice" role="alert">刷新失败，保留已载入素材。<button onClick={()=>void p.retry()}>重试</button></div>}
       {p.loaded&&p.status==='loading'&&<div className="subtle" role="status">正在刷新素材…</div>}
@@ -98,7 +194,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
     {!missing&&destination==='folders'&&!assetPage&&<div className="folder-landing">{p.organization?.loading&&!p.organization.snapshot?<div role="status" className="empty">正在读取文件夹…</div>:location.folder&&!currentFolder?<div className="empty">文件夹已不存在<button onClick={()=>go({destination:'folders'})}>返回文件夹</button></div>:<>{renderFolders()}{palettePage&&<div className="palette-color-grid formal-palette-grid">{currentFolder!.colors.filter(c=>!folderQuery||c.hex.toLowerCase().includes(folderQuery.toLowerCase())).map(c=><div key={c.hex}><button className="swatch" style={{background:c.hex}} aria-label={`复制收藏颜色 ${c.hex}`} onClick={()=>void copyColor(c.hex)}/><span>{c.hex}</span><button className="icon" aria-label={`移除收藏颜色 ${c.hex}`} disabled={p.organization?.busy} onClick={()=>void removeColor(c.hex)}><X size={13}/></button></div>)}</div>}{!folderChildren.length&&!visibleAiFolders.length&&!palettePage&&<div className="empty">{folderQuery?'没有匹配的文件夹':'创建文件夹，整理你的参考素材。'}</div>}{palettePage&&!currentFolder!.colors.length&&<div className="empty">从图片配色右键收藏，或添加颜色代码。</div>}</>}</div>}
     {!missing&&destination==='work'&&<div className="folder-landing" data-view-mode="card" data-mode-phase="idle"><div className="work-landing-intro"><h1>让参考，回到手边。</h1><p>保存你的工作集，在设计时随时展开。</p></div><div className="work-set-toolbar"><button disabled={!p.workSets?.catalog||p.workSets.busy} onClick={()=>p.editWorkSet?.({kind:'new'})}>新建工作集</button><button disabled={p.workSets?.busy} onClick={()=>{void p.workSets?.restore().catch(e=>setNotice(e.message))}}>恢复工作窗口</button><button onClick={()=>{void p.workSets?.recover().catch(e=>setNotice(e.message))}}>找回所有窗口</button><button onClick={()=>{void p.workSets?.hideLibrary().catch(e=>setNotice(e.message))}}>收起资料库</button></div>{p.workSets?.error&&<p role="alert">{p.workSets.error}<button onClick={()=>void p.workSets?.refresh()}>重试读取工作集</button></p>}<div className="folder-gallery">{p.workSets?.catalog?.sets.filter(s=>!folderQuery||s.name.toLowerCase().includes(folderQuery.toLowerCase())).map(s=><div className="saved-folder" key={s.id}><FolderCard name={s.name} count={s.assetIds.length} covers={coverAssets(s.assetIds)} onOpen={()=>p.openWorkSet?.(s.id)} openLabel={`打开工作集 ${s.name}`}/><button className="folder-edit" aria-label={`编辑工作集 ${s.name}`} onClick={()=>p.editWorkSet?.({kind:'edit',id:s.id})}><Settings2 size={13}/></button>{s.unavailableIds.length>0&&<small className="capability-caption">{s.unavailableIds.length} 份参考暂不可用，引用保留</small>}</div>)}</div>{p.workSets?.loading&&!p.workSets.catalog?<div className="empty">正在读取工作集…</div>:p.workSets?.catalog&&!p.workSets.catalog.sets.length?<div className="empty">选择参考素材，创建第一个工作集。</div>:null}<details className="legacy-work-card" open={p.workMode||undefined}><summary>原单素材卡片与工具</summary><button aria-label="打开文件夹 桌面参考" onClick={p.showWork}>打开桌面参考卡片</button>{p.workMode&&<div className="native-reference-content">{p.work}</div>}</details></div>}
     {!missing&&destination==='trash'&&<div className="library-content" data-testid="library-trash-panel">{trashStatus==='loading'?<div className="empty">正在读取回收站…</div>:trashStatus==='error'?<div className="empty" role="alert">回收站操作未完成<button onClick={()=>void loadTrash()}>重试</button></div>:!trash.length?<div className="empty"><Trash2/>回收站为空</div>:<AnchoredGrid items={displayedTrash} tileSize={density} anchor={null} render={row=><article className="asset-tile" data-trash-asset-id={row.id}><div className="asset-art"><img src={workspaceMediaUrl(`dam-preview://preview/${encodeURIComponent(p.authority.identity!)}/${encodeURIComponent(p.authority.generation!)}/${encodeURIComponent(row.id)}`)} alt="回收站素材预览"/></div><div className="asset-meta"><strong>可恢复素材</strong><button className="restore-demo" aria-label="恢复素材" disabled={trashStatus==='busy'} onClick={()=>void restore(row)}>恢复素材</button></div></article>}/>}</div>}
-    {<>{!missing&&(assetPage||destination==='trash')&&<label className="layout-slider" title="缩略图大小"><input aria-label="缩略图大小" type="range" min="150" max="430" step="10" value={density} onChange={e=>{setAnchor(null);setDensity(Number(e.target.value))}}/><span className="slider-value">{density}</span></label>}<BottomDock searchControl={!missing&&assetPage?p.searchControl:undefined} searchStatus={!missing&&assetPage?p.searchStatus:undefined} searchMethodLabel={p.searchMethodLabel} searchRef={searchInput} assetActions={!missing&&assetPage} query={assetPage?p.query:folderQuery} setQuery={assetPage?p.setQuery:setFolderQuery} tags={[...new Set([...p.tags.map(t=>t.name),...p.assets.flatMap(a=>currentTagSuggestions(a)?.pendingTags||[])])]} chosen={assetPage?tagNames:[]} toggleTag={toggleTag} quick={quick} toggleQuick={q=>setQuick(v=>v.includes(q)?v.filter(x=>x!==q):[...v,q])} shuffle={shuffle} category={category} setCategory={setCategory} menuAction={menuAction} menuItems={menuItems} unclassifiedUnavailable={!p.organization?.snapshot?'文件夹尚未读取完成':undefined} searchUnavailable={missing?'请先打开素材库再搜索':destination==='trash'?'当前回收站接口未提供可检索的名称与标签':undefined}/></>}
+    {<>{!missing&&(assetPage||destination==='trash')&&<label className="layout-slider" title="缩略图大小"><input aria-label="缩略图大小" type="range" min="150" max="430" step="10" value={density} onChange={e=>{setAnchor(null);setDensity(Number(e.target.value))}}/><span className="slider-value">{density}</span></label>}<BottomDock submitSearch={assetPage?p.submitSearch:undefined} searchControl={!missing&&assetPage?p.searchControl:undefined} searchStatus={!missing&&assetPage?p.searchStatus:undefined} searchMethodLabel={p.searchMethodLabel} searchRef={searchInput} assetActions={!missing&&assetPage} query={assetPage?p.query:folderQuery} setQuery={assetPage?p.setQuery:setFolderQuery} tags={[...new Set([...p.tags.map(t=>t.name),...(p.includePending?p.assets.flatMap(a=>currentTagSuggestions(a)?.pendingTags||[]):[])])]} chosen={assetPage?tagNames:[]} toggleTag={toggleTag} quick={quick} toggleQuick={q=>setQuick(v=>v.includes(q)?v.filter(x=>x!==q):[...v,q])} shuffle={shuffle} category={category} setCategory={setCategory} menuAction={menuAction} menuItems={menuItems} unclassifiedUnavailable={!p.organization?.snapshot?'文件夹尚未读取完成':undefined} searchUnavailable={missing?'请先打开素材库再搜索':destination==='trash'?'当前回收站接口未提供可检索的名称与标签':undefined}/></>}
    </main>
    {hasSide&&<aside className="inspector side-inspector lc-side-details" aria-label="素材检查器">{p.details}</aside>}
   </div>

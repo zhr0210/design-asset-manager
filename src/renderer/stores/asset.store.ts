@@ -362,9 +362,23 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     try {
       const authority = typeof currentApi.searchAssetsPage === 'function' ? await currentApi.library.inspect() : null
       const scope = authority?.state==='ready' ? {libraryIdentity:authority.identity!,generation:authority.generation!} : null
-      const firstPage = scope ? await currentApi.searchAssetsPage({...scope,query:'',tagScope:'includes-pending',limit:100,retainSnapshot:false}) : null
-      const refs = scope ? [...new Set([...get().bulkSelectedAssetIds,...(get().selectedAsset?[get().selectedAsset!.id]:[])])].slice(0,500) : []
-      const selectedRows = scope && refs.length ? await currentApi.readSearchAssets({...scope,ids:refs}) : []
+      const firstPage = scope ? await currentApi.searchAssetsPage({...scope,query:'',tagScope:'confirmed-only',limit:100,retainSnapshot:false}) : null
+      const selectedRows: import('../../shared/contracts/active-library.contract').ActiveLibraryAssetProjection[] = []
+      if (scope && firstPage) {
+        const checked = new Set(firstPage.matches.map(match => match.asset.id))
+        while (requestId === latestAssetLoadRequestId) {
+          const { bulkSelectedAssetIds, selectedAsset } = get()
+          const refs = [...new Set(selectedAsset ? [selectedAsset.id, ...bulkSelectedAssetIds] : bulkSelectedAssetIds)]
+            .filter(id => !checked.has(id))
+          if (!refs.length) break
+          for (let offset = 0; offset < refs.length; offset += 500) {
+            const ids = refs.slice(offset, offset + 500)
+            selectedRows.push(...await currentApi.readSearchAssets({ ...scope, ids }))
+            if (requestId !== latestAssetLoadRequestId) return
+            for (const id of ids) checked.add(id)
+          }
+        }
+      }
       const dbAssets = firstPage ? [] : await currentApi.listAssets({ keyword:queries.length?queries.join(' '):undefined,includePending })
 
       if (requestId !== latestAssetLoadRequestId) {

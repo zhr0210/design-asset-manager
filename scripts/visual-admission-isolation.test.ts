@@ -9,6 +9,7 @@ import {PiProcessUnconfirmedError} from '../src/main/ai-gateway/pi-runtime-host'
 import {registerVisualAiIpc} from '../src/main/ipc/visual-ai.ipc'
 import {CHANNEL_VISUAL_AI_PREPARE} from '../src/shared/contracts/visual-ai.contract'
 
+const memory = () => ({ free: 16 * 1024 ** 3, total: 24 * 1024 ** 3 })
 const session={sessionToken:'synthetic',leaseIdentity:'synthetic'}
 const scope={libraryIdentity:'synthetic',generation:'generation'}
 const tick=()=>new Promise<void>(resolve=>setImmediate(resolve))
@@ -36,7 +37,7 @@ await test('formal command discloses capability refusal and resource danger sepa
 
 await test('production Windows codec rejection does not freeze subsequent OCR and Pi resource admission',async t=>{
  if(process.platform!=='win32'){t.skip('Windows production negative path');return}
- const admission=createVisualAdmission(),lease=admission.open('windows',session)
+ const admission=createVisualAdmission({memory}),lease=admission.open('windows',session)
  try{await withInstalledCodecRefusal(async()=>{await assert.rejects(lease.prepare('generated',async()=>new Uint8Array([1])),/VISUAL_CODEC_UNQUALIFIED/)})}finally{lease.dispose()}
  assert.deepEqual(admission.inspect(),empty)
  admission.resume()
@@ -47,10 +48,10 @@ await test('production Windows codec rejection does not freeze subsequent OCR an
 
 await test('formal Visual Controller failure shares the same ledger with OCR Controller and Pi Probe, without inference',async t=>{
  if(process.platform!=='win32'){t.skip('Windows production negative path');return}
- const admission=createVisualAdmission(),png=await sharp({create:{width:10,height:10,channels:3,background:'#fff'}}).png().toBuffer()
+ const admission=createVisualAdmission({memory}),png=await sharp({create:{width:10,height:10,channels:3,background:'#fff'}}).png().toBuffer()
  let previewReads=0,inferences=0,commits=0
  const host={inspect:()=>({state:'ready',identity:scope.libraryIdentity,generation:scope.generation}),readAssetContext:async()=>({assets:[{id:'asset',revision:'revision',thumbnailRef:'preview',title:'Generated'}],schemaVersion:1}),readVisualSession:async()=>session,readVisualPreview:async()=>{previewReads++;return png},readPreview:async()=>png,readOcr:async()=>({sessionToken:'synthetic',revision:1,requiresUpgrade:false,evidence:null,editedText:'user text'}),commitOcr:async()=>{commits++;throw Error('unexpected commit')}}
- const backend={id:'synthetic',name:'Generated fixture',type:'openai-compatible',enabled:true,baseUrl:'http://127.0.0.1:1/v1',defaultModel:'synthetic',timeoutMs:1000,priority:1,capabilities:{chat:true,vision:true,embeddings:false,jsonOutput:true,modelList:true,modelManagement:false}}
+ const backend={id:'synthetic',name:'Generated fixture',type:'openai-compatible',enabled:true,processingLocation:'local-service',baseUrl:'http://127.0.0.1:1/v1',defaultModel:'synthetic',timeoutMs:1000,priority:1,capabilities:{chat:true,vision:true,embeddings:false,jsonOutput:true,modelList:true,modelManagement:false}}
  const visual=createVisualAiController({host:host as any,admission,settings:()=>({aiBackends:[backend]}) as any,provider:(async()=>{inferences++;throw Error('unexpected inference')}) as any,onChanged:()=>{}})
  const ocr=createOcrController({host:host as any,reserve:(bytes,signal)=>admission.reserveOcr(bytes,signal),runtime:{configure:async()=>{},current:async()=>({label:'synthetic only',fingerprint:'synthetic',run:async()=>{inferences++;throw Error('unexpected inference')}})},changed:()=>{}})
  try{
@@ -66,7 +67,7 @@ await test('formal Visual Controller failure shares the same ledger with OCR Con
 
 for(const code of ['VISUAL_CODEC_UNQUALIFIED','VISUAL_CODEC_FAILED','VISUAL_SOURCE_TOO_LARGE'])await test(code+' releases only the failed attempt and preserves another resident request',async()=>{
  const held=deferred(),entered=deferred()
- const admission=createVisualAdmission({codec:async source=>{if(!source[0])throw Error(code);return result()}})
+ const admission=createVisualAdmission({memory,codec:async source=>{if(!source[0])throw Error(code);return result()}})
  const active=admission.open('active',session),failed=admission.open('failed',session)
  try{
   await active.prepare('active',async()=>new Uint8Array([1]));active.consume()
@@ -82,7 +83,7 @@ for(const code of ['VISUAL_CODEC_UNQUALIFIED','VISUAL_CODEC_FAILED','VISUAL_SOUR
 
 await test('actual estimate exceeded rejects queued work and cannot be cleared by resume',async()=>{
  const held=deferred(),entered=deferred()
- const admission=createVisualAdmission({codec:async()=>{entered.resolve();await held.promise;throw Error('VISUAL_CODEC_ESTIMATE_EXCEEDED')}})
+ const admission=createVisualAdmission({memory,codec:async()=>{entered.resolve();await held.promise;throw Error('VISUAL_CODEC_ESTIMATE_EXCEEDED')}})
  const lease=admission.open('unsafe',session),preparing=lease.prepare('asset',async()=>new Uint8Array([1]))
  const outcome=preparing.catch(error=>error);await entered.promise
  const queued=admission.reserveOcr(profile.maxLocalBytes,new AbortController().signal).catch(error=>error)
@@ -93,7 +94,7 @@ await test('actual estimate exceeded rejects queued work and cannot be cleared b
 })
 
 await test('two UNKNOWN requests keep their own reservations until each actual release',async()=>{
- const admission=createVisualAdmission({codec:async()=>result()}),leases=[admission.open('one',session),admission.open('two',session)],releases=[deferred(),deferred()]
+ const admission=createVisualAdmission({memory,codec:async()=>result()}),leases=[admission.open('one',session),admission.open('two',session)],releases=[deferred(),deferred()]
  try{
   for(const lease of leases){await lease.prepare('asset',async()=>new Uint8Array([1]));lease.consume()}
   for(let i=0;i<2;i++)await assert.rejects(leases[i].withRequest('asset','combined',new AbortController().signal,async()=>{throw new PiProcessUnconfirmedError(releases[i].promise)}),/UNCONFIRMED/)
@@ -105,7 +106,7 @@ await test('two UNKNOWN requests keep their own reservations until each actual r
 })
 
 await test('queued cancellation and invalidation cannot revive an expired receipt or release active work early',async()=>{
- const admission=createVisualAdmission({codec:async()=>result()}),leases=[admission.open('one',session),admission.open('two',session),admission.open('queued',session)],held=deferred(),entered=deferred()
+ const admission=createVisualAdmission({memory,codec:async()=>result()}),leases=[admission.open('one',session),admission.open('two',session),admission.open('queued',session)],held=deferred(),entered=deferred()
  try{
   for(const lease of leases){await lease.prepare('asset',async()=>new Uint8Array([1]));lease.consume()}
   const actions=leases.slice(0,2).map(lease=>lease.withRequest('asset','combined',new AbortController().signal,async()=>{entered.resolve();await held.promise}).catch(error=>error))
@@ -121,7 +122,7 @@ await test('queued cancellation and invalidation cannot revive an expired receip
 
 await test('TTL during unavailable preparation keeps materials until settlement, with no leaked receipt',async()=>{
  const entered=deferred(),held=deferred();let expire!:()=>void
- const admission=createVisualAdmission({clock:{now:()=>0,scheduleTimeout:callback=>{expire=callback;return()=>{}}},codec:async()=>{entered.resolve();await held.promise;throw Error('VISUAL_CODEC_UNQUALIFIED')}})
+ const admission=createVisualAdmission({memory,clock:{now:()=>0,scheduleTimeout:callback=>{expire=callback;return()=>{}}},codec:async()=>{entered.resolve();await held.promise;throw Error('VISUAL_CODEC_UNQUALIFIED')}})
  const lease=admission.open('ttl',session),preparing=lease.prepare('asset',async()=>new Uint8Array([1])).catch(error=>error)
  await entered.promise;const bytes=admission.inspect().materialBytes;expire();expire();assert.equal(admission.inspect().materialBytes,bytes)
  held.resolve();assert.equal((await preparing).message,'VISUAL_CODEC_UNQUALIFIED');lease.dispose();assert.deepEqual(admission.inspect(),empty)

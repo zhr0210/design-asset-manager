@@ -9,8 +9,10 @@ export { isTrustedLibrarySender } from './trusted-sender'
 /** Main composition for the production window; every path comes from dialog adapters. */
 export function createProductionActiveLibraryHost(platform: ProductionLibraryPlatformOptions = {}): ReturnType<typeof createActiveLibraryHost> {
   const dependencies = createProductionActiveLibraryHostDependencies({
-    selectLibraryDirectory: async () => {
-      const result = await showNativeOpenDialog({ title: '选择素材库文件夹', buttonLabel: '选择文件夹', properties: ['openDirectory'] })
+    selectLibraryDirectory: async purpose => {
+      const title = purpose==='backup-destination'?'选择保存完整备份的位置':purpose==='restore-source'?'选择 DAM 备份文件夹':
+        purpose==='restore-destination'?'选择存放恢复副本的位置':'选择素材库文件夹'
+      const result = await showNativeOpenDialog({ title, buttonLabel: '选择文件夹', properties: ['openDirectory'] })
       return result.canceled || result.filePaths.length !== 1
         ? { kind: 'cancelled' as const }
         : { kind: 'selected' as const, directory: result.filePaths[0] }

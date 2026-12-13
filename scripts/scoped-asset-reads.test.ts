@@ -43,6 +43,37 @@ try {
       relation({ id: `tag:scale:${i}`, asset_id: id })
     }
   })()
+  if(process.env.DAM_MEASURE_SCOPED_SEARCH==='1'){
+    const scope={libraryIdentity:host.inspect().identity!,generation:host.inspect().generation!}
+    const buildStart=performance.now()
+    await host.rebuildSearchIndex()
+    const duration=(start:number)=>Math.round((performance.now()-start)*10)/10
+    console.log(JSON.stringify({operation:'rebuild',count:10001,ms:duration(buildStart)}))
+    const cases = [
+      {query:'Synthetic 9999',total:1},
+      {query:'',total:10001},
+      {query:'',untagged:true,total:0},
+      {query:'',unclassified:true,total:10001},
+      {query:'',mediaType:'image' as const,total:10001},
+      {query:'Generated alias',total:10001},
+      {query:'missing-word',total:0}
+    ]
+    const samples=Number(process.env.DAM_SEARCH_SAMPLES||5)
+    for(const {total,...options} of cases){
+      const times:number[]=[]
+      for(let i=0;i<samples;i++){
+        const start=performance.now()
+        // Materialize the normal sorted result on every run. Only three iterations
+        // per case lease a cursor. Later samples discard it to stay within the 16 live leases.
+        const page=await host.searchAssetPage({...scope,...options,sort:'relevance',tagScope:'confirmed-only',limit:80,retainSnapshot:i<3})
+        times.push(duration(start))
+        assert.equal(page.total,total,JSON.stringify(options))
+        assert.equal(page.matches.length,Math.min(total,80))
+      }
+      const ordered=times.slice().sort((a,b)=>a-b)
+      console.log(JSON.stringify({options,total,times,p95:ordered[Math.ceil(samples*.95)-1]}))
+    }
+  }
   const selected = ['asset:scale:9999', seed.id, 'asset:missing']
   const startAll = performance.now(); const all = readAssets(db); const allMs = performance.now() - startAll
   const startSelected = performance.now(); const context = readAssetContext(db, selected); const selectedMs = performance.now() - startSelected

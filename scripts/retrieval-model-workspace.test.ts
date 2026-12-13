@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
+import { createRetrievalRuntime } from '../src/main/retrieval-workspace/retrieval-runtime'
 import {createRetrievalModelLibrary} from '../src/main/retrieval-workspace/retrieval-model-library'
 
 await test('a complete pinned domestic retrieval download survives reopen without execution qualification; corruption cannot be used or silently repaired',async()=>{
@@ -51,4 +52,43 @@ await test('a complete pinned domestic retrieval download survives reopen withou
     assert.equal(reopened.summary().models.length,1,'Failed verification preserves the inventory and prior files')
     assert.equal(admission.resourceStatus().residentBytes,0)
   }finally{admission.invalidate();database.close();await fs.rm(root,{recursive:true,force:true})}
+})
+
+await test('foreground and background encoders enter Host scheduling before loading and cancel independently', async () => {
+  const database = new Database(':memory:')
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dam-scheduling-'))
+  const admission = createVisualAdmission({ memory: () => ({ free: 24 * 1024 ** 3, total: 32 * 1024 ** 3 }) })
+  const models = createRetrievalModelLibrary({ database, root, admission,
+    fetch: async () => { throw Error('NO_NETWORK') }, changed() {} })
+  const runtime = createRetrievalRuntime({ database, runner: path.join(root, 'absent.py'), models, admission,
+    selectPython: async () => null, changed() {} })
+  database.prepare('INSERT INTO retrieval_runtime VALUES(1,?)').run(JSON.stringify({
+    modelId: 'removed-model', fingerprint: 'old-fingerprint', python: path.join(root, 'absent'),
+  }))
+  const active = await admission.reserveManagedProbe(new AbortController().signal)
+  const stop = new AbortController()
+  try {
+    const complete: string[] = []
+    const attempt = (name: string, priority: 'foreground' | 'background', signal = new AbortController().signal) =>
+      runtime.embedTexts(['fixture'], signal, priority).then(() => { throw Error('unexpected encoding') },
+        e => { complete.push(name); return e.message })
+    const first = attempt('batch', 'background')
+    const second = attempt('query', 'foreground')
+    const skip = attempt('cancel', 'foreground', stop.signal)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(admission.resourceStatus().waiting, 3)
+    stop.abort()
+    assert.match(await skip, /CANCELLED/)
+    assert.equal(admission.resourceStatus().waiting, 2)
+    active.release()
+    assert.deepEqual(await Promise.all([first, second]), ['RETRIEVAL_NOT_QUALIFIED', 'RETRIEVAL_NOT_QUALIFIED'])
+    assert.deepEqual(complete, ['cancel', 'query', 'batch'])
+    assert.equal(admission.resourceStatus().requests, 0)
+    assert.equal(admission.resourceStatus().residentBytes, 0)
+  } finally {
+    active.release()
+    await runtime.suspendAndDrain()
+    database.close()
+    await fs.rm(root, { recursive: true, force: true })
+  }
 })

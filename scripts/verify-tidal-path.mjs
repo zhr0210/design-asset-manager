@@ -1,0 +1,303 @@
+import fs from 'node:fs/promises'
+import { join } from 'node:path'
+import sharp from 'sharp'
+
+const subjects = [
+  ['Tidal', 'JUNE', '潮汐 六月版'],
+  ['Tidal', 'JULY', '潮汐 七月版'],
+  ['Tidal', 'JULY', '外场版'],
+  ['Proof', 'JULY'],
+  ['Blank', '']
+]
+const setName = 'Studio 03'
+const ordered = ['Proof', 'Tidal', 'Blank']
+
+async function poster(index, file) {
+  const month = subjects[index][1]
+  const marks = month ? `<g font-family="Helvetica, sans-serif" fill="#143043">
+    <text x="54" y="160" font-size="124" font-weight="bold" letter-spacing="-5">TIDAL</text>
+    <text x="57" y="217" font-size="22" letter-spacing="7">OPEN AIR • SERIES 01</text>
+    <text x="57" y="1022" font-size="25" letter-spacing="2">${month} 2026</text>
+    <text x="713" y="1022" text-anchor="end" font-size="25">PIER 09</text></g>` : ''
+  const image = `<svg xmlns="http://www.w3.org/2000/svg" width="768" height="1080">
+    <rect width="768" height="1080" fill="#f7f1df"/>
+    <circle cx="${[484,484,374,485,298][index]}" cy="435" r="150" fill="#ff654e"/>
+    <path fill="#348c99" d="M0 552 Q240 356 460 565 T800 520V938H0Z"/>
+    <path fill="#143043" d="M0 680 Q240 846 480 667 T800 654V938H0Z"/>${marks}</svg>`
+  await sharp(Buffer.from(image)).png().toFile(file)
+}
+
+export async function verifyTidal({ desktop, web, home, library, startOnWeb, begin, proof, record,
+  visible, hidden, button, region, link, textbox, role, exact, digest, requireThat }) {
+  const start = startOnWeb ? web : desktop
+  const other = startOnWeb ? desktop : web
+  const pages = [start, other]
+  const listing = page => region(page, '检索状态')
+  const count = (page, n) => visible(exact(listing(page), '已显示 ' + n + '/' + n))
+  const requery = async (page, n) => {
+    await button(page, '重新查询').click()
+    await count(page, n)
+  }
+  const source = i => join(home, 'set-' + i, subjects[i][0] + '.png')
+  const hashes = []
+  const verifyOriginals = async path => {
+    const entries = await fs.readdir(join(path, 'Originals'), { recursive: true, withFileTypes: true })
+    const originals = await Promise.all(entries.filter(e => e.isFile()).map(e => digest(join(e.parentPath, e.name))))
+    for (const [i, value] of hashes.entries()) requireThat(await digest(source(i)) === value, 'Source changed')
+    requireThat(originals.sort().join() === [...hashes].sort().join(), 'Originals changed')
+    record('source and managed bytes verified', { hashes })
+  }
+  begin('T01 · build generated posters and open an empty library')
+  await fs.mkdir(library)
+  await fs.mkdir(join(home,'backup-location'))
+  await fs.mkdir(join(home,'restore-location'))
+  for (const i of subjects.keys()) {
+    await fs.mkdir(join(home, 'set-' + i))
+    await poster(i, source(i))
+    hashes.push(await digest(source(i)))
+  }
+  requireThat(new Set(hashes).size === subjects.length, 'Fixture collision')
+  record('candidate viewports', { desktop: await desktop.evaluate(() => [innerWidth, innerHeight]), web: web.viewportSize() })
+  await button(start, '创建素材库').click()
+  await button(start, '打开文件夹 library').click()
+  await button(start, '选择此文件夹').click()
+  await button(start, '确认创建并打开').click()
+  for (const page of pages) await visible(region(page, '素材库为空'))
+  for (const [i, [title, , caption]] of subjects.entries()) {
+    begin('T01 · copy sample ' + i)
+    await button(start, '添加素材').first().click()
+    await button(start, '打开文件夹 set-' + i).click()
+    await button(start, title + '.png').click()
+    await button(start, '选择文件').click()
+    await button(start, '确认复制并收录').click()
+    await visible(exact(start, '已收录 1 个素材，来源文件已保留。'))
+    await button(start, '关闭资料库管理').click()
+    await count(start, i + 1)
+    if (!caption) continue
+    begin('T01 · describe new sample ' + i)
+    await button(start, '查看 ' + title).first().click()
+    const editor = region(start, '素材编辑工具')
+    await exact(editor, '暂无画面描述。点击编辑添加。').hover()
+    await button(editor, '编辑描述').click()
+    await textbox(editor, '素材描述').fill(caption)
+    await button(editor, '保存').click()
+    await visible(exact(editor, caption))
+    await button(start, '关闭素材详情').click()
+  }
+  await verifyOriginals(library)
+  await requery(other, subjects.length)
+  await proof(start, 'posters')
+  const findJuly = async page => {
+    const started = performance.now()
+    await textbox(page, '搜索素材').fill('七月版')
+    await count(page, 1)
+    await visible(page.getByRole('article').getByText('人工描述：潮汐 七月版'))
+    await visible(button(page, '查看 Tidal'))
+    record('T01 · manual evidence and one match', { inputToResultMs: Math.round(performance.now() - started) })
+    await proof(page, 'july')
+  }
+  begin('T01 · find by manual evidence and select three in a different order')
+  await findJuly(start)
+  requireThat((await textbox(other, '搜索素材').inputValue()) === '', 'Session search leaked')
+  const select = async title => {
+    const box = role(start, 'checkbox', '选择 ' + title)
+    await box.press('Space')
+    requireThat(await box.isChecked(), 'Selection was not accepted')
+  }
+  await select('Tidal')
+  await button(start, '清除搜索').click()
+  await count(start, subjects.length)
+  await select('Proof')
+  await select('Blank')
+  await proof(start, 'selection')
+  await button(start, '加入工作集').click()
+  await textbox(start, '工作集名称').fill(setName)
+  await button(start, '前移参考 2').click()
+  const upgrade = start.getByRole('checkbox', { name: /升级到 v16/ })
+  if (await upgrade.isVisible()) await upgrade.check()
+  await proof(start, 'order')
+  await button(start, '保存工作集').click()
+  await hidden(textbox(start, '工作集名称'))
+  const openSet = async page => {
+    await button(page, '工作模式').click()
+    await button(page, '打开工作集 ' + setName).click()
+    const items = region(page, '工作参考交付').getByRole('button')
+    await visible(button(page, '交付 Tidal'))
+    requireThat((await items.allTextContents()).join() === ordered.map(s => '交付 ' + s).join(), 'Order changed')
+    await proof(page, 'references')
+  }
+  begin('T01 · read references from the second client')
+  await openSet(other)
+  await button(other, '返回工作模式').click()
+  await button(other, '全部').click()
+  begin('T04 · confirm tag and edit a notebook from both clients')
+  for (const page of pages) await findJuly(page)
+  await button(start,'查看 Tidal').click()
+  const details = region(start, '素材详细分析')
+  const tagInput = details.getByPlaceholder('搜索或输入后按回车快速添加标签...')
+  await tagInput.fill('潮汐入选')
+  await tagInput.press('Enter')
+  await visible(exact(details,'潮汐入选'))
+  await proof(start,'tagged')
+  await button(start,'关闭素材详情').click()
+  await button(other,'查看 Tidal').click()
+  await visible(exact(region(other,'素材详细分析'),'潮汐入选'))
+  await button(other,'关闭素材详情').click()
+  const focus = page => role(page,'dialog','专注模式')
+  const openNotes = async page => {
+    await button(page,'查看 Tidal').press('Space')
+    await visible(button(focus(page),'添加笔记'))
+  }
+  const saveNotes = async page => {
+    await button(focus(page),'保存笔记').click()
+    await visible(focus(page).getByText(/笔记已保存到当前素材库/))
+  }
+  const closeNotes = async page => {
+    await button(focus(page),'关闭专注模式').click()
+    await hidden(focus(page))
+  }
+  await openNotes(start)
+  await button(focus(start),'添加笔记').click()
+  await textbox(focus(start),'笔记名称').fill('月份在画面下缘')
+  await saveNotes(start)
+  await openNotes(other)
+  await visible(button(focus(other),'切换 月份在画面下缘'))
+  await textbox(focus(other),'笔记名称').fill('核对左下月份')
+  await textbox(focus(start),'笔记名称').fill('核对七月原稿')
+  await saveNotes(start)
+  await button(focus(other),'保存笔记').click()
+  await visible(button(focus(other),'保留草稿并载入最新笔记'))
+  await proof(other,'revision-conflict')
+  await button(focus(other),'保留草稿并载入最新笔记').click()
+  const mergedNotes = async page => {
+    await visible(button(focus(page),'切换 核对七月原稿'))
+    await visible(button(focus(page),'切换 核对左下月份（冲突草稿）'))
+  }
+  await mergedNotes(other)
+  await saveNotes(other)
+  await closeNotes(other)
+  await closeNotes(start)
+  await openNotes(start)
+  await mergedNotes(start)
+  await proof(start,'conflict-readback')
+  await closeNotes(start)
+  begin('T06 · locate an out-of-scope reference and return to the July search')
+  await button(start,'查看 Tidal').click()
+  await visible(region(start,'素材详细分析'))
+  await visible(exact(start,'当前未显示 2 份'))
+  await openSet(start)
+  await role(start,'dialog','工作集 '+setName).getByRole('button',{name:'在资料库检查'}).first().click()
+  await visible(role(region(start,'素材详细分析'),'img','Proof'))
+  await proof(start,'located-reference')
+  await button(start,'后退').click()
+  await count(start,1)
+  requireThat(await textbox(start,'搜索素材').inputValue()==='七月版','Previous query missing')
+  await visible(exact(start,'当前未显示 2 份'))
+  await visible(exact(region(start,'素材编辑工具'),'潮汐 七月版'))
+  await button(start,'核对已选素材').click()
+  const selection=role(start,'dialog','核对已选素材')
+  const selectedNames=await selection.getByRole('strong').allTextContents()
+  requireThat(selectedNames.join() === 'Tidal,Proof,Blank','Selection order changed')
+  await proof(start,'selection-readback')
+  await button(selection,'完成').click()
+  await button(start,'关闭素材详情').click()
+  await openSet(start)
+  await button(start,'交付 Tidal').click()
+  await visible(region(start,'交付文件'))
+  begin('T01 · trash and restore the chosen version')
+  await findJuly(other)
+  await button(other, '查看 Tidal').click()
+  await button(other, '移到回收站').click()
+  await button(other, '确认移到回收站').click()
+  await hidden(button(other, '确认移到回收站'))
+  await button(other, '回收站').click()
+  await visible(button(other, '恢复素材'))
+  await proof(other, 'recoverable')
+  await hidden(button(start,'交付 Tidal'))
+  await hidden(button(start,'准备交付副本'))
+  await proof(start,'unavailable-reference')
+  await button(start,'返回工作模式').click()
+  await button(start,'全部').click()
+  await button(other, '恢复素材').click()
+  await hidden(button(other, '恢复素材'))
+  await button(other, '全部').click()
+  await requery(other, subjects.length)
+  await findJuly(other)
+  await openNotes(other)
+  await mergedNotes(other)
+  await closeNotes(other)
+  begin('T01 · close and reopen with both clients connected')
+  await link(start, '资料库管理').click()
+  await button(start, '关闭素材库').click()
+  for (const page of pages) await visible(button(page, '重新打开上次素材库'))
+  begin('T02 · back up a closed library and verify the archive')
+  const selectDirectory = async (...folders) => {
+    for (const folder of folders) await button(start, '打开文件夹 ' + folder).click()
+    await button(start, '选择此文件夹').click()
+  }
+  await exact(start,'完整备份与恢复').click()
+  await button(start,'备份上次素材库').click()
+  await selectDirectory('backup-location')
+  const status = role(start,'status','副本核对结果')
+  await visible(exact(status,'备份已核对'))
+  const archive = await status.getByText(/^DAM-Backup-/).innerText()
+  const seal = await status.getByText(/^清单 SHA-256/).innerText()
+  await proof(start,'archive')
+  begin('T02 · restore to a new directory and open through the normal picker')
+  await button(start,'从完整备份恢复').click()
+  await selectDirectory('backup-location',archive)
+  await selectDirectory('restore-location')
+  await visible(exact(status,'恢复副本已核对，待打开'))
+  const restored = await status.getByText(/^DAM-Restored-/).innerText()
+  requireThat(await status.getByText(/^清单 SHA-256/).innerText() === seal,'Archive receipt changed')
+  await proof(start,'restored')
+  const restoredLibrary = join(home,'restore-location',restored)
+  await verifyOriginals(restoredLibrary)
+  const originalDb = join(library,'.dam','library.sqlite')
+  const closedHash = await digest(originalDb)
+  await button(start,'打开已有素材库').click()
+  await selectDirectory('restore-location',restored)
+  begin('T02 · check restored work set, original receipt and source integrity')
+  for (const page of pages) {
+    await count(page, subjects.length)
+    requireThat((await textbox(page, '搜索素材').inputValue()) === '', 'Query survived close')
+    await findJuly(page)
+    await openNotes(page)
+    await mergedNotes(page)
+    await closeNotes(page)
+    await openSet(page)
+    await button(page, '交付 Tidal').click()
+    const panel = region(page, '交付文件')
+    requireThat(await role(panel, 'combobox', '交付内容').inputValue() === 'original', 'Wrong output mode')
+    await button(panel, '准备交付副本').click()
+    if (page === web) {
+      const download = page.waitForEvent('download')
+      await link(panel, '下载交付副本').click()
+      const received = await (await download).path()
+      requireThat(received && await digest(received) === hashes[1], 'Incorrect delivered version')
+      record('T01 · browser received exact July bytes', { sha256: hashes[1] })
+    } else {
+      await visible(button(panel, '清理这份交付副本'))
+      record('T01 · desktop copy prepared, external receipt untested')
+    }
+    await proof(page, 'delivery')
+    await button(page, '返回工作模式').click()
+    await button(page, '全部').click()
+  }
+  await findJuly(start)
+  await button(start,'查看 Tidal').click()
+  const edited=region(start,'素材编辑工具')
+  await exact(edited,'潮汐 七月版').hover()
+  await button(edited,'编辑描述').click()
+  await textbox(edited,'素材描述').fill('潮汐 七月版 恢复核对')
+  await button(edited,'保存').click()
+  await visible(exact(edited,'潮汐 七月版 恢复核对'))
+  await button(start,'关闭素材详情').click()
+  await textbox(other,'搜索素材').fill('恢复核对')
+  await count(other,1)
+  await visible(other.getByRole('article').getByText('人工描述：潮汐 七月版 恢复核对'))
+  await proof(other,'restored-edit')
+  requireThat(await digest(originalDb)===closedHash,'Original database changed')
+  await verifyOriginals(restoredLibrary)
+  await verifyOriginals(library)
+}

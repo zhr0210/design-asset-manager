@@ -190,3 +190,8 @@ const {refreshAssetDiscoveryMatch}=await import('../src/shared/workflows/asset-d
 assert.equal(refreshAssetDiscoveryMatch({asset:enriched[0],explanation:{lane:'semantic',evidence:[{kind:'semantic',match:'vector',label:'fixture'}]}},
  {...enriched[0],tagAnalysis:null},{aiFolderId:'ai:pending'}),null,'A retained vector hit loses membership when its current tag evidence is cleared')
 console.log('AI discovery: independent suggestions, evidence labels, prompt search and dynamic references passed')
+
+const pendingOnly = projectAssetDiscovery({assets:enriched,tagQueries:['tag:blue'],tagScope:'includes-pending'})
+assert.equal(pendingOnly.matches[0].explanation?.evidence[0].kind,'ai-tag')
+assert.match(pendingOnly.matches[0].explanation!.evidence[0].label,/AI 建议标签/)
+assert.equal(projectAssetDiscovery({assets:enriched,tagQueries:['tag:blue']}).matches.length,0)

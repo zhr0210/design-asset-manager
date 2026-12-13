@@ -86,7 +86,7 @@
 - Check: 适用真实验收允许现有真实Worker和外部推理，仅用现有模型不下载；保存正式请求、结果、提交/回读和取消保护证据，资源释放以实际进程退出为准，缺模型只阻塞对应范围。
 - Promoted: docs/code-standards.md#resource-lifetime
 
-来源：2026-10-15用户明确限制，[真实验收](docs/agents/ui-ux-acceptance.md#6-真实ai与异步任务)、[资源执行](src/main/local-ai-resources/resource-governor.ts)。测试/验证进程结束问题另见 [DAM-P002](docs/agents/DEVELOPMENT-PROBLEMS.md#dam-p002)。应用内部使用已有安全机制，Agent不读取秘密。
+来源：2026-10-15用户明确限制，[真实验收](docs/agents/ui-ux-acceptance.md#6-真实ai与异步任务)、[资源执行](src/main/local-ai-resources/resource-governor.ts)。合成测试应提供可重复设备采样，分别观察准入等待和实际退出。2026-12-13 复验见 [DAM-P002](docs/agents/DEVELOPMENT-PROBLEMS.md#dam-p002)。应用内部使用已有安全机制，Agent不读取秘密。
 
 ## 跨端与完整路径
 
@@ -113,7 +113,7 @@
 - Check: 改变共享Client方法、返回形状或事件时，搜索正式调用者与测试替身，检查所有受影响分支；夹具必须满足当前契约，修正后运行行为验证，模拟通过不代替正式界面结果。
 - Promoted: docs/code-standards.md#engineering-scope
 
-历史依据：[设置整合报告](docs/checkpoints/settings-integration-20261014/README.md#内部验证与缺口)记录旧搜索夹具缺项；当前仍需复现的具体问题为 [DAM-P001](docs/agents/DEVELOPMENT-PROBLEMS.md#dam-p001)。模块关系见[检索](src/main/asset-search/README.md)、[共享Client](src/shared/client/workspace-client.ts)。
+历史依据：[设置整合报告](docs/checkpoints/settings-integration-20261014/README.md#内部验证与缺口)记录旧搜索夹具缺项；2026-12-13 已修复并复验，现行夹具同时接入 Host 选中行补读与正式主题样式，见 [DAM-P001](docs/agents/DEVELOPMENT-PROBLEMS.md#dam-p001)。模块关系见[检索](src/main/asset-search/README.md)、[共享Client](src/shared/client/workspace-client.ts)。
 
 <a id="dam-l006"></a>
 

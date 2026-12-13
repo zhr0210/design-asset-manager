@@ -11,12 +11,13 @@ import { promisify } from 'node:util'
 import electron from 'electron'
 import { _electron, chromium } from 'playwright'
 import sharp from 'sharp'
+import { verifyTidal } from '../../../scripts/verify-tidal-path.mjs'
 
 const run = promisify(execFile)
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
 const mode = process.argv[2]
-if (process.argv.length !== 3 || !['doctor', 'intake', 'search', 'focus', 'caption', 'all'].includes(mode)) {
-  console.error('Usage: verify.mjs doctor|intake|search|focus|caption|all')
+if (process.argv.length !== 3 || !['doctor', 'intake', 'search', 'focus', 'caption', 'all', 'tidal', 'tidal-web'].includes(mode)) {
+  console.error('Usage: verify.mjs doctor|intake|search|focus|caption|all|tidal|tidal-web')
   process.exit(2)
 }
 if (process.platform !== 'darwin' || process.env.PWDEBUG || process.env.DEBUG) {
@@ -57,6 +58,7 @@ const exact = (scope, text) => scope.getByText(text, { exact: true })
 const surface = page => page === desktop ? 'desktop' : 'browser'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const digest = async path => hash(await fs.readFile(path))
+const tidalFile = join(repo, 'scripts/verify-tidal-path.mjs')
 const json = async path => JSON.parse(await fs.readFile(path, 'utf8'))
 const alive = () => host && host.exitCode === null && host.signalCode === null
 const swatches = {
@@ -112,6 +114,7 @@ async function build() {
   ]
   const git = async args => (await run('git', args, { cwd: repo })).stdout
   report.verifier = await digest(fileURLToPath(import.meta.url))
+  report.tidal = await digest(tidalFile)
   report.revision = (await git(['rev-parse', 'HEAD'])).trim()
   const files = (await git(['ls-files', '-cz', '--others', '--exclude-standard', '--', ...inputs])).split('\0').filter(Boolean)
   const inputsHash = createHash('sha256')
@@ -558,7 +561,7 @@ function failure(error) {
   const message = String(error.message).split('\n')[0]
   const reason = error.name === 'TimeoutError' ? 'Playwright timeout' :
     error.code ? String(error.code) : /^[a-zA-Z][a-zA-Z0-9 .,()+-]{1,130}$/.test(message) ? message : 'Check failed'
-  const frame = String(error.stack).match(/verify\.mjs:(\d+:\d+)/)?.[1]
+  const frame = String(error.stack).match(/verify(?:-tidal-path)?\.mjs:\d+:\d+/)?.[0]
   return { step, reason, frame }
 }
 
@@ -588,7 +591,10 @@ try {
   await build()
   await launch()
   await doctor()
-  if (mode !== 'doctor') {
+  if (mode === 'tidal' || mode === 'tidal-web') {
+    await verifyTidal({ desktop, web, home, library, startOnWeb: mode === 'tidal-web',
+      begin, proof, record, visible, hidden, button, region, link, textbox, role, exact, digest, requireThat })
+  } else if (mode !== 'doctor') {
     await intake()
     if (selected('search')) await search()
     if (selected('focus')) await focus()
@@ -602,6 +608,7 @@ try {
   }
   await inspectHost()
   requireThat(report.verifier === await digest(fileURLToPath(import.meta.url)), 'Helper changed during verification')
+  requireThat(report.tidal === await digest(tidalFile), 'Journey changed during verification')
   requireThat(!report.pageErrors && !report.foreignRequests, 'Page error or unexpected renderer origin')
   await quit()
 } catch (error) {

@@ -159,3 +159,12 @@
 .retrieval-search-controls summary{cursor:pointer}
 .retrieval-search-controls p{line-height:1.6;margin:6px 0;max-width:85ch}
 .retrieval-job{border-top:1px solid var(--border);padding:7px 0}
+.selection-review{padding:24px}
+.selection-review header,.selection-review li{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.selection-review li{padding:12px 0;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.selection-review li div{min-width:0;flex:1;overflow-wrap:anywhere}
+.selection-review h2{font-size:18px;font-weight:600}
+.selection-review p,.selection-review small{display:block;margin-top:6px;opacity:.78;font-size:13px}
+.selection-review ol{list-style:none;margin-top:16px;max-height:55vh;overflow-y:auto}
+.selection-review button{padding:6px 12px;border-radius:8px;background:color-mix(in srgb,currentColor 7%,transparent)}
+.selection-review button:hover{background:color-mix(in srgb,currentColor 13%,transparent)}

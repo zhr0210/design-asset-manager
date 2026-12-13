@@ -122,6 +122,9 @@ function createRouteEntry(repoRoot: string): string {
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import '/@fs/${repoRoot}/src/renderer/styles/globals.css'
+import '/@fs/${repoRoot}/src/renderer/components/gallery/tokens.css'
+import '/@fs/${repoRoot}/src/renderer/styles/app-design.css'
 
 const rows = [
   {
@@ -142,7 +145,10 @@ const rows = [
   }
 ]
 
-const qa = { rows, calls: [] as unknown[], listeners: {} as Record<string, (value: any) => unknown>,
+const projections = () => rows.map(r=>({id:r.id,revision:1,title:r.title,fileName:r.file_name,fileType:r.file_type,
+  width:r.width,height:r.height,fileSize:r.file_size,thumbnailRef:r.id,createdAt:r.created_at,
+  aiCaption:r.ai_caption,tags:r.tags,tagAliases:[],sourceSiteId:r.source_site_id}))
+const qa = { rows, calls: [] as unknown[], searches: [] as any[], listeners: {} as Record<string, (value: any) => unknown>,
   projection: {state:'ready',identity:'qa-library',generation:'qa-generation'} as any,
   inspect: () => Promise.resolve(qa.projection) }
 const subscribers = new Map<string, Set<(value: any) => unknown>>()
@@ -173,6 +179,21 @@ const settings = {
   visualAi: { onChanged: listen('ai'), backends: async()=>({ok:true,value:[]}), results: async()=>({ok:true,value:[]}) },
   assetCard: { onChanged: listen('card'), onReturn: listen('return'), updateDraft: async () => ({ok:true,state:null}) },
   listAssets: async (request: unknown) => { qa.calls.push(request); return qa.rows },
+  mediaUrl: (url:string) => rows.find(row=>url.includes(row.id))?.thumbnail_path||'',
+  readSearchAssets: async ({ids}:any) => projections().filter(row=>ids.includes(row.id)),
+  searchAssetsPage: async (request:any) => {
+    if (request.retainSnapshot === false) qa.calls.push(request)
+    else qa.searches.push({...request,time:performance.now()})
+    if(request.query==='expire'){
+      if(request.cursor)throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
+      const times=qa.searches.filter(r=>r.query==='expire'&&!r.cursor).length
+      return {matches:[{asset:projections()[times===1?0:1],explanation:null}],total:2,nextCursor:times===1?'expired':null,index:{state:'ready'}}
+    }
+    const matches=projections().filter(row=>row.title.toLowerCase().includes(request.query.toLowerCase()))
+      .map(asset=>({asset,explanation:null}))
+    if(request.query==='old') await new Promise(resolve=>setTimeout(resolve,400))
+    return {matches,total:matches.length,nextCursor:null,index:{state:'ready',indexed:rows.length,total:rows.length}}
+  },
   tagList: async () => ({ success: true, tags: [] }),
   assetTagListByAsset: async () => ({ success: true, relations: [] }),
   onAiTaskSynced: () => () => {},
@@ -201,7 +222,7 @@ createRoot(document.getElementById('root')!).render(React.createElement(MemoryRo
 async function runRealLibraryBrowserTests() {
   const repoRoot = process.cwd()
   const tempRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-library-keyboard-real-')))
-  await fs.writeFile(path.join(tempRoot, 'index.html'), '<!doctype html><html lang="zh-CN"><body><div id="root" style="height:100vh"></div><script type="module" src="/entry.tsx"></script></body></html>')
+  await fs.writeFile(path.join(tempRoot, 'index.html'), '<!doctype html><html lang="zh-CN" class="app-design"><body><div id="root" style="height:100vh"></div><script type="module" src="/entry.tsx"></script></body></html>')
   await fs.writeFile(path.join(tempRoot, 'entry.tsx'), createRouteEntry(repoRoot))
   await fs.symlink(path.join(repoRoot, 'node_modules'), path.join(tempRoot, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
 
@@ -355,12 +376,115 @@ async function runRealLibraryBrowserTests() {
     await dismiss.click()
     await inspector.waitFor({ state: 'detached' })
 
+    const searches=()=>page.evaluate(()=> (window as any).__libraryQA.qa.searches)
+    assert.equal((await searches()).at(-1).tagScope,'confirmed-only')
+    await page.getByRole('button',{name:'未标签',exact:true}).click()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).untagged)
+    await page.getByRole('button',{name:'未标签',exact:true}).click()
+    await page.waitForFunction(()=>!(window as any).__libraryQA.qa.searches.at(-1).untagged)
+    await search.focus()
+    const beforeComposition=(await searches()).length
+    await search.dispatchEvent('compositionstart')
+    await page.keyboard.insertText('chao')
+    await search.press('Enter')
+    await page.waitForTimeout(230)
+    assert.equal((await searches()).length,beforeComposition,'IME selection must not submit uncommitted text')
+    await search.fill('潮汐')
+    await search.dispatchEvent('compositionend',{data:'潮汐'})
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).query==='潮汐')
+    await search.fill('old')
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).query==='old')
+    await search.fill('b')
+    await search.fill('bl')
+    await search.fill('blue')
+    const submittedAt=await page.evaluate(()=>performance.now())
+    await search.press('Enter')
+    await cardOpen.waitFor({state:'visible'})
+    await page.waitForTimeout(470)
+    const requests=(await searches()).slice(beforeComposition)
+    assert.deepEqual(requests.map((r:any)=>r.query),['潮汐','old','blue'])
+    assert.ok(requests.at(-1).time-submittedAt<180,'Explicit submit should flush only the pending search')
+    assert.equal(await cardOpen.isVisible(),true,'Late completion must not replace the submitted result')
+    await search.clear()
+    await page.getByRole('button',{name:'查找方式与检索筛选'}).click()
+    const include=page.getByRole('checkbox',{name:'包含待确认的 AI 建议标签'})
+    await include.check()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).tagScope==='includes-pending')
+    await include.uncheck()
+    await page.getByRole('button',{name:'收起检索设置'}).click()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).tagScope==='confirmed-only')
+    page.setDefaultTimeout(4000)
+    const byButton=(name:string)=>page.getByRole('button',{name,exact:true})
+    const byCheckbox=(name:string)=>page.getByRole('checkbox',{name,exact:true})
+    await byCheckbox('选择 Red cover').press('Space')
+    await byCheckbox('选择 Blue poster').press('Space')
+    await search.fill('Blue')
+    await search.press('Enter')
+    await byCheckbox('选择 Red cover').waitFor({state:'detached'})
+    await page.getByText('当前未显示 1 份',{exact:true}).waitFor({timeout:2500})
+    await byButton('核对已选素材').click()
+    const review=page.getByRole('dialog',{name:'核对已选素材'})
+    assert.deepEqual(await review.getByRole('listitem').locator('strong').allTextContents(),['Red cover','Blue poster'])
+    await review.getByRole('button',{name:'移除 Red cover'}).click()
+    assert.equal(await review.getByRole('listitem').count(),1)
+    await page.keyboard.press('Escape')
+    await review.waitFor({state:'detached'})
+    await byButton('查找方式与检索筛选').click()
+    const sort=page.getByRole('combobox',{name:'结果排序'})
+    await sort.selectOption('oldest')
+    await byButton('收起检索设置').click()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).sort==='oldest')
+    await cardOpen.press('Enter')
+    await inspector.waitFor()
+    await byButton('工作模式').click()
+    await byButton('后退').click()
+    await cardOpen.waitFor()
+    await page.waitForFunction(()=>document.activeElement?.id==='asset-card-open-fixture-blue',{},{timeout:2500})
+    assert.equal(await search.inputValue(),'Blue')
+    assert.equal((await searches()).at(-1).sort,'oldest')
+    assert.equal(await byCheckbox('选择 Blue poster').isChecked(),true)
+    await inspector.waitFor()
+    await dismiss.click()
+    await byButton('取消选择').click()
+    await search.clear()
+    await byCheckbox('选择 Red cover').waitFor()
+    await search.fill('expire')
+    await search.press('Enter')
+    await byButton('加载更多搜索结果').click()
+    await page.getByText('上次结果已到期，已重新查询并从第一页显示。').waitFor()
+    await byButton('查看 Red cover').waitFor()
+    assert.equal(await cardOpen.count(),0,'Expired snapshot may not extend a new page')
+    assert.equal((await searches()).filter((r:any)=>r.query==='expire').length,3)
+    const delays:{submit:boolean;ms:number;calls:number}[]=[]
+    for(let trial=0;trial<3;trial++)for(const submit of [false,true]){
+      const word=submit?'Blue poster':'Red cover'
+      const before=(await searches()).length
+      const start=performance.now()
+      await search.fill(word)
+      if(submit)await search.press('Enter')
+      await byButton('查看 '+word).waitFor()
+      delays.push({submit,ms:Math.round(performance.now()-start),calls:(await searches()).length-before})
+    }
+    console.log('T05 input to actionable result',JSON.stringify(delays))
+    assert.ok(delays.every(attempt=>attempt.calls===1))
+    await search.clear()
+    await byButton('查看 Red cover').waitFor()
+    await cardOpen.press('Enter')
+    await inspector.waitFor()
+    await byButton('工作模式').click()
+    await page.clock.setFixedTime(new Date(Date.now()+20*60*1000))
+    await page.evaluate(()=>{(window as any).__libraryQA.qa.rows.splice(0,1)})
+    await byButton('后退').click()
+    await page.getByText('原素材已不在当前结果中，已定位到相邻素材。').waitFor()
+    await page.waitForFunction(()=>document.activeElement?.id==='asset-card-open-fixture-red',{},{timeout:2500})
+    await dismiss.click()
+    page.setDefaultTimeout(30000)
     // Remove the origin card through the real store projection, then close and fall back to search.
-    await cardOpen.click()
+    await byButton('查看 Red cover').click()
     await inspector.waitFor({ state: 'visible' })
     await page.evaluate(() => (window as LibraryQaWindow).__libraryQA?.store?.getState().setSearchQuery('unmatched-query'))
     await page.getByRole('region', { name: '筛选无匹配素材', exact: true }).waitFor({ state: 'visible' })
-    assert.equal(await page.locator('#asset-card-open-fixture-blue').count(), 0, 'Origin card must leave the real route DOM')
+    assert.equal(await page.locator('#asset-card-open-fixture-red').count(), 0, 'Origin card must leave the real route DOM')
     await dismiss.focus()
     await page.keyboard.press('Escape')
     await inspector.waitFor({ state: 'detached' })

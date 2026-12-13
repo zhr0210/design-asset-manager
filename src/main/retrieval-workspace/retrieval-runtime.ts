@@ -12,12 +12,8 @@ import type {RetrievalQualification,RetrievalWorkspaceStatus} from '../../shared
 import {createRetrievalRunnerArchive} from './retrieval-runner-archive'
 
 const dot=(a:number[],b:number[])=>a.reduce((sum,value,i)=>sum+value*b[i],0)
-export function validateRetrievalVectors(value:unknown,count:number):number[][] {
-  if(!Array.isArray(value)||value.length!==count)throw Error('RETRIEVAL_VECTOR_INVALID')
-  for(const vector of value){if(!Array.isArray(vector)||vector.length!==768||vector.some(v=>typeof v!=='number'||!Number.isFinite(v)))throw Error('RETRIEVAL_VECTOR_INVALID')
-    const norm=Math.sqrt(dot(vector,vector));if(Math.abs(norm-1)>.002)throw Error('RETRIEVAL_VECTOR_INVALID')}
-  return value
-}
+import {validateRetrievalVectors} from './vector-storage'
+export {validateRetrievalVectors} from './vector-storage'
 interface Binding {python:string;modelId:string|null;fingerprint:string|null}
 export function createRetrievalRuntime(d:{database:Database.Database;runner:string;archiveRoot?:string;models:RetrievalModelLibrary;admission:VisualAdmission;selectPython():Promise<string|null>;changed():void}) {
   d.database.exec('CREATE TABLE IF NOT EXISTS retrieval_runtime(singleton INTEGER PRIMARY KEY CHECK(singleton=1),record TEXT NOT NULL)')
@@ -30,7 +26,7 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
     child:ChildProcessWithoutNullStreams|undefined,resident:ResidencyPermit|undefined,active:RetrievalArtifact|undefined,
     peakRamBytes:number|null=null,loadMs:number|null=null,fingerprint:string|null=null,
     pending:{id:string;count:number;resolve(v:number[][]):void;reject(e:Error):void}|undefined,
-    closing=Promise.resolve(),closeResolve:(()=>void)|undefined,activation:Promise<void>|undefined,
+    closing=Promise.resolve(),activation:Promise<void>|undefined,
     stopTimer:ReturnType<typeof setTimeout>|undefined,idleTimer:ReturnType<typeof setTimeout>|undefined,
     suspended=false,validating=false,validationAbort:AbortController|undefined
   const stamps=new Map<string,string>()
@@ -41,10 +37,10 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
     return model?.qualification?.fingerprint===c.fingerprint?model.qualification:null}
   const changed=()=>d.changed()
   const releaseIncrement=(permit:{release():void})=>{if(child&&state==='unknown')void closing.then(()=>permit.release());else permit.release()}
-  function touch(){clearTimeout(idleTimer);if(child&&state==='ready'&&!pending&&!validating){const mode=d.admission.resourceStatus().policy.mode
+  function touch(){clearTimeout(idleTimer);if(child&&state==='ready'&&!pending&&!validating&&!queue.size){resident?.setPhase('idle');const mode=d.admission.resourceStatus().policy.mode
     idleTimer=setTimeout(()=>{void stop().catch(()=>{})},mode==='quiet'?0:mode==='accelerated'?300000:45000);idleTimer.unref?.()}}
   function observed(metrics:any){if(!Number.isSafeInteger(metrics?.rssBytes)||!Number.isSafeInteger(metrics?.peakRamBytes)||metrics.rssBytes<1||metrics.peakRamBytes<metrics.rssBytes)throw Error('RETRIEVAL_RESOURCE_INVALID')
-    peakRamBytes=Math.max(peakRamBytes??0,metrics.peakRamBytes);resident?.observe(metrics.rssBytes)
+    peakRamBytes=Math.max(peakRamBytes??0,metrics.peakRamBytes);resident?.observe(metrics.rssBytes,metrics.peakRamBytes)
     if(peakRamBytes>RETRIEVAL_RESIDENT_BYTES)throw Error('RETRIEVAL_RESOURCE_ESTIMATE_EXCEEDED')}
   async function stamp(file:string){const interpreter=file===binding()?.python;const s=interpreter?await fs.stat(file):await fs.lstat(file);if(!s.isFile()||(!interpreter&&s.isSymbolicLink()))throw Error('LOCAL_MODEL_CHANGED');return `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}:${interpreter?await fs.realpath(file):file}`}
   async function runtimeFingerprint(python:string,artifact:RetrievalArtifact,signal:AbortSignal,runner=d.runner) {
@@ -56,7 +52,7 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
   async function stop(){
     clearTimeout(idleTimer)
     if(!child)return
-    const owned=child;stopping.add(owned);state='stopping';changed()
+    const owned=child;stopping.add(owned);resident?.setPhase('releasing');state='stopping';changed()
     try{owned.stdin.end(JSON.stringify({kind:'stop'})+'\n')}catch{/* Only close proves release. */}
     stopTimer=setTimeout(()=>{try{owned.kill()}catch{}},250);stopTimer.unref?.()
     let cancel:ReturnType<typeof setTimeout>|undefined
@@ -72,8 +68,21 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
     active=artifact;peakRamBytes=null;loadMs=null;state='loading';error=null;changed()
     let loadedResolve!:()=>void,loadedReject!:(error:Error)=>void
     const loaded=new Promise<void>((resolve,reject)=>{loadedResolve=resolve;loadedReject=reject})
-    closing=new Promise<void>(resolve=>{closeResolve=resolve})
-    const owned=spawn(python,['-I','-B',runner,artifact.directory],{shell:false,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,SYSTEMROOT:process.env.SYSTEMROOT,LANG:'en_US.UTF-8',OMP_NUM_THREADS:'2'}})
+    let resolveOwnedClose!: () => void
+    closing = new Promise<void>(resolve => { resolveOwnedClose = resolve })
+    const ownedResident = resident
+    let owned: ChildProcessWithoutNullStreams
+    try {
+      owned = spawn(python,['-I','-B',runner,artifact.directory],{shell:false,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{PATH:process.env.PATH,SYSTEMROOT:process.env.SYSTEMROOT,LANG:'en_US.UTF-8',OMP_NUM_THREADS:'2'}})
+    } catch (failure) {
+      ownedResident.release()
+      resident = undefined
+      active = undefined
+      state = 'failed'
+      error = 'RETRIEVAL_RUNTIME_UNAVAILABLE'
+      resolveOwnedClose()
+      throw failure
+    }
     child=owned
     const decoder=new StringDecoder('utf8');let output='',stderr=0
     const fail=(code:string)=>{
@@ -99,9 +108,21 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
         }catch(e){fail(publicCode(e))}
       }
     })
-    owned.on('close',()=>{
-      clearTimeout(stopTimer);clearTimeout(idleTimer);if(child===owned){child=undefined;resident?.release();resident=undefined;active=undefined;stamps.clear();state=error?'failed':'inactive'}
-      loadedReject(Error(error??'RETRIEVAL_RUNTIME_EXITED'));pending?.reject(Error(error??'RETRIEVAL_RUNTIME_EXITED'));pending=undefined;closeResolve?.();changed()
+    owned.once('close', () => {
+      ownedResident.release()
+      resolveOwnedClose()
+      loadedReject(Error(error ?? 'RETRIEVAL_RUNTIME_EXITED'))
+      if (child !== owned) return
+      clearTimeout(stopTimer)
+      clearTimeout(idleTimer)
+      child = undefined
+      resident = undefined
+      active = undefined
+      stamps.clear()
+      state = error ? 'failed' : 'inactive'
+      pending?.reject(Error(error ?? 'RETRIEVAL_RUNTIME_EXITED'))
+      pending = undefined
+      changed()
     })
     let timeout:ReturnType<typeof setTimeout>|undefined
     const abort=()=>{fail('RETRIEVAL_CANCELLED')}
@@ -115,6 +136,7 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
   async function request(kind:'texts'|'images',values:string[],signal:AbortSignal) {
     if(!child||state!=='ready'||pending||signal.aborted)throw Error('RETRIEVAL_RUNTIME_BUSY')
     clearTimeout(idleTimer)
+    resident?.setPhase('executing')
     const owned=child
     const result=new Promise<number[][]>((resolve,reject)=>{
       const id=randomUUID();pending={id,count:values.length,resolve,reject}
@@ -150,23 +172,39 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
     activation=task
     try{await task;return active!}finally{if(activation===task)activation=undefined}
   }
-  const queue=new Set<AbortController>()
-  let tail=Promise.resolve()
-  async function embed(kind:'texts'|'images',values:string[],signal:AbortSignal,priority:'foreground'|'background'='foreground',spaceId?:string) {
-    if(values.length<1||values.length>8||values.some(v=>typeof v!=='string'||v.length<1||v.length>(kind==='texts'?4096:6*1024**2)))throw Error('RETRIEVAL_INPUT_INVALID')
-    if(queue.size>=4)throw Error('RETRIEVAL_RUNTIME_BUSY')
-    const controller=new AbortController(),cancel=()=>controller.abort();signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel();queue.add(controller)
-    let release!:()=>void;const before=tail;tail=new Promise<void>(r=>{release=r})
-    try{await before;controller.signal.throwIfAborted();const artifact=await current(controller.signal,spaceId)
-      const permit=await d.admission.reserveLocalWork('retrieval',RETRIEVAL_COMPUTE_BYTES,controller.signal,priority)
-      try{return {vectors:await request(kind,values,controller.signal),space:artifact.qualification!}}
-      catch(e){if(child&&(controller.signal.aborted||state==='failed'))await stop();throw e}
-      finally{releaseIncrement(permit)}
-    }finally{release();queue.delete(controller);signal.removeEventListener('abort',cancel);touch()}
+  const queue = new Map<AbortController, Promise<void>>()
+  async function embed(kind: 'texts' | 'images', values: string[], signal: AbortSignal,
+    priority: 'foreground' | 'background' = 'foreground', spaceId?: string) {
+    if (values.length < 1 || values.length > 8 || values.some(v => typeof v !== 'string' || v.length < 1 ||
+        v.length > (kind === 'texts' ? 4096 : 6 * 1024 ** 2))) throw Error('RETRIEVAL_INPUT_INVALID')
+    if (suspended || !binding()?.fingerprint) throw Error('RETRIEVAL_NOT_QUALIFIED')
+    if (validating || queue.size >= 4) throw Error('RETRIEVAL_RUNTIME_BUSY')
+    const controller = new AbortController(), cancel = () => controller.abort()
+    signal.addEventListener('abort', cancel, { once: true })
+    if (signal.aborted) cancel()
+    let finish!: () => void
+    queue.set(controller, new Promise<void>(resolve => { finish = resolve }))
+    try {
+      const permit = await d.admission.reserveLocalWork('retrieval', RETRIEVAL_COMPUTE_BYTES, controller.signal, priority)
+      try {
+        controller.signal.throwIfAborted()
+        const artifact = await current(controller.signal, spaceId)
+        controller.signal.throwIfAborted()
+        return { vectors: await request(kind, values, controller.signal), space: artifact.qualification! }
+      } catch (failure) {
+        if (child && (controller.signal.aborted || state === 'failed')) await stop()
+        throw failure
+      } finally { releaseIncrement(permit) }
+    } finally {
+      queue.delete(controller)
+      signal.removeEventListener('abort', cancel)
+      finish()
+      touch()
+    }
   }
   const api={
     status,currentSpace,
-    async selectRuntime(){if(activation||pending||validating)throw Error('RETRIEVAL_RUNTIME_BUSY');const python=await d.selectPython();if(!python)return
+    async selectRuntime(){if(activation||pending||validating||queue.size)throw Error('RETRIEVAL_RUNTIME_BUSY');const python=await d.selectPython();if(!python)return
       const real=path.resolve(python);await fs.realpath(real);if(!path.isAbsolute(python))throw Error('RETRIEVAL_RUNTIME_UNAVAILABLE')
       await stop();const prior=binding();save({python:real,modelId:prior?.modelId??null,fingerprint:null});state='inactive';changed()},
     async verifyUse(id:string){
@@ -219,9 +257,9 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
     embedImages:(images:Uint8Array[],signal:AbortSignal,priority?:'foreground'|'background',spaceId?:string)=>embed('images',images.map(v=>Buffer.from(v).toString('base64')),signal,priority,spaceId),
     async releaseIdle(){if(pending||activation||validating||queue.size)return false;await stop();return true},
     async rebalance(){if(d.admission.resourceStatus().pressure&&!pending&&!activation&&!validating&&!queue.size)await stop()},
-    async suspendAndDrain(){suspended=true;validationAbort?.abort();for(const controller of queue)controller.abort();await activation?.catch(()=>{});await tail;await stop()},
+    async suspendAndDrain(){suspended=true;validationAbort?.abort();for(const controller of queue.keys())controller.abort();await activation?.catch(()=>{});await Promise.all(queue.values());await stop()},
     resume(){suspended=false},
-    async revoke(id:string){d.models.trust(id,false);archive?.revoke(id);if(binding()?.modelId===id||active?.id===id){validationAbort?.abort();for(const controller of queue)controller.abort();await stop()}},
+    async revoke(id:string){d.models.trust(id,false);archive?.revoke(id);if(binding()?.modelId===id||active?.id===id){validationAbort?.abort();for(const controller of queue.keys())controller.abort();await stop()}},
   }
   const pressureTimer=setInterval(()=>{void api.rebalance().catch(()=>{})},2000);pressureTimer.unref?.()
   return api

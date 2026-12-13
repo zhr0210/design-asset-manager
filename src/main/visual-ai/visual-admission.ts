@@ -284,7 +284,7 @@ export function createVisualAdmission(
     reserveLocalWork(kind: 'index' | 'retrieval' | 'media', bytes: number, signal: AbortSignal, priority: AiWorkPriority = 'foreground') {
       if (!['index','retrieval','media'].includes(kind) || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > p.maxLocalBytes)
         return Promise.reject(Error('AI_LOCAL_WORK_BUDGET'))
-      return acquire('combined',bytes,signal,0,priority)
+      return acquire(kind === 'retrieval' ? 'retrieval' : 'combined',bytes,signal,0,priority)
     },
     resourceStatus() {const value=governor.resourceStatus();if(value.pressure)clearPreparedCache();return {...value,preparedCache:{bytes:cacheBytes(),entries:preparedCache.size,hits:cacheHits,misses:cacheMisses}}},
     releaseIdleMaterials: clearPreparedCache,
@@ -311,7 +311,7 @@ export function createVisualAdmission(
         VISUAL_PREPARATION_BYTES,
         (p.serializationMultiplier + 1) * p.maxJpegBytes + p.responseBytes + workerBytes + computeBytes,
       );
-      return canAccept() && governor.poolFits(residentBytes + workBytes, afterReleasingOwner) &&
+      return canAccept() && !governor.exitUnconfirmed() && governor.poolFits(residentBytes + workBytes, afterReleasingOwner) &&
         (!includeExecutionSlots || governor.canExecuteVision());
     },
     canAdmitOcr(bytes: number) {
@@ -328,7 +328,7 @@ export function createVisualAdmission(
 
     reserveResident: governor.reserveResident,
     canAdmitModel(cost: ModelResourceCost) {
-      return Number.isSafeInteger(cost.ramBytes) && cost.ramBytes > 0 && canAccept() &&
+      return Number.isSafeInteger(cost.ramBytes) && cost.ramBytes > 0 && canAccept() && !governor.exitUnconfirmed() &&
         governor.poolFits(cost.ramBytes) && governor.gpuPoolFits(cost.gpuBytes)
     },
     reserveModel(owner: string, cost: ModelResourceCost, signal: AbortSignal) {

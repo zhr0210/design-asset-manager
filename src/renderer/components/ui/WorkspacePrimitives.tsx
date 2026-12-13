@@ -97,7 +97,8 @@ export function ReviewSheet({ label, busy = false, onCancel, children, surfaceCl
     return () => { if (dialog.open) dialog.close() }
   }, [transitionSurface])
   const contents = <>
-    <div ref={root} role="dialog" aria-modal="true" aria-label={label} aria-busy={busy} tabIndex={-1} className="ui-sheet" onKeyDown={event => {
+    <div ref={root} role={transitionSurface ? undefined : 'dialog'} aria-modal={transitionSurface ? undefined : true}
+      aria-label={transitionSurface ? undefined : label} aria-busy={transitionSurface ? undefined : busy} tabIndex={-1} className="ui-sheet" onKeyDown={event => {
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -114,7 +115,7 @@ export function ReviewSheet({ label, busy = false, onCancel, children, surfaceCl
   // review must join that layer without closing or discarding the editor.
   return createPortal(transitionSurface ?
     <dialog ref={topLayer} className={`ui-sheet-backdrop ${surfaceClassName}`} data-workspace-transition-surface
-      aria-label={label} style={{ margin: 0, border: 0, padding: 0, width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none' }}
+      aria-label={label} aria-busy={busy} aria-modal="true" style={{ margin: 0, border: 0, padding: 0, width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none' }}
       onCancel={event => { event.preventDefault(); if (!busy) onCancel() }}>{contents}</dialog> :
     <div className={`ui-sheet-backdrop ${surfaceClassName}`}>{contents}</div>, document.body)
 }

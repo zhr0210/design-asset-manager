@@ -1,4 +1,4 @@
-import {backendExecutionBinding,backendLocation} from '../ai-gateway/backend-binding'
+import {backendExecutionBinding,backendLocation,executionCostNotice} from '../ai-gateway/backend-binding'
 import {requireReasoningConfiguration,reasoningNotice} from '../../shared/workflows/ai-reasoning.workflow'
 import {createHash,randomUUID} from 'node:crypto'
 import type {ActiveLibraryHost} from '../../shared/contracts/active-library.contract'
@@ -92,7 +92,7 @@ export function createTagExecutionController(deps:{
      await material.prepare(input.assetId,()=>deps.host.readVisualPreview({...input,sessionToken:session.sessionToken,assetRevision:request.assetRevision,previewGeneration:request.previewGeneration}),{assetRevision:request.assetRevision,previewGeneration:request.previewGeneration})
     }
     requireScope(input);if(version!==epoch||ownerVersion!==(ownerEpoch.get(owner)??0))throw Error('TAG_INTENT_SESSION_EXPIRED')
-    const origin=new URL(backend.baseUrl),review:TagRunReview={receipt:randomUUID(),requestId:request.requestId,assetId:input.assetId,backendName:backend.name,providerOrigin:origin.origin,model:request.model,location:backendLocation(backend),inputDescription:reasoningNotice(backend.reasoning)+'仅发送本次素材的受控预览：白底 JPEG，最长边1024；不发送原件、路径或其他素材。只生成标签，截断时同输入最多重试一次。',storageNotice:context.schemaVersion<10?'确认后停止在途旧视觉任务，备份并升级至 v10；旧版应用将无法打开，新旧入口统一管理当前标签。':'标签建议保存到当前资料库，不覆盖人工描述、OCR修订或已确认标签。',expiresAt:new Date(material?.expiresAt??clock.now()+300000).toISOString(),alreadySucceeded:request.state==='succeeded'}
+    const origin=new URL(backend.baseUrl),review:TagRunReview={receipt:randomUUID(),requestId:request.requestId,assetId:input.assetId,backendName:backend.name,providerOrigin:origin.origin,model:request.model,location:backendLocation(backend),inputDescription:executionCostNotice(backend,1)+reasoningNotice(backend.reasoning)+'仅发送本次素材的受控预览：白底 JPEG，最长边1024；不发送原件、路径或其他素材。只生成标签，截断时同输入最多重试一次。',storageNotice:context.schemaVersion<10?'确认后停止在途旧视觉任务，备份并升级至 v10；旧版应用将无法打开，新旧入口统一管理当前标签。':'标签建议保存到当前资料库，不覆盖人工描述、OCR修订或已确认标签。',expiresAt:new Date(material?.expiresAt??clock.now()+300000).toISOString(),alreadySucceeded:request.state==='succeeded'}
     plans.set(review.receipt,{owner,input:structuredClone(input),request,backend,fingerprint:fingerprint(backend),review,material,sessionToken:session.sessionToken,background});return review
    }catch(error){release(material);throw error}finally{preparationAbort.signal.removeEventListener('abort',revokeMaterial);preparationSignals.delete(owner);preparing.delete(owner);notifyDrain()}
   },
@@ -142,14 +142,19 @@ export function createTagExecutionController(deps:{
    releasePreparation=await measureAiStage(deps.diagnostics,plan.input.requestId,'model-ready',async()=>deps.provider?.prepare?.(plan.backend.id,abort.signal))
    claim=await deps.host.claimTagExecution({...scope,inputSha256:plan.material!.describe(plan.input.assetId).sha256,origin:'tags-only',background:plan.background})
    const tags=await plan.material!.withRequest(plan.input.assetId,'tags-only',abort.signal,async(jpeg,signal)=>{
+    const checkBinding=()=>{
+      if(suspended || version!==epoch || fingerprint(configured(plan.backend.id))!==plan.fingerprint)throw Error('TAG_BACKEND_CHANGED')
+    }
+    checkBinding()
     job.value.state='running'
     await deps.host.markTagExecutionSent({...scope,attemptToken:claim!.attemptToken,background:plan.background});signal.throwIfAborted();sent=true
-    return runIndependentTags({backend:plan.backend,model:plan.request.model,jpeg,signal,operationId:claim!.attemptId,
+    return runIndependentTags({checkBinding,backend:plan.backend,model:plan.request.model,jpeg,signal,operationId:claim!.attemptId,
       mayRecover:async()=>{signal.throwIfAborted();if(suspended||version!==epoch)return false
         const session=await deps.host.readVisualSession(plan.input),request=await deps.host.readTagExecutionRequest(plan.input,plan.input.requestId),effect=await deps.host.readTagEffectReceipt({...scope,requestId:plan.input.requestId})
         return session.sessionToken===plan.sessionToken&&request.sourceMatches&&request.requestGeneration===claim!.requestGeneration&&request.state==='running'&&!effect.receipt}},deps.provider)
    },plan.backend.transport==='pi'?VISUAL_ADMISSION_PROFILE.piWorkerBytes:0,plan.backend.runtimeFingerprint?1024**3:0)
    completedResponse=true
+   if(backendExecutionBinding(configured(plan.backend.id),plan.request.model)!==plan.request.backendBindingSha256)throw Error('TAG_BACKEND_CHANGED')
    if(suspended||version!==epoch||abort.signal.aborted)throw Error('TAG_EXECUTION_CANCELLED')
    await measureAiStage(deps.diagnostics,claim.attemptId,'validate-and-commit',()=>deps.host.commitTagExecution({...scope,attemptToken:claim!.attemptToken,tags,background:plan.background},abort.signal))
    job.value.state='succeeded';await publish(plan.input,plan.sessionToken)

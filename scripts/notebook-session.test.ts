@@ -22,3 +22,40 @@ await conflict.ensure!('a');conflict.hold({a:{pages:[{id:'p',name:'Local draft',
 remote={...remote,revision:2,book:{pages:[{id:'p',name:'Remote edit',elements:[]}],active:'p'}}
 await assert.rejects(conflict.save(conflict.load(),'a'));const combined=await conflict.reconcile!('a');assert.equal(combined.a.pages.length,2);assert.equal(combined.a.pages[0].name,'Remote edit');assert.match(combined.a.pages[1].name,/Local draft/);assert.notEqual(combined.a.pages[0].id,combined.a.pages[1].id);assert.equal(conflict.dirty('a'),true);conflict.dispose()
 console.log('Conflict reconciliation retains latest committed pages and local draft copies')
+
+const {WorkspaceConnectionError}=await import('../src/shared/client/workspace-connection-error')
+for(const committed of [true,false]){
+  let stored:NotebookSnapshot={book,revision:0,sessionToken:'s',sourceRef:'preview:a',requiresUpgrade:false}
+  let writes=0,offline=false
+  const uncertain=createNotebookSession(scope,()=>({
+    notebookRead:async()=>{
+      if(offline)throw new WorkspaceConnectionError('仍未连通')
+      return {success:true,value:structuredClone(stored)}
+    },
+    notebookSave:async input=>{
+      writes++
+      if(committed||writes>1)stored={...stored,revision:stored.revision+1,book:input.book}
+      if(writes===1)throw new WorkspaceConnectionError('未收到保存回执')
+      return {success:true,value:stored}
+    }
+  }))
+  await uncertain.ensure!('a')
+  uncertain.hold({a:first})
+  await assert.rejects(uncertain.save(uncertain.load(),'a'))
+  assert.equal(uncertain.dirty('a'),true)
+  assert.equal(uncertain.needsReview!('a'),true)
+  offline=true
+  await assert.rejects(uncertain.save(uncertain.load(),'a'))
+  await assert.rejects(uncertain.reconcile!('a'))
+  assert.equal(writes,1)
+  offline=false
+  const verified=await uncertain.reconcile!('a')
+  assert.deepEqual(verified.a,first)
+  assert.equal(uncertain.needsReview!('a'),false)
+  assert.equal(uncertain.dirty('a'),!committed)
+  if(!committed)await uncertain.save(verified,'a')
+  assert.equal(stored.revision,1)
+  assert.equal(writes,committed?1:2)
+  uncertain.dispose()
+}
+console.log('Lost acknowledgements retain draft and block resubmission until readback. No page duplication.')

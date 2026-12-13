@@ -235,7 +235,7 @@ await test('space arithmetic rejects unknown bounds and native page/spill settin
 await test('controller review is owner-bound, read-only and does not call a provider or network',async()=>{
   const f=await fixture(),settings=createNewInstallAppSettingsDefaults();let network=0
   const oldFetch=globalThis.fetch;globalThis.fetch=async()=>{network++;throw Error('Unexpected synthetic test network')}
-  settings.aiBackends=[{id:'synthetic',name:'Synthetic',type:'openai-compatible',enabled:true,baseUrl:'http://127.0.0.1:1/v1',defaultModel:'synthetic-model',priority:1,timeoutMs:1000,capabilities:{chat:true,vision:true,embeddings:false,jsonOutput:true,modelList:true,modelManagement:false}}]
+  settings.aiBackends=[{id:'synthetic',name:'Synthetic',type:'openai-compatible',processingLocation:'local-service',enabled:true,baseUrl:'http://127.0.0.1:1/v1',defaultModel:'synthetic-model',priority:1,timeoutMs:1000,capabilities:{chat:true,vision:true,embeddings:false,jsonOutput:true,modelList:true,modelManagement:false}}]
   const controller=createTagIntentController({host:f.host,settings:()=>settings,changed:()=>{throw Error('notification fault')}})
   try {
     const review=await controller.prepare('card:one',{...f.scope,backendId:'synthetic',requestId:'ui:one'})

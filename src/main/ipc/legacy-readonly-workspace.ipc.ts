@@ -1,4 +1,6 @@
-import { CHANNEL_LEGACY_CLOSE, CHANNEL_LEGACY_CONFIRM, CHANNEL_LEGACY_INSPECT, CHANNEL_LEGACY_LIST, CHANNEL_LEGACY_MEDIA_PREVIEW, CHANNEL_LEGACY_PREPARE, CHANNEL_LEGACY_SEARCH, type LegacyReadOnlyWorkspace } from '../../shared/contracts/legacy-readonly-workspace.contract'
+import {createHash} from 'node:crypto'
+import type {LegacyOriginalDownload} from '../../shared/contracts/legacy-readonly-workspace.contract'
+import { CHANNEL_LEGACY_CLOSE, CHANNEL_LEGACY_CONFIRM, CHANNEL_LEGACY_INSPECT, CHANNEL_LEGACY_LIST, CHANNEL_LEGACY_MEDIA_ORIGINAL, CHANNEL_LEGACY_MEDIA_PREVIEW, CHANNEL_LEGACY_PREPARE, CHANNEL_LEGACY_SEARCH, type LegacyReadOnlyWorkspace } from '../../shared/contracts/legacy-readonly-workspace.contract'
 import type { MainInvokeContext } from '../local-host/client-context'
 import type { MainIpcHandleRegistrar } from './ipc-registrar'
 
@@ -14,11 +16,23 @@ export function registerLegacyReadOnlyWorkspaceIpc(input: { legacy: LegacyReadOn
   handle(CHANNEL_LEGACY_CONFIRM, (event, request: unknown) => invoke(event, () => input.legacy.confirm(fieldId(request, 'receipt'))))
   handle(CHANNEL_LEGACY_LIST, event => invoke(event, () => input.legacy.list()))
   handle(CHANNEL_LEGACY_SEARCH, (event, request: unknown) => invoke(event, () => input.legacy.search(fieldString(request, 'query', 2000))))
-  handle(CHANNEL_LEGACY_MEDIA_PREVIEW, (event, request: unknown) => invoke(event, async () => {
+  const media = (request: unknown) => {
     const record = exact(request, ['assetId', 'identity', 'generation'])
     const authority = input.legacy.inspect()
     if (authority.state !== 'ready' || authority.identity !== requireId(record.identity) || authority.generation !== requireId(record.generation)) throw invalid()
-    return Buffer.from(await input.legacy.readPreview(requireId(record.assetId))).toString('base64')
+    return requireId(record.assetId)
+  }
+  handle(CHANNEL_LEGACY_MEDIA_PREVIEW, (event, request: unknown) => invoke(event, async () => {
+    return Buffer.from(await input.legacy.readPreview(media(request))).toString('base64')
+  }))
+  handle(CHANNEL_LEGACY_MEDIA_ORIGINAL, (event, request: unknown) => invoke(event, async (): Promise<LegacyOriginalDownload> => {
+    const bytes = Buffer.from(await input.legacy.readOriginal(media(request)))
+    media(request)
+    return {
+      base64: bytes.toString('base64'),
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      extension: bytes[0] === 137 ? 'png' : bytes[0] === 255 ? 'jpg' : bytes[0] === 71 ? 'gif' : 'webp'
+    }
   }))
   handle(CHANNEL_LEGACY_CLOSE, event => invoke(event, () => input.legacy.close()))
 }

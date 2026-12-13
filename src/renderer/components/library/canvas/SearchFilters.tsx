@@ -15,6 +15,14 @@ export default function SearchFilters(p:{options:SearchOptions;setOptions(v:Sear
   <label>文字来源<select aria-label="文字搜索来源" value={p.options.fields?.[0]??'all'} onChange={e=>p.setOptions({...p.options,fields:e.target.value==='all'?undefined:[e.target.value as AssetSearchField]})}>
    <option value="all">全部文字来源</option>{fields.map(field=><option key={field.id} value={field.id}>{field.name}</option>)}
   </select></label>
+  <label><input type="checkbox" aria-label="包含待确认的 AI 建议标签"
+    checked={Boolean(p.options.includePending||p.options.fields?.includes('ai-tags'))}
+    disabled={p.options.fields?.includes('ai-tags')}
+    onChange={e=>p.setOptions({...p.options,includePending:e.target.checked})}/> 包含待确认的 AI 建议标签</label>
+  {p.options.mode==='lexical'&&!p.options.example&&<label>结果排序<select aria-label="结果排序" value={p.options.sort??'relevance'}
+    onChange={e=>p.setOptions({...p.options,sort:e.target.value as SearchOptions['sort']})}>
+    <option value="relevance">相关程度</option><option value="newest">最新收录</option><option value="oldest">最早收录</option>
+  </select></label>}
   <details open={p.options.color?true:undefined}><summary>颜色占比{p.options.color?` · ${p.options.color.hex} ≥${p.options.color.minimumPercentage}%`:''}</summary>
    <div className="search-color-fields"><label>颜色<input aria-label="查找颜色代码" value={hex} maxLength={7} placeholder="#2288CC" onChange={e=>setHex(e.target.value)}/></label>
     <label>至少占比 %<input aria-label="颜色最低占比" type="number" min="1" max="100" step="1" value={percentage} onChange={e=>setPercentage(e.target.value)}/></label>

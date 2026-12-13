@@ -63,6 +63,8 @@ Host拥有视频引用、时间/帧/来源记录及独立交付副本；原件�
 
 早期受管库的[工作集 v16 升级](../product/WORK-SETS-20260920.md)按 [ADR0494](../adr/0494-work-sets-retire-own-notes-and-palettes.md)限定清理范围。只读打开不清理。[Host 维护事务](../../src/main/library-lifecycle/host-schema-maintenance.internal.ts)在用户确认并核对当前库代际、会话后备份数据库并提交。升级后旧版应用无法打开。失败先查提交状态，未知时保留现场，不以重试或降级代替核对。
 
+在「资料库管理」关闭受管库后才能备份。可选择完整备份恢复到新目录，随后显式打开该副本。[闭库备份](../../src/main/library-lifecycle/README.md#闭库备份与独立恢复)携带已提交的库内数据、原件、预览和持久向量。可重建索引与设备配置分开处理。旧 DAM 只读入口可在选定目录内核对并取回受支持的图片原件，不使用缩略图替代原件。
+
 工作集升级后重开窗口须重新核对访问权。数据库维护备份不能证明整库可恢复。要证明完整恢复，须在获准的隔离副本上断开对原路径的依赖，重开核对库身份、成员、人工内容和实际原件。外部引用另查来源可达性与授权。仅备份成功、预览可见或程序可启动都不足以证明原件可取回。
 
 旧 DAM 库通过独立只读工作区找回，[文字范围](asset-discovery.md#正式入口与运行链)有限，不强行转换为 Managed。旧库三步选择、预览、空状态与失败见[统一交互](../design/INTERACTIONS.md#legacy)，实现见[旧库 README](../../src/main/legacy-readonly-workspace/README.md)。

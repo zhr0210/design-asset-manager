@@ -25,3 +25,7 @@ Windows本地NTFS/原生备份与macOS卷资格各有适配器。源码inspectio
 [逐段技术契约](../../../docs/subsystems/library-lifecycle.md#library)保留命名接口/版本下的全部适用机制与保护。[迁移前完整技术/演进原文](../../../docs/history/documentation-rebuild-20261015/modules/src--main--library-lifecycle--README.md)保存全部细节、数字和当时上下文；其旧“当前/未验/禁用/下一步”只对应原日期，不能替代本页与实际源码。修改局部参数时精确查该来源及对应源码/测试，保留仍适用保护，不从摘要推导放宽。
 
 实际命令见package.json、.codeindex/tests-map.json和子系统验证入口。用户功能按[真实验收](../../../docs/agents/ui-ux-acceptance.md)执行；UI/真实推理/原生/库资格分列，当前版本只见CURRENT-STATE，不把内部接线或本次重写当新PASS。
+
+## 闭库备份与独立恢复
+
+`closed-library-backup.ts` 在成功打开过的库关闭后重新取得独占租约，核对清单、SQLite、已提升素材的受管原件和预览、持久向量与空间契约。存在未处理的暂存、未完成候选或不兼容数据时拒绝宣称完整备份。原件摘要与原收录记录一致才可收录。每个对象、清单均核对摘要。恢复到全新目录并重新盘点，检查失败不覆盖已有目录。用户需另行打开恢复副本。未携带设备绑定、账户、模型制品、进程、未保存草稿与可重建文字/向量索引。升级前的单库数据库副本仍只用于对应升级步骤。

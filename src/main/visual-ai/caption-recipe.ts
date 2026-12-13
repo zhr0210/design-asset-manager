@@ -1,7 +1,7 @@
 import type {AiBackendConfig} from '../../shared/types/ai-backend.types'
 import {requireBackendInference} from '../../shared/constants/pi-provider-admission'
 import {openAiVisionProvider,type VisionProvider} from './openai-vision.provider'
-import {validateUsageSummary} from '../ai-gateway/usage-summary'
+import {responseUsage,totalUsage} from '../ai-gateway/usage-summary'
 import type {AiExecutionUsage} from '../../shared/contracts/visual-ai.contract'
 import type {CaptionOutput} from '../../shared/contracts/basic-analysis.contract'
 import {parseModelJsonContent} from './model-json-content'
@@ -15,24 +15,11 @@ export function parseCaption(payload:unknown):string{
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==1||!('caption' in value)||typeof value.caption!=='string'||!value.caption.trim()||value.caption.trim().length>240||/[\x00-\x1f]/.test(value.caption))throw Error('CAPTION_OUTPUT_INVALID')
  return value.caption.trim()
 }
-function usage(payload: unknown): AiExecutionUsage | undefined {
- const p=payload as any, pi=validateUsageSummary(p?.piUsage)
- if(pi)return pi
- const tokens=(v:unknown)=>Number.isSafeInteger(v)&&Number(v)>=0&&Number(v)<=100000000?Number(v):null
- const input=tokens(p?.usage?.prompt_tokens),output=tokens(p?.usage?.completion_tokens)
- return input!==null||output!==null?{inputTokens:input,outputTokens:output,costEstimateUsd:null,source:'unpriced'}:undefined
-}
-function totalUsage(parts:Array<AiExecutionUsage|undefined>):AiExecutionUsage|undefined {
- if(!parts.some(Boolean))return undefined
- const sum=(key:'inputTokens'|'outputTokens'|'costEstimateUsd')=>parts.every(p=>p?.[key]!=null)?parts.reduce((n,p)=>n+p![key]!,0):null
- const priced=parts.every(p=>p?.source==='pi-catalog-estimate')
- return {inputTokens:sum('inputTokens'),outputTokens:sum('outputTokens'),costEstimateUsd:priced?sum('costEstimateUsd'):null,source:priced?'pi-catalog-estimate':'unpriced'}
-}
 export async function runCaption(input:{backend:AiBackendConfig;model:string;jpeg:Uint8Array;signal:AbortSignal}&LocalRecoveryScope,provider:VisionProvider=openAiVisionProvider):Promise<CaptionOutput>{
  requireBackendInference(input.backend);const url=new URL(input.backend.baseUrl);url.pathname=url.pathname.replace(/\/+$/,'')+'/chat/completions'
  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.hash)throw Error('CAPTION_ENDPOINT_INVALID')
  const usages:Array<AiExecutionUsage|undefined>=[]
- const calls=createInferenceCallBudget(input,payload=>usages.push(usage(payload)))
+ const calls=createInferenceCallBudget(input,payload=>usages.push(responseUsage(payload)))
  for(const maxTokens of [256,512]){
   input.signal.throwIfAborted()
   try{const payload=await calls.invoke({outputContract:'caption-v1',backendId:input.backend.id,credentialRevision:input.backend.credentialRevision,reasoning:input.backend.reasoning,endpoint:url.href,apiKey:input.backend.apiKey,model:input.model,imageDataUrl:'data:image/jpeg;base64,'+Buffer.from(input.jpeg).toString('base64'),signal:input.signal,temperature:.2,maxTokens,

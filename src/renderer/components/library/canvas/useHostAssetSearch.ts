@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { requireWorkspaceClient } from '../../../workspace-client'
 import { mapSearchAsset, type Asset } from '../../../stores/asset.store'
-import type { AssetSearchIndexStatus, AssetSearchRequest,AssetColorCoverage } from '../../../../shared/contracts/asset-search.contract'
+import type { AssetSearchIndexStatus, AssetSearchRequest,AssetColorCoverage,AssetSearchScope } from '../../../../shared/contracts/asset-search.contract'
 import {refreshAssetDiscoveryMatch,type AssetDiscoveryMatch} from '../../../../shared/workflows/asset-discovery.workflow'
 import type { ActiveLibraryHostProjection } from '../../../../shared/contracts/active-library.contract'
 import type {AssetSemanticSearchRequest,AssetSemanticSearchPage,RetrievalCoverage} from '../../../../shared/contracts/retrieval-workspace.contract'
-export interface SearchOptions {mode:'lexical'|'semantic'|'hybrid';folderId?:string;aiFolderId?:string;example?:{assetId?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
+export interface SearchOptions extends AssetSearchScope {mode:'lexical'|'semantic'|'hybrid';includePending?:boolean;sort?:AssetSearchRequest['sort'];example?:{assetId?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
 
 export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query: string, site: string,
   tags: string[], sourceChange: readonly Asset[],options:SearchOptions={mode:'lexical'}) {
@@ -13,38 +13,58 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   const [total,setTotal]=useState(0),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const [coverage,setCoverage]=useState<RetrievalCoverage|null>(null),[notice,setNotice]=useState<string|null>(null),[lane,setLane]=useState('lexical-only')
   const [colors,setColors]=useState<AssetColorCoverage|null>(null),[hasUpdates,setHasUpdates]=useState(false)
+  const [acceptedKey,setAcceptedKey]=useState('')
+  const [renewed,setRenewed]=useState(false)
+  const expiredKey=useRef('')
   const matchesRef=useRef(matches);matchesRef.current=matches
   const [refresh,setRefresh]=useState(0), epoch=useRef(0), current=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null),canceled=useRef(-1),lastScope=useRef('')
   const accepted=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null)
+  const pendingSearch=useRef<null|(()=>void)>(null)
   const queryTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
   const key=JSON.stringify([authority.identity,authority.generation,query,site,tags,options])
   const accept=(page:Awaited<ReturnType<ReturnType<typeof requireWorkspaceClient>['searchAssetsPage']>>|AssetSemanticSearchPage)=>{
     setIndex(page.index);setTotal(page.total);setCursor(page.nextCursor);setColors(page.colors??null)
-    if('coverage' in page){setCoverage(page.coverage);setNotice(page.notice);setLane(page.mode)}else{setNotice(null);setLane('lexical-only')}
+    if('coverage' in page){setCoverage(page.coverage);setNotice(page.notice);setLane(page.mode)}else{setNotice(null);setCoverage(null);setLane('lexical-only')}
   }
   useEffect(()=>{
     const seq=++epoch.current
     if(authority.state!=='ready'||!authority.identity||!authority.generation){current.current=null;accepted.current=null;setMatches([]);setCursor(null);setIndex(null);setCoverage(null);setColors(null);setNotice(null);setTotal(0);setError('');setBusy(false);return}
+    if(acceptedKey!==key){
+      accepted.current=null;setMatches([]);setCursor(null);setTotal(0);setCoverage(null);setColors(null);setNotice(null);setLane('lexical-only')
+    }
+    setRenewed(expiredKey.current===key)
+    expiredKey.current=''
+    if(options.example&&!options.example.assetId&&!options.example.grant){
+      current.current=null;setBusy(false);setError('上次查找的外部图片需要重新选择。选择图片或清除条件后继续。')
+      return
+    }
     const scopeKey=JSON.stringify([authority.identity,authority.generation])
     if(lastScope.current!==scopeKey){lastScope.current=scopeKey;accepted.current=null;setMatches([]);setCursor(null);setColors(null);setCoverage(null);setIndex(null);setTotal(0)}
     const lexical:AssetSearchRequest={libraryIdentity:authority.identity,generation:authority.generation,query,
-      sourceSiteId:site||undefined,folderId:options.folderId,aiFolderId:options.aiFolderId,tagQueries:tags,tagScope:'includes-pending',color:options.color,fields:options.fields,limit:80}
+      sourceSiteId:site||undefined,folderId:options.folderId,aiFolderId:options.aiFolderId,untagged:options.untagged,unclassified:options.unclassified,mediaType:options.mediaType,
+      sort:options.mode==='lexical'&&!options.example?options.sort:undefined,tagQueries:tags,
+      tagScope:options.includePending||options.fields?.includes('ai-tags')?'includes-pending':'confirmed-only',color:options.color,fields:options.fields,limit:80}
     const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||options.mode!=='lexical'&&query.trim()?{...lexical,
       mode:options.example?'image':options.mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,externalGrant:options.example?.grant}:lexical
     current.current=request;setBusy(true);setError('');setNotice(null);setHasUpdates(false)
-    const timer=setTimeout(()=>{
+    const run=()=>{
+      if(pendingSearch.current!==run)return
+      clearTimeout(timer)
+      pendingSearch.current=null
       queryTimer.current=null
       if(seq!==epoch.current||canceled.current===seq)return
       void ('mode' in request?requireWorkspaceClient().retrieval.query(request):requireWorkspaceClient().searchAssetsPage(request)).then(page=>{
         if(seq!==epoch.current||canceled.current===seq)return
-        accepted.current=request
+        accepted.current=request;setAcceptedKey(key)
         setMatches(page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation})))
         accept(page)
       },e=>{if(seq===epoch.current&&canceled.current!==seq)setError(searchError(e))})
         .finally(()=>{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setNotice('查询已取消；已有结果保留。')}})
-    },180)
+    }
+    const timer=setTimeout(run,180)
+    pendingSearch.current=run
     queryTimer.current=timer
-    return()=>{clearTimeout(timer);if(queryTimer.current===timer)queryTimer.current=null;const active=current.current
+    return()=>{clearTimeout(timer);if(pendingSearch.current===run)pendingSearch.current=null;if(queryTimer.current===timer)queryTimer.current=null;const active=current.current
       if(active&&'mode' in active&&active.queryId)void requireWorkspaceClient().retrieval.cancel(active,active.queryId).catch(()=>{});epoch.current++}
   },[key,authority.state,refresh])
   // Result membership/rank is a query snapshot. Source notifications refresh
@@ -52,7 +72,8 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   // throw away a user's later pages. Library revocation still clears everything.
   useEffect(()=>{
     const request=accepted.current,seq=epoch.current,ids=matchesRef.current.map(m=>m.asset.id)
-    if(!request||!ids.length)return
+    if(!request)return
+    if(!ids.length){setHasUpdates(true);return}
     let valid=true
     void(async()=>{
       const fresh=new Map<string,Asset>()
@@ -73,7 +94,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     return()=>{valid=false}
   },[sourceChange])
   const loadMore=async()=>{
-    if(busy||!cursor||!accepted.current)return
+    if(busy||acceptedKey!==key||!cursor||!accepted.current)return
     const seq=++epoch.current,request=accepted.current
     current.current=request
     setBusy(true);setError('')
@@ -82,7 +103,14 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       if(seq!==epoch.current||canceled.current===seq)return
       setMatches(old=>[...new Map([...old,...page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation}))].map(m=>[m.asset.id,m])).values()])
       accept(page)
-    }catch{if(seq===epoch.current)setError('查询快照已变化或到期，请重新读取结果。')}
+    }catch(error){
+      if(seq!==epoch.current||canceled.current===seq)return
+      if(String(error).includes('ASSET_SEARCH_CURSOR_EXPIRED')){
+        expiredKey.current=key
+        setCursor(null)
+        setRefresh(v=>v+1)
+      }else setError(searchError(error))
+    }
     finally{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setNotice('查询已取消；已有结果保留。')}}
   }
   const rebuild=async()=>{
@@ -92,12 +120,14 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     catch{if(seq===epoch.current)setError('文字索引重建未完成，已有结果与素材保留。请重新读取状态。')}
     finally{if(seq===epoch.current)setBusy(false)}
   }
-  const cancel=()=>{const request=current.current;if(!request||!('mode' in request)||!request.queryId)return
+  const cancel=()=>{const request=current.current;if(!request)return
     const seq=epoch.current;canceled.current=seq
-    if(queryTimer.current!==null){clearTimeout(queryTimer.current);queryTimer.current=null;setBusy(false);setNotice('查询已取消；已有结果保留。');return}
+    if(queryTimer.current!==null){pendingSearch.current=null;clearTimeout(queryTimer.current);queryTimer.current=null;setBusy(false);setNotice('查询已取消；已有结果保留。');return}
+    if(!('mode' in request)||!request.queryId){setBusy(false);setNotice('查询已取消。');return}
     setNotice('正在取消查询；已有结果保留，执行占用会在实际结束后释放。')
     void requireWorkspaceClient().retrieval.cancel(request,request.queryId).catch(e=>{if(seq===epoch.current)setError(searchError(e))})}
-  return {matches,index,total,busy,error,coverage,colors,hasUpdates,notice,lane,hasMore:Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
+  const ready=acceptedKey===key&&authority.state==='ready'
+  return {matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
 function searchError(error:unknown){const message=error instanceof Error?error.message:String(error)
   const reasons:Record<string,string>={RETRIEVAL_QUERY_TOO_LONG:'这次查询超过模型的64个词元限制。内容没有被截短，请缩短查询后再试。',

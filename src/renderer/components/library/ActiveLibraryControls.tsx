@@ -12,7 +12,8 @@ import type {
   ActiveLibraryCopyPlan,
   ActiveLibraryHostProjection,
   ActiveLibraryTrashEntryProjection,
-  CreateLibraryPlanProjection
+  CreateLibraryPlanProjection,
+  LibraryArchiveReceipt
 } from '../../../shared/contracts/active-library.contract'
 
 interface ActiveLibraryControlsProps {
@@ -29,6 +30,7 @@ type LibraryApi = {
   open(): Promise<unknown>
   close(): Promise<unknown>
   reopen(): Promise<unknown>
+  archive(kind:'backup'|'restore'): Promise<unknown>
   addPrepare(): Promise<unknown>
   addDispatch(receipt: string): Promise<unknown>
   trashList(): Promise<unknown>
@@ -47,6 +49,7 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [createPlan, setCreatePlan] = useState<CreateLibraryPlanProjection | null>(null)
+  const [archiveReceipt,setArchiveReceipt]=useState<LibraryArchiveReceipt|null>(null)
   const [copyPlan, setCopyPlan] = useState<ActiveLibraryCopyPlan | null>(null)
   const [lastCapture, setLastCapture] = useState<ActiveLibraryCaptureBatchSnapshot | null>(null)
   const [trashOpen, setTrashOpen] = useState(false)
@@ -107,6 +110,12 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
     setTrashOpen(false)
     setTrashEntries([])
     await refreshProjection()
+  })
+
+  const archiveLibrary = (kind:'backup'|'restore') => run(kind,async()=>{
+    setArchiveReceipt(null)
+    const receipt=unwrap<LibraryArchiveReceipt|{kind:'cancelled'}>(await api!.archive(kind))
+    if(receipt.kind!=='cancelled')setArchiveReceipt(receipt)
   })
 
   const reopenLibrary = () => run('reopen', async () => {
@@ -173,6 +182,21 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
         <Button data-testid="library-open" disabled={busy !== null} onClick={openLibrary}><FolderOpen />打开已有素材库</Button>
         {projection.state === 'closed' && <Button data-testid="library-reopen" variant="ghost" disabled={busy !== null} onClick={reopenLibrary}>重新打开上次素材库</Button>}
       </>} />
+      {api?.archive&&<details className="mx-6 mb-4">
+        <summary>完整备份与恢复</summary>
+        <p>先关闭素材库，再选择备份位置。完整备份保留原件、预览、人工编辑、工作集和已有持久向量。数据库升级副本不能代替完整备份。</p>
+        <p>恢复时依次选择备份文件夹、新副本的存放位置。生成独立文件夹后，使用“打开已有素材库”核对。文字和向量索引可重建，设备设置需另行恢复。</p>
+        <div className="ui-actions">
+          {projection.state==='closed'&&<Button disabled={busy!==null} onClick={()=>void archiveLibrary('backup')}>备份上次素材库</Button>}
+          <Button disabled={busy!==null} onClick={()=>void archiveLibrary('restore')}>从完整备份恢复</Button>
+        </div>
+        {archiveReceipt&&<section role="status" aria-label="副本核对结果" style={{overflowWrap:'anywhere'}}>
+          <strong>{archiveReceipt.kind==='backup'?'备份已核对':'恢复副本已核对，待打开'}</strong>
+          <p>{archiveReceipt.directoryName}</p>
+          <p>{archiveReceipt.originals} 份原件 · {archiveReceipt.vectors} 条持久向量</p>
+          <p>清单 SHA-256 {archiveReceipt.sha256}</p>
+        </section>}
+      </details>}
       <div className="flex justify-center gap-6 border-t px-5 py-4 ui-meta" style={{borderColor:'var(--ui-border)'}}>
         <NavLink to="/legacy-library" className="hover:underline">使用过旧版本？找回旧素材</NavLink>
       </div>
@@ -230,6 +254,8 @@ function unwrap<T>(value: unknown): T {
 function safeMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   const messages: Record<string, string> = {
+    '存储空间不足，未完成复制。':'存储空间不足。请释放空间后重试，已有备份保留。',
+    '副本未通过核对，请检查来源、位置与库占用状态。':'副本未通过核对，请检查来源、位置与库占用状态。已有备份保留。',
     'The Active Library is not open.': '请先打开一个素材库。',
     'The Active Library is closed.': '素材库已关闭，请重新打开。',
     'The Active Library is opening or changing.': '正在切换素材库，请稍候。',

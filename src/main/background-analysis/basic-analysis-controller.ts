@@ -19,6 +19,7 @@ import type { AppSettings } from "../../shared/types/settings.types";
 import {
   backendExecutionBinding,
   backendLocation,
+  executionCostNotice,
 } from "../ai-gateway/backend-binding";
 import { requireBackendInference } from "../../shared/constants/pi-provider-admission";
 import {
@@ -227,6 +228,10 @@ export function createBasicAnalysisController(d: {
         notices.push(
           `${capability === "tags" ? "标签" : capability === "caption" ? "短描述" : "OCR"}：${rule.model} · ${rule.location === "external" ? "外部服务" : "本机"}${capability !== "ocr" ? " · " + reasoningNotice(backend(rule.backendId).reasoning) : ""}`,
         );
+        if (rule.location === 'external') {
+          const service = backend(rule.backendId)
+          notices.push(new URL(service.baseUrl).origin + ' · ' + executionCostNotice(service, input.assetIds.length))
+        }
         for (const id of input.assetIds) {
           const asset = context.assets.find((a) => a.id === id);
           if (!asset) throw Error("BASIC_SOURCE_CHANGED");
@@ -559,6 +564,10 @@ export function createBasicAnalysisController(d: {
     }
     const request = t.request!,
       b = backend(t.rule.backendId),
+      checkBinding = () => {
+        const current = backend(t.rule.backendId)
+        if (backendLocation(current) !== t.rule.location || backendExecutionBinding(current, t.rule.model) !== t.rule.bindingSha256) throw Error("BASIC_MODEL_CHANGED")
+      },
       abort = new AbortController(),
       cancel = () => abort.abort();
     signal.addEventListener("abort", cancel, { once: true });
@@ -598,11 +607,12 @@ export function createBasicAnalysisController(d: {
         "tags-only",
         abort.signal,
         async (jpeg, permitSignal) => {
+          checkBinding();
           await d.host.markBasicAnalysisSent(claim!, background);
           permitSignal.throwIfAborted();
           sent = true;
           return runCaption(
-            { backend: b, model: t.rule.model, jpeg, signal: permitSignal,operationId:claim!.attemptId,
+            { checkBinding, backend: b, model: t.rule.model, jpeg, signal: permitSignal,operationId:claim!.attemptId,
               mayRecover:async()=>{permitSignal.throwIfAborted();const attempts=await d.host.readBasicAttempts({...scope,assetId:t.assetId})
                 const attempt=attempts.items.find(v=>v.requestId===claim!.requestId&&v.attemptId===claim!.attemptId)
                 return attempts.sessionToken===claim!.sessionToken&&Boolean(attempt?.sourceMatches&&!attempt.hasReceipt&&attempt.state==='sent')} },
@@ -614,6 +624,7 @@ export function createBasicAnalysisController(d: {
       );
       responded = true;
       abort.signal.throwIfAborted();
+      checkBinding();
       await measureAiStage(d.diagnostics,claim.attemptId,'validate-and-commit',()=>d.host.commitCaption(claim!, caption, abort.signal, background));
       try {
         d.changed({ ...scope, assetId: t.assetId });

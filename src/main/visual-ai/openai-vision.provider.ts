@@ -49,7 +49,12 @@ export const openAiVisionProvider: VisionProvider = {
       await response.body?.cancel()
       throw new Error(`AI_HTTP_${response.status}`)
     }
-    return readResponse(response, input.signal)
+    const result = await readResponse(response, input.signal)
+    if (result && typeof result === 'object' && 'piUsage' in result) {
+      const { piUsage: _untrusted, ...payload } = result
+      return payload
+    }
+    return result
   }
 }
 

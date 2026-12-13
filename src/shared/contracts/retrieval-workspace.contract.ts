@@ -95,7 +95,7 @@ export function parseAssetSemanticSearch(value:unknown):AssetSemanticSearchReque
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('RETRIEVAL_QUERY_INVALID')
   const {mode,queryId,imageAssetId,externalGrant,...lexical}=value as AssetSemanticSearchRequest
   validateAssetSearchRequest(lexical)
-  if(!['semantic','hybrid','image'].includes(mode)||queryId!==undefined&&!validId(queryId)||imageAssetId!==undefined&&!validId(imageAssetId)||
+  if(lexical.sort && lexical.sort!=='relevance'||!['semantic','hybrid','image'].includes(mode)||queryId!==undefined&&!validId(queryId)||imageAssetId!==undefined&&!validId(imageAssetId)||
     externalGrant!==undefined&&(typeof externalGrant!=='string'||!/^query-file:[a-f0-9-]{36}$/.test(externalGrant))||
     mode==='image'&&Boolean(imageAssetId)===Boolean(externalGrant)||mode!=='image'&&(imageAssetId!==undefined||externalGrant!==undefined||!lexical.query.trim()))throw Error('RETRIEVAL_QUERY_INVALID')
   return value as AssetSemanticSearchRequest

@@ -167,7 +167,7 @@ export default function Library() {
   }, [])
 
   const [searchOptions,setSearchOptions]=useState<SearchOptions>({mode:'lexical'})
-  const [searchFolderScope,setSearchFolderScope]=useState<{folderId?:string;aiFolderId?:string}>({}),[referencedAssets,setReferencedAssets]=useState<Asset[]>([])
+  const [searchFolderScope,setSearchFolderScope]=useState<import('../../shared/contracts/asset-search.contract').AssetSearchScope>({}),[referencedAssets,setReferencedAssets]=useState<Asset[]>([])
   useEffect(()=>setSearchOptions({mode:'lexical'}),[libraryProjection.identity,libraryProjection.generation])
   const hostedSearch = useHostAssetSearch(libraryProjection,searchQuery,filterSite,activeTagSearchQueries,assets,{...searchOptions,...searchFolderScope})
   const discovery = {matches:hostedSearch.matches}
@@ -220,10 +220,10 @@ export default function Library() {
     if(libraryProjection.state!=='ready')return
     const current={libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!},known=new Set(assets.map(a=>a.id))
     const activeSet=referenceSet??(workSetIntent&&'id' in workSetIntent?workSetIntent.id:null)
-    const ids=[...new Set([...(workSets.catalog?.sets??[]).flatMap(s=>s.id===activeSet?s.assetIds:s.assetIds.slice(0,3)),...(organization.snapshot?.folders??[]).flatMap(f=>f.assetIds.slice(0,3))])].filter(id=>!known.has(id)).slice(0,5000)
+    const ids=[...new Set([...bulkSelectedAssetIds,...(selectedAsset?[selectedAsset.id]:[]),...(workSets.catalog?.sets??[]).flatMap(s=>s.id===activeSet?s.assetIds:s.assetIds.slice(0,3)),...(organization.snapshot?.folders??[]).flatMap(f=>f.assetIds.slice(0,3))])].filter(id=>!known.has(id)).slice(0,5000+bulkSelectedAssetIds.length)
     void(async()=>{const fetched:Asset[]=[];for(let offset=0;offset<ids.length;offset+=100){const rows=await getWorkspaceClient()!.readSearchAssets({...current,ids:ids.slice(offset,offset+100)});if(!live)return;fetched.push(...rows.map(a=>mapSearchAsset(a,current)))}if(live)setReferencedAssets(fetched)})().catch(()=>{if(live)setLibraryError('部分工作集或文件夹素材暂不可读，请刷新重试。')})
     return()=>{live=false}
-  },[scope,workSets.catalog,organization.snapshot,referenceSet,workSetIntent,assets])
+  },[scope,workSets.catalog,organization.snapshot,referenceSet,workSetIntent,assets,bulkSelectedAssetIds,selectedAsset?.id])
   useEffect(()=>{hostedSearch.reload()},[organization.snapshot?.revision])
   // Revoke the previous scope before accepting navigation for the current one.
   useEffect(()=>{setWorkSetIntent(null);setReferenceSet(null)},[scope])
@@ -258,7 +258,7 @@ export default function Library() {
       const asset=local??(await getWorkspaceClient()!.readSearchAssets({...current,ids:[event.assetId!]})).map(a=>mapSearchAsset(a,current))[0]
       if(!asset||scope!==useLibraryViewStore.getState().scope)return
       if(!local)setReferencedAssets(old=>[...old.filter(a=>a.id!==asset.id),asset])
-      handleClearFilters();setSelectedAsset(asset);view.setMode('library');setRevealWorkAsset(v=>v+1)
+      setSelectedAsset(asset);view.setMode('library');setRevealWorkAsset(v=>v+1)
     })().catch(()=>setLibraryError('工作集素材暂不可读，请刷新后重新定位。'))
     else setWorkSetIntent({kind:'add',targetId:event.setId})
   },[workNavigation,libraryProjection.state,libraryProjection.identity,libraryProjection.generation,hasLoadedAssets])
@@ -320,9 +320,9 @@ export default function Library() {
   }
 
   useEffect(()=>{if(view.mode==='focus'&&focusAsset&&!quickLookAsset)openQuick(focusAsset)},[view.mode,focusAsset?.id])
-  useEffect(()=>{if(quickLookAsset&&!assets.some(a=>a.id===quickLookAsset.id)){setQuickLookAsset(null);if(view.mode==='focus')view.setMode('library')}},[assets])
+  useEffect(()=>{if(quickLookAsset&&!displayAssets.some(a=>a.id===quickLookAsset.id)){setQuickLookAsset(null);if(view.mode==='focus')view.setMode('library')}},[assets])
   const closeQuick=()=>{setQuickLookAsset(null);if(view.mode==='focus')view.setMode('library')}
-  const focused=quickLookAsset?assets.find(a=>a.id===quickLookAsset.id):null
+  const focused=quickLookAsset?displayAssets.find(a=>a.id===quickLookAsset.id):null
   const focusItems=quickIds.map(id=>displayAssets.find(a=>a.id===id)).filter((a):a is Asset=>Boolean(a))
   const analysis=selectedAsset&&aiScope?<VisualAiPanel key={`${scope}:${selectedAsset.id}`} scope={aiScope} assetIds={bulkSelectedAssetIds.length?bulkSelectedAssetIds:[selectedAsset.id]} promptDraft={view.prompts[selectedAsset.id]??''} onUsePrompt={value=>view.setPrompt(selectedAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>:undefined
   const workspaceTools=selectedAsset&&aiScope?<ImageToolsPanel key={`tools:${scope}:${selectedAsset.id}`} scope={{...aiScope,assetId:selectedAsset.id}}/>:undefined
@@ -343,22 +343,31 @@ export default function Library() {
     onConfigureAi={()=>navigate(appPath('ai-console'))} error={cardError}/>:<p className="lc-empty">请先导入或选择一个素材。</p>
   return <>
     <LibraryCanvas revealWorkAsset={revealWorkAsset} workSets={workSets} openWorkSet={setReferenceSet} editWorkSet={setWorkSetIntent} organization={organization} organize={setOrganizationIntent} addFiles={()=>libraryControlsRef.current?.addFiles()} key={scope} scope={scope} authority={libraryProjection} assets={displayAssets} matches={discovery.matches} tags={tags} selected={selectedAsset} pick={setSelectedAsset} openFocus={openQuick}
-      filtersActive={Boolean(searchOptions.color||searchOptions.example)} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} searchMethodLabel={searchOptions.example?'以图查找':searchOptions.mode==='semantic'?'画面含义':searchOptions.mode==='hybrid'?'文字＋画面':'文字与标签'}
+      browse={{site:filterSite,options:searchOptions,ready:hostedSearch.ready,error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
+        restore:saved=>{
+          useAssetStore.setState({searchQuery:saved.query,filterSite:saved.site,filterTag:'',activeTagSearchQueries:saved.tags})
+          setSearchOptions(saved.options)
+          hostedSearch.reload()
+        }}}
+      filtersActive={Boolean(searchOptions.color||searchOptions.example||searchOptions.fields||searchOptions.includePending)}
+      includePending={searchOptions.includePending||searchOptions.fields?.includes('ai-tags')} submitSearch={hostedSearch.submit} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} searchMethodLabel={searchOptions.example?'以图查找':searchOptions.mode==='semantic'?'画面含义':searchOptions.mode==='hybrid'?'文字＋画面':'文字与标签'}
       searchControl={libraryProjection.state==='ready'&&<section aria-label="检索控件" className="retrieval-options">
         <SearchFilters key={scope} options={searchOptions} setOptions={setSearchOptions} colors={hostedSearch.colors}/>
         <RetrievalSearchControls onStatus={setRetrievalFeedback} scope={{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}} options={searchOptions} setOptions={setSearchOptions} selectedIds={bulkSelectedAssetIds} selectedAsset={bulkSelectedAssetIds.length===1?displayAssets.find(a=>a.id===bulkSelectedAssetIds[0])??selectedAsset:selectedAsset} reload={hostedSearch.reload}/>
         <details><summary>文字索引维护</summary><p>索引由当前素材与有效分析重建，不删除素材、人工内容或保存结果。</p><button disabled={hostedSearch.busy} onClick={()=>void hostedSearch.rebuild()}>重建文字索引</button></details>
       </section>}
       searchStatus={libraryProjection.state==='ready'&&<section aria-label="检索状态" className="gallery-notice library-search-status">
-        <span role="status">{hostedSearch.busy?'正在查询，已显示的结果保留…':`已显示 ${hostedSearch.matches.length}/${hostedSearch.total}`}</span>
+        <span role="status">{hostedSearch.busy?'正在查询…':`已显示 ${hostedSearch.matches.length}/${hostedSearch.total}`}</span>
         {hostedSearch.index?.state!=='ready'&&<span>文字索引仍在准备</span>}
+        {hostedSearch.coverage&&hostedSearch.lane!=='lexical-only'&&<span>图文覆盖 {hostedSearch.coverage.indexed}/{hostedSearch.coverage.total}</span>}
         {hostedSearch.notice&&<p>{hostedSearch.notice}</p>}
+        {hostedSearch.renewed&&<p>上次结果已到期，已重新查询并从第一页显示。</p>}
         {hostedSearch.hasUpdates&&<p>内容已更新，当前结果顺序保留；重新查询可更新排序。</p>}
         {hostedSearch.error&&<span role="alert">{hostedSearch.error}</span>}
         {retrievalFeedback.busy&&<span role="status">正在核对检索操作…</span>}
         {retrievalFeedback.error&&<span role="alert">{retrievalFeedback.error}</span>}
         <button disabled={hostedSearch.busy} onClick={hostedSearch.reload}>重新查询</button>
-        {hostedSearch.busy&&(searchOptions.mode!=='lexical'||searchOptions.example)&&<button onClick={hostedSearch.cancel}>取消图文查询</button>}
+        {hostedSearch.busy&&<button onClick={hostedSearch.cancel}>取消查询</button>}
         {hostedSearch.hasMore&&<button disabled={hostedSearch.busy} onClick={()=>void hostedSearch.loadMore()}>加载更多搜索结果</button>}
       </section>}
       query={searchQuery} setQuery={setSearchQuery} tagQueries={activeTagSearchQueries} addTag={addActiveTagSearchQuery} removeTag={removeActiveTagSearchQuery} clearFilters={handleClearFilters}

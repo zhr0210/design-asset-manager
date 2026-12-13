@@ -659,14 +659,15 @@ function setupIpcHandlers() {
     }
     const changed=()=>{aiConnections?.configurationChanged();visualAi?.invalidate();tagExecution?.invalidate();tagBatches?.invalidate();tagRecovery?.invalidate();basicAnalysis?.invalidate();publishWorkspaceEvent('settings:changed')}
     const modelNetwork=session.fromPartition('dam-public-model-download',{cache:false})
-    managedModels=createManagedModelLibrary({database:appStorage.database,root:join(app.getPath('userData'),'managed-models'),runner,
+    const ggufPackages=createManagedGgufPackages({database:appStorage.database,root:join(app.getPath('userData'),'managed-gguf-runtime'),
+      fetch:createPublicModelFetch(options=>net.request({...options,session:modelNetwork}),assertNativeRuntimeUrl),changed:()=>publishWorkspaceEvent('managed-models:changed')})
+    managedModels=createManagedModelLibrary({ggufPackages,database:appStorage.database,root:join(app.getPath('userData'),'managed-models'),runner,
       fetch:createPublicModelFetch(options=>net.request({...options,session:modelNetwork})),selectModel,selectPython,
       reserve:(id,signal)=>visualAdmission!.reserveResident('model-acquisition:'+id,128*1024**2,signal),changed:()=>publishWorkspaceEvent('managed-models:changed'),admission:visualAdmission})
     managedVision=createManagedVisionRuntime({database:appStorage.database,settings:settingsService,admission:visualAdmission,
       runner,selectModel,selectPython,changed,models:managedModels,diagnostics:aiDiagnostics.record,
       refreshDevices:()=>aiDeviceSampler?.refresh()??Promise.resolve(),
-      ggufPackages:createManagedGgufPackages({database:appStorage.database,root:join(app.getPath('userData'),'managed-gguf-runtime'),
-        fetch:createPublicModelFetch(options=>net.request({...options,session:modelNetwork}),assertNativeRuntimeUrl),changed:()=>publishWorkspaceEvent('managed-models:changed')})})
+      ggufPackages})
     const retrievalChanged=()=>publishWorkspaceEvent('retrieval-models:changed')
     retrievalModels=createRetrievalModelLibrary({database:appStorage.database,root:join(app.getPath('userData'),'retrieval-models'),
       fetch:createPublicModelFetch(options=>net.request({...options,session:modelNetwork})),admission:visualAdmission,changed:retrievalChanged})
@@ -736,6 +737,8 @@ function setupIpcHandlers() {
       case 'cancel-preparation':managedModels.cancelPreparation();break
       case 'refresh-catalog':await managedModels.refreshCatalog();break
       case 'recommend-gguf':await aiDeviceSampler?.refresh();return managedModels.recommendGguf(action.preference)
+      case 'remove':await managedVision.removeModel(action.modelEntryId,action.fingerprint);break
+      case 'set-binding-lock':managedVision.setBindingLock(action.modelEntryId,action.fingerprint,action.locked);break
       case 'auto-select':await managedVision.autoSelect(action.preference);break
       case 'pause':await managedModels.pause(action.taskId);break
       case 'resume':await managedModels.resume(action.taskId);break

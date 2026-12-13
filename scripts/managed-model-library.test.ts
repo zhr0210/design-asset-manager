@@ -5,6 +5,8 @@ import path from 'node:path'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
 import Database from 'better-sqlite3'
+import { createManagedVisionRuntime } from '../src/main/services/ai-runtime/managed-vision-runtime'
+import { createNewInstallAppSettingsDefaults } from '../src/main/services/settings/settings-defaults.builder'
 import { createManagedModelLibrary } from '../src/main/model-library-workspace/managed-model-library'
 import { inspectVisionModel } from '../src/main/model-library/vision-model-artifact'
 import { transferModelFile } from '../src/main/model-library-workspace/model-file-transfer'
@@ -12,7 +14,6 @@ import { parseManagedModelAction } from '../src/shared/contracts/managed-model-l
 import { createVisualAdmission } from '../src/main/visual-ai/visual-admission'
 import type { PublicModelFetch } from '../src/main/model-library-workspace/huggingface-model-source'
 
-const python = 'C:\\Users\\kilian\\AppData\\Local\\Programs\\Python\\Python311\\python.exe'
 function publicGgufFixture(architecture: string, type = 0, extent = 8, dataBytes = 32) {
   const u32 = (value: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(value); return b }
   const u64 = (value: number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(value)); return b }
@@ -23,6 +24,13 @@ function publicGgufFixture(architecture: string, type = 0, extent = 8, dataBytes
 }
 async function fixture(publicFetch: PublicModelFetch = async () => { throw Error('UNEXPECTED_NETWORK') }) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-managed-model-tests-')))
+  const python = path.join(root, 'python')
+  await fs.writeFile(python, 'test binding only, never executed')
+  for (const name of ['torch', 'transformers', 'pillow', 'psutil']) {
+    const info = path.join(root, process.platform === 'win32' ? 'Lib' : 'lib/python3.11', 'site-packages', name + '-1.dist-info')
+    await fs.mkdir(info, { recursive: true })
+    await fs.writeFile(path.join(info, 'RECORD'), name)
+  }
   const model = path.join(root, 'source'); await fs.mkdir(model)
   await fs.writeFile(path.join(model, 'config.json'), JSON.stringify({ model_type: 'qwen3_vl', text_config: { hidden_size: 2048, num_hidden_layers: 28 } }))
   for (const name of ['tokenizer.json', 'tokenizer_config.json', 'preprocessor_config.json', 'generation_config.json']) await fs.writeFile(path.join(model, name), '{}')
@@ -32,18 +40,59 @@ async function fixture(publicFetch: PublicModelFetch = async () => { throw Error
   await fs.writeFile(path.join(model, 'model.safetensors'), Buffer.concat([prefix, header, Buffer.alloc(4 * 1024 ** 2)]))
   const database = new Database(path.join(root, 'app.sqlite'))
   const runner = path.join(root, 'owned-runner.py')
-  await fs.copyFile(path.resolve('out/main/ai-service/tools/managed_vision_worker.py'), runner)
+  await fs.copyFile(path.resolve('ai-service/tools/managed_vision_worker.py'), runner)
   const admission = createVisualAdmission({ memory: () => ({ free: 60 * 1024 ** 3, total: 64 * 1024 ** 3 }) })
   const makeLibrary = () => createManagedModelLibrary({ database, root: path.join(root, 'owned'), runner,
     selectModel: async () => model, selectPython: async () => python, fetch: publicFetch,
     reserve: (id, signal) => admission.reserveResident(id, 128 * 1024 ** 2, signal), changed() {}, admission })
   const library = makeLibrary()
-  return { root, model, runner, database, admission, library, makeLibrary, async close() {
+  return { root, model, runner, python, database, admission, library, makeLibrary, async close() {
     await library.drain(); database.close()
     assert.ok(root.startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(root).startsWith('dam-managed-model-tests-'))
     await fs.rm(root, { recursive: true, force: true })
   } }
 }
+
+await test('an explicit binding survives re-open and blocks preference, placement and legacy replacement until the exact selection is unlocked', async () => {
+  const f = await fixture()
+  let settings = createNewInstallAppSettingsDefaults()
+  const open = () => createManagedVisionRuntime({
+    database: f.database, runner: f.runner, models: f.library, admission: f.admission,
+    selectModel: async () => { throw Error('UNEXPECTED_PICKER') }, selectPython: async () => null,
+    settings: { getSettings: () => settings, saveSettings: patch => (settings = { ...settings, ...patch }) }, changed() {},
+  })
+  let runtime = open()
+  try {
+    const { modelEntryId } = await f.library.confirm((await f.library.reviewImport('reference')).review)
+    const selected = await f.library.configuration(modelEntryId!)
+    f.database.prepare('INSERT INTO managed_vision_runtime VALUES(1,?)').run(JSON.stringify(selected))
+    const action = { kind: 'set-binding-lock', modelEntryId, fingerprint: selected.fingerprint, locked: true }
+    assert.deepEqual(parseManagedModelAction(action), action)
+    for (const invalid of [{ path: f.model }, { locked: 1 }, { fingerprint: '' }, { modelEntryId: 'fake' }]) {
+      assert.throws(() => parseManagedModelAction({ ...action, ...invalid }), /MODEL_ACTION_INVALID/)
+    }
+    runtime.setBindingLock(modelEntryId!, selected.fingerprint, true)
+    await runtime.drain()
+    runtime = open()
+    await runtime.recheck()
+    assert.equal(runtime.status().bindingLocked, true)
+    assert.equal(runtime.status().bindingFingerprint, selected.fingerprint)
+    assert.equal(runtime.status().state, 'inactive', 'pinning never grants execution')
+    assert.equal(runtime.status().library?.models[0].qualifiedAt, null)
+    await assert.rejects(runtime.autoSelect('quality'), /MODEL_BINDING_LOCKED/)
+    await assert.rejects(runtime.activateModel('model-entry:00000000-0000-0000-0000-000000000000'), /MODEL_BINDING_LOCKED/)
+    await assert.rejects(runtime.activateModel(modelEntryId!, { mode: 'gpu' }), /MODEL_BINDING_LOCKED/)
+    await assert.rejects(runtime.configure(), /MODEL_BINDING_LOCKED/)
+    assert.throws(() => runtime.setBindingLock(modelEntryId!, 'c'.repeat(64), false), /LOCAL_RUNTIME_BINDING_CHANGED/)
+    await runtime.revokeModel(modelEntryId!)
+    assert.equal(runtime.status().library?.models[0].trust, 'revoked')
+    assert.equal(runtime.status().bindingLocked, true)
+    runtime.setBindingLock(modelEntryId!, selected.fingerprint, false)
+    assert.equal(runtime.status().bindingLocked, false)
+    await assert.rejects(runtime.autoSelect('efficient'), /MODEL_NO_QUALIFIED_COMBINATION/)
+    assert.equal(f.admission.resourceStatus().residentBytes, 0)
+  } finally { await runtime.drain(); await f.close() }
+})
 
 await test('data-only imports require complete companion files and structurally valid weights', async () => {
   const f = await fixture()
@@ -83,9 +132,18 @@ await test('a selected complete GGUF bundle installs verified data without Pytho
     assert.equal(recommendations[0].bundleId, bundle.id)
     assert.equal(recommendations[0].plans[0].plan.mode, 'cpu')
     assert.equal(recommendations[0].plans[0].fits, true)
+    assert.equal(recommendations[0].recommended, false, 'estimated fit is not a qualified recommendation')
     assert.equal(f.library.summary().models.length, 0, 'a recommendation does not install or qualify a model')
     const review = await f.library.reviewGgufInstall(bundle.id)
     assert.equal(review.bytes, 434, 'exact Q4_K block and Q8_0 projector fixture size')
+    assert.deepEqual(review.files, bundle.files.map(({ name, bytes, sha256 }) =>
+      ({ name, bytes, sha256, role: name.startsWith('mmproj-') ? 'projector' : 'weights' })))
+    assert.equal(review.requirements.engine, 'llama.cpp')
+    assert.equal(review.requirements.options.length, process.platform === 'darwin' ? 1 : 2)
+    assert.ok(review.requirements.options.every(option => option.files.length && option.requiredBytes >= option.downloadBytes))
+    assert.equal(review.stagingBytes, review.bytes)
+    assert.equal(review.additionalBytes, review.bytes, 'a staging rename does not require a second copy')
+    assert.equal(review.requiredBytes, review.bytes + 256 * 1024 ** 2)
     const receipt = await f.library.confirm(review.review)
     assert.ok(receipt.taskId)
     for (let wait = 0; wait < 200 && f.library.summary().tasks[0].state === 'running'; wait++) await new Promise(resolve => setTimeout(resolve, 20))
@@ -107,8 +165,8 @@ await test('failed acquisition admission releases the preparation state and drai
   const f = await fixture()
   try {
     const blocked = createManagedModelLibrary({ database: f.database, root: path.join(f.root, 'blocked'),
-      runner: path.resolve('out/main/ai-service/tools/managed_vision_worker.py'), selectModel: async () => f.model,
-      selectPython: async () => python, fetch: async () => { throw Error('UNEXPECTED_NETWORK') },
+      runner: path.resolve('ai-service/tools/managed_vision_worker.py'), selectModel: async () => f.model,
+      selectPython: async () => f.python, fetch: async () => { throw Error('UNEXPECTED_NETWORK') },
       reserve() { throw Error('AI_MEMORY_WAIT') }, changed() {} })
     await assert.rejects(blocked.reviewImport('reference'), /AI_MEMORY_WAIT/)
     assert.equal(blocked.summary().preparing, false)
@@ -122,6 +180,10 @@ await test('reference import rechecks its review, stays unqualified, persists in
   try {
     const original = await inspectVisionModel(f.model), review = await f.library.reviewImport('reference')
     assert.equal(review.additionalBytes, 0)
+    assert.equal(review.stagingBytes, 0)
+    assert.equal(review.files.filter(file => file.role === 'weights').length, 1)
+    assert.equal(review.requirements.engine, 'transformers')
+    assert.doesNotMatch(JSON.stringify(review), /dam-managed-model-tests-/)
     const receipt = await f.library.confirm(review.review)
     assert.ok(receipt.modelEntryId)
     const id = receipt.modelEntryId!, config = await f.library.configuration(id)
@@ -247,6 +309,65 @@ await test('copy import publishes only complete verified bytes, retains source, 
     assert.equal(f.admission.resourceStatus().residentBytes, 0)
   } finally { await f.close() }
 })
+await test('shared managed bytes survive removal of an archived version and unknown files stop removal', async () => {
+  const f = await fixture()
+  const importCopy = async () => {
+    const review = await f.library.reviewImport('managed-copy')
+    const { taskId } = await f.library.confirm(review.review)
+    const task = () => f.library.summary().tasks.find(task => task.id === taskId)!
+    for (let wait = 0; wait < 150 && task().state === 'running'; wait++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(task().state, 'complete', task().error ?? '')
+    const id = task().modelEntryId!
+    const { root, fingerprint } = await f.library.configuration(id)
+    return { id, root, fingerprint, review }
+  }
+  try {
+    const original = await importCopy()
+    await fs.writeFile(path.join(f.model, 'tokenizer.json'), '{"added_tokens":[]}')
+    const next = await importCopy()
+    assert.ok(next.review.reusedBytes > 4 * 1024 ** 2)
+    assert.equal(next.review.additionalBytes, Buffer.byteLength('{"added_tokens":[]}'))
+    const firstWeight = path.join(original.root, 'model.safetensors')
+    const secondWeight = path.join(next.root, 'model.safetensors')
+    assert.equal((await fs.stat(firstWeight)).ino, (await fs.stat(secondWeight)).ino)
+    assert.notEqual((await fs.stat(path.join(f.model, 'model.safetensors'))).ino, (await fs.stat(secondWeight)).ino)
+    await assert.rejects(f.library.remove(original.id, original.fingerprint), /MODEL_REMOVE_REQUIRES_ARCHIVE/)
+    f.library.setTrust(original.id, false)
+    f.library.retire(original.id)
+    await assert.rejects(f.library.remove(original.id, next.fingerprint), /LOCAL_RUNTIME_BINDING_CHANGED/)
+    const stray = path.join(original.root, 'my notes.txt')
+    await fs.writeFile(stray, 'preserve')
+    await assert.rejects(f.library.remove(original.id, original.fingerprint), /MODEL_STAGING_UNSAFE/)
+    assert.equal(await fs.readFile(stray, 'utf8'), 'preserve')
+    await fs.unlink(stray)
+    const removal = { kind: 'remove', modelEntryId: original.id, fingerprint: original.fingerprint, decision: 'remove-archived-model' }
+    assert.deepEqual(parseManagedModelAction(removal), removal)
+    assert.throws(() => parseManagedModelAction({ ...removal, path: f.model }), /MODEL_ACTION_INVALID/)
+    assert.throws(() => parseManagedModelAction({ ...removal, decision: 'retire' }), /MODEL_ACTION_INVALID/)
+    const unlink = fs.unlink
+    const interrupt = mock.method(fs, 'unlink', async (filename: string) => {
+      if (filename === firstWeight) throw Error('TEST_STORAGE_INTERRUPTED')
+      await unlink(filename)
+    })
+    try {
+      await assert.rejects(f.library.remove(original.id, original.fingerprint), /TEST_STORAGE_INTERRUPTED/)
+      assert.equal(f.library.summary().models.find(item => item.id === original.id)?.removing, true)
+      assert.throws(() => f.library.setTrust(original.id, true), /MODEL_REMOVE_INCOMPLETE/)
+    } finally { interrupt.mock.restore() }
+    await f.makeLibrary().remove(original.id, original.fingerprint)
+    await assert.rejects(fs.stat(original.root), { code: 'ENOENT' })
+    assert.deepEqual(f.makeLibrary().summary().models.map(model => model.id), [next.id])
+    assert.equal((await inspectVisionModel(next.root)).artifactFingerprint, (await inspectVisionModel(f.model)).artifactFingerprint)
+    assert.equal((await fs.stat(secondWeight)).nlink, 1)
+    const reference = await f.library.confirm((await f.library.reviewImport('reference')).review)
+    const id = reference.modelEntryId!, { fingerprint } = await f.library.configuration(id)
+    f.library.setTrust(id, false)
+    f.library.retire(id)
+    await f.library.remove(id, fingerprint)
+    assert.equal((await inspectVisionModel(f.model)).artifactFingerprint, (await inspectVisionModel(next.root)).artifactFingerprint)
+  } finally { await f.close() }
+})
+
 await test('real file cancellation preserves a partial prefix; explicit resume verifies the complete content', async () => {
   const f = await fixture()
   try {

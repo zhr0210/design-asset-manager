@@ -51,6 +51,14 @@ export class ActiveLibraryHostError extends Error {
   }
 }
 
+export type LibraryArchiveReceipt = {
+  kind:'backup'|'restore'
+  directoryName:string
+  originals:number
+  vectors:number
+  sha256:string
+}
+
 export interface ActiveLibraryHostProjection {
   state: ActiveLibraryHostState
   identity: string | null
@@ -277,6 +285,7 @@ export interface ActiveLibraryHost {
   confirmCreate(receipt: string): Promise<CreateLibraryResult>
   open(): Promise<CreateLibraryResult | { kind: 'cancelled' }>
   reopen(): Promise<CreateLibraryResult>
+  archive(kind:'backup'|'restore'): Promise<LibraryArchiveReceipt|{kind:'cancelled'}>
   close(): Promise<void>
   prepareAddAssets(): Promise<ActiveLibraryCapturePrepareResponse>
   /** Main-only explicit native drop; not exposed to Browser/Workspace transport. */
@@ -363,6 +372,8 @@ export const CHANNEL_LIBRARY_INSPECT = 'library:inspect'
 export const CHANNEL_LIBRARY_CREATE_CONFIRM = 'library:create:confirm'
 export const CHANNEL_LIBRARY_OPEN = 'library:open'
 export const CHANNEL_LIBRARY_CLOSE = 'library:close'
+export const CHANNEL_LIBRARY_BACKUP = 'library:backup'
+export const CHANNEL_LIBRARY_RESTORE = 'library:restore-archive'
 export const CHANNEL_LIBRARY_REOPEN = 'library:reopen'
 export const CHANNEL_LIBRARY_ADD_PREPARE = 'library:add:prepare'
 export const CHANNEL_LIBRARY_ADD_DISPATCH = 'library:add:dispatch'

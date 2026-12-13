@@ -19,6 +19,8 @@ import {
   CHANNEL_LIBRARY_INSPECT,
   CHANNEL_LIBRARY_MEDIA_READ_PREVIEW,
   CHANNEL_LIBRARY_OPEN,
+  CHANNEL_LIBRARY_BACKUP,
+  CHANNEL_LIBRARY_RESTORE,
   CHANNEL_LIBRARY_REOPEN,
   CHANNEL_LIBRARY_TRASH_DISPATCH,
   CHANNEL_LIBRARY_TRASH_INSPECT,
@@ -314,6 +316,10 @@ return Object.freeze({
     createConfirm: async (receipt: string) => { const result = await transport.invoke(CHANNEL_LIBRARY_CREATE_CONFIRM, { receipt }); return result?.success ? result.value : result },
     open: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_OPEN); return result?.success ? result.value : result },
     close: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_CLOSE); return result?.success ? result.value : result },
+    archive: async (kind:'backup'|'restore') => {
+      const result=await transport.invoke(kind==='backup'?CHANNEL_LIBRARY_BACKUP:CHANNEL_LIBRARY_RESTORE)
+      return result?.success?result.value:result
+    },
     reopen: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_REOPEN); return result?.success ? result.value : result },
     addPrepare: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_ADD_PREPARE); return result?.success ? result.value : result },
     addDispatch: async (receipt: string) => { const result = await transport.invoke(CHANNEL_LIBRARY_ADD_DISPATCH, { receipt }); return result?.success ? result.value : result },

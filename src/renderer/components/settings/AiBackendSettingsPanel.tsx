@@ -89,7 +89,16 @@ export default function AiBackendSettingsPanel() {
       {draft ? <form onSubmit={event => { event.preventDefault(); void run(async () => { if (!api || conflict) throw new Error('REVIEW_CURRENT_CONFIGURATION'); accept(await api.aiBackendSave(draft, baseline.current), draft.id); await useSettingsStore.getState().loadSettings(); setFeedback({ error: false, text: '服务配置已保存。' }) }) }}><fieldset disabled={busy}>
         <label className="ui-field"><span>服务名称</span><input className="ui-input" aria-label="服务名称" required maxLength={256} value={draft.name} onChange={event => patch({ name: event.target.value })} /></label>
         <label className="ui-field"><span>服务类型</span><select className="ui-input" aria-label="服务类型" value={draft.type} onChange={event => patch({ type: event.target.value as AiBackendConfig['type'] })}>{['openai-compatible', 'llama-openai', 'lm-studio', 'ollama', 'custom', 'native-python'].map(type => <option key={type}>{type}</option>)}</select></label>
-        <label className="ui-field"><span>API 地址</span><input className="ui-input" aria-label="API 地址" type="url" required value={draft.baseUrl} onChange={event => patch({ baseUrl: event.target.value })} /></label>
+        <label className="ui-field"><span>API 地址</span><input className="ui-input" aria-label="API 地址" type="url" required value={draft.baseUrl} onChange={event => patch({ baseUrl: event.target.value, processingLocation: undefined })} /></label>
+        <label className="ui-field"><span>处理位置</span>
+          <select className="ui-input" aria-label="服务处理位置" value={draft.processingLocation ?? ''}
+            onChange={event => patch({ processingLocation: event.target.value === 'local-service' ? 'local-service' : 'external-service' })}>
+            <option value="" disabled>未确认</option>
+            <option value="local-service">本机处理，不转发</option>
+            <option value="external-service">外部服务或转发代理</option>
+          </select>
+        </label>
+        <Notice>回环地址也可能转发素材。仅当你确认服务在本机完成处理时，才能选择本机处理。</Notice>
         <Notice>凭据通过专用加密入口管理。请在 <a href="#/ai-console">AI 控制台的模型连接</a> 选择此服务，安全保存 API Key、迁移旧凭据或登录订阅账号。</Notice>
         <label className="ui-field"><span>默认模型</span><input className="ui-input" aria-label="默认模型" list="backend-model-options" value={draft.defaultModel ?? ''} onChange={event => patch({ defaultModel: event.target.value })} /><datalist id="backend-model-options">{models.map(model => <option key={model} value={model} />)}</datalist></label>
         <div className="backend-capabilities"><label><input type="checkbox" checked={draft.enabled} onChange={event => patch({ enabled: event.target.checked })} />启用服务</label><label><input type="checkbox" checked={draft.capabilities.vision} onChange={event => patch({ capabilities: { ...draft.capabilities, vision: event.target.checked } })} />服务支持图像输入</label></div>

@@ -1,5 +1,5 @@
 import {currentTagSuggestions,assetInAiFolder} from './ai-folders.workflow'
-import type {AssetSearchField} from '../contracts/asset-search.contract'
+import type {AssetSearchField,AssetMediaType} from '../contracts/asset-search.contract'
 export type AssetDiscoveryMode = 'lexical-only'
 
 export type AssetDiscoveryEvidenceKind =
@@ -20,6 +20,7 @@ export interface AssetDiscoveryAssetLike {
   id: string
   title?: string | null
   fileName?: string | null
+  fileType?: string | null
   tags?: readonly string[] | null
   tagAliases?: readonly string[] | null
   tagAnalysis?:import('../contracts/tag-execution.contract').TagCurrentSummary|null
@@ -40,6 +41,8 @@ export interface AssetDiscoveryRequest<T extends AssetDiscoveryAssetLike> {
   tagQueries?: readonly string[] | null
   fields?:readonly AssetSearchField[]
   aiFolderId?:string
+  untagged?:boolean
+  mediaType?:AssetMediaType
 }
 
 export interface AssetDiscoveryEvidence {
@@ -87,24 +90,30 @@ interface RankedMatch<T extends AssetDiscoveryAssetLike> {
 
 const MAX_EVIDENCE_PREVIEW_LENGTH = 72
 
+export function assetMediaType(fileType?:string|null): AssetMediaType | undefined {
+  const type = fileType?.toLowerCase().replace(/^\./,'')
+  if (!type) return
+  if (['mp4','webm','mov'].includes(type)) return 'video'
+  if (['ttf','otf','woff','woff2'].includes(type)) return 'font'
+  if (type === 'txt') return 'text'
+  if (type === 'pdf') return 'document'
+  if (['png','jpg','jpeg','gif','webp','bmp','tif','tiff','avif','heif','heic','svg'].includes(type)) return 'image'
+}
+
 export function projectAssetDiscovery<T extends AssetDiscoveryAssetLike>(
   request: AssetDiscoveryRequest<T>
 ): AssetDiscoveryProjection<T> {
   const query = normalizeText(request.query)
-  const constrainedAssets = request.assets.filter((asset) =>
-    assetInAiFolder(asset,request.aiFolderId) &&
-    (!request.sourceSiteId || asset.sourceSiteId === request.sourceSiteId) &&
-    matchesTagQueries(asset, request.tagQueries, request.tagScope ?? 'confirmed-only')
-  )
+  const constrainedAssets = request.assets.filter(asset=>inScope(asset,request))
 
   if (!query) {
     return {
       mode: 'lexical-only',
       state: 'all-assets',
-      matches: constrainedAssets.map((asset) => ({
-        asset,
-        explanation: null
-      }))
+      matches: constrainedAssets.map(asset => {
+        const evidence=tagEvidence(asset,request)
+        return {asset,explanation:evidence.length?{lane:'lexical',evidence}:null}
+      })
     }
   }
 
@@ -123,7 +132,12 @@ export function projectAssetDiscovery<T extends AssetDiscoveryAssetLike>(
       if (left.rank !== right.rank) return right.rank - left.rank
       return left.sourceOrder - right.sourceOrder
     })
-    .map((candidate) => candidate.match)
+    .map(({match}) => {
+      const tags=tagEvidence(match.asset,request)
+      if(!tags.length || !match.explanation)return match
+      const fields=match.explanation.evidence.filter(e=>!tags.some(tag=>tag.label===e.label))
+      return {...match,explanation:{...match.explanation,evidence:[...tags,...fields].slice(0,3)}}
+    })
 
   return {
     mode: 'lexical-only',
@@ -225,9 +239,51 @@ function createLexicalFields(
 export function assetDiscoverySearchText(asset: AssetDiscoveryAssetLike, scope: 'confirmed-only' | 'includes-pending'): string {
   return createLexicalFields(asset, scope).map(field => normalizeText(field.value)).join('\n')
 }
-export function assetDiscoveryRank(asset: AssetDiscoveryAssetLike, query: string, scope: 'confirmed-only' | 'includes-pending',fields?:readonly AssetSearchField[]): number {
-  const normalized = normalizeText(query)
-  return normalized ? createRankedMatch(asset, 0, normalized, tokenizeQuery(normalized), scope,fields)?.rank ?? 0 : 0
+type SearchConditions = Omit<AssetDiscoveryRequest<AssetDiscoveryAssetLike>, 'assets'>
+
+function inScope(asset:AssetDiscoveryAssetLike, request:SearchConditions):boolean {
+  return (!request.untagged || !asset.tags?.length) &&
+    (!request.mediaType || assetMediaType(asset.fileType) === request.mediaType) &&
+    (!request.aiFolderId || assetInAiFolder(asset,request.aiFolderId)) &&
+    (!request.sourceSiteId || asset.sourceSiteId === request.sourceSiteId) &&
+    (!request.tagQueries?.length || matchesTagQueries(asset,request.tagQueries,request.tagScope??'confirmed-only'))
+}
+
+function tagEvidence(asset:AssetDiscoveryAssetLike,request:SearchConditions):AssetDiscoveryEvidence[] {
+  if (request.tagScope!=='includes-pending'||!request.tagQueries?.length) return []
+  const expected=new Set(request.tagQueries.map(normalizeText).filter(q=>q.startsWith('tag:')).map(q=>q.slice(4).trim()))
+  const confirmed=new Set([...(asset.tags??[]),...(asset.tagAliases??[])].map(normalizeText))
+  return (currentTagSuggestions(asset)?.pendingTags??[])
+    .filter(tag=>expected.has(normalizeText(tag))&&!confirmed.has(normalizeText(tag)))
+    .map(tag=>({kind:'ai-tag',match:'exact',label:'AI 建议标签：'+createBoundedExcerpt(tag,tag)}))
+}
+
+function fieldRank(priority:number,normalized:string,term:string) {
+  return priority*100+(normalized===term?30:normalized.startsWith(term)?20:10)
+}
+
+/** Compute membership and sorting without allocating display excerpts for every candidate. */
+export function createDiscoveryScorer(request:SearchConditions) {
+  const query=normalizeText(request.query),terms=tokenizeQuery(query)
+  return (asset:AssetDiscoveryAssetLike):number|null=>{
+    if(!inScope(asset,request))return null
+    if(!query)return 0
+    if(!terms.length)return null
+    const fields=createLexicalFields(asset,request.tagScope??'confirmed-only',request.fields)
+      .map(field=>({priority:field.priority,value:normalizeText(field.value)}))
+    const bestRank=(term:string)=>{
+      let best=0
+      for(const field of fields)if(field.value.includes(term))best=Math.max(best,fieldRank(field.priority,field.value,term))
+      return best
+    }
+    let score=0
+    for(const term of terms){
+      const rank=bestRank(term)
+      if(!rank)return null
+      score+=rank
+    }
+    return score+bestRank(query)
+  }
 }
 
 /** Refresh metadata in a frozen result without inventing a new vector rank or
@@ -252,7 +308,6 @@ function rankEvidence(field: LexicalField, matchedTerm: string, fullQuery: strin
     : normalized.includes(fullQuery)
       ? 'phrase'
       : 'term'
-  const matchRank = normalized === matchedTerm ? 30 : normalized.startsWith(matchedTerm) ? 20 : 10
 
   return {
     evidence: {
@@ -260,7 +315,7 @@ function rankEvidence(field: LexicalField, matchedTerm: string, fullQuery: strin
       match,
       label: `${field.label}：${createBoundedExcerpt(field.value, matchedTerm)}`
     },
-    rank: field.priority * 100 + matchRank
+    rank: fieldRank(field.priority,normalized,matchedTerm)
   }
 }
 

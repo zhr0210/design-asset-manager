@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Archive, Check, Database, FolderOpen, Search } from 'lucide-react'
 
 import type {
+  LegacyOriginalDownload,
   LegacyReadOnlyAssetProjection,
   LegacyReadOnlyProjection,
   LegacyReadOnlyReview
@@ -28,6 +29,7 @@ const emptyProjection: LegacyReadOnlyProjection = {
 export default function LegacyLibraryPage() {
   const api = requireWorkspaceClient()?.legacyReadonly
   const [projection, setProjection] = useState<LegacyReadOnlyProjection>(emptyProjection)
+  const [download,setDownload]=useState<{id:string;sha256:string}|null>(null)
   const [review, setReview] = useState<LegacyReadOnlyReview | null>(null)
   const [items, setItems] = useState<readonly LegacyReadOnlyAssetProjection[]>([])
   const [query, setQuery] = useState('')
@@ -48,6 +50,7 @@ export default function LegacyLibraryPage() {
     const previousAuthority = mediaAuthorityRef.current
     const authorityChanged = previousAuthority.identity !== next.identity ||
       previousAuthority.generation !== next.generation
+    if (authorityChanged) setDownload(null)
     if (resetPreviews || authorityChanged) setBrokenPreviews(new Set())
     mediaAuthorityRef.current = { identity: next.identity, generation: next.generation }
   }
@@ -68,8 +71,25 @@ export default function LegacyLibraryPage() {
   useEffect(() => {
     void run('initial-load', refresh)
     const client=requireWorkspaceClient(),stop=client.onLegacyLibraryChanged(() => { void refresh().catch(() => setError('旧素材状态暂不可读，请刷新重试。')) }),stopReconcile=client.onReconcile(refresh)
-    return()=>{++refreshEpoch.current;stop();stopReconcile()}
+    return()=>{mediaAuthorityRef.current={identity:null,generation:null};++refreshEpoch.current;stop();stopReconcile()}
   }, [])
+
+  const recover = (item:LegacyReadOnlyAssetProjection) => run('recover',async()=>{
+    const {identity,generation}=projection
+    if (!identity || !generation) throw new Error('请重新打开旧库。')
+    setDownload(null)
+    const file=unwrap<LegacyOriginalDownload>(await api.readOriginal(item.id,identity,generation))
+    const current=mediaAuthorityRef.current
+    if(current.identity!==identity || current.generation!==generation) return
+    const bytes=Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0))
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
+    const name=item.fileName.split(/[\\/]/).pop()?.replace(/\.[^.]+$/,'').replace(/[^\p{L}\p{N}_ -]/gu,'_').slice(0,90)
+    link.download=`${name||'素材'} 原件副本.${file.extension}`
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+    setDownload({id:item.id,sha256:file.sha256})
+  })
 
   const visible = useMemo(() => {
     const value = query.trim().toLocaleLowerCase()
@@ -83,7 +103,7 @@ export default function LegacyLibraryPage() {
     <PageHeader
       eyebrow="LEGACY LIBRARY"
       title="找回旧素材"
-      description="只读查看旧版 Design Asset Manager 素材，不迁移、不复制，也不会写回旧库。"
+      description="只读查看旧版 Design Asset Manager 素材。可按需取回原件副本，旧库保持不变。"
       actions={<>
         <StatusBadge tone="accent">只读访问</StatusBadge>
         {ready && <Button variant="ghost" data-testid="legacy-refresh" disabled={busy !== null} onClick={() => run('refresh', () => refresh({ resetPreviews: true }))}>刷新</Button>}
@@ -135,7 +155,7 @@ export default function LegacyLibraryPage() {
           number="2"
           icon={<FolderOpen />}
           title="选择素材文件夹"
-          description="指定旧素材所在范围，用于安全读取受控预览。"
+          description="限定预览和取回原件的读取范围。"
         />
         <LegacyStep
           number="3"
@@ -180,7 +200,7 @@ export default function LegacyLibraryPage() {
       <div className="ui-section-heading">
         <div>
           <h2>旧 DAM 库已只读打开</h2>
-          <p className="ui-muted">可以搜索和预览；当前页面不会编辑、迁移或复制这些素材。</p>
+          <p className="ui-muted">可搜索、预览和取回所选目录内的 PNG、JPEG、GIF、WebP 原件副本，每份上限 32 MiB。</p>
         </div>
         <StatusBadge tone="positive">只读访问</StatusBadge>
       </div>
@@ -236,10 +256,12 @@ export default function LegacyLibraryPage() {
               <p className="ui-meta" style={{ marginTop: 4 }}>{item.fileName}</p>
               <div className="ui-actions" style={{ marginTop: 8 }}>
                 <StatusBadge tone={item.referencedFileAvailable ? 'positive' : 'warning'}>
-                  {item.referencedFileAvailable ? '素材引用可用' : '素材引用不可用'}
+                  {item.referencedFileAvailable ? '预览引用可用' : '预览引用不可用'}
                 </StatusBadge>
+                <Button disabled={busy!==null} onClick={()=>void recover(item)}>取回原件副本</Button>
                 {item.tags.map((tag) => <StatusBadge key={tag} tone="neutral">{tag}</StatusBadge>)}
               </div>
+              {download?.id===item.id&&<p role="status" style={{overflowWrap:'anywhere'}}>已请求下载，请核对接收文件。SHA-256 {download.sha256}</p>}
             </article>)}
           </div>
         : <EmptyState
@@ -340,6 +362,7 @@ function busyLabel(value: string) {
   return ({
     'initial-load': '正在读取旧库状态…',
     refresh: '正在重新读取状态…',
+    recover: '正在只读核对原件…',
     prepare: '正在等待你选择数据库和素材文件夹…',
     confirm: '正在只读打开旧库…',
     close: '正在关闭旧库…'

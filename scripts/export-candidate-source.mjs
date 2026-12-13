@@ -25,7 +25,7 @@ const names = [...new Set(git(['ls-files', '--cached', '--others', '--exclude-st
 const roots = ['src/', 'scripts/', 'docs/', 'ai-service/', 'pi-runtime/', '.codeindex/', '.github/']
 const verifier = '.codex/skills/verify-dam/verify.mjs'
 const governance = ['LESSONS.md', 'docs/agents/DEVELOPMENT-PROBLEMS.md', verifier, '.codex/skills/verify-dam/SKILL.md',
-  ...['README', 'intake', 'search', 'focus', 'caption'].map(name => '.codex/skills/verify-dam/features/' + name + '.md')]
+  ...['README', 'intake', 'search', 'focus', 'caption', 'tidal'].map(name => '.codex/skills/verify-dam/features/' + name + '.md')]
 git(['ls-files', '--cached', '--error-unmatch', '--', ...governance])
 const exact = new Set([...governance, 'AGENTS.md', 'ARCHITECTURE.md', 'CONTRIBUTING.md', 'CONTEXT.md', 'DESIGN.md', 'ORIGINAL_REQUEST.md', 'PROJECT.md', 'README.md', 'TASK.md',
   '.gitattributes', '.gitignore', 'package.json', 'package-lock.json', 'electron.vite.config.ts', 'postcss.config.js', 'tailwind.config.js', 'tsconfig.json',

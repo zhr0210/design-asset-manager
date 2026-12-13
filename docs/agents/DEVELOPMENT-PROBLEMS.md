@@ -12,16 +12,14 @@
 
 <a id="dam-p001"></a>
 
-### DAM-P001 — 旧键盘回归的搜索 Client 夹具可能过时
+### DAM-P001 — 旧键盘回归缺少当前搜索 Client 接口
 
 - Routes: asset-discovery, asset-workspace
 - Group: frontend
-- Status: needs-reproduction
+- Status: resolved
 - Check: 核对当前查询 Client 与旧键盘夹具的完整接口，在隔离运行中确认是否仍因缺 searchAssetsPage 而超时；正确修复夹具后保留键盘行为断言并执行相关检查。
 
-类型：测试夹具。责任：关联检索/素材工作区；当前无修复任务认领。证据日期/候选：2026-10-14 / dam-d96e08246b8b97c4。
-
-[报告](../checkpoints/settings-integration-20261014/README.md#内部验证与缺口)记录旧脚本在素材按钮检查前超时。本轮静态核对 [旧夹具](../../scripts/asset-library-keyboard.test.ts)的 Client 定义与现有调用变化；未重新运行该 UI 失败，不认定当前产品键盘功能失效。需要分别证明夹具一致性和正式界面键盘路径。
+2026-10-14 在 dam-d96e08246b8b97c4 [记录素材按钮检查前超时](../checkpoints/settings-integration-20261014/README.md#内部验证与缺口)。2026-12-13 #37 从 9a25f5d 复现，补齐 Host 查询与选中行读取、正式样式。隔离 Chromium 的键盘、选区、分页与焦点恢复复验退出 0。详见[候选与复验范围](../checkpoints/issue-37-20261213/README.md#失败与复验)。
 
 <a id="dam-p002"></a>
 
@@ -29,12 +27,10 @@
 
 - Routes: ai-analysis, ai-runtime
 - Group: host
-- Status: needs-reproduction
+- Status: resolved
 - Check: 在隔离范围定位旧回归停在哪个阶段，区分断言等待、Worker 退出、Host 收尾与环境问题；保存超时证据并确认自有进程退出，不以最终断言输出替代执行结束。
 
-类型：运行/验证待归因。责任：AI执行与测试生命周期；当前无修复任务认领。[历史报告](../checkpoints/settings-integration-20261014/README.md#内部验证与缺口)提到 OCR 扩展停在14个子项后、视觉 AI 回归挂起。未做本轮复现；测试挂起不能直接推断真实推理不可用。
-
-涉及真实推理时只用现有模型，允许适用真实 Worker/外部推理，不下载模型。复验需记录对应候选、具体命令/正式步骤及退出结果。
+2026-10-14 [原记录](../checkpoints/settings-integration-20261014/README.md#内部验证与缺口)中 OCR 停在 14 项后，视觉 AI 挂起。2026-12-13 #37 从 9a25f5d 实查，后台 OCR 隔离集成 35 项已正常退出。视觉 AI 合成服务测试在实际空闲内存偏低时等候预算。固定测试采样并补齐收尾后，offline-1 的受控 HTTP 与后台 OCR 均退出 0。详见[复验](../checkpoints/issue-37-20261213/README.md#失败与复验)。此结论限于测试生命周期，真实推理只用现有模型，不下载权重。
 
 <a id="dam-p003"></a>
 

@@ -18,7 +18,7 @@ export function createQueryFileGrants(d:{admission:VisualAdmission;select():Prom
       const file=await d.select();if(!file)return null
       if(!validScope(scope))throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
       if(grants.size>=4)throw Error('RETRIEVAL_QUERY_BUSY')
-      const signal=AbortSignal.timeout(60000),permit=await d.admission.reserveLocalWork('retrieval',32*1024**2,signal)
+      const signal=AbortSignal.timeout(60000),permit=await d.admission.reserveLocalWork('media',32*1024**2,signal)
       let reader:fs.FileHandle|undefined,bytes:Buffer
       try{
         if(!['.png','.jpg','.jpeg','.webp'].includes(path.extname(file).toLowerCase()))throw Error('RETRIEVAL_IMAGE_UNSUPPORTED')

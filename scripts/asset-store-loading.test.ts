@@ -753,6 +753,22 @@ async function runTests() {
       for(let refresh=0;refresh<25;refresh++)await useAssetStore.getState().loadAssets()
       assert.equal(requests.length,25)
       assert.ok(requests.every(request=>request.retainSnapshot===false),'Background row refreshes must not leak unused paging snapshots')
+      const ids=Array.from({length:523},(_,i)=>'page-'+i)
+      let added=false
+      useAssetStore.setState({bulkSelectedAssetIds:ids})
+      Object.assign(mockApi,{readSearchAssets:async({ids:chunk}:{ids:string[]})=>{
+        assert.ok(chunk.length<=500)
+        if(!added){
+          added=true
+          useAssetStore.getState().toggleBulkSelectedAssetId('midflight')
+          useAssetStore.getState().toggleBulkSelectedAssetId(ids[0])
+        }
+        return chunk.filter(id=>id!==ids[31]).map(id=>({id,revision:1,fileName:id+'.png',title:id,tags:[],tagAliases:[]}))
+      }})
+      await useAssetStore.getState().loadAssets()
+      assert.deepEqual(useAssetStore.getState().bulkSelectedAssetIds,[...ids.slice(1).filter(id=>id!==ids[31]),'midflight'],
+        'refresh keeps still-authorized cross-page selections in click order, including new selections while awaiting a page')
+      assert.equal(useAssetStore.getState().assets.some(a=>a.id==='midflight'),true)
       assert.equal(useAssetStore.getState().assetLoadStatus,'ready')
     }finally{for(const key of ['library','searchAssetsPage','readSearchAssets'])Reflect.deleteProperty(mockApi,key)}
   }

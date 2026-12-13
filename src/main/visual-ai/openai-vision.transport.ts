@@ -1,4 +1,4 @@
-import {validateUsageSummary} from '../ai-gateway/usage-summary'
+import {responseUsage,totalUsage} from '../ai-gateway/usage-summary'
 import type { AiBackendConfig } from '../../shared/types/ai-backend.types'
 import type { VisualAiOutput, VisualAiPurpose,AiExecutionUsage } from '../../shared/contracts/visual-ai.contract'
 import { parseVisionOutput } from './vision-response'
@@ -19,7 +19,8 @@ export async function runVisionRequest(input: VisionRequest, provider: VisionPro
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) throw new Error('AI_ENDPOINT_INVALID')
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/chat/completions`
   const imageUrl = `data:image/jpeg;base64,${Buffer.from(input.jpeg).toString('base64')}`
-  const calls=createInferenceCallBudget(input)
+  const usages: Array<AiExecutionUsage | undefined> = []
+  const calls = createInferenceCallBudget(input, payload => usages.push(responseUsage(payload)))
   for (const [attempt, maxTokens] of OUTPUT_BUDGETS.entries()) {
     input.signal.throwIfAborted()
     try {
@@ -37,7 +38,10 @@ export async function runVisionRequest(input: VisionRequest, provider: VisionPro
           (attempt ? ' 上次输出未完整生成。请重新生成完整JSON：中文描述不超过80字，英文提示词不超过60词，标签最多6个，ocrText为空。不要续写上次结果。' : '')
       },provider)
       input.signal.throwIfAborted()
-      const result=parseVisionOutput(payload);if(payload&&typeof payload==='object'&&'piUsage' in payload){const summary=validateUsageSummary((payload as any).piUsage);if(summary)input.onUsage?.(summary)};return result
+      const result = parseVisionOutput(payload)
+      const usage = totalUsage(usages)
+      if (usage) input.onUsage?.(usage)
+      return result
     } catch (error) {
       if(!(error instanceof ConfirmedLocalOomError))input.signal.throwIfAborted()
       if (attempt === 0 && calls.remaining>0 && error instanceof Error && error.message === 'AI_RESPONSE_TRUNCATED') continue

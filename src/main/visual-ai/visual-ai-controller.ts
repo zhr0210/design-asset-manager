@@ -1,5 +1,5 @@
 import {requireBackendInference,backendInferenceAdmission} from '../../shared/constants/pi-provider-admission'
-import {backendExecutionBinding} from '../ai-gateway/backend-binding'
+import {backendExecutionBinding,backendLocation as location,localEndpoint,executionCostNotice} from '../ai-gateway/backend-binding'
 import {requireReasoningConfiguration,reasoningNotice} from '../../shared/workflows/ai-reasoning.workflow'
 import { createHash, randomUUID } from 'node:crypto'
 import {VISUAL_ADMISSION_PROFILE,createVisualAdmission,type VisualAdmission,type VisualMaterialLease} from './visual-admission'
@@ -17,7 +17,6 @@ import { systemVisualAiClock, type VisualAiClock } from './visual-ai-clock'
 type Input = { asset: ActiveLibraryAssetProjection; sha: string; requestId?:string; claim?:TagAttemptClaim;captionClaim?:BasicClaim }
 type Plan = { owner: string; input: VisualAiPrepareRequest; backend: AiBackendConfig; fingerprint: string; review: VisualAiReview; views: Input[]; material:VisualMaterialLease; priorAnalysis?:string }
 type Job = { owner: string; value: VisualAiJob; abort: AbortController }
-export const localEndpoint = (url: string) => ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname)
 
 export function createVisualAiController(deps: {
   host: Pick<ActiveLibraryHost, 'readVisualSession'|'readVisualPreview'|'saveTagIntent'|'claimTagExecution'|'markTagExecutionSent'|'finishTagExecution'|'commitTagExecution'|'inspect' | 'readAssetContext' | 'readPreview' | 'enableVisualAi' | 'saveVisualAiEvidence' | 'listVisualAiEvidence' | 'confirmVisualAiTag'>&Partial<Pick<ActiveLibraryHost,'beginBasicRequest'|'claimBasicAnalysis'|'markBasicAnalysisSent'|'finishBasicAnalysis'|'readTagExecutionRequest'|'readTagEffectReceipt'|'readBasicAttempts'>>
@@ -42,7 +41,6 @@ export function createVisualAiController(deps: {
   const preparing = new Set<string>(); const ownerEpoch = new Map<string, number>()
   const matches = (scope: VisualAiScope) => { const current = deps.host.inspect(); return current.state === 'ready' && current.identity === scope.libraryIdentity && current.generation === scope.generation }
   const requireScope = (scope: VisualAiScope) => { if (!scope || !matches(scope)) throw new Error('资料库已变化，请重新选择素材。') }
-  const location=(b:AiBackendConfig)=>b.processingLocation==='external-service'?'external' as const:localEndpoint(b.baseUrl)?'local' as const:'external' as const
   const configured = (id: string) => deps.settings().aiBackends?.find(backend => backend.id === id)
   const fingerprint = (backend: AiBackendConfig) => createHash('sha256').update(JSON.stringify(backend)).digest('hex')
   const inspectJob = (owner: string, id: string) => {
@@ -77,6 +75,7 @@ export function createVisualAiController(deps: {
       const backend = configuredBackend ? structuredClone(configuredBackend) : undefined
       if (!backend?.enabled || !backend.capabilities.vision) throw new Error('请先配置并启用支持图像的模型服务。')
       requireBackendInference(backend)
+      location(backend)
       requireReasoningConfiguration(backend)
       const url = new URL(backend.baseUrl)
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) throw new Error('模型服务地址无效。')
@@ -85,7 +84,7 @@ export function createVisualAiController(deps: {
       for (const [id, plan] of plans) if (Date.parse(plan.review.expiresAt) < clock.now() || plan.owner === owner) {plans.delete(id);release(plan.material)}
       if (plans.size >= 4) throw new Error('待确认操作过多，请完成或关闭其他确认。')
       let priorAnalysis:string|undefined
-      if(input.refineEvidenceId){if(input.assetIds.length!==1||location(backend)!=='external')throw Error('AI_REFINEMENT_INVALID');const asset=(await deps.host.readAssetContext(input.assetIds)).assets[0],evidence=(await deps.host.listVisualAiEvidence(input.assetIds[0])).find(e=>e.id===input.refineEvidenceId);if(!asset||!evidence||evidence.assetRevision!==asset.revision||evidence.previewGeneration!==asset.thumbnailRef||(!localEndpoint(evidence.providerOrigin)||evidence.processingLocation==='external-service'))throw Error('AI_REFINEMENT_SOURCE_CHANGED');priorAnalysis=JSON.stringify({caption:evidence.output.caption,prompt:evidence.output.prompt,tags:evidence.output.tags});if(priorAnalysis.length>16000)throw Error('AI_REFINEMENT_TOO_LARGE')}
+      if(input.refineEvidenceId){if(input.assetIds.length!==1||location(backend)!=='external')throw Error('AI_REFINEMENT_INVALID');const asset=(await deps.host.readAssetContext(input.assetIds)).assets[0],evidence=(await deps.host.listVisualAiEvidence(input.assetIds[0])).find(e=>e.id===input.refineEvidenceId);if(!asset||!evidence||evidence.assetRevision!==asset.revision||evidence.previewGeneration!==asset.thumbnailRef||(!localEndpoint(evidence.providerOrigin)||evidence.processingLocation!=='local-service'))throw Error('AI_REFINEMENT_SOURCE_CHANGED');priorAnalysis=JSON.stringify({caption:evidence.output.caption,prompt:evidence.output.prompt,tags:evidence.output.tags});if(priorAnalysis.length>16000)throw Error('AI_REFINEMENT_TOO_LARGE')}
       const before = epoch; const context = await deps.host.readAssetContext(input.assetIds); const assets = context.assets; const views: Input[] = []
       if(assets.some(asset=>asset.fileType==='mp4'))throw Error('视频不参与整图分析，请在工作集中选择参考帧；首帧预览不代表整段视频。')
       const session=await deps.host.readVisualSession(input)
@@ -99,7 +98,7 @@ export function createVisualAiController(deps: {
       requireScope(input); if (before !== epoch || ownerVersion !== (ownerEpoch.get(owner) ?? 0)) throw new Error('操作已失效。')
       const review: VisualAiReview = { receipt: randomUUID(), backendName: backend.name, providerOrigin: url.origin, model, purpose: input.purpose,
         location:location(backend), assets: views.map(view => ({ id: view.asset.id, title: view.asset.title })), inputScope: 'controlled-preview-rgb',
-        inputDescription: reasoningNotice(backend.reasoning)+(priorAnalysis?'另发送用户选定的先前本机服务分析（描述/提示词/标签），其推断只供核对。 ':'')+'发送所选素材的整张受控预览：白底 RGB JPEG，最长边不超过 1024 像素。输出截断时，向同一服务和模型自动重试一次；不发送原件、路径或其他素材。文字识别请使用专用 OCR。',
+        inputDescription: executionCostNotice(backend, views.length)+reasoningNotice(backend.reasoning)+(priorAnalysis?'另发送用户选定的先前本机服务分析（描述/提示词/标签），其推断只供核对。 ':'')+'发送所选素材的整张受控预览：白底 RGB JPEG，最长边不超过 1024 像素。输出截断时，向同一服务和模型自动重试一次；不发送原件、路径或其他素材。文字识别请使用专用 OCR。',
         storageNotice: context.schemaVersion === 1 ? '如需新增 AI 证据表，当前库将升级到 v2，旧版应用无法打开；已有较新结构保持其版本。原件与手工内容保留，标签先作为建议。' : '分析证据保存到当前库，保持已有库版本。原件与手工内容保留，标签先作为建议。', expiresAt: new Date(material.expiresAt).toISOString() }
       plans.set(review.receipt, { owner, input: structuredClone(input), backend: structuredClone(backend), fingerprint: fingerprint(backend), review, views, material,priorAnalysis })
       return review
@@ -166,13 +165,19 @@ export function createVisualAiController(deps: {
         try {
           const current = (await deps.host.readAssetContext([view.asset.id])).assets.find(asset => asset.id === view.asset.id)
           if (!current || current.revision !== view.asset.revision || current.thumbnailRef !== view.asset.thumbnailRef || job.abort.signal.aborted) throw new Error('AI_SOURCE_CHANGED')
+          const checkBinding = () => {
+            const backend = configured(plan.backend.id)
+            if (suspended || !matches(plan.input) || !backend?.enabled || fingerprint(backend) !== plan.fingerprint) throw Error('AI_CONNECTION_CHANGED')
+          }
+          checkBinding()
           releasePreparation=await deps.provider?.prepare?.(plan.backend.id,requestAbort.signal)
           const output = await plan.material.withRequest(view.asset.id,'combined',requestAbort.signal,async(jpeg,signal)=>{
+            checkBinding()
             if(view.captionClaim)await deps.host.markBasicAnalysisSent!(view.captionClaim)
             if(view.claim)await deps.host.markTagExecutionSent({...claimScope(plan,view),attemptToken:view.claim.attemptToken})
             signal.throwIfAborted()
             sent=true
-            return transport({backend:plan.backend,model:plan.review.model,purpose:plan.input.purpose,priorAnalysis:plan.priorAnalysis,onUsage:value=>{usage=value},jpeg,signal,
+            return transport({checkBinding,backend:plan.backend,model:plan.review.model,purpose:plan.input.purpose,priorAnalysis:plan.priorAnalysis,onUsage:value=>{usage=value},jpeg,signal,
               operationId:view.claim?.attemptId??view.captionClaim?.attemptId,
               mayRecover:async()=>{signal.throwIfAborted();if(suspended||!matches(plan.input)||!view.claim||!deps.host.readTagExecutionRequest||!deps.host.readTagEffectReceipt)return false
                 const scope=claimScope(plan,view),session=await deps.host.readVisualSession(plan.input),request=await deps.host.readTagExecutionRequest(scope,view.requestId!),effect=await deps.host.readTagEffectReceipt(scope)
@@ -184,6 +189,8 @@ export function createVisualAiController(deps: {
           completedResponse=true
           if (job.abort.signal.aborted || !matches(plan.input)) { item.state = 'cancelled';await finishClaim(plan,view,'cancelled');continue }
           if (requestAbort.signal.aborted) throw new Error('AI_TIMEOUT')
+          const currentBackend = configured(plan.backend.id)
+          if (!currentBackend?.enabled || backendExecutionBinding(currentBackend,plan.review.model) !== backendExecutionBinding(plan.backend,plan.review.model)) throw Error('AI_CONNECTION_CHANGED')
           const evidence: VisualAiEvidence = { ...(usage?{usage}:{}),...(plan.backend.reasoning!==undefined?{reasoning:plan.backend.reasoning}:{}),id: randomUUID(), assetId: view.asset.id, assetRevision: view.asset.revision, previewGeneration: view.asset.thumbnailRef, inputSha256: view.sha,
             upstreamEvidenceId:plan.input.refineEvidenceId,processingLocation:location(plan.backend)==='local'?'local-service':'external-service',backendId: plan.backend.id, providerOrigin: plan.review.providerOrigin, model: plan.review.model, purpose: plan.input.purpose, inputScope: 'controlled-preview-rgb', recipe: 'visual-ai-v1', createdAt: new Date(clock.now()).toISOString(), output }
           if(view.claim)await deps.host.commitTagExecution({...claimScope(plan,view),attemptToken:view.claim.attemptToken,tags:output.tags,combinedEvidence:evidence,captionClaim:view.captionClaim},job.abort.signal)
@@ -195,7 +202,7 @@ export function createVisualAiController(deps: {
           const unknown=sent&&!completedResponse&&!(error instanceof ConfirmedLocalOomError)&&(requestAbort.signal.aborted||!(code.startsWith('AI_RESPONSE_')||code.startsWith('AI_HTTP_')))
           await finishClaim(plan,view,unknown?'outcome-unknown':item.state==='cancelled'?'cancelled':'failed')
           item.error = item.state === 'failed' ? visionFailureMessage(requestAbort.signal.aborted ? new Error('AI_TIMEOUT') : error) : undefined
-          if(view.claim&&unknown)item.error=(item.error?item.error+' ':'')+'请求可能已在服务端执行，远端结果尚不确定；不会自动重发。'
+          if((view.claim || plan.review.location==='external')&&unknown)item.error=(item.error?item.error+' ':'')+'请求可能已在服务端执行，远端结果尚不确定；不会自动重发。'
         } finally { releasePreparation?.(); cancelTimeout(); job.abort.signal.removeEventListener('abort', abort) }
       }
     } catch {
@@ -215,6 +222,7 @@ export function createVisualAiController(deps: {
 function visionFailureMessage(error: unknown): string {
   const code = error instanceof Error ? error.message : ''
   if (code === 'AI_RESPONSE_TRUNCATED') return '模型输出达到长度上限，自动重试后仍未完整生成；本次结果未保存。请检查服务的上下文容量或选择更适合的模型。'
+  if (code === 'AI_CONNECTION_CHANGED') return '服务配置或授权已改变，已停止后续请求。请重新核对授权与用量。'
   if (code === 'AI_TIMEOUT') return '分析超过本次等待时间，结果未保存；请检查本地模型速度或服务超时设置。'
   if (code === 'AI_HTTP_401' || code === 'AI_HTTP_403') return '模型服务拒绝访问；请检查 API 密钥或服务权限。本次结果未保存。'
   if (code === 'AI_HTTP_404') return '模型服务地址或模型不存在；请检查兼容接口地址与模型名称。本次结果未保存。'

@@ -6,7 +6,7 @@ const reads = new Set([
   'library-trash:inspect', 'library-trash:list',
   'library-organization:read', 'library-organization:preview-colors', 'library-notebook:read',
   'work-sets:read', 'work-windows:list', 'work-media:status','work-media:read','work-files:list', 'library-recovery:list',
-  'legacy-readonly:inspect', 'legacy-readonly:list', 'legacy-readonly:search', 'legacy-readonly:media-preview',
+  'legacy-readonly:inspect', 'legacy-readonly:list', 'legacy-readonly:search', 'legacy-readonly:media-preview', 'legacy-readonly:media-original',
   'settings:load', 'ai-backend:list',
   'ai-connection:active-logins', 'ai-connection:credential-status',
   'ai-connection:login-status', 'ai-connection:current-login', 'ai-connection:auth-diagnostic',

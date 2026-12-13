@@ -12,6 +12,8 @@ import {
   CHANNEL_LIBRARY_INSPECT,
   CHANNEL_LIBRARY_MEDIA_READ_PREVIEW,
   CHANNEL_LIBRARY_OPEN,
+  CHANNEL_LIBRARY_BACKUP,
+  CHANNEL_LIBRARY_RESTORE,
   CHANNEL_LIBRARY_REOPEN,
   CHANNEL_LIBRARY_TRASH_DISPATCH,
   CHANNEL_LIBRARY_TRASH_INSPECT,
@@ -93,6 +95,12 @@ export function createActiveLibraryCommands(
   handle(CHANNEL_LIBRARY_CREATE_CONFIRM, (request: unknown) => invoke(() => { const receipt = requireReceipt(request); return changingAuthority(() => dependencies.host.confirmCreate(receipt)) }))
   handle(CHANNEL_LIBRARY_OPEN, () => invoke(() => changingAuthority(() => dependencies.host.open())))
   handle(CHANNEL_LIBRARY_CLOSE, () => invoke(() => changingAuthority(() => dependencies.host.close())))
+  for (const [channel,kind] of [[CHANNEL_LIBRARY_BACKUP,'backup'],[CHANNEL_LIBRARY_RESTORE,'restore']] as const) {
+    handle(channel,(...args)=>invoke(()=>{
+      if (args.length) throw Error('ARCHIVE_REQUEST_INVALID')
+      return dependencies.host.archive(kind)
+    }))
+  }
   handle(CHANNEL_LIBRARY_REOPEN, () => invoke(() => changingAuthority(() => dependencies.host.reopen())))
   handle(CHANNEL_LIBRARY_ADD_PREPARE, () => invoke(() => dependencies.host.prepareAddAssets()))
   handle(CHANNEL_LIBRARY_ADD_DISPATCH, (request: unknown) => invoke(() => dependencies.host.dispatchAddAssets(requireReceipt(request))))

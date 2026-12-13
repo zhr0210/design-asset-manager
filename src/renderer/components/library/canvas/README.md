@@ -2,9 +2,19 @@
 
 Manual and AI dynamic folder navigation freeze their distinct Host search scope.
 Dynamic membership is computed from current tag evidence before Host ranking and
-paging. The Canvas also checks each returned row's current tag summary while a
-new scope loads, instead of filtering a global page against a separate loaded-ID
-list. Source-only updates remove hits that no longer belong without re-embedding.
+paging. The Canvas uses Host membership and pinned ordering. Source-only updates
+refresh existing rows and flag possible changes without re-embedding.
+
+Each renderer keeps up to 32 navigation steps within the current library session.
+Returning replays the query and conditions, refetches the previous depth, and restores
+the focused item and relative scroll offset or explains a move to a neighbor.
+External example grants are omitted and must be selected again. Selection order is
+separate from saved work set order. The review dialog includes hidden selections.
+
+Notebook saves keep the base revision, submitted book and current draft separately.
+An unknown result must be checked against the same source before a new save. A matching
+readback resolves the save without dropping newer edits. A competing change keeps its
+version and the local draft for explicit review.
 
 Presentation lifetime now crosses the private Asset Workspace Session Interface
 (`refresh`, `revoke`, fixed `receive` events). AppShell owns the stable instance;

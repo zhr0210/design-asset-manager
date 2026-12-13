@@ -30,6 +30,11 @@ export interface LegacyReadOnlyReview {
     mutationPolicy: 'no-migration-no-copy-no-write';
     confirmable: true;
 }
+export interface LegacyOriginalDownload {
+    base64: string;
+    extension: 'png' | 'jpg' | 'gif' | 'webp';
+    sha256: string;
+}
 export interface LegacyReadOnlyWorkspace {
     inspect(): LegacyReadOnlyProjection;
     prepare(): Promise<{
@@ -42,6 +47,7 @@ export interface LegacyReadOnlyWorkspace {
     list(): Promise<readonly LegacyReadOnlyAssetProjection[]>;
     search(query: string): Promise<readonly LegacyReadOnlyAssetProjection[]>;
     readPreview(assetId: string): Promise<Uint8Array>;
+    readOriginal(assetId: string): Promise<Uint8Array>;
     close(): Promise<void>;
 }
 export const CHANNEL_LEGACY_INSPECT = 'legacy-readonly:inspect';
@@ -50,4 +56,5 @@ export const CHANNEL_LEGACY_CONFIRM = 'legacy-readonly:confirm';
 export const CHANNEL_LEGACY_LIST = 'legacy-readonly:list';
 export const CHANNEL_LEGACY_SEARCH = 'legacy-readonly:search';
 export const CHANNEL_LEGACY_MEDIA_PREVIEW = 'legacy-readonly:media-preview';
+export const CHANNEL_LEGACY_MEDIA_ORIGINAL = 'legacy-readonly:media-original';
 export const CHANNEL_LEGACY_CLOSE = 'legacy-readonly:close';
