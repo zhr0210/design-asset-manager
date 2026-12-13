@@ -1,4 +1,4 @@
-import React,{useRef,useState} from 'react'
+import React,{useLayoutEffect,useRef,useState} from 'react'
 import type {BatchOutputKind,WorkHandoffReceipt} from '../../../../shared/contracts/work-media.contract'
 import {AssetUsagePanel} from './AssetUsagePanel'
 import {workspaceWorkMediaActions,type WorkMediaActions} from './work-media-api'
@@ -62,7 +62,7 @@ function PreparedCopy({actions,receipt,position}:{actions:WorkMediaActions;recei
 
 function DeliveryReview(props:Props) {
   const {actions=workspaceWorkMediaActions,current,dirty,scope}=props
-  const [excluded,setExcluded]=useState(new Set<string>())
+  const [selected,setSelected]=useState(()=>new Set(props.assetIds))
   const [kind,setKind]=useState<BatchOutputKind>('original')
   const [direction,setDirection]=useState<'horizontal'|'vertical'>('vertical')
   const [uniform,setUniform]=useState(false)
@@ -74,11 +74,12 @@ function DeliveryReview(props:Props) {
   const liveRows=deliveryRows(props)
   const identity=planIdentity(props,liveRows,kind)
   const [reviewed,setReviewed]=useState(identity)
+  const [refreshed,setRefreshed]=useState(false)
   const [submitted,setSubmitted]=useState<typeof liveRows>()
   const batch=useBatchDelivery(actions,identity)
   const changed=unverified||batch.changed||identity!==reviewed
   const started=batch.tasks.length>0
-  const all=submitted??liveRows,rows=all.filter(row=>!excluded.has(row.id))
+  const all=submitted??liveRows,rows=all.filter(row=>selected.has(row.id))
   const separate=separateFiles(kind)
   const locked=started||batch.running||refreshing||changed
   const titles=outputNames(rows,kind)
@@ -92,18 +93,25 @@ function DeliveryReview(props:Props) {
   const unknown=batch.tasks.filter(t=>t.phase==='unknown').length
   const ready=batch.tasks.filter(t=>t.phase==='ready')
   const plan:OutputPlan={kind,composition:{direction,gap:Number(gap),scale:uniform?'uniform':'original'}}
+  useLayoutEffect(()=>{
+    if (!refreshed) return
+    const reselect=unverified||reviewed!==identity
+    setReviewed(identity)
+    setSelected(new Set(reselect?[]:props.assetIds))
+    if (reselect) setMessage('已重新核对名单。请只勾选仍需交付的素材，已有副本保留在交付记录中。')
+    setUnverified(false)
+    setRefreshed(false)
+  },[refreshed,identity,reviewed,props.assetIds,unverified])
   async function reset() {
     if (unknown&&!confirmReset) {setConfirmReset(true);return}
     setMessage('')
     setRefreshing(true)
     try {
       if (props.refresh && !await props.refresh()) throw Error('READBACK_FAILED')
-      setUnverified(false)
       batch.reset()
       setSubmitted(undefined)
       setConfirmReset(false)
-      setReviewed(identity)
-      setExcluded(new Set())
+      setRefreshed(true)
     } catch {setUnverified(true);setMessage('名单刷新失败，已保留原选择和结果。')}
     finally {setRefreshing(false)}
   }
@@ -120,8 +128,8 @@ function DeliveryReview(props:Props) {
         const format=e.target.value as BatchOutputKind
         setKind(format);setReviewed(planIdentity(props,all,format))
       }}>{Object.entries(formats).map(([key,[label]])=><option value={key} key={key}>{label}</option>)}</select></label>
-      {!started&&<button disabled={locked} onClick={()=>setExcluded(new Set(excluded.size?[]:all.map(row=>row.id)))}>
-        {excluded.size?'选择全部':'取消全选'}</button>}
+      {!started&&<button disabled={locked} onClick={()=>setSelected(new Set(rows.length===all.length?[]:all.map(row=>row.id)))}>
+        {rows.length===all.length?'取消全选':'选择全部'}</button>}
     </div>
     <p>{formats[kind][1]} 内部使用说明不会附加到副本。请在使用前核对来源和范围。</p>
     {kind==='stitch'&&<div className="delivery-controls">
@@ -138,9 +146,9 @@ function DeliveryReview(props:Props) {
         return <li key={id}>
           <div className="delivery-row">
             <label><input type="checkbox" checked={chosen} disabled={locked} onChange={e=>{
-              const next=new Set(excluded)
-              if (e.target.checked) next.delete(id);else next.add(id)
-              setExcluded(next)
+              const next=new Set(selected)
+              if (e.target.checked) next.add(id);else next.delete(id)
+              setSelected(next)
             }}/>{chosen?index+1+' · ':''}{asset?.fileName||'参考暂不可用'}</label>
             {row.hidden&&<span>画布当前未显示</span>}
             {chosen&&names[index]&&names.indexOf(names[index])!==names.lastIndexOf(names[index])&&<span>重名</span>}
@@ -165,7 +173,8 @@ function DeliveryReview(props:Props) {
       <div className="delivery-results">{batch.tasks.map(task=><div key={task.request.batch!.requestId} className="delivery-result">
         <b>{task.position} · {({queued:'尚未准备',preparing:'正在准备',failed:'未完成',ready:'已准备',unknown:'回执待核对',unavailable:'暂不可用'})[task.phase]}</b>
         {task.message&&<p role="alert">{task.message}</p>}
-        {task.phase==='unknown'&&<button disabled={batch.running||changed} onClick={()=>void batch.run(batch.tasks,task)}>核对第 {task.position} 项回执</button>}
+        {task.phase==='unknown'&&<button disabled={batch.running||refreshing||task.request.libraryIdentity!==scope.libraryIdentity||
+          task.request.generation!==scope.generation||task.request.setId!==current?.id} onClick={()=>void batch.run(batch.tasks,task)}>核对第 {task.position} 项回执</button>}
         {task.phase==='ready'&&task.receipt&&!changed&&!refreshing&&<PreparedCopy actions={actions} receipt={task.receipt} position={task.position}/>}
       </div>)}</div>
     </section>}
@@ -182,7 +191,7 @@ function DeliveryReview(props:Props) {
     {confirmReset&&<div role="alert">
       <p>还有未确认的副本。重新选择会保留历史记录，新建的任务可能重复生成文件。</p>
       <button onClick={()=>setConfirmReset(false)}>继续核对</button>
-      <button onClick={()=>void reset()}>确认重新选择</button>
+      <button disabled={batch.running||refreshing} onClick={()=>void reset()}>确认重新选择</button>
     </div>}
   </section>
 }

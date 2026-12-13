@@ -138,6 +138,8 @@ Web模糊不等于系统Liquid Glass；现有原生材质接线不证明已达�
 
 **技术与平台边界。** 当前原生B仅macOS，Windows普通窗仍Electron/React。AppKit不等于SwiftUI；B在macOS 26使用NSGlassEffectView，旧系统回退NSVisualEffectView；胶囊用AppKit vibrancy，不将其冒称NSGlassEffectView。原生输入、动画/帧率、多屏/Spaces、接收应用必须实际验收，Browser结果不能替代。菜单紧凑全部/展开所选优先的范围已经确认；性能门槛等未确认项保留在交互规格。
 
+**网页工作集和桌面页面。** [批量交付](../design/INTERACTIONS.md#工作模式里的批量交付)在工作模式内运行。名单刷新、原件版本变更、断线核对与部分失败由页面维护，Host 拥有[交付记录和来源验证](../../src/main/work-mode/README.md)。独立工作窗的选择另按窗口契约处理。
+
 **工作集升级与窗口恢复。** [工作集契约](../product/WORK-SETS-20260920.md)区分库内内容与设备布局。重开窗口不能恢复旧会话的访问权，先核对当前库和成员，再按设备恢复几何与置顶。工作集 v16 的升级确认、备份范围和重开见[库维护与恢复](library-lifecycle.md#legacy)。数量调档、设备指示器和 Space 见[工作窗模块](../../src/main/work-mode/README.md)，文件交付归[Host 系统集成](local-host.md#handoff)。
 
 ### 本节源码与检查入口

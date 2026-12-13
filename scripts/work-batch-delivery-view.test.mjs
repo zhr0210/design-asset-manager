@@ -45,11 +45,18 @@ const bundle=await build({
       fixture.model=model
       return <button onClick={async()=>{fixture.checked=await model.recheck(ids)}}>重新读取交付对象</button>
     }
+    fixture.addMember=()=>{
+      ids.push('d')
+      fileNames.push('D.png')
+      fixture.assets.push({...fixture.assets[0],id:'d',fileName:'D.png',revision:'vd'})
+      fixture.revision++
+      fixture.render()
+    }
     fixture.showMembers=assets=>root.render(<MemberProbe assets={assets}/>)
     fixture.render=()=>root.render(<div className="gallery-design"><div className="work-reference-fields">
       <WorkBatchDelivery scope={scope} current={{id:'work:one',revision:fixture.revision,assetIds:ids,unavailableIds:fixture.unavailable}}
         assetIds={ids} assets={fixture.assets} shown={new Set(['a','c'])} actions={actions} dirty={false}
-        refresh={async()=>{fixture.refreshes=(fixture.refreshes||0)+1;return !fixture.readError}}/>
+        refresh={async()=>{fixture.refreshes=(fixture.refreshes||0)+1;fixture.onRefresh?.();return !fixture.readError}}/>
     </div></div>)
     fixture.render()
   `}
@@ -179,8 +186,52 @@ try {
     await page.evaluate(()=>{window.fixture.readError=false})
     await button('重新核对名单').click()
     await run.waitFor()
+    assert.equal(await run.isDisabled(),true,'A changed list needs an explicit new selection')
+    await button('选择全部').click()
     assert.equal(await rows.last().getByRole('checkbox').isChecked(), true)
     assert.equal((await calls()).length,2)
+    await finish()
+  }
+  {
+    const {page,button,rows,run,calls,panel,finish}=await setup()
+    await page.evaluate(()=>{window.fixture.fail.set('b','lost');window.fixture.fail.set('c','fail')})
+    await run.click()
+    const lookup=button('核对第 2 项回执')
+    await lookup.waitFor()
+    await page.evaluate(()=>{window.fixture.assets[2].revision='new-c';window.fixture.render()})
+    await button('重新核对名单').waitFor()
+    assert.ok(await lookup.isEnabled(),'An unrelated member replacement must not prevent receipt lookup')
+    await lookup.click()
+    await panel.getByText(/已准备 2\/3 份副本 · 回执待核对 0 份/).waitFor()
+    assert.equal((await calls()).length,3)
+    assert.equal(await button('只准备未完成项').isDisabled(),true)
+    assert.equal(await panel.getByRole('link').count(),0)
+    await button('重新核对名单').click()
+    await run.waitFor()
+    assert.equal(await rows.first().getByRole('checkbox').isChecked(),false)
+    assert.equal(await rows.nth(1).getByRole('checkbox').isChecked(),false)
+    assert.equal(await run.isDisabled(),true)
+    await rows.last().getByRole('checkbox').check()
+    await run.click()
+    await panel.getByRole('link').waitFor()
+    const requests=await calls()
+    assert.deepEqual(requests.map(r=>r.assetId),['a','b','c','c'])
+    assert.deepEqual(requests[3].expectedSources,[{assetId:'c',revision:'new-c'}])
+    await finish()
+  }
+  {
+    const {page,panel,run,rows,calls,button,finish}=await setup()
+    await run.click()
+    await panel.getByRole('link').nth(2).waitFor()
+    await page.evaluate(()=>{window.fixture.onRefresh=window.fixture.addMember})
+    await button('重新选择交付内容').click()
+    await rows.nth(3).waitFor()
+    await run.waitFor()
+    assert.equal(await rows.nth(3).getByRole('checkbox').isChecked(),false,'A new member received on refresh must be unchecked')
+    assert.equal(await panel.getByRole('checkbox',{checked:true}).count(),0)
+    assert.equal(await run.isDisabled(),true)
+    assert.equal(await rows.last().getByRole('checkbox').isEnabled(),true)
+    assert.equal((await calls()).length,3)
     await finish()
   }
   {

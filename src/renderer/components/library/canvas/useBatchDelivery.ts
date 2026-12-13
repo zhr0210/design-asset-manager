@@ -27,8 +27,8 @@ export function useBatchDelivery(actions:WorkMediaActions,identity:string) {
     basis.current=''
   }
   async function run(batch:DeliveryTask[],check?:DeliveryTask) {
-    if (busy.current||changed||!batch.length) return
-    basis.current=identity
+    if (busy.current||(changed&&!check)||!batch.length) return
+    if (!check) basis.current=identity
     busy.current=true
     stop.current=false
     setTasks(batch)
