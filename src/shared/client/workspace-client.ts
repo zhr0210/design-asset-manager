@@ -248,7 +248,7 @@ return Object.freeze({
     read:(scope:unknown)=>transport.invoke('asset-ocr:read',scope),
     prepare:(input:unknown)=>transport.invoke('asset-ocr:prepare',input),
     run:(receipt:string)=>transport.invoke('asset-ocr:run',receipt),
-    cancel:()=>transport.invoke('asset-ocr:cancel'),
+    cancel:(receipt?:string)=>receipt===undefined?transport.invoke('asset-ocr:cancel'):transport.invoke('asset-ocr:cancel',receipt),
     correct:(input:unknown)=>transport.invoke('asset-ocr:correct',input),
     onChanged:(listener:(scope:{libraryIdentity:string;generation:string;assetId:string})=>void)=>{const receive=(_e:ClientEvent,scope:any)=>listener(scope);transport.on('asset-ocr:changed',receive);return()=>transport.removeListener('asset-ocr:changed',receive)},
     onRuntimeChanged:(listener:()=>void)=>{const receive=()=>listener();transport.on(OCR_RUNTIME_CHANGED,receive);return()=>transport.removeListener(OCR_RUNTIME_CHANGED,receive)}

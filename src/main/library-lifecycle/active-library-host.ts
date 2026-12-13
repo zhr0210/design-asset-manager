@@ -9,7 +9,7 @@ import {reconcileTagExecutions,readTagRecovery as readRecovery,readTagReceipt} f
 import {readTagDecisionContext as readDecisionContext} from '../independent-tags/tag-decision-storage'
 import {readBoundedPreviewBytes} from './bounded-preview-reader'
 import {readTagExecutionRequest as readTagRequest,markTagExecutionSent as markTagSent,claimTagExecution as claimTags,commitTagExecution as commitTags,finishTagExecution as finishTags,readTagExecution as readTags,readCurrentTag,type TagExecutionBinding} from '../independent-tags/tag-execution-storage'
-import {readOcr as readSavedOcr,commitOcr as commitSavedOcr,correctOcr as correctSavedOcr} from '../ocr/ocr-storage'
+import {readOcr as readSavedOcr,commitOcr as commitSavedOcr} from '../ocr/ocr-storage'
 import { readTagIntentContext as readTagContext, readTagIntents as readSavedTagIntents, tagIntentFail } from '../independent-tags/tag-intent-storage'
 import type { TagIntentTestHooks } from '../independent-tags/tag-intent-backup'
 import { createHostSchemaMaintenance, type HostMaintenanceStorage } from './host-schema-maintenance.internal'
@@ -790,7 +790,7 @@ export function createActiveLibraryHost(
     })()
     if(input.basicClaim)basicAuthority.claims.delete(input.basicClaim.attemptToken);if(input.background)backgroundAuthority.claims.delete(input.background.token);return result
   })
-  const correctOcr:ActiveLibraryHost['correctOcr']=input=>run(active=>correctSavedOcr(active,input))
+  const correctOcr=schemaMaintenance.correctOcr
   const workMediaStatus:ActiveLibraryHost['workMediaStatus']=scope=>run(active=>{const catalog=readSavedWorkSets(active,scope,'device:media-status');return{schemaVersion:Number(active.database.pragma('user_version',{simple:true})),sessionToken:catalog.sessionToken}})
   const enableWorkMedia:ActiveLibraryHost['enableWorkMedia']=input=>schemaMaintenance.enableWorkMedia(input)
   const readWorkMedia:ActiveLibraryHost['readWorkMedia']=input=>run(active=>readSavedWorkMedia(active,input))

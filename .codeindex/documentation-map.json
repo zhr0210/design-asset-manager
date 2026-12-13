@@ -119,6 +119,7 @@
         "src/main/capture-intake/add-assets.workflow.ts",
         "src/main/capture-intake/capture-gateway.ts",
         "src/main/library-lifecycle/owned-image-intake.ts",
+        "scripts/vector-library.test.ts",
         "src/main/library-lifecycle/owned-image-recovery.ts",
         "src/main/image-tools/README.md",
         "src/main/library-lifecycle/library-organization.ts",
@@ -169,6 +170,12 @@
         "src/main/ocr/README.md",
         "src/main/background-ocr/README.md",
         "src/main/ocr/ocr-controller.ts",
+        "src/shared/contracts/asset-ocr.contract.ts",
+        "scripts/background-ocr-runtime-observation.integration.test.ts",
+        "scripts/local-dam-ocr-late-save-view.test.mjs",
+        "scripts/ocr-input-coverage.test.ts",
+        "scripts/ocr-region.test.ts",
+        "scripts/visual-transcription.test.ts",
         "src/main/ocr/ocr-runtime.ts",
         "src/main/ipc/asset-ocr.ipc.ts",
         "src/main/visual-ai/README.md",
@@ -320,7 +327,12 @@
     ".codex/skills/verify-dam/features/caption.md",
     ".codex/skills/verify-dam/features/focus.md",
     ".codex/skills/verify-dam/features/intake.md",
-    ".codex/skills/verify-dam/features/search.md"
+    ".codex/skills/verify-dam/features/search.md",
+    ".codex/skills/verify-dam/features/organization.md",
+    ".codex/skills/verify-dam/features/transcription.md",
+    ".codex/skills/verify-dam/features/tidal.md",
+    ".codex/skills/verify-dam/features/motion.md",
+    ".codex/skills/verify-dam/features/vector.md"
   ],
   "guides": [
     {
@@ -353,6 +365,8 @@
         "scripts/agent-context-pack.py",
         "scripts/ai-context-pack.py",
         "scripts/export-candidate-source.mjs",
+        "scripts/verify-organization-path.mjs",
+        "scripts/verify-transcription-path.mjs",
         ".codex/skills/verify-dam/verify.mjs"
       ],
       "test_profiles": [

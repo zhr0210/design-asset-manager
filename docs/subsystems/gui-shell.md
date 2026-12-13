@@ -63,6 +63,8 @@ flowchart LR
 
 `createAssetWorkspaceSession`检查Host projection的状态/身份/代际，并用inspection sequence、scope lifetime、route/app lifetime淘汰旧异步结果；`ready`还须有identity/generation。只在当前投影有效时加载素材/标签，卡片返回须重新inspect Host，不能把旧窗口状态带进另一库。
 
+检查器和独立大预览共用[画面文字](../design/INTERACTIONS.md#workspace-专用-ocr)校对面板。局部结果在当前面板关闭或基准变化后撤下，明确追加后才交给原有 OCR 修订草稿。保存中继续输入时，只推进已提交的基准。
+
 AppShell订阅设置、库变化、工具/OCR/AI完成、卡片变化/返回及工作集定位事件，交给对应session或Store更新；卸载注销订阅并使旧回调失效。事件是刷新/定位线索，不授予提交权限；列表/搜索、笔记和工作集的详细状态分别查[素材](gui-shell.md#asset-workspace)、[检索](asset-discovery.md)、[组织](library-lifecycle.md#organization)及[工作模式](gui-shell.md#reference-windows)。
 
 ## 失败、取消与兼容保护

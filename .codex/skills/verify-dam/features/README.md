@@ -4,7 +4,7 @@
 
 ## 起点
 
-使用 macOS 普通 Electron 桌面和新建的本机浏览器会话。`./.codex/skills/verify-dam/verify.mjs doctor` 检查两端构建、连接和空工作区，随后结束。常规单项命令用新库收录四张生成的图。[同名工作集与备份恢复](tidal.md)单独运行 `tidal` 和 `tidal-web`，分别从桌面、浏览器开始，用五张合成海报。[视频帧与重开](motion.md)单独运行 `motion`，依赖本机带 libx264 的 ffmpeg。[标签确认、修正与动态文件夹](organization.md)单独运行 `organization`，核对本机合成答复和重开持久化。[标志描摹与 SVG 交付](vector.md)单独运行 `vector`，验证实际路径编辑时另需本机 Inkscape。无需自备文件、已有账号或模型。
+使用 macOS 普通 Electron 桌面和新建的本机浏览器会话。`./.codex/skills/verify-dam/verify.mjs doctor` 检查两端构建、连接和空工作区，随后结束。常规单项命令用新库收录四张生成的图。[同名工作集与备份恢复](tidal.md)单独运行 `tidal` 和 `tidal-web`，分别从桌面、浏览器开始，用五张合成海报。[视频帧与重开](motion.md)单独运行 `motion`，依赖本机带 libx264 的 ffmpeg。[标签确认、修正与动态文件夹](organization.md)单独运行 `organization`，核对本机合成答复和重开持久化。[旧视觉文字修订](transcription.md)单独运行 `transcription`，核对跨端冲突、搜索和恢复原文。[标志描摹与 SVG 交付](vector.md)单独运行 `vector`，验证实际路径编辑时另需本机 Inkscape。无需自备文件、已有账号或模型。
 
 | 功能 | 单项命令末尾的参数 | 通过时能证明的结果 |
 | --- | --- | --- |

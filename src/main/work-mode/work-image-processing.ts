@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import {setImmediate} from 'node:timers/promises'
 import sharp from 'sharp'
 import type { ActiveLibraryHost } from '../../shared/contracts/active-library.contract'
+import {prepareOcrPreview} from '../ocr/ocr-input'
 import { validateOcrObservation } from '../../shared/contracts/asset-ocr.contract'
 import type {
   WorkHandoffImageResult, WorkImageAnnotation, WorkImageRect, WorkImageReview, WorkImageTransform, WorkMediaScope
@@ -128,7 +129,8 @@ export async function readWorkImagePositions(
         evidence.sourceRef!==asset.thumbnailRef) return
     const observation=validateOcrObservation(evidence.observation)
     if (!observation.blocks.length) return
-    const preview=await host.readPreview(scope.assetId)
+    const raw=await host.readPreview(scope.assetId)
+    const preview=digest(raw)===evidence.inputSha256?raw:await prepareOcrPreview(raw)
     if (digest(preview)!==evidence.inputSha256) return
     const meta=await sharp(preview,limits).metadata()
     if (meta.width!==observation.width || meta.height!==observation.height || (meta.orientation??1)!==1) return

@@ -2,6 +2,7 @@ import {projectAiFolders} from '../../shared/workflows/ai-folders.workflow'
 import type {AiFolderSummary} from '../../shared/contracts/library-organization.contract'
 import {readCurrentTagSummaries} from '../independent-tags/tag-execution-storage'
 import { isKnownLibrarySchemaVersion } from './library-schema-version'
+import {visualTextProjection,visualText} from '../ocr/visual-transcription'
 import {summaryFromOcrRow} from '../ocr/ocr-storage'
 import type {VisualAiEvidence, VisualAiSummary} from '../../shared/contracts/visual-ai.contract'
 import type Database from 'better-sqlite3'
@@ -27,6 +28,7 @@ export function readAiFolderSummaries(database:Database.Database):AiFolderSummar
 export function readAssets(database: Database.Database, ids?: readonly string[]): readonly ActiveLibraryAssetProjection[] {
   if (ids && ids.length === 0) return []
   const selected = ids ? `AND a.id IN (${ids.map(() => '?').join(',')})` : ''
+  const version=Number(database.pragma('user_version',{simple:true}))
   const evidenceProjection = isKnownLibrarySchemaVersion(Number(database.pragma('user_version', { simple: true })),2)
     ? "(SELECT e.evidence_json FROM visual_ai_evidence e WHERE e.asset_id=a.id AND e.asset_revision=l.revision AND e.preview_generation=c.grid_thumbnail_ref ORDER BY e.created_at DESC,e.id DESC LIMIT 1)"
     : "NULL"
@@ -40,7 +42,7 @@ export function readAssets(database: Database.Database, ids?: readonly string[])
       l.revision,
       COALESCE(a.ai_caption, '') AS aiCaption, COALESCE(a.ai_caption_is_user_edited, 0) AS aiCaptionIsUserEdited,
       ${captionSourceProjection} AS captionSource, COALESCE(a.ai_caption_updated_at, '') AS captionUpdatedAt,
-      ${evidenceProjection} AS visualEvidence
+      ${evidenceProjection} AS visualEvidence, ${visualTextProjection(version)}
     FROM assets a
     JOIN asset_lifecycle l ON l.design_asset_identity = a.id AND l.lifecycle_state = 'active'
     JOIN promotion_links p ON p.design_asset_identity = a.id
@@ -86,6 +88,8 @@ export function readAssets(database: Database.Database, ids?: readonly string[])
   const currentTags=tagMode?readCurrentTagSummaries({database},ids):new Map()
   return rows.map((row) => {
     const visualAi=summarize(row),ocr=ocrById.get(String(row.id))
+    const visual=ocr?undefined:visualText(row)
+    const visualTranscript=visual&&(typeof row.visualEdit==='string'?row.visualEdit:visual.text)
     return ({
     id: String(row.id), revision: String(row.revision), title: String(row.title), fileName: String(row.fileName),
     aiCaptionSource: typeof row.captionSource === 'string' ? row.captionSource : visualAi && visualAi.caption === row.aiCaption ? 'AI · ' + visualAi.model : '', aiCaptionUpdatedAt: String(row.captionUpdatedAt),
@@ -93,6 +97,6 @@ export function readAssets(database: Database.Database, ids?: readonly string[])
     width: typeof row.width === 'number' ? row.width : null, height: typeof row.height === 'number' ? row.height : null,
     fileSize: typeof row.fileSize === 'number' ? row.fileSize : null, fileType: typeof row.fileType === 'string' ? row.fileType : null,
     thumbnailRef: String(row.thumbnailRef), tags: [...new Set(tagsByAsset.get(String(row.id)) ?? [])], tagAliases: [...new Set(aliasesByAsset.get(String(row.id)) ?? [])], createdAt: String(row.createdAt),
-    aiCaption: String(row.aiCaption), aiCaptionIsUserEdited: row.aiCaptionIsUserEdited === 1, aiOcrText: ocr?.text ?? visualAi?.ocrText ?? '', ...(ocr?{ocr}:{}), ...(visualAi ? {visualAi} : {}),...(tagMode?{tagAnalysis:currentTags.get(String(row.id))??null}:{})
+    aiCaption: String(row.aiCaption), aiCaptionIsUserEdited: row.aiCaptionIsUserEdited === 1, aiOcrText: ocr?.text ?? visualTranscript ?? '', ...(ocr?{ocr}:{}), ...(visualAi ? {visualAi} : {}),...(tagMode?{tagAnalysis:currentTags.get(String(row.id))??null}:{})
   })})
 }

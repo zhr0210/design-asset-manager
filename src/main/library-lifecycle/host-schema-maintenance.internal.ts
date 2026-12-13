@@ -1,3 +1,6 @@
+import {checkCorrection,correctOcr as persistCorrection} from '../ocr/ocr-storage'
+import {applyTranscriptionSchema} from '../ocr/transcription.schema'
+import {isKnownLibrarySchemaVersion} from './library-schema-version'
 import {applyVectorLibrarySchema} from './vector-library.schema'
 import {applyAssetUsageSchema} from './asset-usage.schema'
 import {checkUsageSave,persistAssetUsage} from './asset-usage'
@@ -210,7 +213,7 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
     }
     check()
     const version=Number(active.database.pragma('user_version',{simple:true}))
-    if (version===19) return
+    if (isKnownLibrarySchemaVersion(version,19)) return
     if (input.expectedSchemaVersion!==version || input.allowUpgrade!==true) {
       throw new ActiveLibraryHostError('vector-upgrade-required','请核对并确认将素材库升级至 v19。')
     }
@@ -224,6 +227,36 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
       access.hooks?.beforeCommit?.()
     },false,()=>checkSource(active))
   })
+
+  const correctOcr:ActiveLibraryHost['correctOcr']=async input=>{
+    const needsUpgrade=(active:B)=>{
+      const current=checkCorrection(active,input)
+      if(!current.visual || isKnownLibrarySchemaVersion(current.schemaVersion,20))return false
+      if(input.allowUpgrade!==true || input.expectedSchemaVersion!==current.schemaVersion)
+        throw new ActiveLibraryHostError('library-operation-failed','OCR_EDIT_UPGRADE_REQUIRED')
+      return true
+    }
+    const saved=await access.run(active=>needsUpgrade(active)?null:persistCorrection(active,input))
+    if(saved)return saved
+    return maintain(null,async(active,prepareBackup)=>{
+      const check=()=>{
+        if(!isCurrent(active)||!needsUpgrade(active))throw access.hostError('library-generation-conflict')
+      }
+      check()
+      const backup=await prepareBackup(check)
+      return commit(active,backup,()=>{
+        check()
+        const version=Number(active.database.pragma('user_version',{simple:true}))
+        applyTranscriptionSchema(active.database)
+        if(version<10)seedTagCurrent(access.executionBinding(active))
+        access.hooks?.afterDdl?.()
+        assertLibraryDataSchema(active.database)
+        const result=persistCorrection(active,input)
+        access.hooks?.beforeCommit?.()
+        return result
+      })
+    })
+  }
 
   const saveAssetUsage:ActiveLibraryHost['saveAssetUsage']=async input=>{
     const request=validateUsageSave(input)
@@ -389,5 +422,5 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
   const saveTagIntent: ActiveLibraryHost['saveTagIntent'] = (input, signal) => persistTagIntents([input], active => existingTagIntent(active, input), active => insertTagIntent(active, input), signal)
   const saveTagBatch: ActiveLibraryHost['saveTagBatch'] = (input, signal) => persistTagIntents(tagBatchInputs(input), active => existingTagBatch(active, input), active => insertTagBatch(active, input), signal)
 
-  return { enableVectorIntake,saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
+  return { correctOcr,enableVectorIntake,saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
 }

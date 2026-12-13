@@ -118,7 +118,17 @@
 .gallery-design .ocr-actions button,.gallery-design .ocr-review button,.gallery-design .ocr-editor button{border:0;background:var(--capsule-glass);font-size:11px;min-height:30px;padding:5px 10px}
 .gallery-design .ocr-review{border-radius:14px;background:var(--capsule-glass);padding:12px;margin-top:12px;font-size:11px}
 .gallery-design .ocr-review button{margin:8px 5px 0 0}
+.ocr-region{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.ocr-region-preview{position:relative;overflow:hidden;width:fit-content;max-width:100%;margin:8px auto}
+.ocr-region-preview img{display:block;max-width:100%;max-height:250px}
+.ocr-region-preview span{position:absolute;box-sizing:border-box;outline:1px solid #121820;box-shadow:0 0 0 400px #111b;border:2px solid white}
+.ocr-region label{display:grid;grid-template-columns:4em minmax(0,1fr) 4em;gap:6px;align-items:center;margin-top:6px}
+.ocr-region label span{text-align:right;font-variant-numeric:tabular-nums}
+.ocr-region input[type=range]{width:100%;min-width:0;min-height:24px}
+.ocr-region button[aria-pressed=true]{outline:1px solid currentColor;font-weight:650}
 .gallery-design .ocr-job{margin-top:10px;font-size:11px;color:var(--muted)}
+.gallery-design .ocr-upgrade{display:block;font-size:12px;line-height:1.55;margin-block:8px;cursor:pointer}
+.gallery-design .ocr-upgrade input{margin-inline-end:6px;vertical-align:middle}
 .gallery-design .ocr-editor textarea{width:100%;min-height:120px;border:0;border-radius:12px;padding:10px;background:var(--capsule-glass);color:var(--ink)}
 .gallery-design .dedicated-ocr [role=alert]{font-size:11px;color:var(--danger)}
 

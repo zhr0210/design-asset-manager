@@ -33,7 +33,7 @@ export function WorkShelfFocus({snapshot,api}:{snapshot:WorkWindowSnapshot;api:W
  },[member])
  const ocr=useMemo<OcrApi>(()=>{
    const reply=async<T,>(op:string,input?:unknown):Promise<OcrResponse<T>>=>{try{return{ok:true,value:await member<T>(op,input)}}catch(e){return{ok:false,error:e instanceof Error?e.message:'操作未完成'}}}
-   return{status:()=>reply('ocr-status'),configure:async()=>{await api.act({token:snapshot.token,kind:'configure-ai'});return{ok:false,error:'请在已打开的AI与模型界面选择本地OCR环境。'}},deactivate:async()=>({ok:false,error:'请从主应用管理OCR环境。'}),read:()=>reply('ocr-read'),prepare:()=>reply('ocr-prepare'),run:receipt=>reply('ocr-run',{receipt}),cancel:()=>reply('ocr-cancel'),correct:q=>reply('ocr-correct',{sessionToken:q.sessionToken,expectedRevision:q.expectedRevision,evidenceId:q.evidenceId,text:q.text}),onChanged:()=>()=>{},onRuntimeChanged:()=>()=>{}}
+   return{status:()=>reply('ocr-status'),configure:async()=>{await api.act({token:snapshot.token,kind:'configure-ai'});return{ok:false,error:'请在已打开的AI与模型界面选择本地OCR环境。'}},deactivate:async()=>({ok:false,error:'请从主应用管理OCR环境。'}),read:()=>reply('ocr-read'),prepare:q=>reply('ocr-prepare',q.region?{region:q.region}:{}),run:receipt=>reply('ocr-run',{receipt}),cancel:receipt=>reply('ocr-cancel',receipt?{receipt}:{}),correct:q=>reply('ocr-correct',{sessionToken:q.sessionToken,expectedRevision:q.expectedRevision,expectedAssetRevision:q.expectedAssetRevision,evidenceId:q.evidenceId,text:q.text,expectedSchemaVersion:q.expectedSchemaVersion,allowUpgrade:q.allowUpgrade}),onChanged:()=>()=>{},onRuntimeChanged:()=>()=>{}}
  },[member])
  const notebook=useMemo(()=>{
    const session=createNotebookSession(snapshot.scope,()=>({notebookRead:q=>api.notebookRead({token:snapshot.token,assetId:q.assetId}),notebookSave:q=>api.notebookSave({token:snapshot.token,request:q})}))
@@ -87,6 +87,6 @@ export function WorkShelfFocus({snapshot,api}:{snapshot:WorkWindowSnapshot;api:W
   {asset?<FocusView asset={{id,title:asset.title,src:src(id),kind:'image',pixelLabel:'预览像素 1:1',previewWidth:previewDimensions.current.get(id)?.w,previewHeight:previewDimensions.current.get(id)?.h}} items={images} change={next=>void changeImage(next)} close={()=>void close()} autoSave shelfPresentation notebook={notebook} video={null}
    details={<LibraryDetails asset={asset} focus memberPalette={palette}
     analysis={<VisualAiPanel memberApi={visual} libraryTools={false} scope={snapshot.scope} assetIds={[id]} target={asset} promptDraft={promptDraft} onUsePrompt={setPromptDraft} onChanged={()=>setRefresh(v=>v+1)} onConfigure={()=>{void api.act({token:snapshot.token,kind:'configure-ai'})}}/>}
-    ocrPanel={<DedicatedOcrPanel memberApi={ocr} asset={asset} scope={{...snapshot.scope,assetId:id}}/>}/>}/>:<div role="status">正在读取专注预览…</div>}
+    ocrPanel={<DedicatedOcrPanel key={id} preview={src(id)} memberApi={ocr} asset={asset} scope={{...snapshot.scope,assetId:id}}/>}/>}/>:<div role="status">正在读取专注预览…</div>}
  </main>
 }

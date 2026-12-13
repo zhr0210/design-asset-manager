@@ -12,7 +12,7 @@ runWhileHeld包住完整异步动作，失锁/代际/角色不符拒绝；author
 
 ## Host-private schema maintenance
 
-[`host-schema-maintenance.internal.ts`](host-schema-maintenance.internal.ts)的createHostSchemaMaintenance只在Host内组合五类维护、六个固定意图。普通无升级确认/拒绝仍走短事务，不扩大公共接口。
+[`host-schema-maintenance.internal.ts`](host-schema-maintenance.internal.ts)的createHostSchemaMaintenance只在 Host 内组合固定维护意图。视觉文字首次修订在同一受保护事务中启用 v20 和写入修订，备份和重开按版本核对精确表结构。v20 延续 v19 的 SVG 收录与读取能力。普通无升级确认/拒绝仍走短事务，不扩大公共接口。
 
 维护在Host生命周期队列上拒绝已有business hold，关闭普通及协调准入，allSettled排空在途快照，再进入实际runWhileHeld lease。版本相关备份、增长上限、事务/schema校验和领域hook顺序由写入拥有者保持；lease未完成或pragma恢复失败隔离Host，提交后的不确定ACK仍是已提交。只释放自身准入门，不释放其他持有者。
 

@@ -108,7 +108,7 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
   d.database.function('dam_search_dirty', id => { mark(id); return null })
   const columns: Record<string,string> = { assets: 'id', asset_lifecycle: 'design_asset_identity', promotion_links: 'design_asset_identity',
     asset_tags: 'asset_id', tag_suggestions: 'asset_id', visual_ai_evidence: 'asset_id', independent_tag_current: 'asset_id',
-    independent_tag_evidence: 'asset_id', independent_tag_decisions: 'asset_id', asset_ocr_state: 'asset_id',
+    independent_tag_evidence: 'asset_id', independent_tag_decisions: 'asset_id', asset_ocr_state: 'asset_id', visual_transcription_edits: 'asset_id',
     asset_ocr_evidence: 'asset_id', basic_analysis_current: 'asset_id', basic_analysis_requests: 'asset_id' }
   const installTracking = () => {
     if (trackingSuspended) return

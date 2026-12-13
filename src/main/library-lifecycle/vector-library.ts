@@ -1,3 +1,4 @@
+import {isKnownLibrarySchemaVersion} from './library-schema-version'
 import type Database from 'better-sqlite3'
 import {ActiveLibraryHostError} from '../../shared/contracts/active-library.contract'
 import {validateVectorRequest,type VectorLibraryStatus,type VectorLibraryScope,type VectorIntake,
@@ -26,7 +27,7 @@ function checkScope(active:Binding,scope:VectorLibraryScope) {
 export function validateVectorIntake(raw:VectorIntake) {
   const {sessionToken,expectedSchemaVersion,allowUpgrade,previewGeneration,sourceHash,sourceIdentity,document,fileName,...request}=raw
   const value=validateVectorRequest(request)
-  if (!sessionToken || !Number.isInteger(expectedSchemaVersion) || expectedSchemaVersion<1 || expectedSchemaVersion>19 ||
+  if (!sessionToken || !isKnownLibrarySchemaVersion(expectedSchemaVersion) ||
       typeof allowUpgrade!=='boolean' || !previewGeneration || !/^[a-f0-9]{64}$/.test(sourceHash) ||
       (value.source==='original' ? !sourceIdentity : sourceIdentity!==undefined)) throw changed()
   verifyVector(document)

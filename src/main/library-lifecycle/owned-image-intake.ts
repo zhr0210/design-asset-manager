@@ -1,3 +1,4 @@
+import {isKnownLibrarySchemaVersion} from './library-schema-version'
 import {verifyTraceMetadata,checkVectorName} from './vector-provenance'
 import {createSharpSystemPreviewAdapter} from '../capture-intake/sharp-system-preview.adapter'
 import {ORIGINALS_DIRECTORY_NAME} from './library-layout.internal'
@@ -37,7 +38,7 @@ export async function importOwnedImage(active: { identity: string; root: string;
   const trace = input.source.kind==='variant' && input.source.metadata.kind==='vector-trace'
     ? verifyTraceMetadata(input.source.metadata,input.bytes) : undefined
   if (trace) {
-    if (active.database.pragma('user_version',{simple:true})!==19) throw fail()
+    if (!isKnownLibrarySchemaVersion(active.database.pragma('user_version',{simple:true}),19)) throw fail()
     checkVectorName(input.fileName)
   }
   const metadata = trace ? {format:'svg',width:trace.geometry.width,height:trace.geometry.height,pages:1}

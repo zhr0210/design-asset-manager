@@ -359,7 +359,7 @@ function createWindow() {
   windowInstance.on('close',event=>{if(workWindows&&workWindows.count()>0){event.preventDefault();windowInstance.hide()}})
   const windowOwner = `native:${windowInstance.webContents.id}`
   workspaceDrafts?.touch(windowOwner)
-  windowInstance.once('closed', () => { workspaceClients.delete(windowOwner); workspaceDrafts?.release(windowOwner); assetCard?.invalidate(); if (mainWindow === windowInstance) { mainWindow = null; trustedMainFrame = null } })
+  windowInstance.once('closed', () => { ocr?.cancelOwner('main'); workspaceClients.delete(windowOwner); workspaceDrafts?.release(windowOwner); assetCard?.invalidate(); if (mainWindow === windowInstance) { mainWindow = null; trustedMainFrame = null } })
   trustedMainFrame = windowInstance.webContents.mainFrame ?? null
 
   windowInstance.on('ready-to-show', () => {
@@ -457,7 +457,7 @@ app.whenReady().then(async () => {
       rendererDirectory: join(__dirname, '../renderer'),
       connected: context => { workspaceDrafts?.touch(draftOwner(context)); workspaceClients.set(draftOwner(context), { send: (channel, value) => localServer?.publishToClient(context.id, channel, value) }) },
       disconnected: context => { const client = workspaceClients.get(draftOwner(context)); if (client) client.connected = false },
-      revoked: context => { workspaceClients.delete(draftOwner(context)); workspaceDrafts?.release(draftOwner(context)); receiptAuthority.release(draftOwner(context)); fileSelection.revoke(context.id);imageTools?.discardOwner(draftOwner(context));queryFileGrants?.revoke(draftOwner(context));workMedia?.revoke(draftOwner(context));activeLibraryHost?.cancelSemanticOwner(draftOwner(context)) },
+      revoked: context => { ocr?.cancelOwner(draftOwner(context)); workspaceClients.delete(draftOwner(context)); workspaceDrafts?.release(draftOwner(context)); receiptAuthority.release(draftOwner(context)); fileSelection.revoke(context.id);imageTools?.discardOwner(draftOwner(context));queryFileGrants?.revoke(draftOwner(context));workMedia?.revoke(draftOwner(context));activeLibraryHost?.cancelSemanticOwner(draftOwner(context)) },
       channels: () => [...workspaceHandlers.keys()].filter(channel => !browserDeniedChannels.has(channel)),
       invoke: async (context, channel, args) => {
         if (!isTrustedWorkspace(context)) throw Error('SESSION_EXPIRED')
@@ -854,7 +854,7 @@ function setupIpcHandlers() {
   const ocrRuntime = syntheticE2e
     ? syntheticFixtures?.ocrRuntime(syntheticE2e.profileDirectory, selectOcrRoot) ?? {current:async()=>null,configure:async()=>{throw Error('SYNTHETIC_EXECUTION_DENIED')}}
     : createOcrRuntime({database:appStorage.database,runner:app.isPackaged?join(process.resourcesPath,'ai-service/tools/local_ocr_worker.py'):join(__dirname,'ai-service/tools/local_ocr_worker.py'),selectRoot:selectOcrRoot,reserve:(bytes,signal)=>visualAdmission!.reserveOcr(bytes,signal),changed:()=>publishWorkspaceEvent(OCR_RUNTIME_CHANGED)})
-  ocr=createOcrController({host:activeLibraryHost,runtime:ocrRuntime,runtimeChanged:()=>{backgroundOcr?.invalidate();publishWorkspaceEvent(OCR_RUNTIME_CHANGED)},reserve:(bytes,signal,priority)=>visualAdmission!.reserveOcr(bytes,signal,priority),changed:scope=>{void assetCard?.refresh();void workWindows?.refresh();publishWorkspaceEvent(OCR_CHANGED,scope);void tagRecovery?.flush(scope)}})
+  ocr=createOcrController({host:activeLibraryHost,runtime:ocrRuntime,onRetired:identity=>workWindows!.retireWorkSetDrafts(identity),runtimeChanged:()=>{backgroundOcr?.invalidate();publishWorkspaceEvent(OCR_RUNTIME_CHANGED)},reserve:(bytes,signal,priority)=>visualAdmission!.reserveOcr(bytes,signal,priority),changed:scope=>{void assetCard?.refresh();void workWindows?.refresh();publishWorkspaceEvent(OCR_CHANGED,scope);void tagRecovery?.flush(scope)}})
   backgroundOcr=createBackgroundOcrController({host:activeLibraryHost,ocr,runtime:ocrRuntime,qualify:runtime=>runtime.qualification??(syntheticE2e&&process.env.DAM_SYNTHETIC_BACKGROUND_OCR==='1'?{runtimeFingerprint:runtime.fingerprint,evidenceId:'synthetic-stdlib-only',envelope:{ownership:'host-owned',verified:true,peakRamBytes:768*1048576,accelerator:'cpu',lightOnBattery:false}}:null),telemetry:()=>{
     if(syntheticE2e&&process.env.DAM_SYNTHETIC_BACKGROUND_OCR==='1'){const k=<T>(value:T)=>({kind:'known' as const,value,sampledAt:performance.now()});return{memory:k({free:8*1024**3,total:16*1024**3}),battery:k(false),lowPower:k(false),thermal:k('nominal' as const),idle:k('idle' as const),visible:k(true),gpuFree:{kind:'unknown'}}}
     return sampleBackgroundTelemetry(Boolean(mainWindow&&!mainWindow.isDestroyed()&&mainWindow.isVisible()))

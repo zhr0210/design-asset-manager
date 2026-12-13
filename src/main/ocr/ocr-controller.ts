@@ -1,11 +1,12 @@
 import type {BackgroundOcrClaim,BackgroundOcrReceipt} from '../../shared/contracts/background-ocr.contract'
 import {randomUUID,createHash} from 'node:crypto'
-import sharp from 'sharp'
+import {prepareOcrPreview,prepareOcrRegion,reviewOcrRegion} from './ocr-input'
 import {OcrProcessUnconfirmedError} from './local-ocr-process'
 import type {BasicRequest,BasicClaim} from '../../shared/contracts/basic-analysis.contract'
 import type {BackgroundExecutionClaim} from '../../shared/contracts/background-analysis.contract'
 import type {AiWorkPriority} from '../visual-ai/visual-admission'
 import type {ActiveLibraryHost} from '../../shared/contracts/active-library.contract'
+import {validateOcrObservation,transcriptionId,ocrText,type OcrRegion,type OcrPreparation,type OcrSupplement} from '../../shared/contracts/asset-ocr.contract'
 import type {OcrScope,OcrCommit,OcrJob,OcrReview,OcrSnapshot,OcrCorrection} from '../../shared/contracts/asset-ocr.contract'
 import type {OcrRuntime,OcrRuntimeHandle} from './ocr-runtime'
 type Scope=Omit<OcrScope,'assetId'>
@@ -16,23 +17,35 @@ type Host=Pick<ActiveLibraryHost,'inspect'|'readAssetContext'|'readPreview'|'rea
 // this larger allocation instead of relaxing qualification or input limits.
 export const OCR_WORKER_RESERVE_BYTES=(process.platform==='darwin'?1280:1024)*1024**2
 export const OCR_HOST_RESERVE_BYTES=2*32*1048576+4*40000000+3*16*1048576+2*1048576+128*1048576+OCR_WORKER_RESERVE_BYTES
-interface Plan{release():void;timer?:ReturnType<typeof setTimeout>;scope:Scope;expires:number;epoch:number;runtime:OcrRuntimeHandle;items:Array<{assetId:string;assetRevision:string;sourceRef:string;inputSha256:string;preview:Uint8Array;snapshot:OcrSnapshot;request?:BasicRequest}>}
+interface Reservation{owner:string;release():void;timer?:ReturnType<typeof setTimeout>;scope:Scope;expires:number;epoch:number;runtime:OcrRuntimeHandle}
+interface RegionPlan extends Reservation {
+ region:OcrRegion;assetId:string;assetRevision:string;sourceRef:string;snapshot:OcrSnapshot;evidenceId:string
+}
+interface Plan extends Reservation {items:Array<{assetId:string;assetRevision:string;sourceRef:string;inputSha256:string;preview:Uint8Array;snapshot:OcrSnapshot;request?:BasicRequest}>}
 export const ocrMessage=(error:unknown)=>{
  const code=error instanceof Error?error.message:''
- const messages:Record<string,string>={OCR_SCOPE_EXPIRED:'素材库已变化，请重新选择素材。',OCR_RESULT_CONFLICT:'OCR 已在其他位置更新，草稿已保留，请重新载入后核对。',OCR_SOURCE_CHANGED:'素材预览已变化，本次结果没有保存。',OCR_RUNTIME_UNAVAILABLE:'本地 OCR 环境不可用，请先选择已安装的环境。',OCR_TIMEOUT:'文字识别超时，本次没有保存结果。',OCR_CANCELLED:'文字识别已取消。',OCR_PROCESS_EXIT_UNCONFIRMED:'尚未确认 OCR 进程退出，已阻止新的识别与维护操作。',OCR_DRAIN_BLOCKED:'OCR 尚未安全停止，请稍后重试关闭。',OCR_UPGRADE_REQUIRED:'请先确认 OCR 存储升级。',OCR_MODEL_CHANGED:'OCR 模型文件已变化，请重新配置并确认。',OCR_EDITED_SOURCE_CHANGED:'已有修订属于旧预览，结果保留，请先检查素材版本。'}
+ const messages:Record<string,string>={OCR_EDIT_UPGRADE_REQUIRED:'保存视觉文字修订前，请先核对素材库升级。',OCR_TEXT_INVALID:'文字内容无效或超过 16000 字。',OCR_SCOPE_EXPIRED:'素材库已变化，请重新选择素材。',OCR_RESULT_CONFLICT:'OCR 已在其他位置更新，草稿已保留，请重新载入后核对。',OCR_SOURCE_CHANGED:'素材预览已变化，本次结果没有保存。',OCR_RUNTIME_UNAVAILABLE:'本地 OCR 环境不可用，请先选择已安装的环境。',OCR_TIMEOUT:'文字识别超时，本次没有保存结果。',OCR_CANCELLED:'文字识别已取消。',OCR_PROCESS_EXIT_UNCONFIRMED:'尚未确认 OCR 进程退出，已阻止新的识别与维护操作。',OCR_DRAIN_BLOCKED:'OCR 尚未安全停止，请稍后重试关闭。',OCR_UPGRADE_REQUIRED:'请先确认 OCR 存储升级。',OCR_MODEL_CHANGED:'OCR 模型文件已变化，请重新配置并确认。',OCR_EDITED_SOURCE_CHANGED:'已有修订属于旧预览，结果保留，请先检查素材版本。'}
+ if(code==='OCR_ACK_UNCERTAIN')return '保存回执未确认，请核对库中当前文字和保留的修订草稿。'
+ if(code==='OCR_REGION_UNSUPPORTED')return '仅可补读单帧 PNG、JPEG 和 WebP 受管原件。'
+ if(code==='OCR_REGION_BASE_REQUIRED')return '请先识别整张预览，或核对已有视觉文字，再补读局部。'
  if(code==='OCR_BUSY')return '文字识别仍在处理或等待选择环境。请先完成或取消当前操作，再重试。'
  if(code==='LOCAL_DEPENDENCY_MISSING'||code==='OCR_DEPENDENCY_MISSING')return '所选 Python 环境缺少 OCR 所需依赖，请选择已完整安装的可信环境。'
  if(code==='OCR_CAPABILITY_FAILED')return 'OCR 未通过识字、空图或最大输入的真实验证，尚未启用。'
  if(code==='OCR_RESOURCE_ESTIMATE_EXCEEDED')return 'OCR 的实测占用超过受支持预算，尚未启用；其他已配置能力仍可使用。'
  return messages[code]||'OCR 操作未完成；已有结果和输入保留，请检查本地环境后重试。'
 }
-export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHost,'readVisualSession'|'readAssetContext'|'beginBasicRequest'|'claimBasicAnalysis'|'markBasicAnalysisSent'|'finishBasicAnalysis'>>;runtime:OcrRuntime;changed(scope:OcrScope):void;drainTimeoutMs?:number;runtimeChanged?():void;reserve?(bytes:number,signal:AbortSignal,priority?:AiWorkPriority):Promise<{release():void}>}){
+export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHost,'readManagedOriginal'|'readVisualSession'|'readAssetContext'|'beginBasicRequest'|'claimBasicAnalysis'|'markBasicAnalysisSent'|'finishBasicAnalysis'>>;runtime:OcrRuntime;changed(scope:OcrScope):void;onRetired?(libraryIdentity:string):Promise<void>;drainTimeoutMs?:number;runtimeChanged?():void;reserve?(bytes:number,signal:AbortSignal,priority?:AiWorkPriority):Promise<{release():void}>}){
  let epoch=0,preparing=false,maintenanceHolds=0,drains=0,suspended=false
- type Record={job:OcrJob;abort:AbortController;done:Promise<void>;unconfirmed:boolean}
+ type Record={partial?:boolean;owner?:string;receipt?:string;job:OcrJob;abort:AbortController;done:Promise<void>;unconfirmed:boolean}
  let active:Record|null=null,preparation=Promise.resolve(),preparationAbort:AbortController|null=null
  const unreleased=new Set<Promise<void>>()
  const beginPreparation=()=>{preparing=true;preparationAbort=new AbortController();let done!:()=>void;preparation=new Promise<void>(r=>{done=r});return()=>{preparing=false;preparationAbort=null;done()}}
- const plans=new Map<string,Plan>()
+ const plans=new Map<string,Plan|RegionPlan>()
+ let starting:{owner:string;receipt?:string}|undefined
+ const drop=(receipt:string)=>{
+  const plan=plans.get(receipt)
+  if(plan){clearTimeout(plan.timer);plans.delete(receipt);plan.release()}
+ }
  const clearPlans=()=>{for(const p of plans.values()){clearTimeout(p.timer);p.release()}plans.clear()}
  const reserve=deps.reserve??(async()=>({release(){}}))
  const retain=(error:OcrProcessUnconfirmedError,release:()=>void)=>{unreleased.add(error.released);void error.released.then(()=>{release();unreleased.delete(error.released)})}
@@ -43,35 +56,95 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
  const suspend=()=>{suspended=true;invalidate()}
  const assertAdmission=()=>{if(unreleased.size)throw Error('OCR_PROCESS_EXIT_UNCONFIRMED');if(suspended||maintenanceHolds||preparing||busy())throw Error('OCR_BUSY')}
  return{
-  async status(){const runtime=await deps.runtime.current();return{configured:!!runtime,label:runtime?.label||deps.runtime.unavailabilityReason?.()||'尚未选择本地 OCR 环境',job:active&&matches(active.job)?structuredClone(active.job):null}},
+  async status(){const runtime=await deps.runtime.current();return{configured:!!runtime,label:runtime?.label||deps.runtime.unavailabilityReason?.()||'尚未选择本地 OCR 环境',job:active&&!active.partial&&matches(active.job)?structuredClone(active.job):null}},
   holdForMaintenance(){if(suspended||busy()||preparing)throw Error('OCR_BUSY');maintenanceHolds++;epoch++;clearPlans();let held=true;return()=>{if(held){held=false;maintenanceHolds--}}},
   async configure(){assertAdmission();const finish=beginPreparation();try{clearPlans();const before=deps.runtimeChanged?await deps.runtime.current():null;await deps.runtime.configure(preparationAbort!.signal);if(deps.runtimeChanged&&(await deps.runtime.current())?.fingerprint!==before?.fingerprint)deps.runtimeChanged()}finally{finish()}},
   async deactivate(){await this.suspendAndDrain();try{await deps.runtime.deactivate?.();deps.runtimeChanged?.()}finally{this.resume()}},
   read:(scope:OcrScope)=>{requireScope(scope);return deps.host.readOcr(scope)},
-  async prepare(input:Scope&{assetIds:string[]}):Promise<OcrReview>{
+  async prepare(input:OcrPreparation,owner='main'):Promise<OcrReview>{
    assertAdmission()
-   if(!input||Object.keys(input).some(k=>!['libraryIdentity','generation','assetIds'].includes(k))||!Array.isArray(input.assetIds)||!input.assetIds.length||input.assetIds.length>8||new Set(input.assetIds).size!==input.assetIds.length)throw Error('OCR_INPUT_INVALID')
-   requireScope(input);const finish=beginPreparation();clearPlans();const version=epoch;let permit:{release():void}|undefined,transferred=false
+   if(!input||Object.keys(input).some(k=>!['libraryIdentity','generation','assetIds','region'].includes(k))||
+    !Array.isArray(input.assetIds)||!input.assetIds.length||input.assetIds.length>8||
+    input.assetIds.some(id=>typeof id!=='string'||!id||id.length>256)||new Set(input.assetIds).size!==input.assetIds.length)
+    throw Error('OCR_INPUT_INVALID')
+   const region=input.region===undefined?undefined:reviewOcrRegion(input.region)
+   if(region&&input.assetIds.length!==1)throw Error('OCR_INPUT_INVALID')
+   requireScope(input)
+   if([...plans.values()].some(p=>p.owner!==owner))throw Error('OCR_BUSY')
+   const finish=beginPreparation(),signal=preparationAbort!.signal
+   clearPlans()
+   starting={owner}
+   const version=epoch,scope={libraryIdentity:input.libraryIdentity,generation:input.generation}
+   let permit:{release():void}|undefined,transferred=false
    try{
-    if((await deps.host.readAssetContext(input.assetIds)).assets.some(asset=>asset.fileType==='mp4'))throw Error('视频暂不支持整段 OCR；工作集可播放和保存参考帧。')
-    const runtime=await deps.runtime.current();if(!runtime)throw Error('OCR_RUNTIME_UNAVAILABLE')
-    permit=await reserve(OCR_HOST_RESERVE_BYTES+7*16*1048576,preparationAbort!.signal)
-    const items:Plan['items']=[]
-    for(const id of input.assetIds)items.push(await freezeItem(input,id))
-    requireScope(input);if(version!==epoch)throw Error('OCR_SCOPE_EXPIRED')
-    const receipt=randomUUID(),plan:Plan={release:()=>permit!.release(),scope:{libraryIdentity:input.libraryIdentity,generation:input.generation},epoch:version,expires:Date.now()+300000,runtime,items};plans.set(receipt,plan);transferred=true;plan.timer=setTimeout(()=>{if(plans.get(receipt)===plan){plans.delete(receipt);plan.release()}},300000);plan.timer.unref?.()
-    return{receipt,count:items.length,requiresUpgrade:items.some(i=>i.snapshot.requiresUpgrade),runtimeLabel:runtime.label}
-   }finally{if(!transferred)permit?.release();finish()}
+    const {assets}=await deps.host.readAssetContext(input.assetIds)
+    if(assets.some(asset=>asset.fileType==='mp4'))throw Error('视频暂不支持整段 OCR；工作集可播放和保存参考帧。')
+    const runtime=await deps.runtime.current()
+    if(!runtime)throw Error('OCR_RUNTIME_UNAVAILABLE')
+    // Reserve another oriented RGBA decode for a crop, or frozen previews for a batch.
+    permit=await reserve(OCR_HOST_RESERVE_BYTES+(region?4*40_000_000:(input.assetIds.length-1)*16*1048576),signal)
+    if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED')
+    const common={owner,release:()=>permit!.release(),scope,epoch:version,expires:Date.now()+300000,runtime}
+    let plan:Plan|RegionPlan,review:OcrReview
+    const receipt=randomUUID()
+    if(region){
+     const assetId=input.assetIds[0],asset=assets.find(a=>a.id===assetId)
+     if(!asset||!deps.host.readManagedOriginal||!['png','jpeg','jpg','webp'].includes(asset.fileType??''))throw Error('OCR_REGION_UNSUPPORTED')
+     const snapshot=await deps.host.readOcr({...scope,assetId}),evidenceId=transcriptionId(snapshot)
+     if(!evidenceId)throw Error('OCR_REGION_BASE_REQUIRED')
+     plan={...common,region,assetId,assetRevision:asset.revision,sourceRef:asset.thumbnailRef,snapshot,evidenceId}
+     review={receipt,count:1,requiresUpgrade:false,region:{...region},runtimeLabel:runtime.label,assetRevision:asset.revision}
+    }else{
+     const items:Plan['items']=[]
+     for(const id of input.assetIds){if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED');items.push(await freezeItem(scope,id))}
+     plan={...common,items}
+     review={receipt,count:items.length,requiresUpgrade:items.some(i=>i.snapshot.requiresUpgrade),runtimeLabel:runtime.label}
+    }
+    requireScope(scope)
+    if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED')
+    plans.set(receipt,plan);transferred=true
+    plan.timer=setTimeout(()=>drop(receipt),300000)
+    plan.timer.unref?.()
+    return review
+   }finally{starting=undefined;if(!transferred)permit?.release();finish()}
   },
-  async run(receipt:string){assertAdmission();const plan=plans.get(receipt);if(!plan||plan.epoch!==epoch||plan.expires<Date.now())throw Error('OCR_SCOPE_EXPIRED');requireScope(plan.scope)
-   const finish=beginPreparation()
+  async run(receipt:string,owner='main'):Promise<OcrJob>{
+   assertAdmission()
+   const plan=plans.get(receipt)
+   if(!plan||plan.owner!==owner)throw Error('OCR_SCOPE_EXPIRED')
+   plans.delete(receipt);clearTimeout(plan.timer)
+   const finish=beginPreparation(),signal=preparationAbort!.signal
+   starting={owner,receipt}
+   let transferred=false
+   const check=()=>{
+    requireScope(plan.scope)
+    if(signal.aborted||suspended||maintenanceHolds||plan.epoch!==epoch||plan.expires<Date.now())throw Error('OCR_SCOPE_EXPIRED')
+   }
    try{
-    const runtime=await deps.runtime.current();if(runtime?.fingerprint!==plan.runtime.fingerprint)throw Error('OCR_MODEL_CHANGED')
-    requireScope(plan.scope);if(suspended||maintenanceHolds||plan.epoch!==epoch||!plans.has(receipt))throw Error('OCR_SCOPE_EXPIRED');plans.delete(receipt);clearTimeout(plan.timer)
-    if((await deps.host.readAssetContext([])).schemaVersion>=14){for(const item of plan.items){item.request={...plan.scope,assetId:item.assetId,sessionToken:item.snapshot.sessionToken,requestId:randomUUID(),capability:'ocr',assetRevision:item.assetRevision,previewGeneration:item.sourceRef,backendId:'local-ocr',model:runtime!.label,bindingSha256:runtime!.fingerprint,recipe:'rapidocr-onnxruntime-1.4.4',location:'local'};await deps.host.beginBasicRequest!(item.request)}}
-    const record:Record={job:{...plan.scope,id:randomUUID(),state:'running',items:plan.items.map(i=>({assetId:i.assetId,state:'queued'}))},abort:new AbortController(),done:Promise.resolve(),unconfirmed:false};active=record
-    record.done=execute(plan,record);return structuredClone(record.job)
-   }finally{finish()}
+    check()
+    const runtime=await deps.runtime.current()
+    check()
+    if(!runtime||runtime.fingerprint!==plan.runtime.fingerprint)throw Error('OCR_MODEL_CHANGED')
+    if('items' in plan&&(await deps.host.readAssetContext([])).schemaVersion>=14){
+     for(const item of plan.items){
+      check()
+      item.request={...plan.scope,assetId:item.assetId,sessionToken:item.snapshot.sessionToken,requestId:randomUUID(),capability:'ocr',assetRevision:item.assetRevision,previewGeneration:item.sourceRef,backendId:'local-ocr',model:runtime.label,bindingSha256:runtime.fingerprint,recipe:'rapidocr-onnxruntime-1.4.4',location:'local'}
+      await deps.host.beginBasicRequest!(item.request)
+     }
+    }
+    check()
+    const targets='items' in plan?plan.items:[plan]
+    const record:Record={owner,receipt,partial:'region' in plan,job:{...plan.scope,id:randomUUID(),state:'running',items:targets.map(i=>({assetId:i.assetId,state:'queued'}))},abort:new AbortController(),done:Promise.resolve(),unconfirmed:false}
+    active=record;transferred=true
+    if('items' in plan){
+     record.done=execute(plan,record)
+     return structuredClone(record.job)
+    }
+    const result=executeRegion(plan,record)
+    record.done=result.then(()=>{})
+    const supplement=await result
+    return {...structuredClone(record.job),...(supplement?{supplement}:{})}
+   }finally{starting=undefined;if(!transferred)plan.release();finish()}
   },
   backgroundAvailability(){return{busy:!!busy()||preparing||maintenanceHolds>0||suspended||plans.size>0,unconfirmed:unreleased.size>0}},
   /** A reviewed basic batch and the single background scheduler reuse this same OCR owner. */
@@ -123,8 +196,44 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
     throw error
    }finally{if(!unknown)permit?.release();input.signal.removeEventListener('abort',cancel);finish()}
   },
-  cancel(){preparationAbort?.abort();active?.abort.abort();return active?structuredClone(active.job):null},
-  async correct(input:OcrCorrection){requireScope(input);const result=await deps.host.correctOcr(input);try{deps.changed(input)}catch{}return result},
+  cancelOwner(owner:string){
+   for(const [receipt,plan] of plans)if(plan.owner===owner)drop(receipt)
+   if(starting?.owner===owner)preparationAbort?.abort()
+   if(active?.owner===owner)active.abort.abort()
+  },
+  cancel(receipt?:string,owner='main'){
+   if(receipt!==undefined){
+    if(plans.get(receipt)?.owner===owner)drop(receipt)
+    if(starting?.owner===owner&&starting.receipt===receipt)preparationAbort?.abort()
+    if(active?.owner!==owner||active.receipt!==receipt)return null
+   }else{
+    if(starting?.owner===owner)preparationAbort?.abort()
+    if(active?.owner&&active.owner!==owner)return null
+    if(!starting&&!active?.owner)preparationAbort?.abort()
+   }
+   active?.abort.abort()
+   return active?structuredClone(active.job):null
+  },
+  async correct(input:OcrCorrection){
+   requireScope(input)
+   const {libraryIdentity,generation,assetId}=input
+   const scope={libraryIdentity,generation,assetId}
+   const notify=async(result:OcrSnapshot)=>{
+    try{deps.changed(scope)}catch{}
+    if(input.allowUpgrade && (input.expectedSchemaVersion??20)<16 && (result.schemaVersion??0)>=16)
+     await deps.onRetired?.(libraryIdentity)
+   }
+   let result:OcrSnapshot
+   try{result=await deps.host.correctOcr(input)}
+   catch(error){
+    if(!(error instanceof Error)||!error.message.endsWith('_ACK_UNCERTAIN'))throw error
+    const current=await deps.host.readOcr(scope).catch(()=>null)
+    if(current&&current.sessionToken===input.sessionToken)await notify(current)
+    throw Error('OCR_ACK_UNCERTAIN')
+   }
+   await notify(result)
+   return result
+  },
   invalidate,
   suspend,
   resume(){if(!drains&&!preparing&&!busy()){suspended=false;deps.runtime.resume?.()}},
@@ -143,10 +252,40 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
  async function freezeItem(scope:Scope,id:string):Promise<Plan['items'][number]>{
   const a=(await deps.host.readAssetContext([id])).assets.find(x=>x.id===id);if(!a)throw Error('OCR_SOURCE_CHANGED')
   const snapshot=await deps.host.readOcr({...scope,assetId:id}),bytes=await deps.host.readPreview(id)
-  if(bytes.byteLength>32*1024*1024)throw Error('OCR_INPUT_INVALID')
-  const preview=await sharp(bytes,{limitInputPixels:40000000}).rotate().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).flatten({background:'#fff'}).png().toBuffer()
-  if(preview.length>16*1024*1024)throw Error('OCR_INPUT_INVALID')
+  const preview=await prepareOcrPreview(bytes)
   return{assetId:id,assetRevision:a.revision,sourceRef:a.thumbnailRef,snapshot,preview,inputSha256:createHash('sha256').update(preview).digest('hex')}
+ }
+ async function executeRegion(plan:RegionPlan,record:Record):Promise<OcrSupplement|undefined>{
+  const item=record.job.items[0],signal=record.abort.signal
+  const check=()=>{signal.throwIfAborted();requireScope(plan.scope);if(plan.epoch!==epoch)throw Error('OCR_SCOPE_EXPIRED')}
+  const checkSource=async()=>{
+   check()
+   const source=(await deps.host.readAssetContext([plan.assetId])).assets.find(a=>a.id===plan.assetId)
+   if(!source||source.revision!==plan.assetRevision||source.thumbnailRef!==plan.sourceRef)throw Error('OCR_SOURCE_CHANGED')
+   const snapshot=await deps.host.readOcr({...plan.scope,assetId:plan.assetId})
+   if(snapshot.sessionToken!==plan.snapshot.sessionToken||snapshot.revision!==plan.snapshot.revision||
+     transcriptionId(snapshot)!==plan.evidenceId)throw Error('OCR_RESULT_CONFLICT')
+   check()
+  }
+  try{
+   item.state='running'
+   await checkSource()
+   const original=await deps.host.readManagedOriginal!(plan.assetId,plan.assetRevision,plan.sourceRef)
+    .catch(()=>{throw Error('OCR_SOURCE_CHANGED')})
+   check()
+   const {data,width,height}=await prepareOcrRegion(original.bytes,plan.region)
+   check()
+   const observation=validateOcrObservation(await plan.runtime.run(data,signal))
+   if(observation.width!==width||observation.height!==height)throw Error('OCR_RESULT_INVALID')
+   await checkSource()
+   record.job.state=item.state='completed'
+   return {region:plan.region,assetRevision:plan.assetRevision,revision:plan.snapshot.revision,evidenceId:plan.evidenceId,
+    text:ocrText(observation),width,height}
+  }catch(error){
+   if(error instanceof OcrProcessUnconfirmedError){record.unconfirmed=true;retain(error,plan.release)}
+   record.job.state=item.state=!record.unconfirmed&&(signal.aborted||plan.epoch!==epoch)?'cancelled':'failed'
+   if(item.state==='failed')item.error=ocrMessage(error)
+  }finally{if(!record.unconfirmed)plan.release()}
  }
  async function execute(plan:Plan,record:Record){
   try{for(const [index,input] of plan.items.entries()){

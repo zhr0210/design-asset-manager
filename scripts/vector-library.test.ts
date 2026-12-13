@@ -288,3 +288,26 @@ test('partial ENOSPC does not leave orphan SVG staging or an invented receipt',a
   const done=await host.saveVector(request)
   assert.equal((await host.readVectorStatus(scope,request.requestId)).assetId,done.assetId)
 })
+
+test('a visual correction can upgrade first and SVG intake continues at v20 without another schema change',async t=>{
+  const {host,scope,source,request}=await setup(t)
+  await host.enableVisualAi()
+  const evidenceId='vision:mark'
+  await host.saveVisualAiEvidence({id:evidenceId,assetId:source.id,assetRevision:source.revision,
+    previewGeneration:source.thumbnailRef,inputSha256:'1'.repeat(64),inputScope:'controlled-preview-rgb',
+    backendId:'synthetic',providerOrigin:'http://127.0.0.1',model:'read-fixture',purpose:'analyze',recipe:'visual-ai-v1',
+    createdAt:new Date().toISOString(),output:{caption:'Logo',prompt:'Print',tags:[],ocrText:'INK'}})
+  const read=()=>host.readOcr({...scope,assetId:source.id})
+  const baseline=await read()
+  await host.correctOcr({...scope,assetId:source.id,expectedAssetRevision:source.revision,expectedRevision:baseline.revision,
+    expectedSchemaVersion:baseline.schemaVersion,sessionToken:baseline.sessionToken,allowUpgrade:true,evidenceId,text:'INK 07'})
+  const before=await host.readVectorStatus(scope)
+  assert.equal(before.schemaVersion,20)
+  const saved=await host.saveVector({...request,expectedSchemaVersion:20,sessionToken:before.sessionToken,allowUpgrade:false})
+  const status=await host.readVectorStatus(scope,request.requestId)
+  assert.equal(status.schemaVersion,20)
+  assert.equal(status.assetId,saved.assetId)
+  assert.equal(status.outcome,'saved')
+  assert.equal((await read()).editedText,'INK 07')
+  assert.equal((await host.listAssets()).length,2)
+})

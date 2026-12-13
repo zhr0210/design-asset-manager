@@ -1,3 +1,4 @@
+import {verifyTranscription} from './verify-transcription-path.mjs'
 import fs from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import http from 'node:http'
@@ -5,15 +6,16 @@ import {once} from 'node:events'
 import {join} from 'node:path'
 import sharp from 'sharp'
 
-export async function verifyOrganization({desktop,web,home,library,restartWorkspace,begin,proof,record,
+export async function verifyOrganization({transcription=false,desktop,web,home,library,restartWorkspace,begin,proof,record,
   visible,hidden,button,region,link,textbox,role,exact,digest,requireThat}){
+  const model=transcription?'fixture-print':'fixture-tags'
   const images=[]
   let badRequest=false
   const serve=http.createServer(async(req,res)=>{
     try{
       if(req.method==='GET'&&req.url==='/v1/models'){
         res.setHeader('Content-Type','application/json')
-        res.end(JSON.stringify({data:[{id:'fixture-tags'}]}))
+        res.end(JSON.stringify({data:[{id:model}]}))
         return
       }
       requireThat(req.method==='POST'&&req.url==='/v1/chat/completions','Unexpected call')
@@ -23,7 +25,7 @@ export async function verifyOrganization({desktop,web,home,library,restartWorksp
         requireThat(text.length<8*1024*1024,'Unexpected body size')
       }
       const body=JSON.parse(text)
-      requireThat(body.model==='fixture-tags'&&body.messages[0].content.includes('标签助手'),'Unexpected task')
+      requireThat(body.model===model&&body.messages[0].content.includes(transcription?'视觉设计师':'标签助手'),'Unexpected task')
       const parts=body.messages[1].content.filter(entry=>entry.type==='image_url')
       requireThat(parts.length===1&&/^data:image\/(png|jpeg|webp);base64,/.test(parts[0].image_url.url),'Expected one preview')
       const bytes=Buffer.from(parts[0].image_url.url.split(',')[1],'base64')
@@ -32,7 +34,8 @@ export async function verifyOrganization({desktop,web,home,library,restartWorksp
       requireThat(width<2048&&height<1536&&width*3===height*4&&r<80&&g>100&&b>130,'Unexpected image')
       images.push({width,height,sha256:createHash('sha256').update(bytes).digest('hex')})
       const tags=['蓝绿色','窗景','秋叶','几何']
-      const response={choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({tags})}}]}
+      const data=transcription?{caption:'蓝绿色平面海报',tags:['蓝绿色'],prompt:'Flat turquoise poster',ocrText:'JULV'}:{tags}
+      const response={choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(data)}}]}
       res.setHeader('Content-Type','application/json')
       res.end(JSON.stringify(response))
     }catch{
@@ -126,7 +129,12 @@ export async function verifyOrganization({desktop,web,home,library,restartWorksp
   try {
     begin('T20 · create an isolated library and copy a synthetic image')
     await fs.mkdir(join(home,'studio'));await fs.mkdir(library)
-    await sharp({create:{width:2048,height:1536,channels:3,background:'#217999'}}).png().toFile(source)
+    const sample=sharp({create:{width:2048,height:1536,channels:3,background:'#217999'}})
+    if(transcription){
+      const mark='<svg width="800" height="320" xmlns="http://www.w3.org/2000/svg"><path stroke="white" stroke-width="24" fill="none" d="M175 40V190Q175 280 110 280T40 210 M245 40V208Q245 280 310 280T375 208V40 M450 40V280H585 M610 40L680 150L750 40M680 150V280"/></svg>'
+      sample.composite([{input:Buffer.from(mark)}])
+    }
+    await sample.png().toFile(source)
     const original=await digest(source)
     await button(desktop,'创建素材库').click()
     await button(desktop,'打开文件夹 library').click()
@@ -156,9 +164,9 @@ export async function verifyOrganization({desktop,web,home,library,restartWorksp
     record('browser can open the model panel after import')
     await button(web,'连接本机服务').click()
     const form=region(web,'编辑模型连接')
-    await textbox(form,'连接名称').fill('合成标签服务')
+    await textbox(form,'连接名称').fill(transcription?'合成文字服务':'合成标签服务')
     await textbox(form,'服务地址').fill(address)
-    await form.getByLabel('模型名称',{exact:true}).fill('fixture-tags')
+    await form.getByLabel('模型名称',{exact:true}).fill(model)
     await role(form,'combobox','Pi 处理位置').selectOption('local-service')
     await button(form,'高级连接选项').click()
     await form.getByLabel('执行接口').selectOption('legacy')
@@ -166,6 +174,15 @@ export async function verifyOrganization({desktop,web,home,library,restartWorksp
     await hidden(button(form,'取消修改'))
     await link(web,'返回素材工作区').click()
     requireThat(!images.length&&!badRequest,'Unexpected preapproval request')
+    if(transcription){
+      await verifyTranscription({desktop,web,restartWorkspace,begin,proof,record,visible,hidden,button,region,link,textbox,role,
+        exact,requireThat,inspect,details,close,count,images})
+      const files=(await fs.readdir(join(library,'Originals'),{recursive:true,withFileTypes:true})).filter(f=>f.isFile())
+      requireThat(files.length===1&&await digest(join(files[0].parentPath,files[0].name))===original&&await digest(source)===original,'Changed source')
+      requireThat(!badRequest&&images.length===1&&images[0].sha256!==original,'Unexpected data scope or request count')
+      record('one synthetic legacy transcription, source unchanged',{original,images})
+      return
+    }
     await newRun(desktop,1)
     begin('T20 · confirm, correct and reject from the browser')
     await close(desktop)

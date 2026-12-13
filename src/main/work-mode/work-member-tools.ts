@@ -1,6 +1,7 @@
 import type { ActiveLibraryHost } from '../../shared/contracts/active-library.contract'
 import {workRecord,workId,type WorkScope} from '../../shared/contracts/work-set.contract'
 import type {createVisualAiController} from '../visual-ai/visual-ai-controller'
+import {reviewOcrRegion} from '../ocr/ocr-input'
 import type {createOcrController} from '../ocr/ocr-controller'
 import {measurePreviewColors} from '../library-lifecycle/measure-preview-colors'
 import {memberImageMetadata} from './member-image-metadata'
@@ -25,12 +26,22 @@ export function createWorkMemberTools(deps:{host:ActiveLibraryHost;visual:()=>Re
   else if(operation==='ai-confirm-tag'){if(!visual)throw Error('AI服务未就绪');const p=workRecord(q,['evidenceId','tag']);if(typeof p.tag!=='string')throw Error('标签无效');await deps.host.confirmVisualAiTag(c.assetId,workId(p.evidenceId),p.tag);result=null}
   else if(operation==='ocr-status'){if(!ocr)throw Error('OCR服务未就绪');const status=await ocr.status();result={...status,job:status.job&&jobs.get(status.job.id)?.owner===c.owner?status.job:null}}
   else if(operation==='ocr-read'){if(!ocr)throw Error('OCR服务未就绪');result=await ocr.read(scope)}
-  else if(operation==='ocr-prepare'){if(!ocr)throw Error('OCR服务未就绪');const r=await ocr.prepare({...c.scope,assetIds:[c.assetId]});receipts.set(r.receipt,{owner:c.owner,assetId:c.assetId,kind:'ocr'});result=r}
-  else if(operation==='ocr-run'){if(!ocr)throw Error('OCR服务未就绪');const p=workRecord(q,['receipt']);const r=await ocr.run(owned(p.receipt,'ocr'));jobs.set(r.id,{owner:c.owner,assetId:c.assetId,kind:'ocr'});result=r}
-  else if(operation==='ocr-cancel'){if(!ocr)throw Error('OCR服务未就绪');const job=(await ocr.status()).job;if(job&&jobs.get(job.id)?.owner!==c.owner)throw Error('不能取消其他窗口的OCR操作。');result=await ocr.cancel()}
-  else if(operation==='ocr-correct'){if(!ocr)throw Error('OCR服务未就绪');const p=workRecord(q,['sessionToken','expectedRevision','evidenceId','text']);result=await ocr.correct({...scope,sessionToken:workId(p.sessionToken),expectedRevision:Number(p.expectedRevision),evidenceId:workId(p.evidenceId),text:p.text as string|null})}
+  else if(operation==='ocr-prepare'){if(!ocr)throw Error('OCR服务未就绪');const p=workRecord(q,['region']);const r=await ocr.prepare({...c.scope,assetIds:[c.assetId],...(p.region===undefined?{}:{region:reviewOcrRegion(p.region)})},c.owner);receipts.set(r.receipt,{owner:c.owner,assetId:c.assetId,kind:'ocr'});result=r}
+  else if(operation==='ocr-run'){if(!ocr)throw Error('OCR服务未就绪');const p=workRecord(q,['receipt']);const r=await ocr.run(owned(p.receipt,'ocr'),c.owner);jobs.set(r.id,{owner:c.owner,assetId:c.assetId,kind:'ocr'});result=r}
+  else if(operation==='ocr-cancel'){if(!ocr)throw Error('OCR服务未就绪');const p=workRecord(q,['receipt'])
+   if(p.receipt!==undefined)result=ocr.cancel(owned(p.receipt,'ocr'),c.owner)
+   else{const job=(await ocr.status()).job;if(job&&jobs.get(job.id)?.owner!==c.owner)throw Error('不能取消其他窗口的OCR操作。');result=ocr.cancel(undefined,c.owner)}}
+  else if(operation==='ocr-correct'){if(!ocr)throw Error('OCR服务未就绪');const p=workRecord(q,['sessionToken','expectedRevision','evidenceId','text','expectedSchemaVersion','allowUpgrade','expectedAssetRevision'])
+   if(!Number.isSafeInteger(p.expectedRevision)||Number(p.expectedRevision)<0)throw Error('无效的文字修订版本。')
+   result=await ocr.correct({...scope,sessionToken:workId(p.sessionToken),expectedRevision:Number(p.expectedRevision),
+    expectedAssetRevision:p.expectedAssetRevision===undefined?undefined:workId(p.expectedAssetRevision),evidenceId:workId(p.evidenceId),text:p.text as string|null,expectedSchemaVersion:p.expectedSchemaVersion as number|undefined,allowUpgrade:p.allowUpgrade===true})}
   else throw Error('当前窗口未提供此素材操作。')
   c.check();return result
  }
- return{call,retire:(owner:string)=>{deps.visual()?.cancelOwner(owner);const ownedJobs=new Set([...jobs].filter(([,j])=>j.owner===owner&&j.kind==='ocr').map(([id])=>id));void deps.ocr()?.status().then(status=>{if(status.job&&ownedJobs.has(status.job.id))void deps.ocr()?.cancel()}).catch(()=>{});for(const[key,r]of receipts)if(r.owner===owner)receipts.delete(key);for(const[key,r]of jobs)if(r.owner===owner)jobs.delete(key)}}
+ return {call,retire(owner:string){
+  deps.visual()?.cancelOwner(owner)
+  deps.ocr()?.cancelOwner(owner)
+  for(const [key,r] of receipts)if(r.owner===owner)receipts.delete(key)
+  for(const [key,r] of jobs)if(r.owner===owner)jobs.delete(key)
+ }}
 }
