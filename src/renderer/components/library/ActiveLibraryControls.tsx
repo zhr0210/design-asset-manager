@@ -225,7 +225,9 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
         </li>)}
       </ul>
       {copyPlan.items.some(item=>item.detectedFormat==='mp4')&&<Notice tone="warning">MP4（H.264、不旋转）使用独立原件与首帧图片预览，最多96 MiB、1小时、3840×2160。选择时先核验本机解码能力；视频不参与整图 AI 分析。首次确认会先备份并将库升级至 v15，旧版应用将无法打开；原件与已有内容保留。取消不升级。</Notice>}
-      {!copyPlan.confirmable && <Notice tone="warning">没有可收录的素材，请重新选择 PNG、JPG、WEBP 或支持的 MP4 文件。</Notice>}
+      {copyPlan.items.some(item=>item.eligibility.kind==='excluded' && item.eligibility.code.startsWith('video-'))
+        ? <Notice tone="warning">未通过核对的视频不会收录。支持未旋转的 H.264 MP4，最长 1 小时，最高 3840 × 2160，最大 96 MiB。可取消后重新选择文件。</Notice>
+        : !copyPlan.confirmable && <Notice tone="warning">没有可收录的素材，请重新选择 PNG、JPG、WEBP 或支持的 MP4 文件。</Notice>}
       <p className="ui-meta my-3">仅复制选中的文件，来源文件保持不变。</p>
       <div className="ui-actions"><Button data-testid="library-copy-confirm" variant="primary" disabled={busy !== null || !copyPlan.confirmable} onClick={confirmAdd}>确认复制并收录</Button><Button data-testid="library-copy-cancel" disabled={busy !== null} onClick={() => setCopyPlan(null)}>取消</Button></div>
     </div>{error && <Notice tone="danger" data-testid="library-action-error" className="mx-6 mb-5">{error}</Notice>}</ReviewSheet>}
@@ -287,6 +289,10 @@ function libraryStateLabel(state: ActiveLibraryHostProjection['state']): string 
 }
 
 function excludedReason(code: string): string {
+  if (code === 'video-too-large') return 'MP4 超过 96 MiB'
+  if (code === 'video-decoder-unavailable') return '本机视频解码器不可用'
+  if (code === 'video-resource-busy') return '资源不足，请稍后重试'
+  if (code === 'video-check-failed') return '视频检查未完成，请重试'
   if (code === 'unsupported-format') return '格式不支持'
   if (code === 'not-a-regular-file') return '不是普通文件'
   return '无法读取'

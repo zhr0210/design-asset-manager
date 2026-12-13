@@ -15,7 +15,7 @@ export type CopyPlanItemEligibility =
   | { kind: 'eligible' }
   | {
       kind: 'excluded'
-      code: 'not-a-regular-file' | 'source-unreadable' | 'unsupported-format'
+      code: import('../../shared/contracts/active-library.contract').ActiveLibraryExclusionCode
       message: string
     }
 

@@ -549,6 +549,58 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
       record('T01 · desktop copy prepared, external receipt untested')
     }
     await proof(page, 'delivery')
+    begin('T28 · check the July mask against the unmodified source on both clients')
+    await role(panel,'combobox','交付内容').selectOption('processed-image')
+    const prepare=button(panel,'准备交付副本')
+    const preview=button(panel,'预览处理结果')
+    const after=role(panel,'img','处理结果预览')
+    requireThat(await prepare.isDisabled(),'The July output was not held for preview')
+    await preview.click()
+    await visible(after)
+    const mark=async(x,y,w,h)=>{
+      for(const [name,value] of [['起点横向',x],['起点纵向',y],['宽度',w],['高度',h]])
+        await role(panel,'spinbutton','标记'+name+'百分比').fill(String(value))
+      await button(panel,'添加标记').press('Enter')
+    }
+    await mark(68,90,30,8)
+    await role(panel,'combobox','标记方式').selectOption('outline')
+    await mark(2,3,60,16)
+    await button(panel,'撤销上一步处理').click()
+    await visible(panel.getByText(/遮挡 1 处 · 框线 0 处/))
+    await button(panel,'添加标记').click()
+    requireThat(await prepare.isDisabled(),'Modified poster kept a valid delivery action')
+    await preview.click()
+    await visible(after)
+    await after.scrollIntoViewIfNeeded()
+    await proof(page,'processed-july-review')
+    await prepare.click()
+    await panel.getByText('核对来源与处理范围',{exact:true}).click()
+    await visible(exact(panel,hashes[1]))
+    if(page===web){
+      const download=web.waitForEvent('download')
+      await link(panel,'下载交付副本').click()
+      const path=await (await download).path()
+      const result=await sharp(path).metadata()
+      requireThat(result.width===768&&result.height===1080&&result.format==='png'&&
+        !result.exif&&!result.iptc&&!result.icc&&!result.xmp&&(result.pages??1)===1,'Unexpected poster output metadata')
+      const received=await sharp(path).ensureAlpha().raw().toBuffer()
+      const before=await sharp(source(1)).ensureAlpha().raw().toBuffer()
+      const point=(x,y)=>[...received.subarray(4*(y*768+x),4*(y*768+x+1))]
+      for(let y=972;y<1059;y++)for(let x=522;x<753;x++)
+        requireThat(point(x,y).join()==='16,16,16,255','PIER 09 masking is incomplete')
+      requireThat(point(15,32).join()==='255,89,52,255','Annotation not delivered')
+      for(let y=950;y<1079;y++){
+        const offset=y*768*4
+        requireThat(received.subarray(offset,offset+450*4).equals(before.subarray(offset,offset+450*4)),'July date or unmarked area affected')
+      }
+      const sha256=await digest(path)
+      await visible(exact(panel,sha256))
+      record('T28 · decoded marked poster',{sha256,source:hashes[1],maskedPixels:231*87})
+    }else{
+      await visible(button(panel,'清理这份交付副本'))
+      record('T28 · desktop generated poster, external receiver not invoked')
+    }
+    await proof(page,'processed-july-receipt')
     await button(page, '返回工作模式').click()
     await button(page, '全部').click()
   }

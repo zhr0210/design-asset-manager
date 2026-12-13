@@ -850,7 +850,11 @@ export function createActiveLibraryHost(
     return createActiveLibraryCaptureWorkflow({
       session,
       selectLocalFiles: dependencies.selectLocalFiles,
-      inspectVideo:async(file)=>{try{if(!dependencies.videoRuntime)return false;await dependencies.videoRuntime.probe(file);return true}catch{return false}},
+      inspectVideo: async file => {
+        if (!dependencies.videoRuntime) return false
+        await dependencies.videoRuntime.probe(file, AbortSignal.timeout(30_000))
+        return true
+      },
       generateSystemPreview: preview,
       createIdentity
     })

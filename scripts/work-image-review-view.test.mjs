@@ -14,6 +14,7 @@ const browser=await chromium.launch()
 try{
   await build({bundle:true,outfile:path.join(root,'form.js'),platform:'browser',logLevel:'silent',stdin:{loader:'jsx',resolveDir:process.cwd(),contents:`
     import React,{useState} from 'react'
+    import './src/renderer/components/gallery/gallery.css'
     import {createRoot} from 'react-dom/client'
     import {WorkFileHandoffPanel} from './src/renderer/components/library/canvas/WorkFileHandoffPanel'
     const reviews=[],sends=[],history=[]
@@ -44,7 +45,8 @@ try{
       const [state,setState]=useState({asset:'a',revision:'r1'})
       const scope={libraryIdentity:'lib:1',generation:'g1',setId:'set:1',assetId:state.asset}
       window.fixture={reviews,sends,change:value=>setState(s=>({...s,...value}))}
-      return <WorkFileHandoffPanel scope={scope} sourceRevision={state.revision} frameId={state.frame} video={state.video} actions={actions}/>
+      const panel=<WorkFileHandoffPanel scope={scope} sourceRevision={state.revision} frameId={state.frame} video={state.video} actions={actions}/>
+      return state.dialog?<main className="gallery-design"><dialog open className="work-media-dialog">{panel}</dialog></main>:panel
     }
     createRoot(document.getElementById('app')).render(<Form/>)
   `}})
@@ -109,6 +111,22 @@ try{
     await button('清除处理标记').click()
     await preview()
     assert.equal(await page.evaluate(()=>window.fixture.reviews.at(-1).imageTransform.ocr),undefined)
+  }))
+
+  await test('the media dialog compares both images in wide windows and stacks them without horizontal scrolling on narrow ones',()=>check(async({page,role,change,select,preview})=>{
+    await page.setViewportSize({width:1440,height:900})
+    await change({dialog:true,video:true,frame:'frame:1'})
+    const dialog=page.getByRole('dialog')
+    await dialog.waitFor()
+    await select()
+    await preview()
+    const original=role('img','处理前原图'),output=role('img','处理结果预览')
+    const left=await original.boundingBox(),right=await output.boundingBox()
+    assert.ok(left.x+left.width<=right.x && Math.abs(left.y-right.y)<5,JSON.stringify({left,right}))
+    assert.ok(left.width>=360)
+    await page.setViewportSize({width:360,height:650})
+    assert.ok((await original.boundingBox()).y<(await output.boundingBox()).y)
+    assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth))
   }))
 
   await test('manual source drag, keyboard outline, stale revision and offline evidence',()=>check(async({page,role,button,change,kind,prepare,select,preview,sent})=>{

@@ -109,6 +109,20 @@ try {
   await host.dispatchAddAssets(imageIntake.plan.receipt)
 
   selectedFiles = [videoSource]
+  await test('a busy or interrupted movie probe is retryable, without reporting an unsupported file or leaking internal messages',async()=>{
+    const probe=videoRuntime.probe
+    try{
+      for(const [failure,expected] of [['VISUAL_ADMISSION_BUSY','video-resource-busy'],['internal failure at /private/decoder','video-check-failed']]){
+        videoRuntime.probe=async()=>{throw Error(failure)}
+        const attempt=await host.prepareAddAssets()
+        if(attempt.kind!=='planned')throw Error('VIDEO_REVIEW_FAILED')
+        const eligibility=attempt.plan.items[0].eligibility
+        assert.equal(attempt.plan.confirmable,false)
+        assert.equal(eligibility.kind==='excluded'&&eligibility.code,expected)
+        assert.doesNotMatch(JSON.stringify(attempt),/private|VISUAL_ADMISSION/)
+      }
+    }finally{videoRuntime.probe=probe}
+  })
   const videoIntake = await host.prepareAddAssets()
   if (videoIntake.kind !== 'planned') throw Error('VIDEO_INTAKE_FAILED')
   await host.dispatchAddAssets(videoIntake.plan.receipt)

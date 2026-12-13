@@ -148,6 +148,10 @@ export interface ActiveLibraryCopyPlan {
   confirmable: boolean
 }
 
+export type ActiveLibraryExclusionCode =
+  | 'not-a-regular-file' | 'source-unreadable' | 'unsupported-format'
+  | 'video-too-large' | 'video-decoder-unavailable' | 'video-resource-busy' | 'video-check-failed'
+
 export interface ActiveLibraryCopyPlanItem {
   planItemIdentity: string
   receivedFileName: string
@@ -156,7 +160,7 @@ export interface ActiveLibraryCopyPlanItem {
   detectedFormat: 'jpeg' | 'png' | 'webp' | 'mp4' | null
   eligibility: { kind: 'eligible' } | {
     kind: 'excluded'
-    code: 'not-a-regular-file' | 'source-unreadable' | 'unsupported-format'
+    code: ActiveLibraryExclusionCode
     message: string
   }
 }
