@@ -53,7 +53,13 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
  const configurationChanged=()=>{invalidate();for(const record of logins.values()){if(record.committed||!live(record))continue;try{if(hash(backend(record.status.backendId))!==record.binding)cancelAccount(record,'AI_CONNECTION_CHANGED')}catch{cancelAccount(record,'AI_CONNECTION_CHANGED')}}}
  const setStage=(record:any,stage:AuthStage)=>{if(record.retired||record.abort.signal.aborted&&!record.committed||!AUTH_STAGES.includes(stage))return;const previous=AUTH_STAGES.indexOf(record.status.stage);if(AUTH_STAGES.indexOf(stage)<previous)return;record.status.stage=stage;record.status.sequence=(record.status.sequence??0)+1;record.status.timeline=[...(record.status.timeline??[]),{stage,at:Date.now()}].slice(-24)}
  const drainInference=async()=>{suspended=true;invalidate();let timer:ReturnType<typeof setTimeout>|undefined;try{await Promise.race([Promise.allSettled([...tails.values()]),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('AI_DRAIN_BLOCKED')),5000)})])}finally{clearTimeout(timer)}}
- const status=async(id:string):Promise<AiCredentialStatus>=>{const b=backend(id),s=await d.vault.status(id,b.credentialRevision??0);return{...s,legacyPresent:!!b.apiKey&&b.apiKey!=='local'}}
+ const status=async(id:string):Promise<AiCredentialStatus>=>{
+  const b=backend(id),legacyPresent=!!b.apiKey&&b.apiKey!=='local'
+  if((!b.authMode||b.authMode==='none')&&!b.credentialRef&&!b.credentialRevision&&!legacyPresent){
+   return {configured:false,kind:null,revision:0,legacyPresent:false,storageAvailable:null}
+  }
+  return {...await d.vault.status(id,b.credentialRevision??0),legacyPresent}
+ }
  const invoke=async(input:VisionInvocation,noRefresh=false)=>{
    if(!input.backendId)throw Error('AI_CONNECTION_MISSING');const b=backend(input.backendId)
    requireReasoningConfiguration(b)

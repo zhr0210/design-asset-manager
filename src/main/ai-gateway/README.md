@@ -30,7 +30,7 @@ Pi 只负责模型传输与订阅认证。Host 保留资料库写入权；Worker
 
 `transport=pi` 显式选择新执行桥；没有此值的旧连接继续既有 Provider。`providerKind`、`authMode`、`processingLocation` 与 `aiTaskModels` 分别选择提供方、认证、处理位置和任务默认模型。远端地址不能被声明成本机；本机代理可明确声明外部处理。配置保存和目录读取不授权素材上传。
 
-普通设置、列表和 Renderer 仅取得白名单投影。秘密通过专用 Main 动作写入 `ai-credentials.v1.json`，生产使用 Electron safeStorage；无法提供安全存储时明确拒绝。旧明文配置只能显式迁移。Codex 仅允许订阅认证；UI 和 Main 根据固定 Provider 认证表拒绝不支持的组合。旧设置编辑器将密钥操作引导至专用入口，迁移后的旧接口目录/健康探测仍在 Main 内解析凭据；未保存的地址草稿不携带已有密钥。Vault 与 settings 使用待提交记录/前态及 durable revision 补偿，失败或崩溃后不误选新账号。OAuth 刷新保持账号 revision；换账号、登出和目的地变化撤销旧 review。合成 E2E 加密只在已有隔离测试入口启用，不证明真实 Keychain。
+普通设置、列表和 Renderer 仅取得白名单投影。无需认证、无旧凭据且未绑定凭据的连接不主动探测系统安全存储，`storageAvailable: null` 表示未探测。显式凭据操作仍须检查安全存储。秘密通过专用 Main 动作写入 `ai-credentials.v1.json`，生产使用 Electron safeStorage；无法提供安全存储时明确拒绝。旧明文配置只能显式迁移。Codex 仅允许订阅认证；UI 和 Main 根据固定 Provider 认证表拒绝不支持的组合。旧设置编辑器将密钥操作引导至专用入口，迁移后的旧接口目录/健康探测仍在 Main 内解析凭据；未保存的地址草稿不携带已有密钥。Vault 与 settings 使用待提交记录/前态及 durable revision 补偿，失败或崩溃后不误选新账号。OAuth 刷新保持账号 revision；换账号、登出和目的地变化撤销旧 review。合成 E2E 加密只在已有隔离测试入口启用，不证明真实 Keychain。
 
 `modelValidation` 记录单独确认后生成的双色 JPEG 与完整 JSON 验证。声明能力、验证证据和实际任务可执行状态分开；探测不读用户素材，不写素材证据。原生 Provider 的静态目录不是服务健康证明。目录失败仍允许手动模型 ID。账号登录采用 Pi 实际 OAuth 提示与有界操作；浏览器只打开该操作登记的 HTTPS 地址，不索取用户密码。
 

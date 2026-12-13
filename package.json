@@ -241,6 +241,8 @@
     "test-bulk-action-store": "node scripts/run-ts-test.mjs scripts/bulk-action-store.test.ts",
     "test-bulk-action-review": "node scripts/run-ts-test.mjs scripts/bulk-action-review.test.ts",
     "test-asset-store-loading": "node scripts/run-ts-test.mjs scripts/asset-store-loading.test.ts",
+    "test-library-ai-organization": "node scripts/run-ts-test.mjs scripts/library-ai-organization.test.ts",
+    "test-tag-decisions": "node scripts/run-electron-node-test.mjs scripts/tag-decision.integration.test.ts",
     "test-library-analysis-target": "node scripts/run-ts-test.mjs scripts/library-analysis-target.test.ts",
     "test-library-window-return": "node scripts/run-ts-test.mjs scripts/library-window-return.test.ts",
     "test-asset-workspace-session": "node scripts/run-ts-test.mjs scripts/asset-workspace-session.test.ts",

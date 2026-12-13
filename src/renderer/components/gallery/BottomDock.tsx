@@ -49,9 +49,10 @@ export function BottomDock({assetActions=true,query,setQuery,submitSearch,tags,c
   useEffect(()=>{
     const element=root.current,main=element?.closest<HTMLElement>('.main-view')
     if(!element||!main)return
-    const observer=new ResizeObserver(()=>main.style.setProperty('--search-reserve',`${element.getBoundingClientRect().height+28}px`))
+    const shell=main.closest<HTMLElement>('.app-shell')??main
+    const observer=new ResizeObserver(()=>shell.style.setProperty('--search-reserve',`${element.getBoundingClientRect().height+28}px`))
     observer.observe(element)
-    return()=>{observer.disconnect();main.style.removeProperty('--search-reserve')}
+    return()=>{observer.disconnect();shell.style.removeProperty('--search-reserve')}
   },[])
   const open=(kind:'filter'|'menu'|'search',event:React.MouseEvent<HTMLButtonElement>)=>{
     lastTrigger.current=event.currentTarget

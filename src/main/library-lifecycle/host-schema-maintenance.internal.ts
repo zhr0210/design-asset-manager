@@ -336,7 +336,7 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
   })
 
   const decideTag: ActiveLibraryHost['decideTag'] = (input, signal) => {
-    if (input.decision !== 'reject' || !input.allowUpgrade) return access.run(active => {
+    if (input.decision === 'confirm' || !input.allowUpgrade) return access.run(active => {
       if (signal?.aborted) tagIntentFail('TAG_DECISION_CANCELLED')
       active.database.transaction(() => writeTagDecision(active, input))()
       return readTagExecution(access.executionBinding(active), input)

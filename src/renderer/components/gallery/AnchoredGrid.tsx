@@ -1,13 +1,16 @@
 import React,{useLayoutEffect,useRef,useState}from'react'
 
+export const MIN_TILE_SIZE=150
 export interface GridAnchor {id:string;x:number;top:number;width:number;height:number;columns:number}
 export function captureGridAnchor(id:string):GridAnchor|null{const e=document.querySelector<HTMLElement>(`[data-grid-asset="${id}"]`);const grid=e?.parentElement;if(!e||!grid)return null;const r=e.getBoundingClientRect(),g=grid.getBoundingClientRect();grid.dispatchEvent(new Event('dam-grid-capture'));return{id,x:r.left-g.left,top:r.top,width:r.width,height:r.height,columns:Math.max(1,Math.round((grid.clientWidth+20)/(r.width+20)))}}
 export function AnchoredGrid<T extends {id:string}>({items,tileSize,anchor,render}:{items:T[];tileSize:number;anchor:GridAnchor|null;render:(asset:T)=>React.ReactNode}){
  const ref=useRef<HTMLDivElement>(null);const [width,setWidth]=useState(0);const rects=useRef(new Map<string,DOMRect>());const animations=useRef<Animation[]>([]);const settled=useRef('');const previousAnchor=useRef<GridAnchor|null>(null)
  useLayoutEffect(()=>{const el=ref.current;if(!el)return;const capture=()=>{rects.current=new Map(Array.from(el.querySelectorAll<HTMLElement>('[data-grid-asset]')).map(e=>[e.dataset.gridAsset!,e.getBoundingClientRect()]));animations.current.forEach(a=>a.cancel());animations.current=[]};el.addEventListener('dam-grid-capture',capture);const ob=new ResizeObserver(entries=>setWidth(Math.round(entries[0].contentRect.width)));ob.observe(el);setWidth(el.clientWidth);return()=>{ob.disconnect();el.removeEventListener('dam-grid-capture',capture)}},[])
- const gap=20,available=Math.max(1,width),normalCols=Math.max(1,Math.floor((available+gap)/(tileSize+gap))),normalWidth=(available-gap*(normalCols-1))/normalCols
+ const gap=20,available=Math.max(1,width),normalCols=Math.max(1,Math.floor((available+gap)/(tileSize+gap)))
  const valid=anchor&&items.some(a=>a.id===anchor.id)?anchor:null
- const columnCount=valid?Math.max(normalCols,valid.columns||normalCols):normalCols
+ const anchoredCols=valid?.columns??normalCols
+ const canKeepColumns=(available+gap)>=anchoredCols*(MIN_TILE_SIZE+gap)
+ const columnCount=canKeepColumns?Math.max(normalCols,anchoredCols):normalCols
  const itemWidth=(available-gap*(columnCount-1))/columnCount
  const columns=Array.from({length:columnCount},(_,i)=>i*(itemWidth+gap)),offset=0
  const cardHeight=itemWidth*560/480+66,rowHeight=cardHeight+26

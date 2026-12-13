@@ -28,8 +28,10 @@ function AppShellContent() {
   const location = useLocation()
   const library = location.pathname === '/library'
   const settings = location.pathname === '/settings' || location.pathname.startsWith('/settings/')
-  const nativeMac = /Electron/.test(navigator.userAgent) && /Mac/.test(navigator.platform)
-  return <div className="workspace-shell" data-native-mac={nativeMac||undefined} data-library-workspace={library || undefined} data-settings-workspace={settings || undefined} style={{ minWidth: 0, minHeight: DESKTOP_VIEWPORT_POLICY.shell.minContentHeight }}>
+  const desktop = /Electron/.test(navigator.userAgent)
+  const nativeMac = desktop && /Mac/.test(navigator.platform)
+  const bounds = desktop ? { minHeight: DESKTOP_VIEWPORT_POLICY.shell.minContentHeight } : { minHeight: 0 }
+  return <div className="workspace-shell" data-native-mac={nativeMac||undefined} data-library-workspace={library || undefined} data-settings-workspace={settings || undefined} style={{ minWidth: 0, ...bounds }}>
     {nativeMac&&<div className="native-window-drag" aria-hidden="true"/>}
     {!library&&!settings&&<WorkspaceRail />}
     <div className="workspace-stage">

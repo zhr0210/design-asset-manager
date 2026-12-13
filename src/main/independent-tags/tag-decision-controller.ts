@@ -11,7 +11,7 @@ export function createTagDecisionController(deps:{host:ActiveLibraryHost;admissi
  const now=deps.now??Date.now;let epoch=0
  return{
   async prepare(owner:string,input:TagDecisionPrepare):Promise<TagDecisionReview>{
-   if(!input||Object.keys(input).some(k=>!['libraryIdentity','generation','assetId','evidenceId','tag','decision'].includes(k)))throw Error('TAG_DECISION_INVALID')
+   if(!input||Object.keys(input).some(k=>!['libraryIdentity','generation','assetId','evidenceId','tag','decision','replacement'].includes(k)))throw Error('TAG_DECISION_INVALID')
    tagIntentId(input.evidenceId)
    for(const [key,p]of plans)if(p.owner===owner||Date.parse(p.review.expiresAt)<now())plans.delete(key)
    if(preparing.has(owner)||preparing.size+plans.size>=4)throw Error('TAG_DECISION_BUSY')
@@ -19,9 +19,9 @@ export function createTagDecisionController(deps:{host:ActiveLibraryHost;admissi
    try{
     const context=await deps.host.readTagDecisionContext(input)
     if(version!==epoch||ownerVersion!==(owners.get(owner)??0))throw Error('TAG_INTENT_SESSION_EXPIRED')
-    const requiresUpgrade=input.decision==='reject'&&context.schemaVersion<11
-    const review:TagDecisionReview={receipt:randomUUID(),tag:context.tag,decision:input.decision,requiresUpgrade,storageNotice:requiresUpgrade?'首次保存拒绝规则将停止在途视觉任务、备份数据库并升级至 v11；旧版应用将无法打开。规则仅用于当前内容和同来源族，不删除素材或已确认标签。':'该选择只更新当前内容的标签决定，保留素材与已有人工内容。',expiresAt:new Date(now()+300000).toISOString()}
-    plans.set(review.receipt,{owner,review,input:{...input,tag:context.tag,sessionToken:context.sessionToken,expectedSchemaVersion:context.schemaVersion,allowUpgrade:requiresUpgrade}});return review
+    const requiresUpgrade=input.decision!=='confirm'&&context.schemaVersion<11
+    const review:TagDecisionReview={receipt:randomUUID(),tag:context.tag,...(context.replacement?{replacement:context.replacement}:{}),decision:input.decision,requiresUpgrade,storageNotice:requiresUpgrade?'首次保存拒绝规则将停止在途视觉任务、备份数据库并升级至 v11；旧版应用将无法打开。规则仅用于当前内容和同来源族，不删除素材或已确认标签。':'该选择只更新当前内容的标签决定，保留素材与已有人工内容。',expiresAt:new Date(now()+300000).toISOString()}
+    plans.set(review.receipt,{owner,review,input:{...input,tag:context.tag,replacement:context.replacement,sessionToken:context.sessionToken,expectedSchemaVersion:context.schemaVersion,allowUpgrade:requiresUpgrade}});return review
    }finally{preparing.delete(owner)}
   },
   async confirm(owner:string,receipt:string){
@@ -45,6 +45,7 @@ export function createTagDecisionController(deps:{host:ActiveLibraryHost;admissi
 }
 export function tagDecisionMessage(error:unknown){
  const code=error instanceof Error?error.message:''
+ if(code==='TAG_DECISION_INVALID')return '请填写与建议不同的标签，限 80 个字符。'
  if(code==='TAG_DECISION_SOURCE_CHANGED')return '标签来源已变化，请刷新后重新选择。'
  if(code==='TAG_INTENT_ACK_UNCERTAIN')return '选择可能已保存，请重新读取后核对；不会重复分析素材。'
  if(code==='TAG_INTENT_SETTINGS_RESTORE_FAILED')return '资料库需要恢复检查，已停止新的写入。'

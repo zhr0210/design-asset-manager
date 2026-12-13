@@ -134,3 +134,11 @@ html.asset-card-window,html.asset-card-window body,html.asset-card-window #root 
 .image-crop-editor > button { margin-bottom: 12px; }
 
 .auth-activity{padding:8px 18px;flex-shrink:0;background:var(--glass-dense);font-size:12px;color:var(--ui-text)}.auth-activity>div{display:flex;align-items:center;justify-content:space-between;gap:12px}.auth-activity a{color:var(--ui-accent);text-decoration:underline}
+
+.tag-decisions .tag-decision-row { display:inline-flex; align-items:center; gap:3px; max-width:100%; margin-block:3px; }
+.tag-decisions .tag-decision-row button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; white-space:normal; overflow-wrap:anywhere; }
+.tag-decisions .tag-decision-row button:not(:first-child) { flex:none; padding-inline:6px; }
+.tag-decisions form { margin-block:10px; }
+.tag-decisions input { display:block; box-sizing:border-box; width:100%; margin-top:5px; padding:7px; border-radius:8px; border:1px solid currentColor; color:inherit; background:transparent; }
+.tag-decisions .visual-ai-actions button { min-height:30px; padding:4px 8px; border:1px solid currentColor; border-radius:7px; color:inherit; }
+.tag-decisions .visual-ai-review { color:inherit; background:transparent; overflow-wrap:anywhere; }
