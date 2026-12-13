@@ -241,6 +241,7 @@
     "test-asset-store-loading": "node scripts/run-ts-test.mjs scripts/asset-store-loading.test.ts",
     "test-asset-workspace-session": "node scripts/run-ts-test.mjs scripts/asset-workspace-session.test.ts",
     "test-library-view-draft-lifetime": "node scripts/run-ts-test.mjs scripts/library-view-draft-lifetime.test.ts",
+    "test-library-compare": "node scripts/run-ts-test.mjs scripts/library-compare.test.ts",
     "test-library-canvas-accessibility": "node scripts/run-ts-test.mjs scripts/library-canvas-accessibility.test.ts",
     "measure-library-layout": "node scripts/run-ts-test.mjs scripts/measure-library-layout.ts",
     "test-asset-library-keyboard": "node scripts/run-ts-test.mjs scripts/asset-library-keyboard.test.ts",

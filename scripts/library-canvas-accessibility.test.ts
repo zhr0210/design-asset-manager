@@ -4,7 +4,7 @@ import {withLibraryRoute} from './test-support/library-route'
 
 const assets=Array.from({length:16},(_,index)=>({
   id:'version-'+String(index).padStart(2,'0'),title:'Tidal.png',file_name:'Tidal.png',
-  thumbnail_path:'/media/active/poster-'+index+'.svg',file_type:'png',width:640,height:400,
+  thumbnail_path:'/media/active/poster-'+index+'.svg',file_type:'png',width:index?640:0,height:index?400:0,
   ai_caption_is_user_edited:1,ai_caption:['六月版','七月版','八月版'][index]??'合成草案 '+index
 }))
 
@@ -30,6 +30,7 @@ await withLibraryRoute(async page=>{
   await session.detach()
   const ids=await card.evaluateAll(elements=>elements.map(el=>el.getAttribute('aria-describedby')))
   check(ids.every(Boolean)&&new Set(ids).size===16,'same-name cards require distinguishable descriptions')
+  assert.doesNotMatch(await card.first().evaluate(el=>document.getElementById(el.getAttribute('aria-describedby')!.split(' ')[0])!.textContent!),/0 × 0/)
   const firstThree=await card.evaluateAll(elements=>elements.slice(0,3).map(el=>document.getElementById(el.getAttribute('aria-describedby')!.split(' ').at(-1)!)?.textContent))
   assert.deepEqual(firstThree,['人工描述 · 六月版','人工描述 · 七月版','人工描述 · 八月版'])
   await page.mouse.move(1,1)

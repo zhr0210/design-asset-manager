@@ -8,6 +8,7 @@ import { chromium, type Browser, type Page, type Route } from 'playwright'
 
 export interface LibraryFixture {
   assets?: {id:string;title:string;file_name:string;thumbnail_path:string;width:number;height:number;ai_caption:string;ai_caption_is_user_edited?:number;file_type:string}[]
+  withWorkSets?:boolean
   media?(route:Route): Promise<void>
 }
 
@@ -45,7 +46,7 @@ if (supplied) {
   const template = rows[0]
   rows.splice(0, rows.length, ...supplied.map(asset=>({...template,...asset})))
 }
-const projections = () => rows.map(r=>({id:r.id,revision:1,title:r.title,fileName:r.file_name,fileType:r.file_type,
+const projections = () => rows.map(r=>({id:r.id,revision:(r as any).revision??'rev:1',title:r.title,fileName:r.file_name,fileType:r.file_type,
   width:r.width,height:r.height,fileSize:r.file_size,thumbnailRef:r.id,createdAt:r.created_at,
   aiCaption:r.ai_caption,aiCaptionIsUserEdited:Boolean(r.ai_caption_is_user_edited),tags:r.tags,tagAliases:[],sourceSiteId:r.source_site_id}))
 const qa = { rows, calls: [] as unknown[], searches: [] as any[], listeners: {} as Record<string, (value: any) => unknown>,
@@ -74,6 +75,11 @@ const settings = {
   library: {
     organizationRead: async()=>({success:true,value:{folders:[],revision:0,sessionToken:'fixture-session',requiresUpgrade:false}}),
     inspect: () => qa.inspect(), close: async () => { qa.projection={state:'closed',identity:null,generation:null};return {success:true} }, notebookRead: async () => ({success:true,value:{book:{pages:[],active:null},revision:0,sessionToken:'qa-session',sourceRef:'preview:qa',requiresUpgrade:false}}) },
+  workSets:${Boolean(fixture.withWorkSets)}?{
+    onChanged:listen('workSets'),onLocate:listen('locate'),
+    read:async()=>({success:true,value:{sets:[],sessionToken:'test-session',requiresUpgrade:false}}),
+    write:async(request:unknown)=>{qa.calls.push(request);return {success:true,value:{sets:[],sessionToken:'test-session',requiresUpgrade:false}}}
+  }:undefined,
   retrieval:{coverage:async()=>null},
   retrievalModels:{read:async()=>({entries:[]})},
   imageTools: { onSaved: listen('tools') },

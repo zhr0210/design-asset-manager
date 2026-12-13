@@ -7,7 +7,8 @@ export interface WorkWindowBounds{x:number;y:number;width:number;height:number}
 export interface WorkWindowLayout extends WorkWindowBounds{indicatorColor?:string|null;alwaysShowIndicator?:boolean;currentSpaceOnly?:boolean;pinned:boolean;open:boolean;presentation?:'compact'|'expanded';expansion?:{edge:'center'|'left'|'right';compactBounds:WorkWindowBounds};dock?:{edge:'left'|'right';normalBounds:WorkWindowBounds;style?:'edge-slide'}}
 export interface SavedWorkSet extends WorkSetValue {id:string;revision:number;unavailableIds:string[];layout:WorkWindowLayout|null}
 export interface WorkSetCatalog {sets:SavedWorkSet[];sessionToken:string;requiresUpgrade:boolean}
-export interface WorkSetWrite extends WorkScope {sessionToken:string;allowUpgrade:boolean;command:{kind:'fork';id:string;expectedRevision:number;value:WorkSetValue;move:boolean}|{kind:'create';value:WorkSetValue}|{kind:'save';id:string;expectedRevision:number;value:WorkSetValue}|{kind:'delete';id:string;expectedRevision:number}}
+export interface WorkSetSource {assetId:string;revision:string}
+export interface WorkSetWrite extends WorkScope {expectedSources?:WorkSetSource[];sessionToken:string;allowUpgrade:boolean;command:{kind:'fork';id:string;expectedRevision:number;value:WorkSetValue;move:boolean}|{kind:'create';value:WorkSetValue}|{kind:'save';id:string;expectedRevision:number;value:WorkSetValue}|{kind:'delete';id:string;expectedRevision:number}}
 export interface WorkLayoutWrite extends WorkScope {sessionToken:string;id:string;layout:WorkWindowLayout}
 export interface WorkWindowSnapshot {token:string;scope:WorkScope;set:SavedWorkSet;assets:ActiveLibraryAssetProjection[];pinned:boolean;geometry:WorkWindowLayout;layoutError?:string;theme:'light'|'dark';draft?:WorkSetValue;draftRevision?:number;nativeSaveSerial?:number;focusAssetId?:string;focusRequest?:number;focusOnly?:boolean}
 /** Workspace control never grants a native window token or its private draft. */
@@ -42,7 +43,41 @@ export function validateWorkValue(v:unknown):WorkSetValue {
  const ids=r.assetIds.map(workId);if(new Set(ids).size!==ids.length)return invalid()
  return{name:r.name.trim(),assetIds:ids,columns:Number(r.columns)}
 }
-export function validateWorkWrite(v:unknown):WorkSetWrite {const r=workRecord(v,['libraryIdentity','generation','sessionToken','allowUpgrade','command']),c=workRecord(r.command,['kind','id','expectedRevision','value','move']);if(typeof r.allowUpgrade!=='boolean')return invalid();let command:WorkSetWrite['command'];if(c.kind==='create'){workRecord(c,['kind','value']);command={kind:'create',value:validateWorkValue(c.value)}}else if(c.kind==='fork'){workRecord(c,['kind','id','expectedRevision','value','move']);if(typeof c.move!=='boolean')return invalid();command={kind:'fork',id:workId(c.id),expectedRevision:workRevision(c.expectedRevision),value:validateWorkValue(c.value),move:c.move}}else if(c.kind==='save'){workRecord(c,['kind','id','expectedRevision','value']);command={kind:'save',id:workId(c.id),expectedRevision:workRevision(c.expectedRevision),value:validateWorkValue(c.value)}}else if(c.kind==='delete'){workRecord(c,['kind','id','expectedRevision']);command={kind:'delete',id:workId(c.id),expectedRevision:workRevision(c.expectedRevision)}}else return invalid();return{...validateWorkScope({libraryIdentity:r.libraryIdentity,generation:r.generation}),sessionToken:workId(r.sessionToken),allowUpgrade:r.allowUpgrade,command}}
+export function validateWorkWrite(v:unknown):WorkSetWrite {
+ const r=workRecord(v,['libraryIdentity','generation','sessionToken','allowUpgrade','command','expectedSources'])
+ const c=workRecord(r.command,['kind','id','expectedRevision','value','move'])
+ if(typeof r.allowUpgrade!=='boolean')return invalid()
+ let command:WorkSetWrite['command']
+ if(c.kind==='create'){
+  workRecord(c,['kind','value'])
+  command={kind:'create',value:validateWorkValue(c.value)}
+ }else if(c.kind==='fork'){
+  workRecord(c,['kind','id','expectedRevision','value','move'])
+  if(typeof c.move!=='boolean')return invalid()
+  command={kind:'fork',id:workId(c.id),expectedRevision:workRevision(c.expectedRevision),value:validateWorkValue(c.value),move:c.move}
+ }else if(c.kind==='save'){
+  workRecord(c,['kind','id','expectedRevision','value'])
+  command={kind:'save',id:workId(c.id),expectedRevision:workRevision(c.expectedRevision),value:validateWorkValue(c.value)}
+ }else if(c.kind==='delete'){
+  workRecord(c,['kind','id','expectedRevision'])
+  command={kind:'delete',id:workId(c.id),expectedRevision:workRevision(c.expectedRevision)}
+ }else return invalid()
+ const request:WorkSetWrite={
+  ...validateWorkScope({libraryIdentity:r.libraryIdentity,generation:r.generation}),
+  sessionToken:workId(r.sessionToken),allowUpgrade:r.allowUpgrade,command
+ }
+ if(r.expectedSources!==undefined) {
+  if(command.kind==='delete'||!Array.isArray(r.expectedSources)||r.expectedSources.length>command.value.assetIds.length)return invalid()
+  const members=new Set(command.value.assetIds)
+  request.expectedSources=r.expectedSources.map(source=>{
+   const entry=workRecord(source,['assetId','revision']),assetId=workId(entry.assetId)
+   if(!members.delete(assetId)||typeof entry.revision!=='string'||!entry.revision||entry.revision.length>256||
+     entry.revision.trim()!==entry.revision||/[\\/\0\r\n]/u.test(entry.revision))return invalid()
+   return {assetId,revision:entry.revision}
+  })
+ }
+ return request
+}
 export function validateWorkLayout(v:unknown):WorkWindowLayout {
  const r=workRecord(v,['x','y','width','height','pinned','open','dock','presentation','expansion','indicatorColor','alwaysShowIndicator','currentSpaceOnly'])
  const bounds=(value:unknown,minWidth:number,minHeight:number):WorkWindowBounds=>{

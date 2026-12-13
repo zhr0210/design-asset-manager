@@ -60,7 +60,14 @@ const asset=await create(),a=host.inspect(),scope={libraryIdentity:a.identity!,g
 let catalog=await host.readWorkSets(scope,device);assert.equal(catalog.requiresUpgrade,true)
 const value={name:'Project A',assetIds:[asset.id],columns:2}
 await assert.rejects(host.writeWorkSet({...scope,sessionToken:catalog.sessionToken,allowUpgrade:false,command:{kind:'create',value}},device))
-catalog=await host.writeWorkSet({...scope,sessionToken:catalog.sessionToken,allowUpgrade:true,command:{kind:'create',value}},device)
+const comparedSource={assetId:asset.id,revision:asset.revision}
+const compared={...scope,sessionToken:catalog.sessionToken,allowUpgrade:true,command:{kind:'create' as const,value}}
+const staleSource=(revision:string)=>host.writeWorkSet({...compared,expectedSources:[{...comparedSource,revision}]},device)
+await assert.rejects(staleSource('rev:obsolete'),/来源版本已变化/)
+assert.equal((await host.readWorkSets(scope,device)).requiresUpgrade,true)
+await assert.rejects(host.writeWorkSet({...compared,expectedSources:[comparedSource,comparedSource]},device),/WORK_SET_INPUT_INVALID/)
+await assert.rejects(host.writeWorkSet({...compared,expectedSources:[{...comparedSource,assetId:'other'}]},device),/WORK_SET_INPUT_INVALID/)
+catalog=await host.writeWorkSet({...compared,expectedSources:[comparedSource]},device)
 const set=catalog.sets[0],layout={x:9000,y:7000,width:420,height:600,pinned:true,open:true}
 await host.writeWorkLayout({...scope,sessionToken:catalog.sessionToken,id:set.id,layout},device)
 assert.deepEqual((await host.readWorkSets(scope,'device:other')).sets[0].layout,null)
@@ -152,6 +159,8 @@ assert.equal((await controller.notebookRead(ports[0],{token,assetId:asset.id})).
 assert.equal((await controller.notebookRead(ports[1],{token:ports[1].last!.token,assetId:asset.id})).success,true)
 const t=await host.inspectTrash(asset.id),plan=await host.prepareTrash({designAssetIdentity:asset.id,expectedRevision:t.revision}),trashed=await host.dispatchTrash({kind:'confirm-plan',planReceipt:plan.plan.receipt});await controller.refresh();assert.deepEqual(ports[1].last!.set.unavailableIds,[asset.id]);assert.equal(ports[1].last!.set.assetIds.length,1);await assert.rejects(ports[1].readPreview(`dam-preview://preview/${scope.libraryIdentity}/${scope.generation}/${asset.id}`))
 await host.dispatchTrash({kind:'restore-design-asset',designAssetIdentity:asset.id,expectedRevision:trashed.revision});await controller.refresh();assert.equal(ports[1].last!.assets.length,1)
+await assert.rejects(staleSource(comparedSource.revision),/来源版本已变化/)
+assert.equal((await host.readWorkSets(scope,device)).sets.length,2)
 const cleanClose=await browserClient.workSets.control({...scope,id:other.id,kind:'close'})
 assert.equal(cleanClose.success,true);assert.equal(cleanClose.value.status,'applied');assert.equal(cleanClose.value.window.open,false);assert.equal(cleanClose.value.window.visible,false)
 assert.equal(ports[1].destroyed,true);assert.equal(controller.count(),1)
