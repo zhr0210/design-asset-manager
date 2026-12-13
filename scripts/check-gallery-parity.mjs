@@ -14,6 +14,7 @@ const repo=process.cwd(),root=await fs.realpath(await fs.mkdtemp(path.join(os.tm
 await fs.symlink(path.join(repo,'node_modules'),path.join(root,'node_modules'),'dir')
 await fs.writeFile(path.join(root,'index.html'),'<html><body style="margin:0"><div id="root"></div><script type="module" src="/entry.tsx"></script></body></html>')
 const frozen=process.env.DAM_GALLERY_REFERENCE
+const currentOnly=process.argv.includes('--current-only')
 const referenceRoot=frozen||repo
 if(frozen){await fs.symlink(path.join(repo,'node_modules'),path.join(frozen,'node_modules'),'dir').catch(()=>{})}
 const referenceTokens=yaml.load((await fs.readFile(path.join(referenceRoot,frozen?'mobbin.md':'DESIGN.md'),'utf8')).split(/^---\s*$/m)[1])
@@ -47,7 +48,7 @@ try{
   }
   for(const p of [reference,formal]){
    assert.equal(await p.locator('.context-heading').count(),0);
-   assert.equal(await p.getByRole('button',{name:'添加图片',exact:true}).count(),1);
+   assert.equal(await p.getByRole('button',{name:'添加素材',exact:true}).count(),1);
    await p.getByRole('textbox',{name:'搜索素材'}).focus();
    assert.equal(await p.locator('.dock-search').evaluate(e=>getComputedStyle(e).boxShadow),'none');
    assert.equal(await p.locator('.dock-search input').evaluate(e=>getComputedStyle(e).outlineStyle),'none');
@@ -61,8 +62,11 @@ try{
   const selectors=['.dock-search-row','.dock-tag-row>button','.asset-overlay-tags>button','.icon-rail button']
   for(const selector of selectors){const get=p=>p.locator(selector).first().evaluate(e=>{const c=getComputedStyle(e);return ['backgroundColor','backdropFilter','borderTopWidth','borderRadius','fontSize'].map(k=>c[k])});assert.deepEqual(await get(formal),await get(reference),selector)}
   if(width===1379){const currentReference=await reference.screenshot({path:path.join(root,'prototype-all.png')});
+   if(!currentOnly){
    const goldenPath='docs/design/artifacts/edge-canvas-20260915/prototype-all.png';if(process.env.DAM_RECORD_GALLERY_BASELINE==='1'){await fs.mkdir(path.dirname(goldenPath),{recursive:true});await fs.writeFile(goldenPath,currentReference)}
-   const golden=await sharp(goldenPath).raw().toBuffer({resolveWithObject:true});const current=await sharp(currentReference).raw().toBuffer({resolveWithObject:true});assert.deepEqual(current.info,golden.info);let changed=0;for(let i=0;i<current.data.length;i++)if(Math.abs(current.data[i]-golden.data[i])>4)changed++;assert.ok(changed/current.data.length<.005,'Approved reference screenshot drifted');await formal.screenshot({path:path.join(root,'formal-all.png')});
+   const golden=await sharp(goldenPath).raw().toBuffer({resolveWithObject:true});const current=await sharp(currentReference).raw().toBuffer({resolveWithObject:true});assert.deepEqual(current.info,golden.info);let changed=0;for(let i=0;i<current.data.length;i++)if(Math.abs(current.data[i]-golden.data[i])>4)changed++;assert.ok(changed/current.data.length<.005,'Approved reference screenshot drifted');
+   }
+   await formal.screenshot({path:path.join(root,'formal-all.png')});
    const r=await reference.locator('.asset-art').first().screenshot(),f=await formal.locator('.asset-art').first().screenshot();const ra=await sharp(r).raw().toBuffer({resolveWithObject:true}),fa=await sharp(f).raw().toBuffer({resolveWithObject:true});assert.deepEqual(ra.info,fa.info);let differences=0;for(let i=0;i<ra.data.length;i++)if(Math.abs(ra.data[i]-fa.data[i])>4)differences++;const ratio=differences/ra.data.length;await fs.writeFile(path.join(root,'pixel-metric.json'),JSON.stringify({assetCardDifferentChannelsRatio:ratio}));assert.ok(ratio<.01,`card pixel delta ${ratio}`)
   }
   checks.push(`${width}px geometry, borderless glass tokens and type sizes`);
@@ -80,5 +84,5 @@ try{
   await reference.getByRole('button',{name:'更多功能菜单',exact:true}).click();await formal.getByRole('button',{name:'更多功能菜单',exact:true}).click();const popupStyle=p=>p.locator('.dock-menu').evaluate(e=>{const c=getComputedStyle(e);return [c.width,c.backgroundColor,c.backdropFilter,c.borderRadius,c.borderTopWidth]});assert.deepEqual(await popupStyle(formal),await popupStyle(reference));if(width===1379){await reference.screenshot({path:path.join(root,'prototype-dark-menu.png')});await formal.screenshot({path:path.join(root,'formal-dark-menu.png')})}checks.push(`${width}px dark materials and menu`)
   await context.close()
  }
- assert.deepEqual(errors,[]);console.log(JSON.stringify({checks,errors,frozenReference:Boolean(frozen),evidence:root},null,2))
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({checks,errors,historicalImage:currentOnly?'not checked':'compared',frozenReference:Boolean(frozen),evidence:root},null,2))
 }finally{await browser.close();await server.close()}

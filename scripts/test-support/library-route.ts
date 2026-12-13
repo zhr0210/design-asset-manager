@@ -1,0 +1,181 @@
+import os from 'node:os'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import { chromium, type Browser, type Page, type Route } from 'playwright'
+
+export interface LibraryFixture {
+  assets?: {id:string;title:string;file_name:string;thumbnail_path:string;width:number;height:number;ai_caption:string;ai_caption_is_user_edited?:number;file_type:string}[]
+  media?(route:Route): Promise<void>
+}
+
+function createRouteEntry(repoRoot: string, fixture: LibraryFixture): string {
+  const routePath = `/@fs/${repoRoot}/src/renderer/routes/Library.tsx`
+  return `
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import '/@fs/${repoRoot}/src/renderer/styles/globals.css'
+import '/@fs/${repoRoot}/src/renderer/components/gallery/tokens.css'
+import '/@fs/${repoRoot}/src/renderer/styles/app-design.css'
+
+const rows = [
+  {
+    id: 'fixture-blue', title: 'Blue poster', file_name: 'blue.png',
+    file_path: 'https://fixture.invalid/blue.svg', thumbnail_path: 'https://fixture.invalid/blue.svg',
+    source_site_id: 'fixture', source_site_name: 'Fixture', source_page_url: 'https://fixture.invalid/blue',
+    original_url: 'https://fixture.invalid/blue.svg', width: 320, height: 200, file_size: 100,
+    file_type: 'SVG', dominant_color: '#336699', ai_caption: 'Blue fixture caption',
+    ai_caption_is_user_edited: 0, ai_analysis_json: '', tags: [], created_at: '2026-09-08T00:00:00.000Z'
+  },
+  {
+    id: 'fixture-red', title: 'Red cover', file_name: 'red.png',
+    file_path: 'https://fixture.invalid/red.svg', thumbnail_path: 'https://fixture.invalid/red.svg',
+    source_site_id: 'fixture', source_site_name: 'Fixture', source_page_url: 'https://fixture.invalid/red',
+    original_url: 'https://fixture.invalid/red.svg', width: 320, height: 200, file_size: 100,
+    file_type: 'SVG', dominant_color: '#993333', ai_caption: 'Red fixture caption',
+    ai_caption_is_user_edited: 0, ai_analysis_json: '', tags: [], created_at: '2026-09-07T00:00:00.000Z'
+  }
+]
+
+const supplied = ${JSON.stringify(fixture.assets ?? null)}
+if (supplied) {
+  const template = rows[0]
+  rows.splice(0, rows.length, ...supplied.map(asset=>({...template,...asset})))
+}
+const projections = () => rows.map(r=>({id:r.id,revision:1,title:r.title,fileName:r.file_name,fileType:r.file_type,
+  width:r.width,height:r.height,fileSize:r.file_size,thumbnailRef:r.id,createdAt:r.created_at,
+  aiCaption:r.ai_caption,aiCaptionIsUserEdited:Boolean(r.ai_caption_is_user_edited),tags:r.tags,tagAliases:[],sourceSiteId:r.source_site_id}))
+const qa = { rows, calls: [] as unknown[], searches: [] as any[], listeners: {} as Record<string, (value: any) => unknown>,
+  projection: {state:'ready',identity:'qa-library',generation:'qa-generation'} as any,
+  inspect: () => Promise.resolve(qa.projection) }
+const subscribers = new Map<string, Set<(value: any) => unknown>>()
+const listen = (name: string) => (callback: (value: any) => unknown) => {
+  const group=subscribers.get(name)??new Set();subscribers.set(name,group);group.add(callback)
+  qa.listeners[name]=(value:any)=>Promise.all([...group].map(cb=>cb(value)))
+  return () => { group.delete(callback) }
+}
+const settings = {
+  selectedPromptModelId: '', promptReverseTemplates: [], aiBackends: [],
+  promptReverseSettings: {
+    backendMode: 'llama-openai', selectedExternalModel: '', selectedExternalBackendId: '',
+    maxNewTokens: 256, maxImageSize: 1024, temperature: 0.6, topP: 0.9
+  }
+}
+;(window as any).damClient = {
+  connectionState: () => ({connected:true,reconciling:false}),
+  onConnectionChanged: listen('connection'), onWorkspaceChanged: listen('workspace'),
+  onSettingsChanged: listen('settings'), onNavigate: listen('navigate'),
+  onDraftsChanged: listen('drafts'),
+  drafts: {list:async()=>[],put:async()=>({}),remove:async()=>{}},
+  onReconcile: () => () => {},
+  library: {
+    organizationRead: async()=>({success:true,value:{folders:[],revision:0,sessionToken:'fixture-session',requiresUpgrade:false}}),
+    inspect: () => qa.inspect(), close: async () => { qa.projection={state:'closed',identity:null,generation:null};return {success:true} }, notebookRead: async () => ({success:true,value:{book:{pages:[],active:null},revision:0,sessionToken:'qa-session',sourceRef:'preview:qa',requiresUpgrade:false}}) },
+  retrieval:{coverage:async()=>null},
+  retrievalModels:{read:async()=>({entries:[]})},
+  imageTools: { onSaved: listen('tools') },
+  assetOcr: { onChanged: listen('ocr'), read: async()=>({ok:false,error:'Synthetic OCR unavailable'}), status: async()=>({ok:false,error:'Synthetic OCR unavailable'}) },
+  visualAi: { onChanged: listen('ai'), backends: async()=>({ok:true,value:[]}), results: async()=>({ok:true,value:[]}) },
+  assetCard: { onChanged: listen('card'), onReturn: listen('return'), updateDraft: async () => ({ok:true,state:null}) },
+  listAssets: async (request: unknown) => { qa.calls.push(request); return qa.rows },
+  mediaUrl: (url:string) => rows.find(row=>url.includes(row.id))?.thumbnail_path||'',
+  readSearchAssets: async ({ids}:any) => projections().filter(row=>ids.includes(row.id)),
+  searchAssetsPage: async (request:any) => {
+    if (request.retainSnapshot === false) qa.calls.push(request)
+    else qa.searches.push({...request,time:performance.now()})
+    if(request.query==='expire'){
+      if(request.cursor)throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
+      const times=qa.searches.filter(r=>r.query==='expire'&&!r.cursor).length
+      return {matches:[{asset:projections()[times===1?0:1],explanation:null}],total:2,nextCursor:times===1?'expired':null,index:{state:'ready'}}
+    }
+    const matches=projections().filter(row=>(supplied ? row.title+' '+row.aiCaption : row.title).toLowerCase().includes(request.query.toLowerCase()))
+      .map(asset=>({asset,explanation:null}))
+    if(request.query==='old') await new Promise(resolve=>setTimeout(resolve,400))
+    return {matches,total:matches.length,nextCursor:null,index:{state:'ready',indexed:rows.length,total:rows.length}}
+  },
+  tagList: async () => ({ success: true, tags: [] }),
+  assetTagListByAsset: async () => ({ success: true, relations: [] }),
+  onAiTaskSynced: () => () => {},
+  settingsLoad: async () => settings,
+  aiModelList: async () => [],
+  llamaRuntimeListLocalModels: async () => [],
+  assetsGetCustomCategory: async () => ({ success: false }),
+  aiRoutingPreview: async () => ({ success: false }),
+  updateAssetCaption: async () => ({ success: true }),
+  resetAssetCaptionEdited: async () => ({ success: true }),
+  assetsSaveCustomCategory: async () => ({ success: true }),
+  showItemInFolder: () => {}
+}
+
+const { useAssetStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/stores/asset.store.ts`)})
+const { default: Library } = await import(${JSON.stringify(routePath)})
+const { default: AppShell } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/components/layout/AppShell.tsx`)})
+const { useLibraryViewStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/stores/library-view.store.ts`)})
+;(window as any).__libraryQA = { store: useAssetStore, view: useLibraryViewStore, qa }
+createRoot(document.getElementById('root')!).render(React.createElement(MemoryRouter, {initialEntries:['/library']},
+  React.createElement(Routes, null, React.createElement(Route, {element:React.createElement(AppShell)},
+    React.createElement(Route, {path:'/library',element:React.createElement(Library)})))))
+`
+}
+
+export async function withLibraryRoute(exercise: (page: Page) => Promise<void>, fixture: LibraryFixture = {}) {
+  const repoRoot = process.cwd()
+  const tempRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-library-keyboard-real-')))
+  await fs.writeFile(path.join(tempRoot, 'index.html'), '<!doctype html><html lang="zh-CN" class="app-design"><body><div id="root" style="height:100vh"></div><script type="module" src="/entry.tsx"></script></body></html>')
+  await fs.writeFile(path.join(tempRoot, 'entry.tsx'), createRouteEntry(repoRoot, fixture))
+  await fs.symlink(path.join(repoRoot, 'node_modules'), path.join(tempRoot, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
+
+  const require = createRequire(path.join(repoRoot, 'package.json'))
+  const vitePackage = require.resolve('vite/package.json')
+  const { createServer } = await import(pathToFileURL(path.join(path.dirname(vitePackage), 'dist/node/index.js')).href)
+  const server = await createServer({
+    configFile: false,
+    root: tempRoot,
+    cacheDir: path.join(tempRoot, 'vite-cache'),
+    logLevel: 'error',
+    resolve: { dedupe: ['react', 'react-dom'] },
+    server: { host: '127.0.0.1', port: 0, fs: { allow: [tempRoot, repoRoot] } }
+  })
+  await server.listen()
+  const address = server.httpServer.address()
+  assert.ok(address && typeof address !== 'string')
+  const url = `http://127.0.0.1:${address.port}`
+  let browser: Browser | undefined
+  const pageErrors: string[] = []
+  try {
+    browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] })
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } })
+    await context.route('**/*', (route) => {
+      const requestUrl = new URL(route.request().url())
+      if (requestUrl.origin === url) {
+        if (fixture.media && requestUrl.pathname.startsWith('/media/active/')) return fixture.media(route)
+        return route.continue()
+      }
+      if (requestUrl.hostname === 'fixture.invalid') {
+        return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#94a3b8"/></svg>' })
+      }
+      return route.abort()
+    })
+    const page = await context.newPage()
+    page.on('pageerror', (error) => pageErrors.push(error.message))
+    page.on('console', (message) => {
+      if (message.type() === 'error') pageErrors.push(`console: ${message.text()}`)
+    })
+    const response = await page.goto(url)
+    assert.ok(response?.ok(), `Vite harness index did not load: ${response?.status()}`)
+
+    await exercise(page)
+    assert.deepEqual(pageErrors, [], 'Real Library route must not emit page errors')
+    await context.close()
+
+  } catch (error) {
+    throw new Error('Library route failed. ' + pageErrors.join(' '), { cause: error })
+  } finally {
+    await browser?.close().catch(() => undefined)
+    await server.close()
+    await fs.rm(tempRoot, {recursive:true,force:true})
+  }
+}

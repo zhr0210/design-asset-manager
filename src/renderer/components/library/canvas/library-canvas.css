@@ -168,3 +168,71 @@
 .selection-review ol{list-style:none;margin-top:16px;max-height:55vh;overflow-y:auto}
 .selection-review button{padding:6px 12px;border-radius:8px;background:color-mix(in srgb,currentColor 7%,transparent)}
 .selection-review button:hover{background:color-mix(in srgb,currentColor 13%,transparent)}
+.lc-workspace .lc-position {
+  position:absolute;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+  white-space:nowrap;
+}
+html.app-design .lc-workspace :is(.floating-navigation button,.selectionbar) {
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  box-shadow:inset 0 1px 0 #fff4,0 3px 12px #10131a0d;
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+}
+html.app-design .lc-workspace .dock-search-row {
+  background:var(--surface);
+  box-shadow:0 3px 12px #10131a0d;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  border-radius:24px;
+}
+html.app-design .lc-workspace :is(.dock-search,.dock-actions>button,.asset-overlay-tags>button,.asset-format,.dock-tag-row button) {
+  background:var(--surface);
+  color:var(--ink);
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  box-shadow:none;
+}
+html.app-design .lc-workspace .dock-search {
+  border-radius:14px;
+}
+html.app-design .lc-workspace .lc-card-open:focus-visible {
+  outline:none;
+  box-shadow:none;
+}
+html.app-design .lc-workspace .asset-art:has(.lc-card-open:focus-visible) {
+  outline:2px solid var(--ink);
+  outline-offset:1px;
+}
+html.app-design .lc-workspace .dock-search:focus-within {
+  outline:2px solid var(--ink);
+  outline-offset:-3px;
+}
+html.app-design .lc-workspace :is(.dock-actions,.dock-tag-row,.asset-overlay-tags) button:is(.active,[aria-pressed=true]) {
+  background:var(--selection-fill);
+  color:var(--selection-ink);
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active),(update:slow) {
+  html.app-design .lc-workspace :is(.glass,.floating-navigation button,.dock-search-row,.selectionbar,.dock-popover,.lc-side-details) {
+    background:var(--surface)!important;
+    -webkit-backdrop-filter:none!important;
+    backdrop-filter:none!important;
+    box-shadow:none!important;
+    transition:none!important;
+  }
+  html.app-design .lc-workspace :is(.dock-actions,.dock-tag-row,.asset-overlay-tags) button:is(.active,[aria-pressed=true]) {
+    outline:2px solid currentColor;
+    outline-offset:-3px;
+    color:var(--ink);
+  }
+}
+@media(forced-colors:active) {
+  html.app-design .lc-workspace :is(button:not(.lc-card-open):focus-visible,.asset-art:has(.lc-card-open:focus-visible),.dock-search:focus-within,.select-asset input:focus-visible+span) {
+    outline:2px solid Highlight;
+  }
+  html.app-design .lc-workspace .select-asset input:not(:checked)+span svg { visibility:hidden; }
+  html.app-design .lc-workspace .select-asset input:checked+span { outline:2px solid Highlight; }
+}

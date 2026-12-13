@@ -111,7 +111,11 @@ html.app-design .gallery-design .bottom-dock { pointer-events:none; }
 html.app-design .gallery-design .dock-feedback { pointer-events:auto; margin-bottom:8px; max-height:120px; overflow:auto; }
 html.app-design .gallery-design .dock-feedback .library-search-status { padding:6px 10px; font-size:11px; gap:4px 10px; }
 html.app-design .gallery-design .dock-feedback .library-search-status button { min-height:26px; padding:3px 8px; font-size:11px; }
-html.app-design .gallery-design .lc-gallery-scroll { padding-bottom:var(--search-reserve,175px); }
+html.app-design .gallery-design .lc-gallery-scroll {
+  margin-bottom:var(--search-reserve,175px);
+  padding-bottom:12px;
+  scroll-padding-block:64px 8px;
+}
 html.app-design .gallery-design .retrieval-popover { width:min(600px,calc(100vw - 180px)); max-width:none; bottom:80px; }
 html.app-design .gallery-design .retrieval-popover header { display:flex; align-items:center; justify-content:space-between; }
 html.app-design .gallery-design .retrieval-popover .retrieval-options { display:flex; flex-direction:column; gap:12px; }
@@ -170,7 +174,7 @@ html.app-design .workspace-shell[data-native-mac=true] .app-navigation :is(butto
   html.app-design .preferences-layout { grid-template-columns:1fr; }
   html.app-design .ui-tool-page .ui-stat-grid { grid-template-columns:1fr; }
 }
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more) {
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active) {
   html.app-design { --control-glass:var(--surface); --popover-glass:var(--surface); --capsule-glass:var(--surface); --glass-blur:none; }
   html.app-design :is(.rail-global-popover,.ui-sheet,.ui-sheet-backdrop,.preferences-savebar,.ai-section-tabs,.asset-floating-panel) { background:var(--surface); backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
   html.app-design .gallery-design :is(.glass,.floating-navigation button,.library-manager,.tag-suggestions,.organization-modal,.ui-sheet,.ui-card,.library-manager .ui-button) { backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
