@@ -19,10 +19,15 @@ const git = args => execFileSync('git', args, { cwd: root, env: { ...process.env
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const hashFile = async file => { const hash = createHash('sha256'); for await (const chunk of createReadStream(file)) hash.update(chunk); return hash.digest('hex') }
 const originalHead = git(['rev-parse', 'HEAD']).trim(), originalBranch = git(['branch', '--show-current']).trim()
-const indexBefore = await hashFile(path.join(root, '.git/index'))
+const indexPath = git(['rev-parse', '--path-format=absolute', '--git-path', 'index']).trim()
+const indexBefore = await hashFile(indexPath)
 const names = [...new Set(git(['ls-files', '--cached', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean))]
 const roots = ['src/', 'scripts/', 'docs/', 'ai-service/', 'pi-runtime/', '.codeindex/', '.github/']
-const exact = new Set(['AGENTS.md', 'ARCHITECTURE.md', 'CONTRIBUTING.md', 'CONTEXT.md', 'DESIGN.md', 'ORIGINAL_REQUEST.md', 'PROJECT.md', 'README.md', 'TASK.md',
+const verifier = '.codex/skills/verify-dam/verify.mjs'
+const governance = ['LESSONS.md', 'docs/agents/DEVELOPMENT-PROBLEMS.md', verifier, '.codex/skills/verify-dam/SKILL.md',
+  ...['README', 'intake', 'search', 'focus', 'caption'].map(name => '.codex/skills/verify-dam/features/' + name + '.md')]
+git(['ls-files', '--cached', '--error-unmatch', '--', ...governance])
+const exact = new Set([...governance, 'AGENTS.md', 'ARCHITECTURE.md', 'CONTRIBUTING.md', 'CONTEXT.md', 'DESIGN.md', 'ORIGINAL_REQUEST.md', 'PROJECT.md', 'README.md', 'TASK.md',
   '.gitattributes', '.gitignore', 'package.json', 'package-lock.json', 'electron.vite.config.ts', 'postcss.config.js', 'tailwind.config.js', 'tsconfig.json',
   'build/installer.nsh', 'build/entitlements.mac.plist', 'build/release-branding.example.json', 'build/release-signing-environment.example.json', 'build/macos/DAM 浏览器版.app/Contents/Info.plist',
   'build/macos/DAM 浏览器版.app/Contents/MacOS/launch-browser'])
@@ -63,8 +68,9 @@ for (const name of names.sort((a, b) => a.localeCompare(b))) {
   const after = await fs.lstat(original)
   if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || await hashFile(target) !== digest) throw Error('SOURCE_CHANGED_DURING_EXPORT:' + name)
   fileHashes[name] = digest
-  entries.push({ path: name, bytes: after.size, sha256: digest, archiveMode: name.endsWith('/MacOS/launch-browser') ? 0o755 : 0o644 })
+  entries.push({ path: name, bytes: after.size, sha256: digest, archiveMode: name === verifier || name.endsWith('/MacOS/launch-browser') ? 0o755 : 0o644 })
 }
+for (const name of governance) if (!fileHashes[name]) throw Error('MISSING_GOVERNANCE_SOURCE:' + name)
 
 // Independently account the published build-input recipe, without changing
 // generated identity. Source/resource drift blocks export as this candidate.
@@ -104,7 +110,7 @@ const manifest = { schema: 1, kind: 'portable-development-source', exportedAt: n
   evidence: 'Top-level handoffs included. Original scratch evidence/data/models/accounts remain on Windows.',
   target: { macOS: 'NOT_RUN', platformDependenciesBundled: false, modelsBundled: false, userDataBundled: false, secretsRead: false, published: false } }
 await fs.writeFile(path.join(source, 'SOURCE-MANIFEST.json'), JSON.stringify(manifest, null, 2) + '\n')
-await fs.writeFile(path.join(source, 'RESTORE.md'), '# Restore this source snapshot\n\nRead docs/handoff/MACOS-CONTINUATION-20261008.md first. Run node scripts/verify-candidate-source.mjs before installing dependencies or resealing Pi. This directory has no Git history or environment; current Windows product provenance is not macOS acceptance.\n')
+await fs.writeFile(path.join(source, 'RESTORE.md'), '# Restore this source snapshot\n\nRead docs/handoff/MACOS-CONTINUATION-20261008.md first. Run node scripts/verify-candidate-source.mjs before installing dependencies or resealing Pi. Byte verification covers the files in this archive only. Run verify-dam from the matching full Git checkout with the required native sources and dependencies. Windows build provenance does not establish macOS acceptance.\n')
 const zipPath = path.join(run, 'DAM-macos-source-20261008.zip')
 const output = createWriteStream(zipPath, { flags: 'wx' })
 const archive = archiver('zip', { zlib: { level: 6 } })
@@ -113,7 +119,7 @@ archive.pipe(output)
 for (const entry of entries) archive.file(path.join(source, entry.path), { name: entry.path, mode: entry.archiveMode })
 for (const name of ['SOURCE-MANIFEST.json', 'RESTORE.md']) archive.file(path.join(source, name), { name, mode: 0o644 })
 await archive.finalize(); await closed
-const indexAfter = await hashFile(path.join(root, '.git/index'))
+const indexAfter = await hashFile(indexPath)
 if (indexBefore !== indexAfter || git(['rev-parse', 'HEAD']).trim() !== originalHead) throw Error('ORIGINAL_GIT_STATE_CHANGED')
 const transfer = { schema: 1, generatedAt: new Date().toISOString(), sourceBuild: sourceBuild.buildId,
   archive: { name: path.basename(zipPath), bytes: (await fs.stat(zipPath)).size, sha256: await hashFile(zipPath) },

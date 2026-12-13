@@ -45,9 +45,11 @@
 <a id="handoff"></a>
 ### 平台媒体与文件交付
 
-正式Copy/工作集→视频controller→平台解码helper与共享准入→保存请求/实际时间及完整PNG→限定媒体GET/HEAD/range；交付动作→验证当前成员/来源→生成独立副本或ZIP→系统拖放/默认应用→核对接收。
+正式Copy/工作集→视频controller→平台解码helper与共享准入→保存请求/实际时间及完整PNG→限定媒体GET/HEAD/range；交付动作→验证当前成员/来源→生成独立副本或ZIP→系统拖放/默认应用→核对接收。工作集拖出还要对读[成员操作](../../src/main/work-mode/work-window-controller.ts)、[副本生命周期](../../src/main/work-mode/work-file-handoff.ts)和[来源与布局](../../src/main/work-mode/README.md)。
 
-不以首帧冒充整段分析；范围请求在权限之后，非法/多range拒绝。交付不移动/覆盖第三方源，不以open-requested或拖动结束证明接收成功。取消保留已完成项，未确认helper退出保持占用；清理按显式归属和真实接收检查。
+不以首帧冒充整段分析。范围请求在权限之后，非法或多 range 拒绝。取消保留已完成项，未确认 helper 退出保持占用。
+
+恢复窗口布局只恢复呈现。重开或换库后用当前会话重验库代际、工作集成员、来源版本和文件授权。交付不移动或覆盖第三方源。`open-requested` 或拖动结束只证明发起，不能据此删除副本。核对目标软件实际收到的文件，原件交付对照内容摘要，派生件另验格式、来源和可编辑性。结果未知时保留已完成副本，清理还须核实归属与使用情况。
 
 macOS AVFoundation与Windows Media Foundation是不同helper/资源绑定；只按已支持codec/旋转/大小/时长/分辨率接受。记录requested/actual时间，不为Mac写Windows方法标签；文件承诺来源数量未知时保持未确认。
 

@@ -140,8 +140,9 @@
   ],
   "architecture_knowledge": [
     "python3 scripts/check-adr-router.py",
-    "python3 scripts/check-agent-context.py",
-    "python3 scripts/check-docs-sync.py"
+    "python3 scripts/check-documentation.py",
+    "python3 scripts/documentation-governance.test.py",
+    "python3 scripts/check-agent-context.py"
   ],
   "runtime_package": [
     "npm run test-runtime-package-session",

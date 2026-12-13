@@ -53,6 +53,8 @@ def main() -> int:
         else:
             try:
                 report = json.loads(result.stdout)
+                if report.get('ok') is not True:
+                    raise ValueError('Router did not confirm a successful check')
                 coverage = report["coverage"]
                 print(
                     "[OK] Tracked first-party source ownership "

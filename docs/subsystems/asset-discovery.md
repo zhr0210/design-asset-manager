@@ -10,7 +10,16 @@ Host拥有文字/颜色派生索引、分页快照及持久canonical向量；派
 
 ## 正式入口与运行链
 
-Library搜索控件→useHostAssetSearch→共享Client→Host词法分页或已准备空间的semantic/image/mixed查询→硬条件复核→结果/命中说明。向量生成需明确选择范围，准备/暂停/恢复/空间切换与查询是不同动作。
+旧库按名称能找到、按描述找不到时，先辨明库类型和“描述”的含义。[旧 DAM 只读找回](library-lifecycle.md#legacy)的[搜索实现](../../src/main/legacy-readonly-workspace/legacy-readonly-workspace.ts)只匹配标题、文件名和标签。较早的受管库可以按已保存的描述原文查文字，也可以描述画面做语义查询。前者不需要向量。仅凭无结果不能决定升级或重建。
+
+在受管库核对活动库和文件夹、标签、颜色等筛选，再沿 [useHostAssetSearch](../../src/renderer/components/library/canvas/useHostAssetSearch.ts) 核对共享 Client 的调用。
+
+- **找已写入的文字。** “文字与标签”经 `searchAssetsPage` 查询 Host 文字索引。用当前描述的一段原文对照，核对[文字来源和人工编辑优先级](../../src/main/asset-search/README.md)。这条路径无需模型或向量。
+- **用一句话描述想找的画面。** 画面含义、图文混合和以图搜索经 `retrieval.query`。再查[模型与索引空间](../../src/main/retrieval-workspace/README.md)和[准备范围](../../src/renderer/components/library/canvas/RetrievalSearchControls.tsx)。准备向量需要明确选择范围，查询本身不授权重建或切换空间。
+
+排查另一端的结果时，已有行刷新保留分页快照，[重新查询](../../src/renderer/routes/Library.tsx)才重新确定成员与排序。区分通知到达、手动刷新后可见和关库重开后可读。
+
+当前界面的结果快照只服务本次查询。[保存搜索与查询图的约定](../adr/0184-search-history-is-session-only-and-durable-searches-are-explicit.md)描述明确保存条件后重新执行的目标。当前工作台尚无跨会话的“保存搜索”入口。
 
 ## 失败、取消与兼容保护
 
@@ -22,14 +31,13 @@ Library搜索控件→useHostAssetSearch→共享Client→Host词法分页或已
 
 ## 源码与详细机制
 
-- [src/renderer/components/library/canvas/useHostAssetSearch.ts](../../src/renderer/components/library/canvas/useHostAssetSearch.ts)
-- [src/main/asset-search/README.md](../../src/main/asset-search/README.md)
-- [src/main/retrieval-workspace/README.md](../../src/main/retrieval-workspace/README.md)
 - [src/main/retrieval-workspace/retrieval-runtime.ts](../../src/main/retrieval-workspace/retrieval-runtime.ts)
 - [src/shared/workflows/asset-discovery.workflow.ts](../../src/shared/workflows/asset-discovery.workflow.ts)
 - [src/shared/client/workspace-client.ts](../../src/shared/client/workspace-client.ts)
 
 ## 验证与维护
+
+评审文字检索回归时，对照 [verify-dam 样本与证据范围](../../.codex/skills/verify-dam/features/README.md)。按命中来源分别判断文件名、人工描述和 OCR。
 
 以下是相关聚焦检查入口，按改动风险选择，不自动执行整组：
 

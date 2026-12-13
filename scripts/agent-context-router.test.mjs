@@ -71,6 +71,11 @@ assert.equal(health.warnings.some(finding=>finding.code==='UNTRACKED_FIRST_PARTY
 assert.equal(health.coverage.ownedSourceFiles, health.coverage.indexableSourceFiles)
 assert.equal(health.coverage.repositoryFiles, health.coverage.trackedRepositoryFiles)
 
+const governance = jsonRoute(['--module', 'agent-governance', '--max-tests', '6'])
+assert.ok(governance.validations.includes('python3 scripts/check-documentation.py'))
+assert.ok(governance.validations.includes('python3 scripts/documentation-governance.test.py'))
+assert.ok(!governance.validations.includes('python3 scripts/check-docs-sync.py'))
+
 const listed = run(['route', '--list', '--json'])
 const routeIds = JSON.parse(listed.stdout).map((route) => route.id)
 assert.equal(routeIds.length, 20)
@@ -457,6 +462,8 @@ assert.equal(
 
 const discovery = jsonRoute(['--task', '素材工作区 OCR 命中说明错误'])
 assert.equal(discovery.routes[0].id, 'asset-discovery')
+assert.doesNotMatch(discovery.warnings.join('\n'), /lexical-only|durable semantic and visual paths are not live/i)
+assert.ok(discovery.avoid.some(item => item.includes('Runtime probes or model files')))
 assert.ok(discovery.firstRead.some((item) => item.path === 'src/shared/workflows/asset-discovery.workflow.ts'))
 assert.ok(!JSON.stringify(discovery).includes('素材工作区 OCR 命中说明错误'))
 

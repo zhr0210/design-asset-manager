@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 
-ROOT = Path(__file__).absolute().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
 ROUTER = ROOT / "scripts" / "agent-context-router.mjs"
 VALUE_OPTIONS = {"--task", "--module", "--max-files", "--budget", "--max-routes", "--max-adrs", "--max-tests"}
 

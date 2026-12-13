@@ -17,23 +17,28 @@ ROOT = Path(__file__).resolve().parents[1]
 def assess(paths: list[str], topics: list[dict], declarations: dict | None = None) -> dict:
     declarations = declarations or {}
     errors = []
-    if not isinstance(paths, list) or any(not isinstance(p, str) or p.startswith('/') or '..' in Path(p).parts or '\\' in p for p in paths):
+    if not isinstance(paths, list) or any(
+        not isinstance(p, str) or '\\' in p or '\0' in p or ':' in p.split('/', 1)[0]
+        or any(part in ('', '.', '..') for part in p.split('/')) for p in paths
+    ):
         raise ValueError('Candidate paths must be normalized repository-relative strings')
+    if not paths:
+        raise ValueError('Empty candidate. Supply changed paths or a base with changes to HEAD.')
     changed = set(paths)
     affected: dict[str, set[str]] = {}
     unmapped = []
-    for path in paths:
-        if not path.startswith(('src/', 'ai-service/', 'native/', 'pi-runtime/', 'scripts/')) or path.endswith('.md'):
+    for path in sorted(changed):
+        if path.endswith('.md'):
             continue
         matches = []
         for topic in topics:
             exact = path in topic['sources']
-            widths = [len(prefix) for prefix in topic.get('source_roots', [])
-                      if (prefix.endswith('/') and path.startswith(prefix)) or path == prefix]
+            widths = [len(prefix) for prefix in topic.get('source_roots', []) if path.startswith(prefix)]
             if exact or widths:
                 matches.append((len(path) + 1 if exact else max(widths), topic))
         if not matches:
-            unmapped.append(path)
+            if path.startswith(('src/', 'ai-service/', 'native/', 'pi-runtime/', 'scripts/')):
+                unmapped.append(path)
             continue
         best = max(width for width, _ in matches)
         for width, topic in matches:
@@ -76,7 +81,7 @@ def main() -> int:
                 if args.base.startswith('-'):
                     raise ValueError('Invalid base commit')
                 commit = subprocess.check_output(['git', 'rev-parse', '--verify', args.base + '^{commit}'], cwd=ROOT, text=True).strip()
-                paths = subprocess.check_output(['git', 'diff', '--name-only', '-z', commit, 'HEAD', '--'], cwd=ROOT).decode().split('\0')
+                paths = subprocess.check_output(['git', 'diff', '--no-renames', '--name-only', '-z', commit, 'HEAD', '--'], cwd=ROOT).decode().split('\0')
                 paths = [p for p in paths if p]
             docmap = json.loads((ROOT / '.codeindex/documentation-map.json').read_text())
             topics = docmap['topics'] + docmap.get('planned_subsystems', []) + docmap.get('guides', [])

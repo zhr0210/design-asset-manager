@@ -21,7 +21,7 @@ ADR是所有项目任务的相关决定上下文，不是统一首站。功能/�
 node scripts/adr-context.mjs route --kind design --topic work-mode --task "悬浮窗交互" --json
 ```
 
-默认3条元数据候选，不加载正文；范围不明不会输出全量语料。完整命令与任务类型见上方索引。
+默认3条元数据候选，不加载正文。范围不明不会输出全量语料。新增或修订决定时按[维护方法](../../CONTRIBUTING.md#11-adr的分类与有界读取)核对来源与重建主题表。
 
 读取已有决定与创建新记录分开。新建/重开取舍见[创建条件](../agents/domain.md#record-a-new-decision)，术语另查CONTEXT，文档方法归CONTRIBUTING。任何任务适用不等于每个任务读全部ADR，也不授权恢复旧队列。
 

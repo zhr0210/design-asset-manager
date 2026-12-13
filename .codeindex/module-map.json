@@ -522,9 +522,7 @@
         "Do not read Source Discovery code for a local Asset Discovery task unless the task crosses that seam.",
         "Do not infer semantic or visual retrieval from Runtime probes or model files."
       ],
-      "warnings": [
-        "Current Asset Discovery is lexical-only and in-memory; durable semantic and visual paths are not live."
-      ],
+      "warnings": [],
       "documentation": [
         "docs/subsystems/asset-discovery.md",
         "docs/subsystems/ai-system.md"

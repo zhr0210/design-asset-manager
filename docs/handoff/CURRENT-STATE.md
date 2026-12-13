@@ -1,5 +1,9 @@
 # DAM 当前可用状态
 
+## 开发协作与双端回归（2026-12-13）
+
+本机 macOS 已在隔离构建 `dam-b2d7e19df3f14841` 上验证[四条生成样本路径](../../.codex/skills/verify-dam/features/README.md)。工程检查、只读试查、手动刷新与重开库的实际范围见[治理检查点](../checkpoints/agent-governance-20261213/README.md)。未验证真实库、真实推理或其他平台。下方旧候选和已知失败仍按原版本保留。
+
 ## main与两工作树整合（2026-10-17）
 
 07c2开发成果（原a7b7803及未提交成果检查点6478b5f）与3bfa原生代码8a4541b已在普通目录整合，生成候选`dam-727af59846e5c7cc`。桌面入口`npm run start:desktop`，macOS B入口`npm run start:work-b`；不会因合并改变默认窗口。构建、相关内部回归与空profile设置导航已验；视觉AI集成测试在原基线/整合候选均超时，未关闭。未运行用户原库迁移、真实模型或物理设备矩阵；下文全部旧候选资格保留原版本范围。
@@ -141,7 +145,7 @@ cd /Users/meigong/Documents/design-asset-manager-macos
 
 ## 当前工作副本的窗口候选（2026-10-12）
 
-用户授权的A/B两路线正在实施，状态PARTIAL，非上述旧候选的新资格。启动入口为当前工作副本的`npm run start:shelf-a` / `npm run start:work-b`，默认独立profile；源码与范围见[原生候选说明](../../native/shelf-candidates/README.md)，阶段证据见[比较记录](../../artifacts/window-candidates/COMPARISON.md)。原生接线、部分正式UI及保护回归已有证据；A完整1:1、B整体原生级体验、AI新增接线及Windows未完成。Mac已手动解锁，最新构建正式复验正常退出/重开、草稿取消保护和复杂面板尺寸；修复退出审查被页面modal遮挡。A最新构建正常退出/重开、Quick Look及停靠恢复通过。旧失败记录保留，不将旧截图转记到新代码。精确build/原生SHA与运行范围见[检查点](../../artifacts/window-candidates/checkpoint.json)。不替换此前受测普通包、不继承其PASS、不对外发布。
+用户授权的A/B两路线正在实施，状态PARTIAL，非上述旧候选的新资格。启动入口为当前工作副本的`npm run start:shelf-a` / `npm run start:work-b`，默认独立profile；源码与范围见[原生候选说明](../../native/shelf-candidates/README.md)，阶段证据见[比较记录](../../artifacts/window-candidates/COMPARISON.md)。原生接线、部分正式UI及保护回归已有证据；A完整1:1、B整体原生级体验、AI新增接线及Windows未完成。Mac已手动解锁，最新构建正式复验正常退出/重开、草稿取消保护和复杂面板尺寸；修复退出审查被页面modal遮挡。A最新构建正常退出/重开、Quick Look及停靠恢复通过。旧失败记录保留，不将旧截图转记到新代码。原记录将构建、原生 SHA 和运行范围指向 `artifacts/window-candidates/checkpoint.json`。该文件未随本次基线入库，无法据此复核。不替换此前受测普通包、不继承其PASS、不对外发布。
 
 ### B深度改造的当前检查点
 

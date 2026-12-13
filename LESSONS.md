@@ -23,6 +23,19 @@
 
 适用：上下文路由、问题/经验索引与预算变化。事故[DAM-P004](docs/agents/DEVELOPMENT-PROBLEMS.md#dam-p004)在隔离增长输入中实际复现；原实现超限后使任务路由关闭。行为回归见[scripts/development-feedback.test.mjs](scripts/development-feedback.test.mjs)，执行证据见[本轮结果](docs/checkpoints/development-feedback-20261015/README.md)。Seen dates: 2026-10-15。
 
+<a id="dam-l009"></a>
+
+### DAM-L009 — 检查命令必须证明评估了预期对象
+
+- Routes: agent-governance
+- Group: common
+- Status: active
+- Check: 同时核对退出码、报告内容和实际评估范围。用一个已知应失败的输入验证错误分支，避免空执行或空影响误报成功。
+- Events: [{"id":"DAM-P007","reviewed":"2026-12-13","evidence":"docs/checkpoints/agent-governance-20261213/README.md"},{"id":"DAM-P008","reviewed":"2026-12-13","evidence":"docs/checkpoints/agent-governance-20261213/README.md"}]
+- Promoted: scripts/documentation-governance.test.py
+
+入口跳过执行和来源过滤过早都曾返回成功码。具体复现见 [DAM-P007](docs/agents/DEVELOPMENT-PROBLEMS.md#dam-p007) 与 [DAM-P008](docs/agents/DEVELOPMENT-PROBLEMS.md#dam-p008)，同日两项合计一个复盘日期。
+
 <a id="dam-l001"></a>
 
 ### DAM-L001 — 失败、未运行与旧候选资格必须分别记录

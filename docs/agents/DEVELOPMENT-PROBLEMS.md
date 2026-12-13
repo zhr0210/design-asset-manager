@@ -77,6 +77,8 @@ resolved 条目保留原因、修复候选、原失败和复验链接，路由�
 
 修复与路由检查见[本轮结果](../checkpoints/development-feedback-20261015/README.md)。仅修正导航事实，没有重新宣称真实模型、全规模或平台用户资格；其他路由的历史状态按相关任务继续核对。
 
+2026-12-13 复验同一事故时，路由正文已修正，返回包仍带有一条相反的旧警示。本次删除残留警示并增加[输出回归](../../scripts/agent-context-router.test.mjs)。保留模型文件和探针不能证明检索资格的限制，见[复验记录](../checkpoints/agent-governance-20261213/README.md)。
+
 
 <a id="dam-p006"></a>
 
@@ -90,3 +92,25 @@ resolved 条目保留原因、修复候选、原失败和复验链接，路由�
 2026-10-15本轮静态复现：旧路由把Active Library删除描述为全局hard-delete、Copy仅为tracer，模型管理全记未实现，Runtime旧IPC反记现行；ADR索引仍写仅内存词法检索。实际Main组合及Client消费不同。根因是多个手写交付摘要随实现演进失同步。已有DAM-P005是前次检索路由的独立修复，本项覆盖新发现的同类记录，不把重读同一事故当第三次。
 
 本任务已修正相应摘要、建立子系统正文和正式读取/写回入口，并保留旧tracer/禁用通道的限定语义。最终复验与身份见[重建检查点](../checkpoints/documentation-rebuild-20261015/README.md)，源码/路径与完整治理回归均已核对；未重新宣称UI、模型或原生资格。
+
+<a id="dam-p007"></a>
+
+### DAM-P007 — 从符号链接启动上下文命令只返回成功码
+
+- Routes: agent-governance
+- Group: common
+- Status: resolved
+- Check: 分别从脚本和目录别名执行检查、错误参数与普通导入，核对进程状态、有效输出和导入无副作用。
+
+2026-12-13 在 d3090d4 复现。Node 解析入口链接后，两条 CLI 用调用路径与模块物理路径比较，导致跳过执行。现按主模块身份判断，旧 Node 比较真实路径。[治理回归](../../scripts/documentation-governance.test.py)和[证据](../checkpoints/agent-governance-20261213/README.md)保留本次复验范围。
+
+<a id="dam-p008"></a>
+
+### DAM-P008 — 文档同步漏掉显式声明的来源
+
+- Routes: agent-governance, release-packaging
+- Group: integration
+- Status: resolved
+- Check: 用根目录和隐藏目录的已声明来源验证严格检查。缺少拥有者正文或有效理由须失败，同名无关文档不能通过。
+
+2026-12-13 在 d3090d4 复现。同步脚本先过滤代码前缀，导致 package.json 和模块索引组合返回空影响并放行。改为先按映射选择来源，再对剩余代码判断漏映。详见[检查与反例](../checkpoints/agent-governance-20261213/README.md)。

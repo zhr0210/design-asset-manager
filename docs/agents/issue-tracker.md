@@ -8,9 +8,19 @@ Private or public GitHub Issues through `gh` remain available for a task that
 explicitly references that tracker. This file is not permission to upload local
 records, create issues, send comments, change labels or continue an old queue.
 
-The latest user request controls priorities. An old issue number, ready label
-or closed dependency does not authorize resuming superseded work. Read a
-specific issue when the task refers to it; do not fetch every open issue by default.
+<a id="scope"></a>
+## Scope
+
+Only open the issue the user assigns or explicitly asks you to inspect. A number
+mentioned as background, an exclusion, a ready label or a closed dependency does
+not authorize more work. Confirm the repository and number, then read the current
+body, applicable discussion, acceptance criteria and failure or rollback conditions.
+Check the update time, parent, children, direct blockers and blocked issues using
+the tracker’s relations. Check pagination and the other end of relevant links.
+Keep parent/child membership, references in prose and technical dependencies distinct.
+Expand a branch only as needed for the requested scope. Mark inaccessible fields
+unknown and say which decision depends on them. Trace code consumers and verify
+the requested outcome separately.
 
 ## Commands
 

@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import Ajv from 'ajv'
 import { loadDevelopmentFeedback, selectDevelopmentFeedback, deferDevelopmentFeedback } from './development-feedback.mjs'
 
@@ -53,7 +53,8 @@ const REQUIRED_BLOCKING_SUFFIXES = new Set([
 const APPROVED_PYTHON_CHECKS = new Set([
   'scripts/check-adr-router.py',
   'scripts/check-agent-context.py',
-  'scripts/check-docs-sync.py',
+  'scripts/check-documentation.py',
+  'scripts/documentation-governance.test.py',
   'scripts/check-forbidden-paths.py',
   'scripts/check-forbidden-paths.test.py'
 ])
@@ -1569,7 +1570,6 @@ export function main(argv = process.argv.slice(2), root = DEFAULT_ROOT) {
   }
 }
 
-const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : ''
-if (import.meta.url === invokedPath) {
+if (import.meta.main ?? (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === SCRIPT_PATH)) {
   process.exitCode = main()
 }

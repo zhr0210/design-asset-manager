@@ -66,11 +66,43 @@ def paragraph_preserved(source: str, destination: str, anchor: str) -> bool:
     return marker in destination and canonical_text(destination.split(marker, 1)[1].lstrip()).startswith(canonical_text(source))
 
 
+def owned_path(root: Path, relative: str, *, directory: bool = False) -> bool:
+    if not isinstance(relative, str) or '\\' in relative or '\0' in relative or ':' in relative:
+        return False
+    name = relative.removesuffix('/') if directory else relative
+    if directory != relative.endswith('/') or any(part in ('', '.', '..') for part in name.split('/')):
+        return False
+    path = root
+    for part in name.split('/'):
+        path = path / part
+        if path.is_symlink():
+            return False
+    return path.is_dir() if directory else path.is_file()
+
+
+def mapping_errors(root: Path, topic: dict, routes: dict) -> list[str]:
+    errors = []
+    for key in ('routes', 'sources', 'source_roots', 'test_profiles'):
+        values = topic.get(key)
+        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+            errors.append(f"{topic['id']}: {key} must be an array of strings")
+    if errors:
+        return errors
+    for rid in topic['routes']:
+        if topic['reference'] not in routes.get(rid, {}).get('documentation', []):
+            errors.append(f"{topic['id']}: route {rid} does not link to {topic['reference']}")
+    for key in ('sources', 'source_roots'):
+        for name in topic[key]:
+            if not owned_path(root, name, directory=key == 'source_roots'):
+                errors.append(f"{topic['id']}: invalid {key} entry {name}")
+    return errors
+
+
 def entry_navigation_errors(root: Path, entry: dict, kind: str) -> list[str]:
     """Runtime ownership and supporting guides have different human indexes."""
     ref = entry['reference']
     path = root / ref
-    if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+    if not owned_path(root, ref):
         return [f'{ref}: document leaves owned repository scope']
     if kind in ('subsystem', 'planned-subsystem'):
         if kind == 'planned-subsystem' and entry.get('status') != 'target-only':
@@ -79,17 +111,16 @@ def entry_navigation_errors(root: Path, entry: dict, kind: str) -> list[str]:
             return [f'{ref}: target-only belongs in planned_subsystems']
         if ref != f"docs/subsystems/{entry['id']}.md":
             return [f'{ref}: software subsystem must use its canonical runtime reference']
-        index = root / 'docs/subsystems/README.md'
+        index_name = 'docs/subsystems/README.md'
     elif kind == 'guide':
         if not ref.startswith(('docs/agents/', 'docs/platform/', 'docs/product/')):
             return [f'{ref}: guide is not a software subsystem']
-        index = root / entry.get('index', '')
-        if index.is_symlink() or not index.resolve().is_relative_to(root.resolve()):
-            return [f'{ref}: guide index leaves owned repository scope']
+        index_name = entry.get('index', '')
     else:
         return [f'{ref}: unknown documentation category']
-    if not path.is_file() or not index.is_file():
+    if not owned_path(root, index_name):
         return [f'{ref}: document or human index is missing']
+    index = root / index_name
     if kind == 'planned-subsystem' and '状态：目标架构／尚未交付' not in path.read_text():
         return [f'{ref}: planned subsystem must visibly distinguish target from delivery']
     if '旧入口仅作兼容导航' in path.read_text():
@@ -103,16 +134,16 @@ def entry_navigation_errors(root: Path, entry: dict, kind: str) -> list[str]:
 
 def verify(root: Path = ROOT, migration: bool = False) -> dict:
     errors: list[str] = []
-    active = {str(p.relative_to(root)) for p in root.glob('*.md')}
+    active = {p.relative_to(root).as_posix() for p in root.glob('*.md')}
     for folder in ['docs/subsystems', 'docs/product/specs', 'docs/adr/indexes']:
-        active.update(str(p.relative_to(root)) for p in (root / folder).rglob('*.md'))
+        active.update(p.relative_to(root).as_posix() for p in (root / folder).rglob('*.md'))
     active.update(['AGENTS.md', 'CONTRIBUTING.md', 'docs/code-standards.md', 'docs/product/README.md',
                    'docs/design/README.md', 'docs/platform/README.md', 'docs/history/README.md',
                    'docs/agents/implementation-status.md', 'docs/agents/ui-ux-acceptance.md',
                    'docs/agents/DEVELOPMENT-PROBLEMS.md', 'docs/agents/domain.md', 'docs/adr/README.md'])
     catalog = json.loads((root / '.codeindex/module-map.json').read_text())
     docmap = json.loads((root / '.codeindex/documentation-map.json').read_text())
-    route_ids = set(catalog['routes'])
+    profiles = json.loads((root / '.codeindex/tests-map.json').read_text())
     topics = docmap['topics']
     guides = docmap.get('guides', [])
     planned = docmap.get('planned_subsystems', [])
@@ -123,19 +154,14 @@ def verify(root: Path = ROOT, migration: bool = False) -> dict:
     for topic in entries:
         ref = topic['reference']
         kind = 'subsystem' if topic in topics else 'planned-subsystem' if topic in planned else 'guide'
-        errors.extend(entry_navigation_errors(root, topic, kind))
+        navigation = mapping_errors(root, topic, catalog['routes']) + entry_navigation_errors(root, topic, kind)
+        if navigation:
+            errors.extend(navigation)
+            continue
         active.add(ref)
-        for rid in topic['routes']:
-            if rid not in route_ids:
-                errors.append(f"{topic['id']}: unknown route {rid}")
-        for source in topic['sources']:
-            path = Path(source)
-            if path.is_absolute() or '..' in path.parts or not (root / path).is_file():
-                errors.append(f"{topic['id']}: invalid source {source}")
-            if source.endswith('README.md'):
-                active.add(source)
+        active.update(source for source in topic['sources'] if source.endswith('README.md'))
         for profile in topic['test_profiles']:
-            if profile not in json.loads((root / '.codeindex/tests-map.json').read_text()):
+            if profile not in profiles:
                 errors.append(f"{topic['id']}: unknown test profile {profile}")
         text = (root / ref).read_text()
         for heading in ['职责与状态权威', '正式入口与运行链', '失败、取消与兼容保护', '技术与平台边界', '源码与详细机制', '验证与维护']:
@@ -151,7 +177,7 @@ def verify(root: Path = ROOT, migration: bool = False) -> dict:
     active.update(docmap.get('module_references', []))
     active.update(docmap.get('active_contracts', []))
     for path in sorted(active):
-        if not (root / path).is_file():
+        if not owned_path(root, path):
             errors.append('Missing owned document: ' + path)
             continue
         errors.extend(local_links(root, path))
@@ -219,7 +245,7 @@ def verify(root: Path = ROOT, migration: bool = False) -> dict:
             if set(before_terms) != set(current_terms) or len(set(current_terms)) != len(current_terms):
                 errors.append('Glossary term lost or duplicate left without a merge decision')
     return {'ok': not errors, 'scope': 'Structure/source preservation only; no product, UI, model or native acceptance.',
-            'owned_documents_checked': len(active), 'subsystems': len(topics), 'planned_subsystems': len(planned), 'guides': len(guides), 'task_routes': len(route_ids),
+            'owned_documents_checked': len(active), 'subsystems': len(topics), 'planned_subsystems': len(planned), 'guides': len(guides), 'task_routes': len(catalog['routes']),
             'decision_sources': len(decisions), 'migrated_paragraphs': paragraph_count, 'migration_assessed': migration,
             'glossary_definitions': len(current_terms), 'errors': errors}
 

@@ -44,7 +44,9 @@ Linux/Windows/macOS 的 node_modules、虚拟环境和 Runtime 产物不得混�
 
 按当前问题选择首入口：功能/体验任务从[所属子系统](docs/subsystems/README.md)及相关行为规格进入，取舍比较可从[ADR主题](docs/adr/indexes/topics.md)进入，文档维护从本文§7进入。再按涉及的行为、数据、权限或兼容范围核对相关决定与必要的详细契约；[任务类型](docs/adr/indexes/tasks.md)只调阅读重点，不规定所有任务先读ADR。涉及代码/工程变更时按[开发规范](docs/code-standards.md)核对适用保证。已有ADR解释有意选择及其原因，不因“没有新架构决定”跳过相关取舍；也不以无关ADR数量证明理解。
 
-读取围绕要回答的问题收口：先定位标题/关键词再读适用章节，区分源码事实、当前约定和修改提案。工具输出截断时核对关键段落是否实际可见，缺失则缩小范围补读，或明确缩小结论；不要把批量读取请求当作已读证据。context:route是筛选线索，预算延后或未命中不表示决定不适用；沿所属专题/原文引用补查，不递归通读所有链接或493篇记录。
+自然语言任务先分清对象、操作、期望结果和明确排除的动作。禁改某层仍要保护它的契约。跨域时沿真实消费者补读，命名调用还要从共享契约追到 IPC 或 HTTP 处理器、持锁 Host 和受影响的客户端。用一个可能做错却仍通过内部检查的例子，倒推最低充分验证。明确指定 GitHub 议题才按[议题范围](docs/agents/issue-tracker.md#scope)核对任务依赖。
+
+先定位再读适用章节，区分源码事实、现行决定、目标与试验。`context:route` 仅供筛选和查反馈，已知模块可用 `--module`。未命中、预算延后或多种解释时，回到职责目录和具体调用点，列出仍不确定的范围。只有影响安全或结果的歧义需要先澄清。工具输出截断时补读关键原文或缩小结论，不递归通读历史。
 
 若方案与有效决定冲突，显式指出对应条款、前提变化和取舍；核对用户最新明确要求与具体替代范围，不能静默推翻或将所有内部改动重新变成审批。规范和ADR不冻结内部类名/目录/接口；SDK/API值查安装类型与原始资料，不凭模型记忆猜。
 
@@ -107,7 +109,7 @@ DESIGN独占视觉规范，CURRENT-STATE独占可用能力与运行身份，TASK
 | 当前实施范围与下一动作 | TASK.md；跨系列状态归任务主台账 |
 | 实际能力与运行身份 | CURRENT-STATE.md |
 | 验收证据、版本结果及历史记录 | 对应验收报告或历史文档；当前入口保留追溯链接 |
-| 领域概念与术语 | CONTEXT.md；不混入技术实现或任务记录 |
+| 领域概念与术语 | [CONTEXT.md](CONTEXT.md)；不混入技术实现或任务记录 |
 
 context:route提供有界的源码、契约和反馈导航，不执行文档文字或授权恢复旧队列。迁移先保存身份与逐条去向，保留有效要求、例外及来源；冻结证据不为目录整齐改写。目标与现状不符不能通过降低目标消除；只有循环链接而无正文不算覆盖。旧版本和原报告按[历史索引](docs/history/README.md)/[交接记录](docs/handoff/README.md)追溯。
 
@@ -212,7 +214,9 @@ CONTEXT及ADR按语义问题查阅。新增ADR仅用于难以逆转的取舍，�
 
 `python3 scripts/check-documentation.py`检查当前权威入口、链接/锚点、子系统/路由及词库唯一性；不扫描依赖/模型缓存或把历史媒体缺失当新证据。`python3 scripts/documentation-governance.test.py`验证链接、候选归属与条款保全检查行为。
 
-`python3 scripts/check-docs-sync.py --paths-file <本任务JSON路径数组> --declarations <按子系统说明契约未变的JSON> --mode phase-summary`只评估明确候选。声明形如`{"asset-discovery":{"contracts":"unchanged","reason":"具体为何契约保持，以及核对了哪些消费者"}}`；有语义变化则更新拥有者正文。无范围时输出NOT ASSESSED，不以其他WIP让检查假绿；默认advisory不阻断，严格模式缺范围会失败。
+提交前用 `python3 scripts/check-docs-sync.py --paths-file <候选路径数组.json> --mode phase-summary --json`，传仓库相对路径，包含本次新增、删除和改名前后两侧。提交后可改用 `--base <本地基线提交> --mode release --json`，只比较该提交与 HEAD。未给范围、空数组或两次提交没有文件差异均为 `NOT ASSESSED`。默认 advisory 允许退出 0，签收须检查实际范围、`assessed`、`ok` 和 `affected`。
+
+[文档映射](.codeindex/documentation-map.json)按精确来源优先、目录最长匹配、同级并列提示受影响的正文。例如 `package.json` 关联发行指南，模块索引关联工程指南。未映射的源文件需要复核。契约有变时更新拥有者正文。无变化可附 `--declarations <说明.json>`，形如 `{"asset-discovery":{"contracts":"unchanged","reason":"具体为何契约保持，以及核对了哪些消费者"}}`。文件命中只提示审查范围，仍要核对实际调用和行为。
 
 `check-documentation.py --migration`只用于2026-10-15这次迁移的冻结来源/逐段身份审计，需要本地检查点before.zip，不是每次CI的历史对照仪式。普通CI执行当前结构/导航和治理行为测试，不依赖被忽略的本地ZIP；迁移源文本与去向另有可追溯记录。
 
@@ -223,4 +227,6 @@ CONTEXT及ADR按语义问题查阅。新增ADR仅用于难以逆转的取舍，�
 
 `--list-types`和`--list-topics`列小型类型/主题目录；未列出的任务类型使用general路径，不当白名单。类型只调关注优先级，主题/影响范围决定相关性。无范围不回退全量Core；无命中提示补范围，不代表无适用决定。历史默认不选，追溯时显式`--include-history`；Proposed仍明确标注，未声明状态不冒称未批准。
 
-分类元数据由.codeindex/adr-index.json维护，29个主题目录只列标题/性质/声明状态；新增或修改决定时同步元数据和对应目录，运行`node scripts/adr-context.mjs check --json`、`node --test scripts/adr-context.test.mjs`和现有ADR/文档检查。该工具不执行文档文字，也不自动改变任何决定/资格。
+标题和显式状态取自 ADR 原文，性质按[分类清单](docs/adr/indexes/classification.md)核对，主题归属和检索字段维护在[元数据](.codeindex/adr-index.json)。已迁出的详细契约按决定编号定位，原文链接和元数据须指向同一份规格中的唯一锚点。新增或修改决定时先同步这些来源。
+
+`python3 scripts/check-adr-router.py` 默认只读，核对原文、分类、规格去向、任务与主题导航。确认差异后加 `--write-topics` 只重建各主题页末尾的表行，保留人工导语，遇到正文混入或来源不一致会停止。检查差异并再跑只读检查、`node scripts/adr-context.mjs check --json`、`node --test scripts/adr-context.test.mjs` 和文档检查。主题表的状态只反映原文显式声明，适用范围和实际交付仍需另核。

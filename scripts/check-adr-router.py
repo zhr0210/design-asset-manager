@@ -3,14 +3,15 @@
 
 from __future__ import annotations
 
-import re
+import argparse
 import json
+import re
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ADR_DIR = ROOT / "docs" / "adr"
 ROUTER = ADR_DIR / "indexes" / "classification.md"
-
 
 
 def expand_token(token: str) -> set[int]:
@@ -73,11 +74,63 @@ def parse_historical(router: str) -> set[int]:
     return numbers
 
 
+def detail_locations(root: Path) -> dict[str, str]:
+    locations = {}
+    for page in (root / 'docs/product/specs').glob('*.md'):
+        if page.resolve() != page or not page.is_file():
+            raise ValueError(f'Invalid specification source: {page.name}')
+        for number in re.findall(r'<a id="adr-(\d{4})"></a>', page.read_text(encoding='utf-8')):
+            if number in locations:
+                raise ValueError(f'Duplicate specification anchor: adr-{number}')
+            locations[number] = f'{page.relative_to(root).as_posix()}#adr-{number}'
+    return locations
+
+
+def check_navigation(indexes: Path, index: dict) -> list[str]:
+    tables = {
+        'topics.md': [f"| `{t['id']}` | [{t['label']}](topics/{t['id']}.md) |" for t in index['topics']],
+        'tasks.md': [f"| `{t['id']}` | {t['label']} | {t['focus']} |" for t in index['taskTypes']],
+    }
+    errors = []
+    for name, expected in tables.items():
+        lines = (indexes / name).read_text(encoding='utf-8').splitlines()
+        if sorted(line for line in lines if line.startswith('| `')) != sorted(expected):
+            errors.append(f'ADR navigation drift: {name}')
+    return errors
+
+
+def project_topic(text: str, topic: str, entries: list[dict]) -> str:
+    newline = '\r\n' if '| 声明状态 |\r\n' in text else '\n'
+    header = f'| 决定 | 性质 | 声明状态 |{newline}| --- | --- | --- |{newline}'
+    intro, found, rows = text.partition(header)
+    if not found or any(not re.fullmatch(r'\| \[\d{4} · [^|]+\]\([^)]+\) \| [^|]+ \| [^|]+ \|', line)
+                        for line in rows.splitlines()):
+        raise ValueError(f'{topic}: expected a final decision table without extra prose')
+    result = [intro, header]
+    for entry in entries:
+        if topic not in entry['topics']:
+            continue
+        title = entry['title']
+        if any(c in title for c in '|[]'):
+            raise ValueError(f"{entry['id']}: unsupported Markdown in decision title")
+        status = entry['status'] if entry['status'] != 'not-declared' else '原文未显式标状态'
+        link = '../../' + Path(entry['path']).name
+        result.append(f"| [{entry['id']} · {title}]({link}) | {entry['classification']} | {status} |{newline}")
+    return ''.join(result)
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--write-topics', action='store_true', help='Refresh only final topic table rows after source checks pass.')
+    args = parser.parse_args()
     errors: list[str] = []
+    updates: dict[Path, tuple[bytes, bytes]] = {}
 
     adr_files: dict[int, Path] = {}
     for path in sorted(ADR_DIR.glob("[0-9][0-9][0-9][0-9]-*.md")):
+        if not path.is_file() or path.resolve() != path:
+            errors.append('Invalid ADR source: ' + path.name)
+            continue
         number = int(path.name[:4])
         if number in adr_files:
             errors.append(
@@ -128,32 +181,20 @@ def main() -> int:
             )
 
     supporting = expected_corpus - core - spec - historical
-    actual_counts = {
-        "Core ADRs": len(core),
-        "Spec-candidate ADRs": len(spec),
-        "Historical ADRs": len(historical),
-        "Supporting ADRs": len(supporting),
-    }
-    # The corpus grows; validate the actual exhaustive partition, not frozen counts.
-
     classified = core | spec | historical | supporting
     if classified != expected_corpus:
         errors.append("ADR classifications do not cover the actual corpus")
 
-    for number in sorted(historical):
-        path = adr_files.get(number)
-        if not path:
-            continue
-        text = path.read_text(encoding="utf-8")
-        if not re.search(r"^Status:\s+Superseded\b", text, re.MULTILINE):
+    sources = {n: path.read_text(encoding="utf-8") for n, path in adr_files.items()}
+    for number in sorted(historical & corpus):
+        if not re.search(r"^Status:\s+Superseded\b", sources[number], re.MULTILINE):
             errors.append(
                 f"Historical ADR {number:04d} lacks an explicit "
-                f"'Status: Superseded' line ({path.name})"
+                f"'Status: Superseded' line ({adr_files[number].name})"
             )
 
     dangling: dict[int, set[int]] = {}
-    for number, path in adr_files.items():
-        text = path.read_text(encoding="utf-8")
+    for number, text in sources.items():
         references = {
             int(value)
             for value in re.findall(r"\bADR(?:s)?[ -]?(\d{4})\b", text)
@@ -168,16 +209,30 @@ def main() -> int:
         )
 
     try:
-        index = json.loads((ROOT / '.codeindex' / 'adr-index.json').read_text())
+        index = json.loads((ROOT / '.codeindex' / 'adr-index.json').read_text(encoding='utf-8'))
+        errors.extend(check_navigation(ADR_DIR / 'indexes', index))
+        locations = detail_locations(ROOT)
         entries = index['entries']
+        topic_ids = {topic['id'] for topic in index['topics']}
+        if len(topic_ids) != len(index['topics']):
+            errors.append('Duplicate ADR topic')
         if len(entries) != len(corpus) or {int(e['id']) for e in entries} != corpus:
             errors.append('ADR metadata does not cover the exact decision corpus')
         for entry in entries:
             number = int(entry['id'])
+            if entry['id'] != f'{number:04d}' or entry['path'] != adr_files[number].relative_to(ROOT).as_posix():
+                errors.append(f"ADR {number:04d} metadata path drift")
+            topics = entry['topics']
+            if not topics or len(set(topics)) != len(topics) or set(topics) - topic_ids:
+                errors.append(f"ADR {number:04d} has missing, duplicate or unknown topics")
             expected_class = 'Core' if number in core else 'Spec-candidate' if number in spec else 'Historical' if number in historical else 'Supporting'
             if entry['classification'] != expected_class:
                 errors.append(f"ADR {number:04d} metadata classification drift")
-            source = adr_files[number].read_text()
+            source = sources[number]
+            detail = locations.get(entry['id'])
+            if (entry['detail'] != detail or (number in spec and not detail)
+                    or (detail and f"](../{detail.removeprefix('docs/')})" not in source)):
+                errors.append(f"ADR {number:04d} detailed contract drift")
             title = re.search(r'^# (.+)$', source, re.MULTILINE)
             if not title or entry['title'] != title[1]:
                 errors.append(f"ADR {number:04d} metadata title drift")
@@ -188,24 +243,39 @@ def main() -> int:
             if entry['status'] != declared:
                 errors.append(f"ADR {number:04d} metadata status drift")
         for topic in index['topics']:
-            topic_source = (ROOT / topic['reference']).read_text()
-            linked = set(re.findall(r'\[(\d{4}) · ', topic_source))
-            expected = {e['id'] for e in entries if topic['id'] in e['topics']}
-            if linked != expected:
-                errors.append('ADR topic coverage drift: ' + topic['id'])
-        task_index = (ADR_DIR / 'indexes' / 'tasks.md').read_text()
-        for task_type in index['taskTypes']:
-            if f"| `{task_type['id']}` |" not in task_index:
-                errors.append('ADR task index drift: ' + task_type['id'])
+            key = topic['id']
+            if not re.fullmatch(r'[a-z][a-z0-9-]*', key) or topic['reference'] != f'docs/adr/indexes/topics/{key}.md':
+                raise ValueError(f'Invalid ADR topic reference: {key}')
+            path = ROOT / topic['reference']
+            if path.resolve() != path or not path.is_file():
+                raise ValueError(f'Invalid ADR topic file: {key}')
+            current = path.read_bytes()
+            projected = project_topic(current.decode('utf-8'), key, entries).encode('utf-8')
+            if projected != current:
+                updates[path] = (current, projected)
 
     except (OSError, ValueError, KeyError, TypeError) as exc:
         errors.append('ADR metadata invalid: ' + str(exc))
+
+    if updates and not args.write_topics:
+        errors.extend(f'ADR topic table drift: {path.name} (review and run --write-topics)' for path in updates)
 
     if errors:
         print("[FAIL] ADR router validation failed")
         for error in errors:
             print(f"- {error}")
         return 1
+
+    for path, (current, projected) in updates.items():
+        with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+            pending = Path(staging) / path.name
+            pending.write_bytes(projected)
+            if path.resolve() != path or path.read_bytes() != current:
+                print(f'[FAIL] ADR topic changed during generation: {path.name}')
+                return 1
+            pending.chmod(path.stat().st_mode & 0o777)
+            pending.replace(path)
+        print('Updated ADR topic table: ' + path.name)
 
     print("[PASS] ADR router validation passed")
     print(

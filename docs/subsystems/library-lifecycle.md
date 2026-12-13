@@ -10,7 +10,7 @@
 | 选择/拖入/剪贴板、Copy与Promotion | [素材入库](#intake) | GUI选范围，Host检查来源与文件 |
 | 文件夹/标签/笔记/工作集内容与修订 | [人工内容与组织](#organization) | GUI展示，AI仅提议结果 |
 | 视频引用/帧/交付副本身份 | [媒体记录](#media) | Host执行平台解码/文件交接 |
-| 旧库只读找回 | [旧库](#legacy) | GUI三步确认；不能冒充Managed迁移 |
+| 旧库只读找回、受管库升级或恢复 | [旧库与恢复](#legacy) | 先确定库类型和备份范围，再判断兼容性 |
 
 ## 职责与状态权威
 
@@ -45,7 +45,7 @@ Main持有受检session、独占lease与事务；Original、Preview、Variant、
 
 **职责与状态权威。** 普通文件夹/色板/笔记/工作集保存在持锁Library，引用既有Asset，不移动原件。人工标签、编辑描述/OCR与AI证据分开；确认建议是人工决定，不是简单拷贝AI历史。
 
-**正式入口与运行链。** 工作台/详情/笔记/工作集控件→共享命名Client→当前库session→修订/成员检查→事务写入→回读与跨端通知。笔记有页/标注内容，工作集内容与设备窗口布局分开。schema首次升级走Host维护与备份，旧数据保留。
+**正式入口与运行链。** 工作台、详情、笔记和工作集控件经共享 Client 进入当前库会话，检查修订与成员后事务写入，再回读并通知另一端。笔记有页和标注内容。工作集的[写入范围与预期修订](../../src/shared/contracts/work-set.contract.ts)独立于[设备窗口布局](gui-shell.md#reference-windows)。旧工作集写入先核对[升级与恢复范围](#legacy)。
 
 **失败、取消与兼容保护。** 人工编辑优先，确认/拒绝与执行结果各有身份。冲突保留输入并显式恢复，A→B→A不能复活旧review；删除集合/成员不删除原素材。没有当前标签结果时不得用历史合并标签冒充，空内容与未执行分开。
 
@@ -61,7 +61,13 @@ Host拥有视频引用、时间/帧/来源记录及独立交付副本；原件�
 <a id="legacy"></a>
 ### 旧库找回与恢复范围
 
-旧DAM库通过独立只读工作区找回，不强行转换为Managed。App profile拥有恢复草稿，Library拥有明确提交的业务内容；收到恢复草稿须明确采用/丢弃，不能自动覆盖当前输入。路径偏好不切换或迁移活动库；Host配置/迁移见[配置维护](local-host.md#configuration)。旧库三步选择、预览/空/失败用户行为见[统一交互](../design/INTERACTIONS.md#legacy)，实现见[旧库README](../../src/main/legacy-readonly-workspace/README.md)。
+早期受管库的[工作集 v16 升级](../product/WORK-SETS-20260920.md)按 [ADR0494](../adr/0494-work-sets-retire-own-notes-and-palettes.md)限定清理范围。只读打开不清理。[Host 维护事务](../../src/main/library-lifecycle/host-schema-maintenance.internal.ts)在用户确认并核对当前库代际、会话后备份数据库并提交。升级后旧版应用无法打开。失败先查提交状态，未知时保留现场，不以重试或降级代替核对。
+
+工作集升级后重开窗口须重新核对访问权。数据库维护备份不能证明整库可恢复。要证明完整恢复，须在获准的隔离副本上断开对原路径的依赖，重开核对库身份、成员、人工内容和实际原件。外部引用另查来源可达性与授权。仅备份成功、预览可见或程序可启动都不足以证明原件可取回。
+
+旧 DAM 库通过独立只读工作区找回，[文字范围](asset-discovery.md#正式入口与运行链)有限，不强行转换为 Managed。旧库三步选择、预览、空状态与失败见[统一交互](../design/INTERACTIONS.md#legacy)，实现见[旧库 README](../../src/main/legacy-readonly-workspace/README.md)。
+
+App profile 拥有恢复草稿，Library 拥有明确提交的业务内容。收到恢复草稿须明确采用或丢弃，不能自动覆盖当前输入。路径偏好不切换或迁移活动库。Host 配置与迁移见[配置维护](local-host.md#configuration)。
 
 ## 失败、取消与兼容保护
 

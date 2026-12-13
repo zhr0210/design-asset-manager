@@ -16,11 +16,17 @@ AI读取材料改变含义、适用范围或检索链路时，批次结束按[�
 
 ## 失败、取消与兼容保护
 
+命令退出 0 时仍须核对输出。两种上下文 CLI 经文件或目录符号链接启动，应与真实路径返回相同结果。`check --json` 要有 `ok: true` 和具体统计，空输出、报告不可解析或缺失范围不能签收。旧的 `ai-context-pack.py` 仅转发到 `agent-context-pack.py`，两者保留位置参数和弃用提示。
+
 新复发才记新事件/复盘日期；同一事故重试/多渠道不增加次数。三个不同日期列候选，严重安全/数据/越权立即处理；提升后保留来源引用，未提升说明原因。输出预算延后完整条目，不截断保证或假称无问题。
 
 ## 技术与平台边界
 
 物理目录拥有者、业务专题和任务路由多对多；trusted tracked覆盖与未跟踪候选分列。静态索引不证明运行资格，来源冲突要核对用户最新决定与具体替代范围。
+
+[文档映射](../../.codeindex/documentation-map.json)的 `sources` 列精确文件，`source_roots` 只列以斜杠结尾的目录。反向 `routes` 是精选入口，每项必须能从模块路由正向到达。跨域路由可额外引用相关正文。按[候选范围](../../CONTRIBUTING.md#10-文档与候选检查入口)检查，不从文件归属推断契约覆盖。
+
+[开发源码交接](../../scripts/export-candidate-source.mjs)保留两份反馈记录和指定的已跟踪 verify-dam 文件，排除其他本机 Agent 配置。解压后的[字节核验](../../scripts/verify-candidate-source.mjs)不证明 Git、平台资源、构建环境或应用可用。双端操作按[验收范围](ui-ux-acceptance.md)选路径。
 
 ## 源码与详细机制
 
@@ -50,7 +56,8 @@ AI读取材料改变含义、适用范围或检索链路时，批次结束按[�
 - `npm run context:check`
 - `python3 scripts/check-adr-router.py`
 - `python3 scripts/check-agent-context.py`
-- `python3 scripts/check-docs-sync.py`
+- `python3 scripts/check-documentation.py`
+- `python3 scripts/documentation-governance.test.py`
 
 完整配置见[tests-map](../../.codeindex/tests-map.json)，实际命令以package.json/对应脚本为准。正式用户结果、保存重开、真实推理和原生专项按[真实验收](ui-ux-acceptance.md)；实际版本/缺口仅见[CURRENT-STATE](../handoff/CURRENT-STATE.md)，剩余责任见[主台账](../tasks/TASK-REGISTRY.md)。
 

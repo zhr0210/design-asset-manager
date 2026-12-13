@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const SCRIPT_PATH = fileURLToPath(import.meta.url)
+const ROOT = path.resolve(path.dirname(SCRIPT_PATH), '..')
 const MAX_OUTPUT_BYTES = 12000
 const CLASSES = new Set(['Core', 'Supporting', 'Spec-candidate', 'Historical'])
 const STATUSES = new Set(['accepted', 'proposed', 'deprecated', 'superseded', 'not-declared'])
@@ -132,4 +133,6 @@ function main(argv) {
     console.log(JSON.stringify(result,null,options.json?2:0));return 0
   } catch(error) {console.error(JSON.stringify({ok:false,error:error.message}));return 1}
 }
-if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url))process.exitCode=main(process.argv.slice(2))
+if (import.meta.main ?? (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === SCRIPT_PATH)) {
+  process.exitCode = main(process.argv.slice(2))
+}

@@ -1,5 +1,7 @@
 # DAM 任务主台账
 
+2026-12-13 的[开发协作与验证工具复验](../checkpoints/agent-governance-20261213/README.md)覆盖下列系列共用的工程入口。各系列的产品验收、真实环境缺口和远端议题状态保持原记录。
+
 整理日期：2026-10-11；证据截至2026-10-10，源码基线 `a1faf93` / `codex/macos-migration`。本页独占跨系列任务状态与剩余条件。[CURRENT-STATE](../handoff/CURRENT-STATE.md)独占可用能力/启动/身份，[TASK](../../TASK.md)只记录正在做的工作。
 
 整理不新增产品PASS、任务授权或远端关闭。Mac适用范围已收敛，不等于WC01、A–F全平台、DualClient父#23、LocalAI父#24或商业发行全部完成。历史源码/合成/真实UI/模型证据各有平台、构建与范围，不混成一个verified。

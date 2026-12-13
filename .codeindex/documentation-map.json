@@ -48,18 +48,11 @@
       "reference": "docs/subsystems/gui-shell.md",
       "source_roots": [
         "src/renderer/components/layout/",
-        "src/renderer/main.tsx",
-        "src/renderer/workspace-client.ts",
-        "src/renderer/browser-transport.ts",
-        "src/renderer/asset-workspace-session.internal.ts",
-        "src/renderer/workspace-transition-participant.ts",
-        "src/renderer/workspace-drafts.ts",
         "src/renderer/components/library/canvas/",
         "src/renderer/routes/",
         "src/renderer/stores/",
         "native/shelf-candidates/",
-        "src/main/work-mode/",
-        "src/renderer/routes/Settings.tsx"
+        "src/main/work-mode/"
       ]
     },
     {
@@ -99,7 +92,6 @@
       "source_roots": [
         "src/main/local-host/",
         "src/preload/",
-        "src/main/ipc/settings.ipc.ts",
         "src/main/path-migration/",
         "src/main/services/",
         "src/main/work-mode/"
@@ -134,7 +126,9 @@
         "src/main/library-lifecycle/work-sets.ts",
         "src/main/library-lifecycle/active-library-tag-metadata.ts",
         "src/main/independent-tags/README.md",
-        "src/shared/client/workspace-client.ts"
+        "src/shared/client/workspace-client.ts",
+        "src/shared/contracts/active-library.contract.ts",
+        "src/shared/contracts/work-set.contract.ts"
       ],
       "test_profiles": [
         "asset_lifecycle",
@@ -148,8 +142,6 @@
       ],
       "reference": "docs/subsystems/library-lifecycle.md",
       "source_roots": [
-        "src/main/active-library-runtime.ts",
-        "src/main/ipc/active-library.ipc.ts",
         "src/main/library-lifecycle/",
         "src/main/capture-intake/"
       ]
@@ -225,17 +217,12 @@
       "reference": "docs/subsystems/ai-system.md",
       "source_roots": [
         "src/main/background-analysis/",
-        "src/main/ipc/main-ipc-composition.ts",
-        "src/main/ipc/asset-ocr.ipc.ts",
         "src/main/ocr/",
-        "src/main/ipc/visual-ai.ipc.ts",
         "src/main/visual-ai/",
         "src/renderer/components/asset/",
         "pi-runtime/",
         "src/main/ai-gateway/",
-        "src/main/ipc/ai-connection.ipc.ts",
         "src/main/model-library-workspace/",
-        "src/main/ipc/disabled-app.ipc.ts",
         "src/main/local-ai-resources/",
         "src/main/retrieval-workspace/",
         "src/main/services/ai-runtime/"
@@ -253,13 +240,15 @@
         "src/main/retrieval-workspace/README.md",
         "src/main/retrieval-workspace/retrieval-runtime.ts",
         "src/shared/workflows/asset-discovery.workflow.ts",
-        "src/shared/client/workspace-client.ts"
+        "src/shared/client/workspace-client.ts",
+        "src/shared/contracts/asset-search.contract.ts"
       ],
       "test_profiles": [
         "asset_discovery"
       ],
       "reference": "docs/subsystems/asset-discovery.md",
       "source_roots": [
+        "src/main/asset-search/",
         "src/main/retrieval-workspace/",
         "src/renderer/components/library/canvas/",
         "src/shared/workflows/"
@@ -324,7 +313,14 @@
     "docs/product/PRODUCT-FOUNDATION.md",
     "docs/product/RELEASE-ACCEPTANCE.md",
     "docs/product/WORK-MODE-AND-MOTION-REFERENCE.md",
-    "docs/product/WORK-SETS-20260920.md"
+    "docs/product/WORK-SETS-20260920.md",
+    "docs/agents/issue-tracker.md",
+    ".codex/skills/verify-dam/SKILL.md",
+    ".codex/skills/verify-dam/features/README.md",
+    ".codex/skills/verify-dam/features/caption.md",
+    ".codex/skills/verify-dam/features/focus.md",
+    ".codex/skills/verify-dam/features/intake.md",
+    ".codex/skills/verify-dam/features/search.md"
   ],
   "guides": [
     {
@@ -349,26 +345,22 @@
         "scripts/agent-context-router.test.mjs",
         "scripts/development-feedback.test.mjs",
         "scripts/adr-context.mjs",
-        "scripts/adr-context.test.mjs"
+        "scripts/adr-context.test.mjs",
+        ".codeindex/documentation-map.json",
+        ".codeindex/adr-index.json",
+        ".codeindex/tests-map.json",
+        "scripts/check-agent-context.py",
+        "scripts/agent-context-pack.py",
+        "scripts/ai-context-pack.py",
+        "scripts/export-candidate-source.mjs",
+        ".codex/skills/verify-dam/verify.mjs"
       ],
       "test_profiles": [
         "agent_context_router",
         "architecture_knowledge"
       ],
       "reference": "docs/agents/engineering.md",
-      "source_roots": [
-        "./",
-        "scripts/agent-context-router.mjs",
-        "scripts/development-feedback.mjs",
-        "scripts/check-documentation.py",
-        "scripts/check-docs-sync.py",
-        "scripts/check-adr-router.py",
-        "scripts/documentation-governance.test.py",
-        "scripts/agent-context-router.test.mjs",
-        "scripts/development-feedback.test.mjs",
-        "scripts/adr-context.mjs",
-        "scripts/adr-context.test.mjs"
-      ],
+      "source_roots": [],
       "index": "CONTRIBUTING.md"
     },
     {
@@ -394,12 +386,6 @@
       ],
       "reference": "docs/platform/BUILD-AND-RELEASE.md",
       "source_roots": [
-        "./",
-        ".github/workflows/cross-platform-governance.yml",
-        ".github/workflows/macos-package-artifact.yml",
-        ".github/workflows/release-packaging-dry-run.yml",
-        ".github/workflows/release-signed-candidate.yml",
-        "scripts/run-electron-builder.mjs",
         "src/main/packaging/",
         "src/main/platform/"
       ],
