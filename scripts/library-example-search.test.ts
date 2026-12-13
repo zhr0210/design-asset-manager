@@ -239,3 +239,61 @@ await test('asset changes refresh coverage immediately and a slower previous rea
     assert.equal(await count.textContent(),expected)
   },route)
 })
+
+for(const change of ['gone','revision']){
+  await test('a library example outside the returned page is checked again after a source update: '+change,async()=>{
+    await withLibraryRoute(async page=>{
+      const {button,open,close,blue,status}=ui(page)
+      await blue()
+      await page.evaluate(()=>{
+        const api=(window as any).damClient.retrieval
+        const query=api.query
+        api.query=async(req:any)=>{
+          const result=await query(req)
+          return {...result,matches:result.matches.filter((match:any)=>match.asset.id!=='fixture-blue'),nextCursor:'later'}
+        }
+      })
+      await open()
+      await button('查找当前素材的相似图').click()
+      await close()
+      await button('加载更多搜索结果').waitFor()
+      await button('查看 Red cover').waitFor()
+      await page.evaluate(change=>{
+        const {qa,store}=(window as any).__libraryQA
+        const row=qa.rows.findIndex((a:any)=>a.id==='fixture-blue')
+        if(change==='gone')qa.rows.splice(row,1)
+        else qa.rows[row].revision='rev:2'
+        const assets=store.getState().assets.flatMap((asset:any)=>asset.id!=='fixture-blue'?[asset]:change==='gone'?[]:[{...asset,revision:'rev:2'}])
+        store.setState({assets})
+      },change)
+      await status.getByRole('alert').filter({hasText:/例图.*(变化|选择|失效)/}).waitFor()
+      assert.equal(await page.getByRole('article').count(),0)
+      assert.equal(await button('加载更多搜索结果').count(),0)
+      assert.equal(await status.getByText('已显示 1/2').count(),0)
+      await open()
+      await button('清除示例图').click()
+      await close()
+    },route)
+  })
+}
+
+await test('with the inspector open, example and close actions remain reachable within the actual canvas width',async()=>{
+  await withLibraryRoute(async page=>{
+    const {button,open,close,select}=ui(page)
+    await button('查看 Blue poster').click()
+    await page.locator('.side-inspector').waitFor()
+    for(const width of [800,900,1160]){
+      await page.setViewportSize({width,height:720})
+      await open()
+      const panel=page.getByRole('dialog',{name:'检索与索引维护'})
+      const bounds=await panel.evaluate(el=>{
+        const rect=el.getBoundingClientRect(),main=el.closest('.main-view')!.getBoundingClientRect()
+        return {width:rect.width,right:rect.right,limit:main.right,left:rect.left,scroll:el.scrollWidth,inner:el.clientWidth}
+      })
+      assert.ok(bounds.right<=bounds.limit+1&&bounds.left>=0&&bounds.scroll<=bounds.inner+1,JSON.stringify({width,...bounds}))
+      await select.click({trial:true})
+      await button('查找当前素材的相似图').click({trial:true})
+      await close()
+    }
+  },route)
+})

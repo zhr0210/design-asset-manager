@@ -11,7 +11,7 @@ import {RETRIEVAL_RESIDENT_BYTES,RETRIEVAL_COMPUTE_BYTES,publicCode,type Retriev
 import type {RetrievalQualification,RetrievalWorkspaceStatus} from '../../shared/contracts/retrieval-workspace.contract'
 import {createRetrievalRunnerArchive} from './retrieval-runner-archive'
 
-const dot=(a:number[],b:number[])=>a.reduce((sum,value,i)=>sum+value*b[i],0)
+import {checkRetrievalSubjects,dot} from './subject-checks'
 import {validateRetrievalVectors} from './vector-storage'
 export {validateRetrievalVectors} from './vector-storage'
 interface Binding {python:string;modelId:string|null;fingerprint:string|null}
@@ -35,6 +35,13 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
   const currentSpace=():RetrievalQualification|null=>{const c=binding();if(!c?.fingerprint||!c.modelId||suspended)return null
     const model=d.models.summary().models.find(v=>v.id===c.modelId&&v.trusted)
     return model?.qualification?.fingerprint===c.fingerprint?model.qualification:null}
+  function qualificationForSpace(spaceId:string){
+    if(!binding()?.fingerprint||suspended)return null
+    const archived=archive?.binding(spaceId)
+    const model=d.models.summary().models.find(item=>item.trusted&&
+      (archived?item.id===archived.modelId:item.qualification?.spaceId===spaceId))
+    return model?(archived?.qualification??model.qualification??null):null
+  }
   const changed=()=>d.changed()
   const releaseIncrement=(permit:{release():void})=>{if(child&&state==='unknown')void closing.then(()=>permit.release());else permit.release()}
   function touch(){clearTimeout(idleTimer);if(child&&state==='ready'&&!pending&&!validating&&!queue.size){resident?.setPhase('idle');const mode=d.admission.resourceStatus().policy.mode
@@ -202,8 +209,15 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
       touch()
     }
   }
+  async function subjectImages(){
+    const images:Buffer[]=[]
+    for(const [name,sha] of [['astronaut.jpg','e54bf41617611bb18a83e8b8dd5ab49ac32b6b9fa25be5b507343da78ea29b9c'],['flag.jpg','80c6f7565f45f9e51c4c0e288521136dad77e14c4b739af746c46858ecda4ead']]){
+      const bytes=await fs.readFile(path.join(path.dirname(d.runner),'retrieval_probe',name));if(createHash('sha256').update(bytes).digest('hex')!==sha)throw Error('RETRIEVAL_PROBE_CHANGED');images.push(bytes)
+    }
+    return images
+  }
   const api={
-    status,currentSpace,
+    status,currentSpace,qualificationForSpace,subjectImages,
     async selectRuntime(){if(activation||pending||validating||queue.size)throw Error('RETRIEVAL_RUNTIME_BUSY');const python=await d.selectPython();if(!python)return
       const real=path.resolve(python);await fs.realpath(real);if(!path.isAbsolute(python))throw Error('RETRIEVAL_RUNTIME_UNAVAILABLE')
       await stop();const prior=binding();save({python:real,modelId:prior?.modelId??null,fingerprint:null});state='inactive';changed()},
@@ -216,19 +230,9 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
       try{
         const artifact=await d.models.resolve(id,signal);await start(artifact,c.python,signal)
         compute=await d.admission.reserveLocalWork('retrieval',RETRIEVAL_COMPUTE_BYTES,signal)
-        const images:Buffer[]=[]
-        for(const [name,sha] of [['astronaut.jpg','e54bf41617611bb18a83e8b8dd5ab49ac32b6b9fa25be5b507343da78ea29b9c'],['flag.jpg','80c6f7565f45f9e51c4c0e288521136dad77e14c4b739af746c46858ecda4ead']]){
-          const bytes=await fs.readFile(path.join(path.dirname(d.runner),'retrieval_probe',name));if(createHash('sha256').update(bytes).digest('hex')!==sha)throw Error('RETRIEVAL_PROBE_CHANGED');images.push(bytes)
-        }
+        const images=await subjectImages()
         const imageVectors=await request('images',images.map(v=>v.toString('base64')),signal)
-        const languages:RetrievalQualification['languages']=[],subjectScores:Record<string,number[][]>={}
-        for(const [language,texts] of [['zh',['一名身穿橙色太空服的宇航员','红白蓝三色的荷兰国旗']],['en',['an astronaut wearing an orange space suit','the red white blue flag of the Netherlands']],['mixed',['宇航员 astronaut portrait','荷兰 red white blue flag']]] as const){
-          const textVectors=await request('texts',[...texts],signal)
-          subjectScores[language]=textVectors.map(v=>imageVectors.map(image=>dot(v,image)))
-          const correct=textVectors.filter((v,i)=>dot(v,imageVectors[i])>dot(v,imageVectors[1-i])).length
-          languages.push({language,correct,total:2})
-        }
-        const imageChecks={correct:imageVectors.filter((v,i)=>dot(v,v)>dot(v,imageVectors[1-i])).length,total:2}
+        const {languages,imageChecks,subjectScores}=await checkRetrievalSubjects(imageVectors,texts=>request('texts',texts,signal))
         const additionalChecks:RetrievalQualification['languages']=[],colourScores:Record<string,number[][]>={}
         const colours=await Promise.all(['#ed1010','#1010ed'].map(color=>sharp({create:{width:224,height:224,channels:3,background:color}}).jpeg().toBuffer()))
         const colourVectors=await request('images',colours.map(v=>v.toString('base64')),signal)

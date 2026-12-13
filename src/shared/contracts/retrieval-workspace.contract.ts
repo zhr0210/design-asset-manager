@@ -59,7 +59,26 @@ export interface RetrievalWorkspaceStatus {
   runtime:{state:'unconfigured'|'inactive'|'checking'|'loading'|'ready'|'stopping'|'unknown'|'failed';
     modelId:string|null;spaceId:string|null;error:string|null;peakRamBytes:number|null;loadMs:number|null;pythonSelected:boolean}
 }
+export interface RetrievalSpaceReview {
+  spaceId:string
+  fingerprint:string
+  imageRecipe:string
+  textRecipe:string
+  dimension:number
+  runnerAvailable:boolean
+  qualityReady:boolean
+  stored:number
+  indexed:number
+  missing:number
+  estimatedPeakBytes:number
+  readyToSwitch:boolean
+  reviewId:string
+}
+
 export interface RetrievalCoverage {
+  spaces?:RetrievalSpaceReview[]
+  verifyingSwitch?:boolean
+  servingGeneration?:number
   state:'unprepared'|'ready'|'partial'|'building'|'recovering'
   spaceId:string|null
   selectedSpaceId:string|null
@@ -67,14 +86,16 @@ export interface RetrievalCoverage {
   total:number
   indexGeneration:string
   error:string|null
-  jobs:Array<{id:string;spaceId:string;state:'running'|'paused'|'interrupted'|'failed'|'complete';total:number;completed:number;failed:number;error:string|null}>
+  jobs:Array<{id:string;spaceId:string;state:'running'|'paused'|'interrupted'|'failed'|'complete';total:number;completed:number;skipped?:number;failed:number;error:string|null;failures?:Array<{id:string;code:string}>}>
 }
 export function canSearchByImage(coverage:RetrievalCoverage|null|undefined):boolean {
-  return Boolean(coverage?.spaceId&&coverage.selectedSpaceId&&coverage.indexed>0&&coverage.state!=='unprepared')
+  const serving=coverage?.spaces?.find(entry=>entry.spaceId===coverage.spaceId)
+  return Boolean(coverage?.spaceId&&coverage.indexed>0&&coverage.state!=='unprepared'&&
+    (coverage.spaces?serving?.runnerAvailable:coverage.selectedSpaceId))
 }
 export interface RetrievalScope {libraryIdentity:string;generation:string}
 export interface QueryFileReview {grant:string;name:string;bytes:number;expiresAt:number;inputSha256:string}
-export interface RetrievalGenerationRequest extends RetrievalScope {selection:'whole-library'|'selected';assetIds?:readonly string[]}
+export interface RetrievalGenerationRequest extends RetrievalScope {selection:'whole-library'|'selected';assetIds?:readonly string[];targetSpaceId?:string;reviewId?:string}
 export interface AssetSemanticSearchRequest extends AssetSearchRequest {
   mode:'semantic'|'hybrid'|'image'
   queryId?:string
@@ -90,7 +111,9 @@ export interface AssetSemanticSearchPage extends AssetSearchPage {
 const validId=(value:unknown)=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(value)
 export function parseRetrievalGeneration(value:unknown):RetrievalGenerationRequest {
   const v=value as RetrievalGenerationRequest
-  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['libraryIdentity','generation','selection','assetIds'].includes(k))||
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['libraryIdentity','generation','selection','assetIds','targetSpaceId','reviewId'].includes(k))||
+    v.reviewId!==undefined&&(!v.targetSpaceId||typeof v.reviewId!=='string'||!/^[a-f0-9]{64}$/.test(v.reviewId))||
+    v.targetSpaceId!==undefined&&(typeof v.targetSpaceId!=='string'||!/^[a-f0-9]{64}$/.test(v.targetSpaceId))||
     !validId(v.libraryIdentity)||!validId(v.generation)||!['whole-library','selected'].includes(v.selection)||
     v.selection==='whole-library'&&v.assetIds!==undefined||v.selection==='selected'&&(!Array.isArray(v.assetIds)||v.assetIds.length<1||v.assetIds.length>5000||v.assetIds.some(id=>!validId(id))))throw Error('RETRIEVAL_SELECTION_INVALID')
   return v

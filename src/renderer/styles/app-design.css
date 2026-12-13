@@ -125,7 +125,7 @@ html.app-design .gallery-design .lc-gallery-scroll {
   padding-bottom:12px;
   scroll-padding-block:64px 8px;
 }
-html.app-design .gallery-design .retrieval-popover { width:min(600px,calc(100vw - 180px)); max-width:none; bottom:80px; }
+html.app-design .gallery-design .retrieval-popover { width:min(600px,100%); max-width:100%; bottom:80px; }
 html.app-design .gallery-design .retrieval-popover header { display:flex; align-items:center; justify-content:space-between; }
 html.app-design .gallery-design .retrieval-popover .retrieval-options { display:flex; flex-direction:column; gap:12px; }
 html.app-design .gallery-design .dock-actions .search-method { width:auto; padding:6px 10px; font-size:12px; }

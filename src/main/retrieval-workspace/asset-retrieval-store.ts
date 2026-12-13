@@ -6,6 +6,7 @@ import type {VisualAdmission} from '../visual-ai/visual-admission'
 import {readAssets} from '../library-lifecycle/active-library-asset-queries'
 import {decodeVector,validateRetrievalVectors} from './vector-storage'
 import {publicCode} from './retrieval-model-library'
+import {createSpaceMigration,retrievalView as view} from './space-migration'
 import {searchFolderMembers} from '../asset-search/folder-scope'
 import {projectAssetDiscovery,refreshAssetDiscoveryMatch,type AssetDiscoveryExplanation,type AssetDiscoveryEvidence} from '../../shared/workflows/asset-discovery.workflow'
 import type {ActiveLibraryAssetProjection} from '../../shared/contracts/active-library.contract'
@@ -13,12 +14,15 @@ import type {AssetSearchRequest,AssetSearchPage,AssetSearchIndexStatus} from '..
 import type {RetrievalQualification,RetrievalGenerationRequest,RetrievalCoverage,AssetSemanticSearchRequest,AssetSemanticSearchPage} from '../../shared/contracts/retrieval-workspace.contract'
 
 export interface RetrievalRuntimePort {
+  subjectImages?():Promise<Uint8Array[]>
   currentSpace():RetrievalQualification|null
+  qualificationForSpace?(spaceId:string):RetrievalQualification|null
   embedImages(images:Uint8Array[],signal:AbortSignal,priority?:'foreground'|'background',spaceId?:string):Promise<{vectors:number[][];space:RetrievalQualification}>
   embedTexts(texts:string[],signal:AbortSignal,priority?:'foreground'|'background',spaceId?:string):Promise<{vectors:number[][];space:RetrievalQualification}>
 }
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
-const view=(a:Pick<ActiveLibraryAssetProjection,'id'|'revision'|'thumbnailRef'>)=>hash({id:a.id,revision:a.revision,preview:a.thumbnailRef,recipe:'siglip2-rgb-224-v1'})
+const storageCode=(error:unknown)=>['ENOSPC','EDQUOT','SQLITE_FULL'].includes((error as NodeJS.ErrnoException)?.code??'')?
+  'RETRIEVAL_STORAGE_FULL':publicCode(error)
 const imageAsset=(a:ActiveLibraryAssetProjection)=>a.fileType?.toLowerCase()!=='mp4'
 const vectorBytes=(vector:number[])=>{const bytes=Buffer.alloc(768*4);vector.forEach((v,i)=>bytes.writeFloatLE(v,i*4));return bytes}
 const cosine=(a:number[],b:number[])=>a.reduce((sum,v,i)=>sum+v*b[i],0)
@@ -53,14 +57,18 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     if(create){const fd=fs.openSync(file,'wx',0o600);fs.closeSync(fd)}
     const stat=fs.lstatSync(file);if(!stat.isFile()||stat.isSymbolicLink())throw Error('RETRIEVAL_STORAGE_IDENTITY_LOST')
     const db=new Database(file,{fileMustExist:true})
-    if(!create&&(db.pragma('application_id',{simple:true})!==appId||db.pragma('user_version',{simple:true})!==1||db.pragma('quick_check',{simple:true})!=='ok')){db.close();throw Error('RETRIEVAL_STORAGE_CORRUPT')}
-    db.pragma('journal_mode=WAL');db.pragma('cache_size=-4096');db.pragma(`application_id=${appId}`);db.pragma('user_version=1');return db
+    try{
+      if(!create&&(db.pragma('application_id',{simple:true})!==appId||db.pragma('user_version',{simple:true})!==1||db.pragma('quick_check',{simple:true})!=='ok')){throw Error('RETRIEVAL_STORAGE_CORRUPT')}
+      db.pragma('journal_mode=WAL');db.pragma('cache_size=-4096');db.pragma(`application_id=${appId}`);db.pragma('user_version=1');return db
+    }catch(e){db.close();throw e}
   }
   function freshIndex(){
     const filename=`asset-vector-index-${randomUUID()}.sqlite`,db=open(owned(filename,'asset-vector-index'),0x44414d49,true)
-    db.exec('CREATE TABLE vectors(space TEXT NOT NULL,id TEXT NOT NULL,view TEXT NOT NULL,input_sha TEXT NOT NULL,vector BLOB NOT NULL,PRIMARY KEY(space,id)); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
-    const epoch=randomUUID();db.prepare('INSERT INTO meta VALUES(?,?)').run('generation',epoch)
-    return {filename,db,epoch}
+    try{
+      db.exec('CREATE TABLE vectors(space TEXT NOT NULL,id TEXT NOT NULL,view TEXT NOT NULL,input_sha TEXT NOT NULL,vector BLOB NOT NULL,PRIMARY KEY(space,id)); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
+      const epoch=randomUUID();db.prepare('INSERT INTO meta VALUES(?,?)').run('generation',epoch)
+      return {filename,db,epoch}
+    }catch(e){db.close();throw e}
   }
   try{
     const stat=fs.lstatSync(registryPath);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>4096)throw Error('RETRIEVAL_STORAGE_IDENTITY_LOST')
@@ -86,7 +94,15 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     catch(e){const fresh=freshIndex();index=fresh.db;indexGeneration=fresh.epoch;error='向量索引暂不可用，持久向量已保留，可重建索引。';saveRegistry({...registry!,index:fresh.filename})}}
   canonical.exec("UPDATE jobs SET state='interrupted',error='RETRIEVAL_GENERATION_INTERRUPTED' WHERE state='running'; UPDATE items SET state='pending' WHERE state='running'; CREATE TEMP TABLE hits(snapshot TEXT NOT NULL,id TEXT NOT NULL,view TEXT NOT NULL,rank REAL NOT NULL,similarity REAL,lexical TEXT,PRIMARY KEY(snapshot,id)); CREATE INDEX hit_order ON hits(snapshot,rank DESC,id)")
   const activeSpace=()=>String(canonical.prepare("SELECT value FROM meta WHERE key='active'").pluck().get()??'')
-  const jobs=():Job[]=>canonical.prepare('SELECT id,space AS spaceId,state,total,completed,failed,error FROM jobs ORDER BY rowid DESC LIMIT 20').all() as Job[]
+  const interruptions=new Map<string,string>()
+  const jobs=():Job[]=>{
+    const rows=canonical.prepare<[],Job>('SELECT id,space AS spaceId,state,total,completed,failed,error FROM jobs ORDER BY rowid DESC LIMIT 20').all()
+    for(const row of rows){
+      const problem=interruptions.get(row.id)
+      if(problem){row.state='interrupted';row.error=problem}
+    }
+    return rows
+  }
   const assetRows=(after:string,limit:number)=>d.database.prepare("SELECT a.id FROM assets a JOIN asset_lifecycle l ON l.design_asset_identity=a.id AND l.lifecycle_state='active' WHERE LOWER(COALESCE(a.file_type,''))<>'mp4' AND a.id>? ORDER BY a.id LIMIT ?").all(after,limit) as {id:string}[]
   const total=()=>Number(d.database.prepare("SELECT COUNT(*) FROM assets a JOIN asset_lifecycle l ON l.design_asset_identity=a.id AND l.lifecycle_state='active' WHERE LOWER(COALESCE(a.file_type,''))<>'mp4'").pluck().get())
   function validRows(db:Database.Database,space:string,after:string,limit=100){
@@ -94,34 +110,35 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     const source=new Map(readAssets(d.database,rows.map(r=>r.id)).map(a=>[a.id,a]))
     return {rows,valid:rows.filter(row=>{const a=source.get(row.id);return a&&imageAsset(a)&&view(a)===row.view}),source}
   }
-  let coverageCache:{key:string;indexed:number}|undefined
-  function coverage():RetrievalCoverage {
-    d.assertAuthority();const space=activeSpace(),all=total();let indexed=0,after=''
-    // Only source/view mutations or vector publication can invalidate this
-    // count. Polling coverage never projects every analysis/tag in the library.
-    const cacheKey=JSON.stringify([space,indexGeneration,d.database.prepare('SELECT total_changes()').pluck().get(),d.database.pragma('data_version',{simple:true}),index.prepare('SELECT total_changes()').pluck().get(),index.pragma('data_version',{simple:true})])
-    if(coverageCache?.key===cacheKey)indexed=coverageCache.indexed
-    else{
-      if(space)for(;;){const rows=index.prepare('SELECT id,view FROM vectors WHERE space=? AND id>? ORDER BY id LIMIT 100').all(space,after) as {id:string;view:string}[]
-        if(!rows.length)break;after=rows.at(-1)!.id
-        const current=d.database.prepare(`SELECT a.id,l.revision,c.grid_thumbnail_ref AS thumbnailRef FROM assets a
-          JOIN asset_lifecycle l ON l.design_asset_identity=a.id AND l.lifecycle_state='active'
-          JOIN promotion_links p ON p.design_asset_identity=a.id JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity
-          WHERE LOWER(COALESCE(a.file_type,''))<>'mp4' AND a.id IN (${rows.map(()=>'?').join(',')})`).all(...rows.map(r=>r.id)) as Pick<ActiveLibraryAssetProjection,'id'|'revision'|'thumbnailRef'>[]
-        const fingerprints=new Map(current.map(a=>[a.id,view(a)]));indexed+=rows.filter(r=>fingerprints.get(r.id)===r.view).length
-      }
-      coverageCache={key:cacheKey,indexed}
+  function retainedIndexBytes(){
+    let bytes=0
+    for(const name of fs.readdirSync(d.control)){
+      if(name===registry.index||!/^asset-vector-index-[a-f0-9-]{36}\.sqlite$/.test(name))continue
+      const stat=fs.lstatSync(owned(name,'asset-vector-index'),{throwIfNoEntry:false})
+      if(stat?.isFile())bytes+=stat.size
     }
-    const jobList=jobs()
+    return bytes
+  }
+  const migration=createSpaceMigration({retainedIndexBytes,database:d.database,canonical,index:()=>index,indexGeneration:()=>indexGeneration,
+    generation:d.generation,activeSpace,runtime:d.runtime,assertAuthority:d.assertAuthority})
+  let switching:AbortController|undefined
+  function coverage():RetrievalCoverage {
+    d.assertAuthority()
+    const space=activeSpace(),all=total(),jobList=jobs()
+    const spaces=migration.reviews(all,!!running||!!switching||indexBuilding)
+    const indexed=spaces.find(row=>row.spaceId===space)?.indexed??0
+    const skipped=canonical.prepare("SELECT COUNT(*) FROM items WHERE job=? AND state='skipped'").pluck()
+    const failures=canonical.prepare("SELECT id,error AS code FROM items WHERE job=? AND state='failed' ORDER BY id LIMIT 20")
     return {state:indexBuilding?'recovering':jobList.some(j=>j.state==='running')?'building':!space?'unprepared':indexed===all?'ready':'partial',spaceId:space||null,
-      selectedSpaceId:d.runtime()?.currentSpace()?.spaceId??null,indexed,total:all,indexGeneration,error,jobs:jobList}
+      selectedSpaceId:d.runtime()?.currentSpace()?.spaceId??null,indexed,total:all,indexGeneration,error,spaces,verifyingSwitch:!!switching,servingGeneration:migration.servingGeneration(),
+      jobs:jobList.map(job=>({...job,skipped:Number(skipped.get(job.id)),...(job.failed&&{failures:failures.all(job.id) as {id:string;code:string}[]})}))}
   }
   function assertVectorSource(asset:ActiveLibraryAssetProjection){
     d.assertAuthority();const now=readAssets(d.database,[asset.id])[0]
     if(!now||!imageAsset(now)||view(now)!==view(asset))throw Error('RETRIEVAL_SOURCE_CHANGED')
   }
   function publishIndexVector(space:string,asset:ActiveLibraryAssetProjection,inputSha:string,bytes:Buffer){
-    index.prepare('INSERT INTO vectors VALUES(?,?,?,?,?) ON CONFLICT(space,id) DO UPDATE SET view=excluded.view,input_sha=excluded.input_sha,vector=excluded.vector')
+    index.prepare('INSERT INTO vectors VALUES(?,?,?,?,?) ON CONFLICT(space,id) DO UPDATE SET view=excluded.view,input_sha=excluded.input_sha,vector=excluded.vector WHERE vectors.view<>excluded.view OR vectors.input_sha<>excluded.input_sha OR vectors.vector<>excluded.vector')
       .run(space,asset.id,view(asset),inputSha,bytes)
   }
   function reuseVector(space:string,asset:ActiveLibraryAssetProjection,prior:VectorRow){
@@ -136,16 +153,33 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     const bytes=vectorBytes(vector)
     canonical.prepare('INSERT INTO vectors VALUES(?,?,?,?,?,?) ON CONFLICT(space,id,view) DO UPDATE SET input_sha=excluded.input_sha,vector=excluded.vector,created_at=excluded.created_at')
       .run(space,asset.id,view(asset),inputSha,bytes,new Date().toISOString())
+    migration.invalidate()
     publishIndexVector(space,asset,inputSha,bytes)
   }
   async function generate(job:Job,signal:AbortSignal){
     try{
       const runtime=d.runtime();if(!runtime)throw Error('RETRIEVAL_NOT_QUALIFIED')
-      for(;;){signal.throwIfAborted();d.assertAuthority()
-        const item=canonical.prepare("SELECT id FROM items WHERE job=? AND state='pending' ORDER BY id LIMIT 1").get(job.id) as {id:string}|undefined
+      migration.requireSpace(job.spaceId)
+      const next=canonical.prepare<[string,string],{id:string}>("SELECT id FROM items WHERE job=? AND id>? AND state='pending' ORDER BY id LIMIT 1")
+      const update=canonical.prepare('UPDATE items SET state=?,error=? WHERE job=? AND id=?')
+      const progress=canonical.prepare('UPDATE jobs SET completed=completed+?,failed=failed+? WHERE id=?')
+      const finish=canonical.transaction((id:string,state:'complete'|'skipped'|'failed',code:string|null=null)=>{
+        update.run(state,code,job.id,id)
+        progress.run(state==='failed'?0:1,state==='failed'?1:0,job.id)
+      })
+      let after=''
+      for(;;){
+        signal.throwIfAborted()
+        d.assertAuthority()
+        const item=next.get(job.id,after)
         if(!item)break
+        after=item.id
         const asset=readAssets(d.database,[item.id])[0]
-        if(!asset||!imageAsset(asset)){canonical.prepare("UPDATE items SET state='skipped' WHERE job=? AND id=?").run(job.id,item.id);continue}
+        if(!asset||!imageAsset(asset)){
+          finish(item.id,'skipped')
+          await new Promise<void>(resolve=>setImmediate(resolve))
+          continue
+        }
         try{
           const prior=canonical.prepare('SELECT * FROM vectors WHERE space=? AND id=? AND view=?').get(job.spaceId,asset.id,view(asset)) as VectorRow|undefined
           if(prior){reuseVector(job.spaceId,asset,prior)}
@@ -153,28 +187,40 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
             canonical.prepare("UPDATE items SET state='running' WHERE job=? AND id=?").run(job.id,item.id)
             const bytes=await d.readPreview(asset);signal.throwIfAborted();d.assertAuthority()
             const embedded=await runtime.embedImages([bytes],signal,'background',job.spaceId)
-            if(embedded.space.spaceId!==job.spaceId)throw Error('RETRIEVAL_SPACE_CHANGED')
+            migration.assertResponse(job.spaceId,embedded.space)
             signal.throwIfAborted();publishVector(job.spaceId,asset,createHash('sha256').update(bytes).digest('hex'),embedded.vectors[0])
           }
-          canonical.prepare("UPDATE items SET state='complete',error=NULL WHERE job=? AND id=?").run(job.id,item.id)
+          finish(item.id,'complete')
         }catch(e){if(signal.aborted)throw e
-          const code=publicCode(e)
-          if(['AI_MEMORY_WAIT','VISUAL_ADMISSION_SUSPENDED','RETRIEVAL_NOT_QUALIFIED','RETRIEVAL_SPACE_CHANGED','LOCAL_MODEL_CHANGED'].includes(code))throw e
-          canonical.prepare("UPDATE items SET state='failed',error=? WHERE job=? AND id=?").run(code,job.id,item.id)
+          const code=storageCode(e)
+          if(['RETRIEVAL_STORAGE_FULL','AI_MEMORY_WAIT','VISUAL_ADMISSION_SUSPENDED','RETRIEVAL_NOT_QUALIFIED','RETRIEVAL_SPACE_CHANGED','LOCAL_MODEL_CHANGED'].includes(code))throw e
+          finish(item.id,'failed',code)
         }
-        canonical.prepare("UPDATE jobs SET completed=(SELECT COUNT(*) FROM items WHERE job=? AND state IN ('complete','skipped')),failed=(SELECT COUNT(*) FROM items WHERE job=? AND state='failed') WHERE id=?").run(job.id,job.id,job.id)
         await new Promise<void>(resolve=>setImmediate(resolve))
       }
       signal.throwIfAborted();d.assertAuthority()
       const result=jobs().find(j=>j.id===job.id)!
       canonical.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(result.failed?'failed':'complete',result.failed?'RETRIEVAL_ITEMS_FAILED':null,job.id)
-      if(!activeSpace()&&result.completed)canonical.prepare("UPDATE meta SET value=? WHERE key='active'").run(job.spaceId)
-    }catch(e){canonical.prepare("UPDATE items SET state='pending' WHERE job=? AND state='running'").run(job.id)
-      canonical.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(signal.aborted?'paused':'failed',signal.aborted?null:publicCode(e),job.id)}
+      if(!activeSpace()&&canonical.prepare("SELECT 1 FROM items WHERE job=? AND state='complete' LIMIT 1").get(job.id))
+        canonical.prepare("UPDATE meta SET value=? WHERE key='active'").run(job.spaceId)
+    }catch(e){
+      const code=storageCode(e)
+      try{
+        canonical.transaction(()=>{
+          canonical.prepare("UPDATE items SET state='pending' WHERE job=? AND state='running'").run(job.id)
+          canonical.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(signal.aborted?'paused':'failed',signal.aborted?null:code,job.id)
+        })()
+      }catch(writeError){
+        // A full disk can prevent the failure receipt too. On reopen the same
+        // durable running record is reconciled as interrupted before any work.
+        interruptions.set(job.id,code==='RETRIEVAL_STORAGE_FULL'?code:storageCode(writeError))
+      }
+    }
   }
   function launch(job:Job){
-    if(running||closed)throw Error('RETRIEVAL_GENERATION_BUSY')
+    if(running||closed||indexBuilding||switching)throw Error('RETRIEVAL_GENERATION_BUSY')
     canonical.prepare("UPDATE jobs SET state='running',error=NULL WHERE id=?").run(job.id);jobAbort=new AbortController()
+    interruptions.delete(job.id)
     const signal=jobAbort.signal
     running=new Promise<void>(resolve=>setImmediate(resolve)).then(()=>generate(job,signal)).finally(()=>{running=undefined;jobAbort=undefined})
     return coverage()
@@ -183,11 +229,15 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     for(const [id,c] of cursors)if(!snapshots.has(c.snapshot))cursors.delete(id)}
   function dropSnapshot(id:string){snapshots.delete(id);canonical.prepare('DELETE FROM hits WHERE snapshot=?').run(id)}
   return {
-    activeSpace,coverage,
+    activeSpace,coverage,servingSpace:migration.servingSpace,
     start(input:RetrievalGenerationRequest){
-      d.assertAuthority();if(running)throw Error('RETRIEVAL_GENERATION_BUSY')
-      const space=d.runtime()?.currentSpace();if(!space)throw Error('RETRIEVAL_NOT_QUALIFIED')
+      d.assertAuthority();if(running||switching||indexBuilding)throw Error('RETRIEVAL_GENERATION_BUSY')
+      const space=migration.requireSpace(input.targetSpaceId??d.runtime()?.currentSpace()?.spaceId??'')
       if(total()>200000)throw Error('RETRIEVAL_LIBRARY_LIMIT')
+      if(input.reviewId&&migration.reviews(total(),false).find(row=>row.spaceId===space.spaceId)?.reviewId!==input.reviewId)
+        throw Error('RETRIEVAL_SPACE_CHANGED')
+      if(input.targetSpaceId&&input.targetSpaceId!==d.runtime()?.currentSpace()?.spaceId&&
+        !canonical.prepare('SELECT 1 FROM spaces WHERE id=?').get(input.targetSpaceId))throw Error('RETRIEVAL_SPACE_CHANGED')
       canonical.prepare('INSERT INTO spaces VALUES(?,?) ON CONFLICT(id) DO NOTHING').run(space.spaceId,JSON.stringify(space))
       const id='retrieval-job:'+randomUUID()
       canonical.transaction(()=>{
@@ -200,8 +250,18 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       return launch(jobs().find(j=>j.id===id)!)
     },
     async pause(id:string){if(!running||jobs().find(j=>j.id===id)?.state!=='running')throw Error('RETRIEVAL_TASK_INVALID');jobAbort?.abort();await running;return coverage()},
-    resume(id:string){const job=jobs().find(j=>j.id===id);if(!job||!['paused','failed','interrupted'].includes(job.state))throw Error('RETRIEVAL_TASK_INVALID')
-      canonical.prepare("UPDATE items SET state='pending',error=NULL WHERE job=? AND state='failed'").run(id);return launch(job)},
+    resume(id:string){
+      d.assertAuthority()
+      if(switching||running||indexBuilding)throw Error('RETRIEVAL_GENERATION_BUSY')
+      const job=jobs().find(j=>j.id===id)
+      if(!job||!['paused','failed','interrupted'].includes(job.state))throw Error('RETRIEVAL_TASK_INVALID')
+      migration.requireSpace(job.spaceId)
+      canonical.transaction(()=>{
+        canonical.prepare("UPDATE items SET state='pending',error=NULL WHERE job=?").run(id)
+        canonical.prepare("UPDATE jobs SET completed=0,failed=0,error=NULL WHERE id=?").run(id)
+      })()
+      return launch(job)
+    },
     async search(input:AssetSemanticSearchRequest,owner='host',external?:Uint8Array,authorization?:AbortSignal):Promise<AssetSemanticSearchPage>{
       d.assertAuthority();expire();const space=activeSpace(),runtime=d.runtime()
       const key=hash(input.cursor?{...input,cursor:undefined}:{...input}),controller=new AbortController(),requestKey=owner+':'+(input.queryId??randomUUID())
@@ -220,9 +280,10 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         if(input.mode==='image'&&input.imageAssetId){const reference=readAssets(d.database,[input.imageAssetId])[0];if(reference&&!imageAsset(reference))throw Error('RETRIEVAL_QUERY_VIDEO_UNSUPPORTED')}
         if(input.color&&!input.cursor)await d.synchronizeColors?.(controller.signal)
         controller.signal.throwIfAborted()
-        const selected=runtime?.currentSpace()
+        const selected=migration.servingSpace()
         if(!space||!runtime||!selected||!input.cursor&&coverage().indexed===0){
           if(input.smartFilter)throw Error('RETRIEVAL_SMART_FILTER_UNAVAILABLE')
+          if(input.cursor&&cursors.has(input.cursor))throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
           if (input.mode === 'image') {
             return {matches:[],total:0,nextCursor:null,index:d.lexicalStatus(),mode:'image',coverage:coverage(),
               notice:'以图查找需要可用的图文模型和索引。请先准备模型，或移除例图后按文字查找。'}
@@ -258,7 +319,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               embedded=await runtime.embedImages([external],controller.signal,'foreground',space)
             }
           }else embedded=await runtime.embedTexts([input.query],controller.signal,'foreground',space)
-          if(embedded.space.spaceId!==space)throw Error('RETRIEVAL_SPACE_CHANGED')
+          migration.assertResponse(space,embedded.space)
           validateRetrievalVectors(embedded.vectors,1);controller.signal.throwIfAborted();d.assertAuthority()
           assertImageSource(imageSource)
           const sourceIndex=index,epoch=indexGeneration;readers.set(sourceIndex,(readers.get(sourceIndex)??0)+1)
@@ -326,7 +387,8 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         const safe=matches.flatMap(match=>{const asset=latest.get(match.asset.id)
           if(!asset||!members.has(asset.id)||view(asset)!==view(match.asset))return[]
           const current=refreshAssetDiscoveryMatch(match,asset,input);return current?[current]:[]})
-        if(input.mode==='image'&&(space!==activeSpace()||selected.spaceId!==d.runtime()?.currentSpace()?.spaceId))throw Error('RETRIEVAL_SPACE_CHANGED')
+        if(space!==activeSpace())throw Error('RETRIEVAL_SPACE_CHANGED')
+        migration.assertResponse(space,selected)
         const lexicalIndex=d.lexicalStatus()
         return {matches:safe,total:snapshot.total,nextCursor,index:lexicalIndex,...(input.color?{colors:d.colorCoverage?.()}:{ }),mode:snapshot.mode,coverage:coverage(),notice:'相似度用于排序，不表示正确率。语义候选最多 200 项，精确文字命中另行保留。'}
       }catch(e){if(snapshotId&&!closed&&(!input.cursor||e instanceof Error&&e.message==='RETRIEVAL_QUERY_IMAGE_EXPIRED'))dropSnapshot(snapshotId);throw e}
@@ -336,30 +398,79 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     cancelOwner(owner:string){for(const [key,c] of controllers)if(key.startsWith(owner+':'))c.abort()
       for(const [id,s] of snapshots)if(s.owner===owner)dropSnapshot(id)},
     async rebuild(){
-      d.assertAuthority();if(indexBuilding||running)throw Error('RETRIEVAL_INDEX_BUSY');indexBuilding=true
-      const fresh=freshIndex();rebuildAbort=new AbortController();const deadline=setTimeout(()=>rebuildAbort?.abort(),60000)
-      try{const signal=rebuildAbort.signal;const spaces=canonical.prepare('SELECT id FROM spaces').all() as {id:string}[]
-        for(const space of spaces){let after='';for(;;){signal.throwIfAborted();d.assertAuthority()
-          const permit=await d.admission?.reserveLocalWork('index',32*1024**2,signal,'background')
-          let rows:VectorRow[]=[]
-          try{rows=canonical.prepare('SELECT * FROM vectors WHERE space=? AND id>? ORDER BY id LIMIT 100').all(space.id,after) as VectorRow[]
-            if(!rows.length)break;after=rows.at(-1)!.id;const source=new Map(readAssets(d.database,rows.map(r=>r.id)).map(a=>[a.id,a]))
-            fresh.db.transaction(()=>{for(const row of rows){const a=source.get(row.id);if(a&&imageAsset(a)&&view(a)===row.view){validateRetrievalVectors([decodeVector(row.vector)],1);fresh.db.prepare('INSERT OR REPLACE INTO vectors VALUES(?,?,?,?,?)').run(row.space,row.id,row.view,row.input_sha,row.vector)}}})()
-          }finally{permit?.release()}
-          await new Promise<void>(resolve=>setImmediate(resolve))
-        }}
-        d.assertAuthority();saveRegistry({...registry!,index:fresh.filename});const old=index;index=fresh.db;indexGeneration=fresh.epoch;error=null
+      d.assertAuthority();if(indexBuilding||running||switching)throw Error('RETRIEVAL_INDEX_BUSY');indexBuilding=true
+      let candidate:ReturnType<typeof freshIndex>|undefined
+      rebuildAbort=new AbortController()
+      const deadline=setTimeout(()=>rebuildAbort?.abort(),60000)
+      try{
+        const signal=rebuildAbort.signal
+        const fresh=candidate=freshIndex()
+        const scan=canonical.prepare<[string,string,string],VectorRow>(
+          'SELECT * FROM vectors WHERE space=? AND (id,view)>(?,?) ORDER BY id,view LIMIT 100')
+        const put=fresh.db.prepare('INSERT INTO vectors VALUES(?,?,?,?,?)')
+        const write=fresh.db.transaction((rows:VectorRow[])=>{
+          const source=new Map(readAssets(d.database,rows.map(r=>r.id)).map(a=>[a.id,a]))
+          for(const row of rows){
+            const asset=source.get(row.id)
+            if(!asset||!imageAsset(asset)||view(asset)!==row.view)continue
+            decodeVector(row.vector)
+            put.run(row.space,row.id,row.view,row.input_sha,row.vector)
+          }
+        })
+        for(const {id} of canonical.prepare<[],{id:string}>('SELECT id FROM spaces').all()){
+          let after='',lastView=''
+          for(;;){
+            signal.throwIfAborted()
+            d.assertAuthority()
+            const permit=await d.admission?.reserveLocalWork('index',32*1024**2,signal,'background')
+            try{
+              signal.throwIfAborted()
+              const rows=scan.all(id,after,lastView)
+              if(!rows.length)break
+              write(rows)
+              after=rows.at(-1)!.id
+              lastView=rows.at(-1)!.view
+            }finally{permit?.release()}
+            await new Promise<void>(resolve=>setImmediate(resolve))
+          }
+        }
+        signal.throwIfAborted()
+        d.assertAuthority()
+        saveRegistry({...registry!,index:fresh.filename})
+        const old=index
+        index=fresh.db
+        candidate=undefined
+        indexGeneration=fresh.epoch
+        error=null
         if(readers.get(old))retired.add(old);else old.close()
-        return coverage()
-      }catch(e){fresh.db.close();throw e}finally{clearTimeout(deadline);rebuildAbort=undefined;indexBuilding=false}
+      }catch(e){
+        if(storageCode(e)==='RETRIEVAL_STORAGE_FULL')throw Error('RETRIEVAL_STORAGE_FULL')
+        throw e
+      }finally{
+        clearTimeout(deadline)
+        rebuildAbort=undefined
+        indexBuilding=false
+        candidate?.db.close()
+      }
+      return coverage()
     },
-    switchSpace(spaceId:string){d.assertAuthority();const space=canonical.prepare('SELECT qualification FROM spaces WHERE id=?').pluck().get(spaceId)
-      if(!space||!jobs().some(job=>job.spaceId===spaceId&&job.state==='complete'))throw Error('RETRIEVAL_SPACE_INCOMPLETE')
-      canonical.prepare("UPDATE meta SET value=? WHERE key='active'").run(spaceId);return coverage()},
-    async close(){closed=true;jobAbort?.abort();for(const controller of controllers.values())controller.abort();await running
+    async switchSpace(spaceId:string,reviewId:string){
+      d.assertAuthority()
+      if(switching||running||indexBuilding)throw Error('RETRIEVAL_INDEX_BUSY')
+      switching=new AbortController()
+      const deadline=setTimeout(()=>switching?.abort(),120000)
+      try{
+        await migration.verify(spaceId,reviewId,total(),switching.signal)
+        for(const controller of controllers.values())controller.abort(Error('RETRIEVAL_SPACE_CHANGED'))
+        cursors.clear()
+        for(const id of snapshots.keys())dropSnapshot(id)
+      }finally{clearTimeout(deadline);switching=undefined}
+      return coverage()
+    },
+    async close(){closed=true;switching?.abort();jobAbort?.abort();for(const controller of controllers.values())controller.abort();await running
       // Host waits for its held query operations before closing this storage.
       index.close();for(const db of retired)db.close();canonical.close()},
-    suspend(){jobAbort?.abort();rebuildAbort?.abort();for(const controller of controllers.values())controller.abort()},
+    suspend(){switching?.abort();jobAbort?.abort();rebuildAbort?.abort();for(const controller of controllers.values())controller.abort()},
   }
 }
 export type AssetRetrievalStore=ReturnType<typeof createAssetRetrievalStore>

@@ -13,6 +13,7 @@
       ],
       "sources": [
         "src/renderer/main.tsx",
+        "src/renderer/styles/app-design.css",
         "src/renderer/App.tsx",
         "src/renderer/components/layout/AppShell.tsx",
         "src/renderer/components/layout/WorkspaceConnection.tsx",
@@ -253,6 +254,9 @@
         "scripts/library-example-search.test.ts",
         "scripts/query-file-grants.test.ts",
         "scripts/asset-retrieval-host.test.ts",
+        "scripts/library-space-migration.test.ts",
+        "scripts/retrieval-space-migration.test.ts",
+        "scripts/retrieval-runner-archive.test.ts",
         "scripts/smart-filter-contract.test.ts",
         "scripts/test-support/library-route.ts",
         "src/shared/contracts/asset-search.contract.ts"

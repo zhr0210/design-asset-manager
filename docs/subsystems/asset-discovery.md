@@ -21,6 +21,8 @@ Host拥有文字/颜色派生索引、分页快照及持久canonical向量；派
 
 当前界面的结果快照只服务本次查询。[保存搜索与查询图的约定](../adr/0184-search-history-is-session-only-and-durable-searches-are-explicit.md)由「智能筛选 → 保存当前搜索」实现。显式保存后，按当前库重新计算结果。库内例图须能确认版本，临时外部例图不得写入定义。
 
+准备新模型、继续试算、核对差额或回到旧版本时，进入「查找方式与检索筛选」中的「图文覆盖与恢复」。先看当前服务空间和候选空间，再看各自的已存量和可查量。试算完成或总数相等都不足以切换。两边追平当前图片并复验后才可切换，回退相同。详见[空间切换与回退](../../src/main/retrieval-workspace/README.md#准备切换和回退图文空间)。
+
 ## 失败、取消与兼容保护
 
 文件夹/标签/颜色等硬条件在语义候选前过滤，异步后再核对生命周期/代际/权限。cursor有所有者/期限，旧查询不覆盖新代次；取消或失败时只保留能核对的快照。依赖失效时清除旧结果和游标，详见[例图来源与撤销](../../src/main/retrieval-workspace/README.md#例图来源与撤销)。有效无命中、索引等待、缺兼容模型和执行失败分别反馈。查询图由一文件一会话grant授予，不隐式收录或外发。
@@ -45,6 +47,8 @@ Host拥有文字/颜色派生索引、分页快照及持久canonical向量；派
 
 - `npm run test-asset-discovery-workflow`
 - `npm run test-scoped-asset-reads`
+- `npm run test-retrieval-space-migration`
+- `npm run test-library-space-migration`
 
 完整配置见[tests-map](../../.codeindex/tests-map.json)，实际命令以package.json/对应脚本为准。正式用户结果、保存重开、真实推理和原生专项按[真实验收](../agents/ui-ux-acceptance.md)；实际版本/缺口仅见[CURRENT-STATE](../handoff/CURRENT-STATE.md)，剩余责任见[主台账](../tasks/TASK-REGISTRY.md)。
 

@@ -4,6 +4,16 @@ import type { RetrievalQualification } from '../../shared/contracts/retrieval-wo
 const invalid = () => Error('RETRIEVAL_VECTOR_INVALID')
 const sha = (value:unknown) => typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
 
+export function supportedEncoder(claim:RetrievalQualification) {
+  return sha(claim.spaceId)&&sha(claim.fingerprint)&&claim.dimension===768&&
+    claim.encoding==='float32-le'&&claim.normalization==='l2'&&claim.distance==='cosine'&&
+    claim.imageRecipe==='siglip2-rgb-224-v1'&&claim.textRecipe==='siglip2-original-text-64-v1'
+}
+
+export function sameEncoder(a:RetrievalQualification,b:RetrievalQualification) {
+  return supportedEncoder(a)&&supportedEncoder(b)&&a.spaceId===b.spaceId&&a.fingerprint===b.fingerprint
+}
+
 export function validateRetrievalVectors(value:unknown,count:number):number[][] {
   if(!Array.isArray(value)||value.length!==count)throw invalid()
   for(const vector of value){
@@ -26,9 +36,7 @@ export function inspectCanonicalVectors(db:Database.Database) {
   const spaces=new Set<string>()
   for(const row of db.prepare<[],{id:string;qualification:string}>('SELECT id,qualification FROM spaces').iterate()){
     const claim=JSON.parse(row.qualification) as RetrievalQualification
-    if(!sha(row.id)||claim.spaceId!==row.id||!sha(claim.fingerprint)||claim.dimension!==768||
-      claim.encoding!=='float32-le'||claim.normalization!=='l2'||claim.distance!=='cosine'||
-      claim.imageRecipe!=='siglip2-rgb-224-v1'||claim.textRecipe!=='siglip2-original-text-64-v1')throw invalid()
+    if(claim.spaceId!==row.id||!supportedEncoder(claim))throw invalid()
     spaces.add(row.id)
   }
   if(typeof active!=='string'||active&&!spaces.has(active))throw invalid()

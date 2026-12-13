@@ -21,6 +21,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   const [colors,setColors]=useState<AssetColorCoverage|null>(null),[hasUpdates,setHasUpdates]=useState(false)
   const [acceptedKey,setAcceptedKey]=useState('')
   const [renewed,setRenewed]=useState(false)
+  const [resultVersion,setResultVersion]=useState(0)
   const expiredKey=useRef('')
   const matchesRef=useRef(matches);matchesRef.current=matches
   const [refresh,setRefresh]=useState(0), epoch=useRef(0), current=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null),canceled=useRef(-1),lastScope=useRef('')
@@ -49,7 +50,45 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     setHasUpdates(false)
     setRenewed(false)
   }
+  const serving=useRef<{scope:string;generation:number;unavailable:boolean}|null>(null)
+  const unavailable='图文运行器当前不可用，已保留查询和勾选。请核对模型或改用文字查找。'
+  const discardSwitchedSpace=(message='图文空间已切换，已保留查询与勾选。请重新查询以查看新结果。')=>{
+    epoch.current++
+    if(queryTimer.current!==null)clearTimeout(queryTimer.current)
+    pendingSearch.current=null
+    current.current=null
+    discardResults()
+    setBusy(false)
+    setError(message)
+  }
+  const observeCoverage=(value:RetrievalCoverage)=>{
+    const scope=JSON.stringify([authority.identity,authority.generation])
+    const prior=serving.current?.scope===scope?serving.current.generation:-1
+    const generation=value.servingGeneration??0
+    if(generation<prior)return
+    const revoked=value.spaces?.find(row=>row.spaceId===value.spaceId)?.runnerAvailable===false
+    serving.current={scope,generation,unavailable:revoked}
+    if(!coverage||!accepted.current||!('mode' in accepted.current))return
+    if((generation>(coverage.servingGeneration??0)||revoked)&&lane!=='lexical-only'){
+      if(current.current&&current.current!==accepted.current)discardResults()
+      else discardSwitchedSpace(revoked?unavailable:undefined)
+    }
+    else if(coverage.indexed!==value.indexed||coverage.total!==value.total||coverage.indexGeneration!==value.indexGeneration)setHasUpdates(true)
+  }
+  const obsolete=(page:AssetSearchPage|AssetSemanticSearchPage)=>{
+    if(!('coverage' in page)||page.mode==='lexical-only')return false
+    const scope=JSON.stringify([authority.identity,authority.generation])
+    if(serving.current?.scope!==scope)return false
+    const generation=page.coverage.servingGeneration??0
+    if(generation>serving.current.generation||generation===serving.current.generation&&!serving.current.unavailable)return false
+    discardSwitchedSpace(serving.current.unavailable?unavailable:undefined)
+    return true
+  }
   const reportFailure=(error:unknown,request:AssetSearchRequest)=>{
+    if('mode' in request&&String(error).includes('RETRIEVAL_SPACE_CHANGED')){
+      discardSwitchedSpace(searchError(error))
+      return
+    }
     if('mode' in request&&request.mode==='image'&&!request.smartFilter){
       const message=searchError(error)
       if(returnable&&accepted.current&&options.example){
@@ -100,11 +139,12 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       if(seq!==epoch.current||canceled.current===seq)return
       void ('mode' in request?requireWorkspaceClient().retrieval.query(request):requireWorkspaceClient().searchAssetsPage(request)).then(page=>{
         if(seq!==epoch.current||canceled.current===seq)return
+        if(obsolete(page))return
         if(imageResponseUnavailable(request,page)){
           reportFailure(Error(request.smartFilter?'RETRIEVAL_SMART_FILTER_UNAVAILABLE':'RETRIEVAL_NOT_QUALIFIED'),request)
           return
         }
-        accepted.current=request;setAcceptedKey(key)
+        accepted.current=request;setAcceptedKey(key);setResultVersion(value=>value+1)
         setMatches(page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation})))
         accept(page)
       },e=>{if(seq===epoch.current&&canceled.current!==seq)reportFailure(e,request)})
@@ -122,6 +162,8 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   useEffect(()=>{
     const request=accepted.current,seq=epoch.current,ids=matchesRef.current.map(m=>m.asset.id)
     if(!request)return
+    const reference='mode' in request&&request.mode==='image'?request.imageAssetId:undefined
+    if(reference&&!ids.includes(reference))ids.unshift(reference)
     let valid=true
     const stillCurrent=()=>valid&&seq===epoch.current&&accepted.current===request
     void(async()=>{
@@ -143,6 +185,11 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
         for(const row of rows)fresh.set(row.id,mapSearchAsset(row,request))
       }
       if(!stillCurrent())return
+      if(reference&&'mode' in request){
+        const source=fresh.get(reference)
+        if(!source||request.imageRevision&&source.revision!==request.imageRevision)
+          throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
+      }
       setMatches(old=>old.flatMap(match=>{
         if(!ids.includes(match.asset.id))return[match]
         const asset=fresh.get(match.asset.id)
@@ -152,7 +199,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       setHasUpdates(true)
     })().catch(error=>{
       if(!stillCurrent())return
-      if(request.smartFilter)reportFailure(error,request)
+      if(request.smartFilter||reference)reportFailure(error,request)
       else setError('当前结果刷新未完成，分页与已有内容保留。可重新查询。')
     })
     return()=>{valid=false}
@@ -165,6 +212,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     try{
       const page=await ('mode' in request?requireWorkspaceClient().retrieval.query({...request,cursor}):requireWorkspaceClient().searchAssetsPage({...request,cursor}))
       if(seq!==epoch.current||canceled.current===seq)return
+      if(obsolete(page))return
       if(imageResponseUnavailable(request,page))
         throw Error(request.smartFilter?'RETRIEVAL_SMART_FILTER_UNAVAILABLE':'RETRIEVAL_NOT_QUALIFIED')
       setMatches(old=>[...new Map([...old,...page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation}))].map(m=>[m.asset.id,m])).values()])
@@ -172,6 +220,11 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     }catch(error){
       if(seq!==epoch.current||canceled.current===seq)return
       if(String(error).includes('ASSET_SEARCH_CURSOR_EXPIRED')){
+        if('mode' in request){
+          discardResults()
+          setError('图文结果已到期或空间已切换。已保留查询与勾选，请重新查询。')
+          return
+        }
         expiredKey.current=key
         setCursor(null)
         setRefresh(v=>v+1)
@@ -193,7 +246,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     setNotice('正在取消查询；已有结果保留，执行占用会在实际结束后释放。')
     void requireWorkspaceClient().retrieval.cancel(request,request.queryId).catch(e=>{if(seq===epoch.current)setError(searchError(e))})}
   const ready=acceptedKey===key&&authority.state==='ready'
-  return {matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
+  return {resultVersion,observeCoverage,matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
 function searchError(error:unknown,smart=false){const message=error instanceof Error?error.message:String(error)
   const reasons:Record<string,string>={
@@ -206,7 +259,7 @@ function searchError(error:unknown,smart=false){const message=error instanceof E
     RETRIEVAL_NOT_QUALIFIED:'图文模型尚未取得当前运行资格，文字检索仍可用。请在“AI 与模型”验证。',
     RETRIEVAL_QUERY_IMAGE_EXPIRED:'示例图授权已到期或资料库已切换，请重新选择一张图片。',
     RETRIEVAL_IMAGE_UNSUPPORTED:'此图片格式、尺寸或帧数不在当前单图范围内，没有取部分内容替代。',
-    RETRIEVAL_SPACE_CHANGED:'检索模型与当前空间不一致，旧结果保留。请核对图文覆盖或选择已准备的空间。',
+    RETRIEVAL_SPACE_CHANGED:'检索空间或运行器已变化。请核对图文覆盖并重新查询。',
     LOCAL_MODEL_CHANGED:'检索文件或运行环境已变化，旧向量保留；需要重新验证当前环境。',
     AI_MEMORY_WAIT:'当前设备余量不足，等待其他任务释放资源后可重新查询。'}
   return Object.entries(reasons).find(([code])=>message.includes(code))?.[1]??(smart?'无法核对智能筛选，结果已暂停显示。可重新查询或退出筛选。':'索引查询暂未完成，已有结果保留。可重新查询或核对检索覆盖。')

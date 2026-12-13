@@ -63,6 +63,8 @@ flowchart LR
 
 `createAssetWorkspaceSession`检查Host projection的状态/身份/代际，并用inspection sequence、scope lifetime、route/app lifetime淘汰旧异步结果；`ready`还须有identity/generation。只在当前投影有效时加载素材/标签，卡片返回须重新inspect Host，不能把旧窗口状态带进另一库。
 
+检索面板按底栏实际可用宽度收放。刷新覆盖发现另一端切换空间或撤销当前模型信任时，画布撤下旧图文结果、数量和游标，保留查找条件和勾选。下一次查询由用户发起。图文翻页失效也不自动改排。旧随机顺序只属于该次结果，返回已保存的画布位置仍保留它。
+
 画布只保留外部例图的待重选状态。离开或失去连接后，回到同一搜索也要重新选图或清除例图。缺模型与筛选范围的处理见[搜索交互](../design/INTERACTIONS.md#搜索与检索信息)。
 
 检查器和独立大预览共用[画面文字](../design/INTERACTIONS.md#workspace-专用-ocr)校对面板。局部结果在当前面板关闭或基准变化后撤下，明确追加后才交给原有 OCR 修订草稿。保存中继续输入时，只推进已提交的基准。

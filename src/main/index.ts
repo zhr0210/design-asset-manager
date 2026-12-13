@@ -764,10 +764,13 @@ function setupIpcHandlers() {
   registerWorkspaceCommand('asset-retrieval:coverage',(_context,input)=>{checkRetrievalScope(input);return activeLibraryHost!.readRetrievalCoverage()})
   registerWorkspaceCommand('asset-retrieval:start',(_context,input)=>activeLibraryHost!.startRetrievalGeneration(parseRetrievalGeneration(input)))
   for(const name of ['pause','resume','switch-space','cancel-query'] as const)registerWorkspaceCommand(`asset-retrieval:${name}`,(context,input)=>{
-    if(!input||typeof input!=='object'||Object.keys(input).sort().join(',')!=='generation,id,libraryIdentity'||typeof input.id!=='string')throw Error('RETRIEVAL_ACTION_INVALID')
+    if(!input||typeof input!=='object'||Object.keys(input).sort().join(',')!==(name==='switch-space'?'generation,id,libraryIdentity,reviewId':'generation,id,libraryIdentity')||typeof input.id!=='string')throw Error('RETRIEVAL_ACTION_INVALID')
     const scope=checkRetrievalScope({libraryIdentity:input.libraryIdentity,generation:input.generation})
     if(name==='pause'||name==='resume'){if(!/^retrieval-job:[a-f0-9-]{36}$/.test(input.id))throw Error('RETRIEVAL_ACTION_INVALID');return name==='pause'?activeLibraryHost!.pauseRetrievalGeneration(scope,input.id):activeLibraryHost!.resumeRetrievalGeneration(scope,input.id)}
-    if(name==='switch-space'){if(!/^[a-f0-9]{64}$/.test(input.id))throw Error('RETRIEVAL_ACTION_INVALID');return activeLibraryHost!.switchRetrievalSpace(scope,input.id)}
+    if(name==='switch-space'){
+      if(!/^[a-f0-9]{64}$/.test(input.id)||typeof input.reviewId!=='string'||!/^[a-f0-9]{64}$/.test(input.reviewId))throw Error('RETRIEVAL_ACTION_INVALID')
+      return activeLibraryHost!.switchRetrievalSpace(scope,input.id,input.reviewId)
+    }
     if(!/^[a-f0-9-]{36}$/.test(input.id))throw Error('RETRIEVAL_ACTION_INVALID');return activeLibraryHost!.cancelSemanticQuery(scope,input.id,draftOwner(context))
   })
   registerWorkspaceCommand('asset-retrieval:rebuild-index',(_context,input)=>{checkRetrievalScope(input);return activeLibraryHost!.rebuildRetrievalIndex()})

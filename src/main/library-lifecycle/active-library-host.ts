@@ -411,8 +411,8 @@ export function createActiveLibraryHost(
     assertAuthority() { if (binding !== active || inspect().state !== 'ready') throw hostError('library-generation-conflict')
       if(schemaMaintenance.isAdmissionClosed()||businessSuspensions.size)throw hostError('library-quiescing') } })
   const smartSpace=(active:Binding)=>{
-    const selected=dependencies.retrievalRuntime?.()?.currentSpace()?.spaceId
-    return selected&&retrievalStore(active).activeSpace()===selected?selected:null
+    if(!dependencies.retrievalRuntime?.())return null
+    return retrievalStore(active).servingSpace()?.spaceId??null
   }
   const filterLibrary=(active:Binding)=>({...active,smartSpace:()=>smartSpace(active)})
   const searchAssetPage: ActiveLibraryHost['searchAssetPage'] = input => run(async active => {
@@ -458,7 +458,7 @@ export function createActiveLibraryHost(
   })
   const cancelSemanticQuery:ActiveLibraryHost['cancelSemanticQuery']=(scope,queryId,owner)=>retrievalRun(active=>{assertLibraryScope(active,scope);retrievalStore(active).cancel(queryId,owner)})
   const rebuildRetrievalIndex:ActiveLibraryHost['rebuildRetrievalIndex']=()=>retrievalRun(active=>retrievalStore(active).rebuild())
-  const switchRetrievalSpace:ActiveLibraryHost['switchRetrievalSpace']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).switchSpace(id)})
+  const switchRetrievalSpace:ActiveLibraryHost['switchRetrievalSpace']=(scope,id,reviewId)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).switchSpace(id,reviewId)})
   const suspendRetrievalWork=()=>binding?.retrieval?.suspend()
   const cancelSemanticOwner=(owner:string)=>binding?.retrieval?.cancelOwner(owner)
   const searchAssets = (queries: readonly string[]) => run((active) => {

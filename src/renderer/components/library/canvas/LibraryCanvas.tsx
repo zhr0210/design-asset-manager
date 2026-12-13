@@ -36,7 +36,7 @@ interface Props{
  resume?:CanvasSession|null
  suggestedColor?:{hex:string};dismissColor?:()=>void
  smart?:{open:boolean;close:()=>void;detach:()=>void;changed:(id:string)=>void;coverage:RetrievalCoverage|null}
- browse?:{site:string;options:SearchOptions;pauseExternalExample:()=>void;ready:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
+ browse?:{resultVersion:number;site:string;options:SearchOptions;pauseExternalExample:()=>void;ready:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
  locationNotice?:React.ReactNode
  revealWorkAsset?:number;workSets?:WorkSetModel;openWorkSet?:(id:string)=>void;editWorkSet?:(intent:WorkSetIntent)=>void;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;openFocus:(a:Asset,orderedIds?:string[])=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:React.ReactNode;work:React.ReactNode;workMode:boolean;showWork:()=>void;showAll:()=>void;register:(id:string,e:HTMLElement|null)=>void}
 function labelTone(asset:Asset){const hex=asset.dominantColor?.replace('#','');if(!hex||!/^([0-9a-f]{6})$/i.test(hex))return undefined;const r=parseInt(hex.slice(0,2),16),g=parseInt(hex.slice(2,4),16),b=parseInt(hex.slice(4,6),16);return (r*299+g*587+b*114)/1000<145?'dark':'light'}
@@ -93,6 +93,9 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const [comparison,setComparison]=useState<{scope:string;selection:Asset[]}|null>(null)
  useEffect(()=>{setComparison(null);setReview(false)},[p.scope])
  const [restoring,setRestoring]=useState<CanvasBookmark|null>(saved??null)
+ React.useLayoutEffect(()=>{
+   if(!restoring&&assetPage&&order.length)setOrder([])
+ },[p.browse?.resultVersion])
  const remember=():Location=>{
    if(!assetPage||!p.browse)return location
    const grid=galleryRef.current
@@ -188,7 +191,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    if(!missing&&destination==='trash')void loadTrash()
  },[p.scope,destination,missing])
  const restore=async(row:ActiveLibraryTrashEntryProjection)=>{const scope=p.scope;setTrashStatus('busy');try{const result=await requireWorkspaceClient().library.trashDispatch({kind:'restore-design-asset',designAssetIdentity:row.id,expectedRevision:row.revision});if(result?.error)throw Error();if(!alive.current||scope!==currentScope.current)return;await p.retry();if(scope===currentScope.current)await loadTrash()}catch{if(alive.current&&scope===currentScope.current)setTrashStatus('error')}}
- const shuffle=()=>{const ids=(destination==='trash'?trash:p.assets).map(a=>a.id);for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}setOrder(ids)}
+ const shuffle=()=>{const ids=destination==='trash'?trash.map(a=>a.id):shown.map(match=>match.asset.id);for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}setOrder(ids)}
  const displayedTrash=order.length?[...trash].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)):trash
  const firstLoading=!p.loaded&&(p.status==='loading'||p.status==='idle')||Boolean(p.searchBusy&&!shown.length),firstError=!p.loaded&&p.status==='error',filtered=Boolean(p.filtersActive||p.query.trim()||p.tagQueries.length||quick.length||category!=='全部素材')
  const libraryActions=[{id:'new-folder',label:'新建文件夹',Icon:Folder},{id:'new-palette',label:'新建色板文件夹',Icon:Palette},{id:'library',label:'打开资料库与导入',Icon:Folder},{id:'refresh',label:'刷新素材',Icon:RefreshCw},{id:'clear',label:'清除所有筛选',Icon:RefreshCw},{id:'new-set',label:'将所选素材加入工作集',Icon:Plus},{id:'palettes',label:'打开色板文件夹',Icon:Palette}]

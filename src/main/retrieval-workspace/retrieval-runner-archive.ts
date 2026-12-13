@@ -3,6 +3,7 @@ import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type {RetrievalQualification} from '../../shared/contracts/retrieval-workspace.contract'
+import {sameEncoder} from './vector-storage'
 export interface RetrievalArchivedBinding {modelId:string;python:string;artifactFingerprint:string;runnerName:string;runnerSha256:string;qualification:RetrievalQualification}
 /** Preserve the actual shipped worker associated with a real qualification.
  * No model repository code or client-selected executable enters this store. */
@@ -24,22 +25,32 @@ export function createRetrievalRunnerArchive(database:Database.Database,director
   if(!stat.isFile()||stat.isSymbolicLink()||stat.size<1||stat.size>65536||sha(await fs.readFile(file))!==binding.runnerSha256)throw Error('LOCAL_MODEL_CHANGED')
   return file
  }
+ function binding(space:string){
+  const row=database.prepare('SELECT record FROM retrieval_space_bindings WHERE space=?').pluck().get(space)
+  if(typeof row!=='string')return null
+  const record=JSON.parse(row) as RetrievalArchivedBinding
+  if(record.qualification.spaceId!==space)throw Error('RETRIEVAL_SPACE_CHANGED')
+  return record
+ }
  return {
+  binding,
   async preserve(input:Omit<RetrievalArchivedBinding,'runnerName'|'runnerSha256'>,shippedRunner:string,signal?:AbortSignal){
    signal?.throwIfAborted()
    await storage();const stat=await fs.lstat(shippedRunner);if(!stat.isFile()||stat.isSymbolicLink()||stat.size<1||stat.size>65536)throw Error('RETRIEVAL_RUNNER_STORAGE_INVALID')
    const bytes=await fs.readFile(shippedRunner),runnerSha256=sha(bytes),runnerName=`runner-${runnerSha256}.py`,binding={...input,runnerName,runnerSha256}
    const old=database.prepare('SELECT record FROM retrieval_space_bindings WHERE space=?').pluck().get(input.qualification.spaceId)
    if(typeof old==='string'){const archived=JSON.parse(old) as RetrievalArchivedBinding
-    if(archived.modelId!==binding.modelId||archived.python!==binding.python||archived.artifactFingerprint!==binding.artifactFingerprint||archived.runnerSha256!==runnerSha256||archived.qualification.fingerprint!==binding.qualification.fingerprint)throw Error('RETRIEVAL_SPACE_CHANGED')
+    if(archived.modelId!==binding.modelId||archived.python!==binding.python||archived.artifactFingerprint!==binding.artifactFingerprint||archived.runnerSha256!==runnerSha256||!sameEncoder(archived.qualification,binding.qualification))throw Error('RETRIEVAL_SPACE_CHANGED')
     const file=await checked(archived);signal?.throwIfAborted();database.prepare('UPDATE retrieval_space_bindings SET record=? WHERE space=?').run(JSON.stringify(binding),input.qualification.spaceId);return file}
    if(Number(database.prepare('SELECT COUNT(*) FROM retrieval_space_bindings').pluck().get())>=32)throw Error('RETRIEVAL_RUNNER_ARCHIVE_FULL')
    const file=path.join(root,runnerName)
    try{await fs.writeFile(file,bytes,{flag:'wx',mode:0o600})}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e}
    await checked(binding);signal?.throwIfAborted();database.prepare('INSERT INTO retrieval_space_bindings VALUES(?,?)').run(input.qualification.spaceId,JSON.stringify(binding));return file
   },
-  async resolve(space:string){const row=database.prepare('SELECT record FROM retrieval_space_bindings WHERE space=?').pluck().get(space);if(typeof row!=='string')return null
-   const binding=JSON.parse(row) as RetrievalArchivedBinding;if(binding.qualification.spaceId!==space)throw Error('RETRIEVAL_SPACE_CHANGED');return {binding,runner:await checked(binding)}},
+  async resolve(space:string){
+   const record=binding(space)
+   return record?{binding:record,runner:await checked(record)}:null
+  },
   revoke(modelId:string){database.prepare("DELETE FROM retrieval_space_bindings WHERE json_extract(record,'$.modelId')=?").run(modelId)},
  }
 }

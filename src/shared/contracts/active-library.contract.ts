@@ -322,7 +322,7 @@ export interface ActiveLibraryHost {
   searchSemanticPage(input:import('./retrieval-workspace.contract').AssetSemanticSearchRequest,owner?:string,external?:Uint8Array,authorization?:AbortSignal):Promise<import('./retrieval-workspace.contract').AssetSemanticSearchPage>
   cancelSemanticQuery(scope:import('./retrieval-workspace.contract').RetrievalScope,queryId:string,owner?:string):Promise<void>
   rebuildRetrievalIndex():Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
-  switchRetrievalSpace(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
+  switchRetrievalSpace(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string,reviewId:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   suspendRetrievalWork():void
   cancelSemanticOwner(owner:string):void
   readSearchIndex(): Promise<import('./asset-search.contract').AssetSearchIndexStatus>

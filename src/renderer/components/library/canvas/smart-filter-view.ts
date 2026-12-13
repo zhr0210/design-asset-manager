@@ -19,7 +19,8 @@ export function currentCriteria(query:string,site:string,tags:string[],options:S
   if(example&&(!example.assetId||example.grant))throw Error('外部例图不能保存。请先独立收录素材，再使用库内例图。')
   const mode=example?'image':options.mode
   const spaceId=mode!=='lexical'?coverage?.spaceId:undefined
-  if(mode!=='lexical'&&(!spaceId||spaceId!==coverage?.selectedSpaceId))throw Error('当前图文检索空间未准备好，请先检查索引或改用文字。')
+  const serving=coverage?.spaces?.find(row=>row.spaceId===spaceId)
+  if(mode!=='lexical'&&(!spaceId||!coverage||!(coverage.spaces?serving?.runnerAvailable:spaceId===coverage.selectedSpaceId)))throw Error('当前图文检索空间未准备好，请先检查索引或改用文字。')
   const imageRevision=example?.assetId?assets.get(example.assetId)?.revision:undefined
   if(example&&(!imageRevision||example.revision&&example.revision!==imageRevision))
     throw Error('不能确认库内例图的版本，请重新选择。')

@@ -387,6 +387,8 @@
     "test-library-asset-usage": "node scripts/run-ts-test.mjs scripts/library-asset-usage.test.ts",
     "test-library-examples": "node scripts/run-ts-test.mjs scripts/library-example-search.test.ts",
     "test-query-file-grants": "node scripts/run-ts-test.mjs scripts/query-file-grants.test.ts",
+    "test-library-space-migration": "node scripts/run-ts-test.mjs scripts/library-space-migration.test.ts",
+    "test-retrieval-space-migration": "node scripts/run-electron-node-test.mjs scripts/retrieval-space-migration.test.ts",
     "test-retrieval-host": "node scripts/run-electron-node-test.mjs scripts/asset-retrieval-host.test.ts",
     "test-library-smart-filters": "node scripts/run-ts-test.mjs scripts/library-smart-filters.test.ts",
     "test-smart-filter-contract": "node scripts/run-ts-test.mjs scripts/smart-filter-contract.test.ts",
