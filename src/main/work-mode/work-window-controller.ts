@@ -374,6 +374,7 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
    assertFileIdle(e);assertFileAdmission(e)
    if(!e.port.configureDock)throw Object.assign(Error('当前窗口不支持原生停靠。'),{code:'NATIVE_DOCK_UNAVAILABLE'})
    const actual=validateWorkLayout(e.port.bounds());if(e.port.edgeDock&&a.kind==='dock'&&actual.presentation==='expanded')throw Object.assign(Error('展开窗口不参与边缘停靠，请先收回小窗。'),{code:'WORK_WINDOW_NOT_DOCKABLE'});let next=a.kind==='dock'?dockWorkBounds(actual,a.edge as 'left'|'right',deps.areas(),e.port.edgeDock?'edge-slide':undefined):expandedWorkBounds(actual,deps.areas())
+   if(a.kind==='dock'&&!next.dock)throw Object.assign(Error('旁边有另一块屏幕，请选择外侧边缘停靠。'),{code:'WORK_WINDOW_NOT_DOCKABLE'})
    if(a.kind==='undock'&&ownedNativeIntent&&a.restore!==undefined){const restore=workRecord(a.restore,['x','y','width','height']);const {dock,...base}=actual;next=visibleWorkBounds(validateWorkLayout({...base,...restore}),deps.areas())}
    clearTimeout(e.timer)
    await e.port.configureDock(next,ownedNativeIntent?{gestureId:a.gestureId as number|undefined,deltaX:a.deltaX as number|undefined}:undefined);assertCurrent(e)

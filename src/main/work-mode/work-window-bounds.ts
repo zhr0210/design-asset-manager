@@ -10,6 +10,14 @@ function exposedStrip(value:WorkWindowLayout):WorkArea{
  const width=value.width*.16
  return {x:value.dock.edge==='left'?value.x+value.width-width:value.x,y:value.y,width,height:value.height}
 }
+function visibleDock(value:WorkWindowLayout,area:WorkArea,areas:readonly WorkArea[]){
+ const dock=value.dock!
+ const x=Math.round(dock.edge==='left'?area.x-value.width*.84:area.x+area.width-value.width*.16)
+ const y=Math.round(Math.max(area.y,Math.min(value.y,area.y+area.height-value.height)))
+ const overlaps=areas.some(other=>other!==area&&x<other.x+other.width&&x+value.width>other.x&&y<other.y+other.height&&y+value.height>other.y)
+ if(overlaps)return expandedWorkBounds({...value,x,y},[area])
+ return {...value,x,y,dock:{...dock,normalBounds:{...dock.normalBounds}}}
+}
 function covered(window:WorkArea,areas:readonly WorkArea[]){
  const right=window.x+window.width,bottom=window.y+window.height
  const edges=[window.x,right,...areas.flatMap(d=>[d.x,d.x+d.width]).filter(x=>x>window.x&&x<right)].sort((a,b)=>a-b)
@@ -43,7 +51,7 @@ export function recoverWorkBounds(value:WorkWindowLayout,areas:readonly WorkArea
 export function visibleWorkBounds(saved:WorkWindowLayout|null,areas:readonly WorkArea[],offset=0):WorkWindowLayout{
  const fallback=areas[0]||{x:0,y:0,width:1280,height:800},value=saved||{x:fallback.x+40+(offset%Math.max(1,Math.floor((fallback.width-40)/444)))*444,y:fallback.y+40+Math.floor(offset/Math.max(1,Math.floor((fallback.width-40)/444)))*36,width:420,height:640,pinned:true,open:true}
  const area=areaFor(exposedStrip(value),areas)
- if(value.dock?.style==='edge-slide')return{...value,x:Math.round(value.dock.edge==='left'?area.x-value.width*.84:area.x+area.width-value.width*.16),y:Math.round(Math.max(area.y,Math.min(value.y,area.y+area.height-value.height))),dock:{...value.dock,normalBounds:{...value.dock.normalBounds}}}
+ if(value.dock?.style==='edge-slide')return visibleDock(value,area,areas)
  if(value.dock)return{...value,width:72,height:160,x:value.dock.edge==='left'?area.x:area.x+area.width-72,y:Math.round(Math.max(area.y,Math.min(value.y,area.y+area.height-160))),dock:{...value.dock,normalBounds:{...value.dock.normalBounds}}}
  const minimum=value.presentation==='compact'?{width:220,height:240}:{width:value.presentation==='expanded'?220:290,height:value.presentation==='expanded'?160:310}
  return {...value,...fitArea(value,area,minimum)}
@@ -51,7 +59,7 @@ export function visibleWorkBounds(saved:WorkWindowLayout|null,areas:readonly Wor
 export function dockWorkBounds(value:WorkWindowLayout,edge:'left'|'right',areas:readonly WorkArea[],style?:'edge-slide'):WorkWindowLayout{
  const normalBounds=value.dock?value.dock.normalBounds:{x:value.x,y:value.y,width:value.width,height:value.height}
  const area=areaFor(exposedStrip(value),areas)
- if(style==='edge-slide')return visibleWorkBounds({...value,...normalBounds,presentation:'compact',dock:{edge,style,normalBounds:{...normalBounds}}},[area])
+ if(style==='edge-slide')return visibleDock({...value,...normalBounds,presentation:'compact',dock:{edge,style,normalBounds:{...normalBounds}}},area,areas)
  return visibleWorkBounds({...value,width:72,height:160,dock:{edge,normalBounds:{...normalBounds}}},[area])
 }
 export function expandedWorkBounds(value:WorkWindowLayout,areas:readonly WorkArea[]):WorkWindowLayout{
@@ -78,7 +86,8 @@ export function nativeShelfLayout(saved:WorkWindowLayout,areas:readonly WorkArea
   const normal={...base,...(dock?.normalBounds??{}),width:220,height:240,presentation:'compact' as const}
   if(!dock)return visibleWorkBounds(normal,areas)
   const area=areaFor(exposedStrip(value),areas)
-  return dockWorkBounds({...normal,y:value.y},dock.edge,[area],'edge-slide')
+  const target=dockWorkBounds({...normal,y:value.y},dock.edge,[area],'edge-slide')
+  return visibleDock(target,area,areas)
  }
  if(saved.presentation)return saved.presentation==='compact'?compact(saved):visibleWorkBounds(saved,areas)
  if(saved.dock){

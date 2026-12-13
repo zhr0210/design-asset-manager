@@ -17,15 +17,22 @@ const east={x:1200,y:24,width:1280,height:750}
 const areas=[area,west,east]
 for(const [side,x] of [['left',12],['right',968]] as const){
   const shelf={...normal,x,width:220,height:240,presentation:'compact' as const}
-  const docked=dockWorkBounds(shelf,side,areas,'edge-slide')
+  const docked=dockWorkBounds(shelf,side,[area],'edge-slide')
   const expectedX=side==='left'?12:area.width-232
   assert.equal(expandedWorkBounds(docked,areas).x,expectedX,'expansion follows the exposed strip, even with an adjacent display')
-  assert.equal(nativeShelfLayout(docked,areas).x,docked.x)
-  assert.deepEqual(recoverWorkBounds(docked,areas),docked)
+  assert.deepEqual(recoverWorkBounds(docked,[area]),docked)
+  for(const moved of [recoverWorkBounds(docked,areas),nativeShelfLayout(docked,areas)]){
+    assert.equal(moved.dock,undefined,'do not hide a shelf on an adjacent display after hot-plug')
+    assert.equal(moved.x,expectedX)
+    assert.equal(moved.pinned,true)
+  }
+  assert.equal(dockWorkBounds(shelf,side,areas,'edge-slide').dock,undefined)
+  const below={...east,y:400}
+  assert.ok(dockWorkBounds(shelf,'right',[area,below],'edge-slide').dock,'offset screen leaves this edge clear')
 }
 for(const [side,x] of [['left',1080],['right',-80]] as const){
   const shelf={...normal,x,width:220,height:240,presentation:'compact' as const}
-  const docked=dockWorkBounds(shelf,side,areas,'edge-slide')
+  const docked=dockWorkBounds(shelf,side,side==='left'?[area,east]:[area,west],'edge-slide')
   assert.equal(docked.x,side==='left'?-185:1165,'dock targets screen with most of the expanded shelf')
 }
 const span={...normal,x:-180,y:90}
