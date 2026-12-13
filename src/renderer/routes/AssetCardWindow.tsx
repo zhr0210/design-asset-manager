@@ -69,7 +69,7 @@ export default function AssetCardWindow() {
   const asset = state.asset
   return <main className="native-card-page"><AssetCardPanel key={state.token} asset={{ id: asset.id, title: asset.title, previewSrc: state.previewUrl, metadata: `${asset.fileType || '图片'} · ${asset.width ?? '—'} × ${asset.height ?? '—'}`, tags: asset.tags, caption: asset.aiCaption }}
     toolsPanel={<ImageToolsPanel scope={state.context} />}
-    aiPanel={<VisualAiPanel key={state.token} scope={state.context} assetIds={[asset.id]} promptDraft={prompt} onUsePrompt={value => { setPrompt(value); void act({ token: state.token, kind: 'prompt-draft', value }) }} onConfigure={() => { void act({ token: state.token, kind: 'configure-ai' }) }} />}
+    aiPanel={<VisualAiPanel key={state.token} scope={state.context} assetIds={[asset.id]} target={asset} promptDraft={prompt} onUsePrompt={value => { setPrompt(value); void act({ token: state.token, kind: 'prompt-draft', value }) }} onConfigure={() => { void act({ token: state.token, kind: 'configure-ai' }) }} />}
     promptDraft={prompt} onPromptDraft={value => { setPrompt(value); void act({ token: state.token, kind: 'prompt-draft', value }) }}
     descriptionDraft={description} onDescriptionDraft={value => { setDescription(value); void act({ token: state.token, kind: 'description-draft', ...value }) }}
     onSaveDescription={async (value, expectedCaption) => {
