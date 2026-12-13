@@ -93,7 +93,7 @@ function Delivery({scope,sourceRevision,frameId,video,actions=workspaceWorkMedia
   }
   const prepare=(action:'prepare'|'open')=>{
     if(!kind||needsSelection||review||historical&&action==='prepare')return
-    if(action==='open'&&(receipt?.unavailable||openUnknown||receipt&&!actions.open))return
+    if(action==='open'&&(actions.downloadOnly||receipt?.unavailable||openUnknown||receipt&&!actions.open))return
     void run(async()=>{
       let replied=false
       try{
@@ -158,8 +158,8 @@ function Delivery({scope,sourceRevision,frameId,video,actions=workspaceWorkMedia
     {historical&&<p>正在核对历史副本。<button disabled={busy} onClick={()=>choose()}>返回当前交付内容</button></p>}
     <div className="ui-actions">
       <button disabled={busy||needsSelection||historical||Boolean(review)} onClick={()=>prepare('prepare')}>准备交付副本</button>
-      <button disabled={busy||Boolean(receipt?.unavailable)||openUnknown||needsSelection||Boolean(review)||Boolean(receipt&&!actions.open)}
-        onClick={()=>prepare('open')}>用默认应用打开副本</button>
+      {actions.downloadOnly?<span>请下载副本后在本机打开。</span>:<button disabled={busy||Boolean(receipt?.unavailable)||openUnknown||needsSelection||Boolean(review)||Boolean(receipt&&!actions.open)}
+        onClick={()=>prepare('open')}>用默认应用打开副本</button>}
     </div>
     {receipt&&<div role="status">
       <p>{receipt.fileName} · {(receipt.bytes/1024).toFixed(1)} KiB</p>

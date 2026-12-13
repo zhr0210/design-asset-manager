@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft } from 'lucide-react'
 import type { SavedWorkSet, WorkSetValue, WorkWindowControlInput, WorkWindowControlState } from '../../../../shared/contracts/work-set.contract'
@@ -42,7 +42,7 @@ export function WorkSetReferenceView({ id, model, assets, close, preview, locate
   const alive = useRef(true), saveLock = useRef(false), serial = useRef(0), valueRef = useRef(value), baseRef = useRef(base)
   valueRef.current = value; baseRef.current = base
   const dirty = !same(value, base.value), conflict = Boolean(current && current.revision !== base.revision)
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true
     const previous = document.activeElement as HTMLElement
     dialog.current?.showModal()

@@ -2,6 +2,7 @@ import type { WorkMediaScope, WorkMediaSnapshot, WorkMediaWrite, WorkHandoffRequ
 import type { WorkResult } from '../../../../shared/contracts/work-set.contract';
 import { getWorkspaceClient, requireWorkspaceClient, workspaceMediaUrl } from '../../../workspace-client';
 export interface WorkMediaActions {
+    readonly downloadOnly?: boolean;
     read(input: WorkMediaScope): Promise<WorkResult<WorkMediaSnapshot>>;
     write(input: WorkMediaWrite): Promise<WorkResult<WorkMediaSnapshot>>;
     cancel(): Promise<WorkResult<{
@@ -18,6 +19,7 @@ export interface WorkMediaActions {
     }>>;
 }
 export const workspaceWorkMediaActions: WorkMediaActions = {
+    get downloadOnly(){return !getWorkspaceClient()?.workSets?.nativeFiles},
     get open(){return getWorkspaceClient()?.workSets?.nativeFiles?.open},
     get drag(){return getWorkspaceClient()?.workSets?.nativeFiles?.drag},
     list: scope => requireWorkspaceClient().workSets.listHandoffs(scope),

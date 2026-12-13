@@ -16,6 +16,7 @@ export function registerWorkMediaIpc(input:{controller?:ReturnType<typeof create
     const channel=name==='handoff'?'work-files:handoff':name==='clear'?'work-files:clear':'work-media:'+name
     input.handle(channel,(event,value)=>{
       if(!input.isMain(event))return denied
+      if(name==='handoff'&&isBrowserContext(event)&&(!value||typeof value!=='object'||!('action' in value)||value.action!=='prepare'))return denied
       const controller=input.controller;if(!controller)return{success:false,error:'视频与交付服务尚未就绪。',code:'CAPABILITY_UNAVAILABLE'}
       return name==='write'||name==='cancel'||name==='handoff'?controller[name](input.owner(event),value):controller[name](value)
     })

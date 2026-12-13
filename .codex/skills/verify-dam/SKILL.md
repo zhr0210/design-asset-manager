@@ -7,7 +7,7 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 
 从仓库根目录操作。先读[功能地图](features/README.md)，按用户结果选命令。每次调用都在空配置中独立构建、启动、检查、操作和退出。不会接管已开的 DAM、Chrome 或资料库。
 
-`all` 只验证地图中的四条现有路径。用 [tidal 与 tidal-web](features/tidal.md) 单独验证同名海报、工作集、笔记冲突与闭库备份恢复。重构时保留“找对图、能返回、保存可读回、相邻素材未改”等结果。若设计已批准变更入口或文案，先记录旧步骤在哪里失效，再按新入口更新操作与证据并复跑。未验证的新入口不算通过。不要为匹配脚本恢复旧布局，也不要把手动刷新当成自动同步。
+`all` 只验证地图中的四条现有路径。用 [tidal 与 tidal-web](features/tidal.md) 单独验证同名海报、工作集、笔记冲突与闭库备份恢复。[视频帧与重开](features/motion.md)用独立命令 `motion`。重构时保留“找对图、能返回、保存可读回、相邻素材未改”等结果。若设计已批准变更入口或文案，先记录旧步骤在哪里失效，再按新入口更新操作与证据并复跑。未验证的新入口不算通过。不要为匹配脚本恢复旧布局，也不要把手动刷新当成自动同步。
 
 ## Launch
 
@@ -28,7 +28,7 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 按[功能索引](features/README.md)执行下面的命令。`all` 共用一座新库，单项命令按需重建前置条件。四条路径都通过可见控件操作，最后关闭并重新打开素材库。
 
 - 用 `getByRole` 和准确名称定位。在“素材库为空”区域点“添加素材”会先打开“资料库管理”，在这个对话框内再点“添加素材”。工具栏的同名按钮直接进入选择。等“已显示 4/4”和实际图像解码成功后再检索。
-- 数据准备只生成来源图片与空目录。禁止用隐藏测试入口、注入状态、改路由、直调业务 IPC 或写库替代操作。只读检查文件、进程和图片解码应与用户动作分开。
+- 数据准备只生成来源图片、合成视频与空目录。禁止用隐藏测试入口、注入状态、改路由、直调业务 IPC 或写库替代操作。只读检查文件、进程和图片解码应与用户动作分开。
 - 缺种子、错误构建、预期元素或结果缺失均须失败。定位首个分歧，按原入口复跑。在[相应功能](features/README.md)的 Gotchas 记录新发现。未跑的入口保持未验。
 
 ## Evidence
@@ -37,7 +37,7 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 
 - 收录后比较全部源文件和库内 Originals 的 SHA-256 集合。描述写入后以另一端搜索、双端关库重开和相邻素材未改为准。自动同步与点“重新查询”分开陈述。
 - 分享前只选必要的非敏感证据。选择目录及一次性地址界面不截图。禁止附带浏览器会话、完整跟踪、库、凭据或私人路径。页面错误和非预期 HTTP 请求只记计数，覆盖限于已观察的页面，不据此承诺整个进程离线。
-- 结论限于本地源码构建、普通临时配置、生成图片和实际操作的路径。安装包、Windows、真实用户资料、AI、系统跨应用交付、视觉品质和性能另验，遵循[项目验收规范](../../../docs/agents/ui-ux-acceptance.md)。
+- 结论限于本地源码构建、普通临时配置、合成素材和实际操作的路径。安装包、Windows、真实用户资料、AI、系统跨应用交付、视觉品质和性能另验，遵循[项目验收规范](../../../docs/agents/ui-ux-acceptance.md)。
 
 ## Cleanup
 
@@ -54,6 +54,7 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 ./.codex/skills/verify-dam/verify.mjs intake
 ./.codex/skills/verify-dam/verify.mjs search
 ./.codex/skills/verify-dam/verify.mjs focus
+./.codex/skills/verify-dam/verify.mjs motion
 ./.codex/skills/verify-dam/verify.mjs caption
 ./.codex/skills/verify-dam/verify.mjs all
 ```

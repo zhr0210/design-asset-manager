@@ -397,6 +397,8 @@ try {
     assert.equal((await desk.drag(alphaOriginal.id)).success,false)
     current=true
     const browser={kind:'browser-client' as const,id:'local',role:'workspace' as const}
+    const fromBrowser=await registered.get('work-files:handoff')!(browser,{...alphaScope,kind:'original',action:'open'}) as {success:boolean}
+    assert.equal(fromBrowser.success,false,'browser cannot request a native open by creating a fresh handoff')
     for(const name of ['open-existing','drag']){
       const result=await registered.get('work-files:'+name)!(browser,{id:alphaOriginal.id}) as {success:boolean}
       assert.equal(result.success,false)

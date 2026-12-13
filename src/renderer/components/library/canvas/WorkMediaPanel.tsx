@@ -140,7 +140,7 @@ function VideoDialog({scope,title,sourceRevision,actions=workspaceWorkMediaActio
             }
           }}/></label>
         <label>公开来源网址<input aria-label="视频公开来源网址" type="url" disabled={editingBlocked}
-          value={value.sourceUrl} maxLength={2048} onChange={e=>media.setSource(e.target.value)} placeholder="https://example.org/clip"/></label>
+          value={value.sourceUrl} maxLength={2048} onChange={e=>media.setSource(e.target.value)} placeholder="填写视频公开页面的网址"/></label>
         <div className="ui-actions">
           {media.sourceError&&<button disabled={editingBlocked} onClick={()=>media.setSource(snapshot.sourceUrl)}>还原已保存网址</button>}
           <button disabled={blocked||snapshot.schemaVersion<15||media.playback!=='ready'} onClick={()=>void operate('capture')}>保存当前位置为参考帧</button>

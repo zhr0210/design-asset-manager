@@ -687,6 +687,18 @@ await withWorkMediaHarness(async ({ withPage }) => {
     assert.equal((await inspect()).calls.decodeCount,0)
   }))
 
+  await test('jump by keyboard captures the chosen instant without switching back to the initial position',()=>withPage(async({page,mountPanel,inspect})=>{
+    const dialog=await mountPanel({positionTicks:0})
+    const field=dialog.getByRole('spinbutton',{name:'视频跳转时间（秒）'})
+    await field.fill('1')
+    await page.waitForFunction(()=>!document.querySelector('video').seeking)
+    assert.equal(Number(await field.inputValue()),1)
+    assert.ok(Math.abs(await dialog.locator('video').evaluate(v=>v.currentTime)-1)<0.001)
+    await dialog.getByRole('button',{name:'保存当前位置为参考帧'}).click()
+    await waitForPanelSettled(dialog)
+    assert.equal((await inspect()).calls.writes.find(w=>w.command.kind==='capture').command.requestedTicks,10_000_000)
+  }))
+
   await test('a player error suspends capture but keeps saved notes editable',()=>withPage(async({mountPanel,inspect})=>{
     const dialog=await mountPanel({frames:[{id:'reference-frame:1',ticks:10000000,note:'保留'}]})
     await dialog.locator('video').dispatchEvent('error')
