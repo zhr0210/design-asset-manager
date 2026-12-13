@@ -3,12 +3,14 @@ import { getWorkspaceClient } from './workspace-client'
 import {useWorkSetNavigation} from './stores/work-set-navigation.store'
 import { mapSearchAsset, useAssetStore } from './stores/asset.store'
 import { useLibraryViewStore } from './stores/library-view.store'
-import { clearLibraryNotebookSession, hasUnsavedLibraryNotes } from './components/library/canvas/notebook-session'
+import { hasTransientWorkspaceEdits } from './workspace-edit-guards'
+import { clearLibraryNotebookSession, hasTransientLibraryNotes, hasUnsavedLibraryNotes } from './components/library/canvas/notebook-session'
 import { clearOcrDrafts, hasUnsavedOcrDrafts } from './components/library/canvas/ocr-drafts'
 import { clearWorkspaceDraftView } from './workspace-drafts'
 
 export function createElectronAssetWorkspaceSession(navigate: (destination: 'library' | 'ai-console') => void) {
   return createAssetWorkspaceSession({
+    navigationBlocked: () => hasTransientLibraryNotes() || hasTransientWorkspaceEdits(),
     inspect: () => {
       const api = getWorkspaceClient()?.library
       if (typeof api?.inspect !== 'function') throw Error('LIBRARY_BRIDGE_UNAVAILABLE')

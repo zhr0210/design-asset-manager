@@ -53,6 +53,7 @@ export default function AppShell() {
   const navigateRef = useRef(navigate)
   navigateRef.current = navigate
   const [session] = useState(() => createElectronAssetWorkspaceSession(destination => navigateRef.current(destination === 'ai-console' ? appPath('ai-console') : '/library')))
+  React.useLayoutEffect(()=>session.navigated(),[session,location.key])
   useEffect(() => () => session.disconnect(), [session])
   useEffect(()=>getWorkspaceClient()?.workSets?.onLocate((context:WindowLocation)=>
     session.receive({kind:'work-locate',context})),[session])

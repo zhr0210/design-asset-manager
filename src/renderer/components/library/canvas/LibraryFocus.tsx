@@ -13,7 +13,10 @@ export function toGalleryAsset(asset: Asset): GalleryAsset {
 }
 
 interface Props {
+  error?:string
+  dismiss?:()=>void
   asset:Asset
+  unavailable?:boolean
   expectedRevision?:string
   items:Asset[]
   workSets:WorkSetModel
@@ -59,13 +62,17 @@ export function LibraryFocus(props:Props) {
   const {asset,items,workSets,selectFrame,change,close,details,notebook,expectedRevision}=props
   const theme=useUIStore(s=>s.theme)
   const {libraryIdentity,generation}=workSets.scope
-  const originalSrc=asset.revision&&expectedRevision===asset.revision
+  const changed=props.unavailable||expectedRevision!==asset.revision
+  const blocked=changed?'素材暂不可用或版本已变化。已保留当前输入，请退出并重新核对素材。':undefined
+  const originalSrc=asset.revision&&!changed
     ?workspaceMediaUrl(focusMediaPrefix+[libraryIdentity,generation,asset.id,asset.revision].map(encodeURIComponent).join('/'))
     :undefined
   const current={...toGalleryAsset(asset),originalSrc}
   return <div className={`gallery-design minimal-prototype formal-focus-surface ${theme==='dark'?'dark':''}`} data-testid="asset-quick-look" data-view-mode="focus" data-mode-phase="idle">
-    <FocusView asset={current} items={items.map(toGalleryAsset)} change={change} close={close} details={details} notebook={notebook}
-      video={<FocusVideo key={asset.id} asset={asset} original={originalSrc} workSets={workSets} selectFrame={selectFrame}/>}
+    <FocusView overlay={props.error&&<div role="alert" className="focus-window-notice">{props.error}<button onClick={props.dismiss}>关闭定位提示</button></div>}
+      asset={current} items={items.map(toGalleryAsset)} change={change} close={close} blocked={blocked}
+      details={blocked?<p role="alert">{blocked}</p>:details} notebook={notebook}
+      video={blocked?null:<FocusVideo key={asset.id} asset={asset} original={originalSrc} workSets={workSets} selectFrame={selectFrame}/>}
       media={onLoad=><LibraryMedia key={asset.id} asset={asset} onLoad={onLoad}/>}/>
   </div>
 }

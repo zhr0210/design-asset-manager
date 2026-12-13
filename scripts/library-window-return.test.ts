@@ -107,3 +107,85 @@ for(const kind of ['return','locate'] as const){
     },fixture)
   })
 }
+
+for(const kind of ['return','locate'] as const){
+  await test(kind+' while an older preview is still open shows only the target',async()=>{
+    await withLibraryRoute(async page=>{
+      await start(page)
+      await page.getByRole('button',{name:'查看 Blue poster',exact:true}).press('Space')
+      const focus=page.getByRole('dialog',{name:'专注模式',exact:true})
+      await focus.getByText('Blue poster',{exact:true}).first().waitFor()
+      await page.evaluate(({kind,context})=>(window as any).__libraryQA.qa.listeners[kind](context),event(delayed,kind))
+      await page.waitForFunction(id=>(window as any).__libraryQA.store.getState().selectedAsset?.id===id,delayed)
+      if(kind==='return')await focus.locator('.focus-title').filter({hasText:focusTitle}).waitFor()
+      else {
+        await focus.waitFor({state:'hidden'})
+        await page.getByRole('region',{name:'素材详细分析'}).getByRole('img',{name:focusTitle}).waitFor()
+      }
+    },fixture)
+  })
+  await test(kind+' delayed window request does not interrupt a later manual choice',async()=>{
+    await withLibraryRoute(async page=>{
+      await start(page)
+      await page.evaluate(({kind,context})=>{
+        const {qa}=(window as any).__libraryQA
+        qa.delayed=[context.assetId]
+        qa.first=qa.listeners[kind](context)
+      },event(delayed,kind))
+      await page.waitForFunction(id=>typeof (window as any).__libraryQA.qa.pending[id]==='function',delayed)
+      await page.getByRole('textbox',{name:'搜索素材',exact:true}).fill('Red')
+      await page.getByRole('button',{name:'查看 Red cover',exact:true}).click()
+      await page.waitForFunction(()=>(window as any).__libraryQA.store.getState().selectedAsset?.id==='fixture-red')
+      await page.evaluate(async id=>{
+        const {qa}=(window as any).__libraryQA
+        qa.pending[id]()
+        await qa.first
+        await new Promise(requestAnimationFrame)
+      },delayed)
+      assert.equal(await page.evaluate(()=>(window as any).__libraryQA.store.getState().selectedAsset?.id),'fixture-red')
+      assert.equal(await page.getByRole('dialog',{name:'专注模式'}).count(),0)
+      if(kind==='return')assert.equal(await page.evaluate(id=>(window as any).__libraryQA.view.getState().prompts[id],delayed),delayed+' prompt')
+    },fixture)
+  })
+}
+await test('a card owns its input stream until returned and a later local edit survives a stray event',async()=>{
+  await withLibraryRoute(async page=>{
+    await start(page)
+    const result=await page.evaluate(async (context)=>{
+      const {qa,view}=(window as any).__libraryQA
+      const apply=(value:string)=>qa.listeners.card({...context,promptDraft:value,descriptionDraft:{value,baseCaption:''}})
+      view.getState().setDesktopAsset(context.assetId)
+      await apply('青')
+      await apply('青色海报')
+      const read=()=>[view.getState().prompts[context.assetId],view.getState().descriptions[context.assetId].value]
+      const typed=read()
+      await qa.listeners.return({...context,promptDraft:'青色海报 七月',descriptionDraft:{value:'海报定稿',baseCaption:''}})
+      const returned=read()
+      view.getState().setPrompt(context.assetId,'工作台修改')
+      view.getState().setDescription(context.assetId,{value:'工作台描述',baseCaption:''})
+      await apply('已离开的卡片')
+      return {typed,returned,local:read()}
+    },sample(fallback))
+    assert.deepEqual(result.typed,['青色海报','青色海报'])
+    assert.deepEqual(result.returned,['青色海报 七月','海报定稿'])
+    assert.deepEqual(result.local,['工作台修改','工作台描述'])
+  },fixture)
+})
+
+await test('a returning window leaves an uncommitted sticky note editable and identifies the interruption',async()=>{
+  await withLibraryRoute(async page=>{
+    await start(page)
+    await page.getByRole('button',{name:'查看 Blue poster',exact:true}).press('Space')
+    const focus=page.getByRole('dialog',{name:'专注模式',exact:true})
+    await focus.getByRole('button',{name:'添加笔记'}).click()
+    await focus.getByRole('button',{name:'便签',exact:true}).click()
+    await focus.locator('.canvas-image-frame svg').click({position:{x:34,y:29}})
+    const sticky=focus.getByRole('textbox',{name:'标注文字内容'})
+    await sticky.fill('这里先保留')
+    await page.evaluate(({kind,context})=>(window as any).__libraryQA.qa.listeners[kind](context),event(delayed,'return'))
+    assert.equal(await sticky.inputValue(),'这里先保留')
+    assert.equal(await page.evaluate(()=>(window as any).__libraryQA.store.getState().selectedAsset?.id),fallback)
+    await focus.getByRole('alert').filter({hasText:/先.*标注|先.*编辑/}).waitFor()
+    assert.equal(await page.evaluate(id=>(window as any).__libraryQA.view.getState().prompts[id],delayed),delayed+' prompt')
+  },fixture)
+})

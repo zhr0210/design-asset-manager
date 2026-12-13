@@ -23,6 +23,8 @@ interface ViewState {
 }
 let pending: Promise<void> = Promise.resolve()
 let draftEpoch = 0
+const localPrompts = new Set<string>()
+const localDescriptions = new Set<string>()
 const failed = new Map<string, AssetCardDraftRequest>()
 
 function syncDraft(assetId: string, patch: { promptDraft?: string; descriptionDraft?: AssetDescriptionDraft }) {
@@ -61,16 +63,28 @@ function syncDraft(assetId: string, patch: { promptDraft?: string; descriptionDr
 /** Main owns inter-window drafts; this store is the optimistic view for the application window. */
 export const useLibraryViewStore = create<ViewState>((set, get) => ({
   scope: null, mode: 'library', prompts: {}, descriptions: {}, desktopAssetId: null, draftSyncFailed: false,
-  setScope: scope => { if (scope !== get().scope) { draftEpoch++; failed.clear();clearCanvasSession(); set({ scope, mode: 'library', prompts: {}, descriptions: {}, desktopAssetId: null, draftSyncFailed: false }) } },
+  setScope: scope => { if (scope !== get().scope) { draftEpoch++; failed.clear(); localPrompts.clear(); localDescriptions.clear();clearCanvasSession(); set({ scope, mode: 'library', prompts: {}, descriptions: {}, desktopAssetId: null, draftSyncFailed: false }) } },
   setMode: mode => set({ mode }),
-  setPrompt: (assetId, value) => { const text = value.slice(0, 32000); set(state => ({ prompts: { ...state.prompts, [assetId]: text } })); syncDraft(assetId, { promptDraft: text }) },
-  setDescription: (assetId, value) => { set(state => ({ descriptions: { ...state.descriptions, [assetId]: value } })); syncDraft(assetId, { descriptionDraft: value }) },
+  setPrompt: (assetId, value) => { localPrompts.add(assetId); const text = value.slice(0, 32000); set(state => ({ prompts: { ...state.prompts, [assetId]: text } })); syncDraft(assetId, { promptDraft: text }) },
+  setDescription: (assetId, value) => { localDescriptions.add(assetId); set(state => ({ descriptions: { ...state.descriptions, [assetId]: value } })); syncDraft(assetId, { descriptionDraft: value }) },
   finishDescription: (assetId, value, expected) => { get().setDescription(assetId, completeDescriptionDraft(get().descriptions[assetId], value, expected)) },
-  acceptDrafts: (assetId, patch, preserveOwn = false) => set(state => ({
-    ...(patch.promptDraft === undefined || (preserveOwn && state.prompts[assetId] && state.prompts[assetId] !== patch.promptDraft) ? {} : { prompts: { ...state.prompts, [assetId]: patch.promptDraft } }),
-    ...(patch.descriptionDraft === undefined || (preserveOwn && state.descriptions[assetId] && state.descriptions[assetId].value !== state.descriptions[assetId].baseCaption && state.descriptions[assetId].value !== patch.descriptionDraft.value) ? {} : { descriptions: { ...state.descriptions, [assetId]: patch.descriptionDraft } })
-  })),
-  setDesktopAsset: desktopAssetId => set({ desktopAssetId })
+  acceptDrafts: (assetId, patch, preserveOwn = false) => {
+    if (!preserveOwn) {
+      if (patch.promptDraft !== undefined) localPrompts.add(assetId)
+      if (patch.descriptionDraft !== undefined) localDescriptions.add(assetId)
+    }
+    set(state => ({
+      ...(patch.promptDraft === undefined || preserveOwn && localPrompts.has(assetId) ? {} : { prompts: { ...state.prompts, [assetId]: patch.promptDraft } }),
+      ...(patch.descriptionDraft === undefined || preserveOwn && localDescriptions.has(assetId) ? {} : { descriptions: { ...state.descriptions, [assetId]: patch.descriptionDraft } })
+    }))
+  },
+  setDesktopAsset: desktopAssetId => {
+    if (desktopAssetId && desktopAssetId !== get().desktopAssetId && !get().draftSyncFailed) {
+      localPrompts.delete(desktopAssetId)
+      localDescriptions.delete(desktopAssetId)
+    }
+    set({ desktopAssetId })
+  }
 }))
 
 export async function flushLibraryDrafts() {

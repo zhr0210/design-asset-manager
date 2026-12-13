@@ -341,3 +341,19 @@ html.app-design .lc-workspace .lc-card .asset-overlay-tags svg {display:inline-b
 .sample-explanation p{margin:5px 0}
 .gallery-design .formal-palette-grid .adjust-color{display:block;min-height:32px;width:100%;color:inherit;font-size:12px;font-variant-numeric:tabular-nums}
 .gallery-design .formal-palette-grid .adjust-color:hover{text-decoration:underline}
+
+.formal-focus-surface .focus-window-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--canvas);
+}
+.formal-focus-surface .focus-window-notice button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+}

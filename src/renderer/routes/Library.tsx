@@ -98,11 +98,19 @@ export default function Library() {
   const [bulkActionType, setBulkActionType] = useState<'add' | 'remove' | null>(null)
   const { loadSettings } = useSettingsStore()
   const [libraryProjection, setLibraryProjection] = useState<ActiveLibraryHostProjection>(() => session.getSnapshot().projection)
+  const lastPreview = useRef(session.getSnapshot().cardPreview)
   const resetRevision = useRef(session.getSnapshot().reset?.revision ?? 0)
   useEffect(() => {
     const update = () => {
       const next = session.getSnapshot()
       setLibraryProjection(next.projection); setLibraryError(next.error); setLocationError(next.locationError)
+      const preview=next.cardPreview
+      if(preview&&preview!==lastPreview.current){
+        setReferencedAssets(rows=>[...rows.filter(row=>row.id!==preview.id),preview])
+        setQuickIds([preview.id])
+        setQuickLookAsset(preview)
+      }
+      lastPreview.current=preview
       if (next.reset && next.reset.revision !== resetRevision.current) {
         resetRevision.current = next.reset.revision
         setQuickLookAsset(null)
@@ -234,7 +242,7 @@ export default function Library() {
         const local=displayAssets.find(value=>value.id===recovered.entityId)
         const asset=local??(await getWorkspaceClient()!.readSearchAssets({...current,ids:[recovered.entityId]})).map(a=>mapSearchAsset(a,current))[0]
         if(!live||scope!==useLibraryViewStore.getState().scope)return
-        if(!asset){setLibraryError('草稿对应的素材暂不可用；草稿仍保留在本机。');return}
+        if(!asset||asset.id!==recovered.entityId){setLibraryError('草稿对应的素材暂不可用；草稿仍保留在本机。');return}
         if(!local)setReferencedAssets(old=>[...old.filter(a=>a.id!==asset.id),asset])
         if(recovered.kind==='description')view.acceptDrafts(asset.id,{descriptionDraft:{value:String(recovered.value),baseCaption:String(recovered.base)}})
         if(recovered.kind==='prompt')view.acceptDrafts(asset.id,{promptDraft:String(recovered.value)})
@@ -251,6 +259,7 @@ export default function Library() {
     if(!workNavigation||libraryProjection.state!=='ready'||!hasLoadedAssets)return
     useWorkSetNavigation.getState().clear()
     if(workNavigation.libraryIdentity!==libraryProjection.identity||workNavigation.generation!==libraryProjection.generation)return
+    setQuickLookAsset(null)
     const {asset,assetId,setId}=workNavigation
     if(!assetId){setWorkSetIntent({kind:'add',targetId:setId});return}
     if(!asset||asset.id!==assetId)return
@@ -316,11 +325,12 @@ export default function Library() {
     if (next) setSelectedAsset(next)
   }
 
+  useEffect(()=>setQuickLookAsset(null),[scope])
   useEffect(()=>{if(view.mode==='focus'&&focusAsset&&!quickLookAsset)openQuick(focusAsset)},[view.mode,focusAsset?.id])
-  useEffect(()=>{if(quickLookAsset&&!displayAssets.some(a=>a.id===quickLookAsset.id)){setQuickLookAsset(null);if(view.mode==='focus')view.setMode('library')}},[assets])
   const closeQuick=()=>{setQuickLookAsset(null);if(view.mode==='focus')view.setMode('library')}
-  const focused=quickLookAsset?displayAssets.find(a=>a.id===quickLookAsset.id):null
-  const focusItems=quickIds.map(id=>displayAssets.find(a=>a.id===id)).filter((a):a is Asset=>Boolean(a))
+  const focusedRow=quickLookAsset&&displayAssets.find(a=>a.id===quickLookAsset.id)
+  const focused=focusedRow&&focusedRow.revision===quickLookAsset?.revision?focusedRow:quickLookAsset
+  const focusItems=quickIds.map(id=>focused?.id===id?focused:displayAssets.find(a=>a.id===id)).filter((a):a is Asset=>Boolean(a))
   const analysis=selectedAsset&&aiScope?<VisualAiPanel key={`${scope}:${selectedAsset.id}`} scope={aiScope} assetIds={bulkSelectedAssetIds.length?bulkSelectedAssetIds:[selectedAsset.id]} promptDraft={view.prompts[selectedAsset.id]??''} onUsePrompt={value=>view.setPrompt(selectedAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>:undefined
   const workspaceTools=selectedAsset&&aiScope?<ImageToolsPanel key={`tools:${scope}:${selectedAsset.id}`} scope={{...aiScope,assetId:selectedAsset.id}}/>:undefined
   const legacyDetails=selectedAsset?<AssetInspectorDrawer onSearchTag={searchTag} key={`${scope}:${selectedAsset.id}`} selectedAsset={selectedAsset} setSelectedAsset={setSelectedAsset} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited} generateAiSuggestions={generateAiSuggestions} deleteAsset={deleteAsset} activeLibraryMode embedded workspaceTools={workspaceTools} onPreview={()=>openQuick(selectedAsset)} retainTriggerFocus/>:null
@@ -380,9 +390,9 @@ export default function Library() {
       bulkIds={bulkSelectedAssetIds} toggleBulk={toggleBulkSelectedAssetId} clearBulk={clearBulkSelectedAssetIds} bulkAction={setBulkActionType} status={assetLoadStatus} error={assetLoadError} loaded={hasLoadedAssets} retry={refreshReadyLibrary}
       controls={<>{libraryError&&<div role="alert" className="lc-notice">{libraryError}<button onClick={()=>void refreshReadyLibrary()}>重新检查</button></div>}<ActiveLibraryControls ref={libraryControlsRef} projection={libraryProjection} onAuthorityWillChange={authorityWillChange} onAuthorityReady={async()=>{await refreshReadyLibrary();hostedSearch.reload()}} onAuthorityChangeComplete={()=>session.refresh('authority-change')} refreshProjection={refreshLibraryState}/></>}
       details={details} work={work} workMode={view.mode==='card'} showWork={()=>changeMode('card')} showAll={()=>view.setMode('library')} register={registerCardTrigger}/>
-    {focused&&libraryProjection.state==='ready'&&createPortal(<LibraryFocus key={scope} asset={focused} items={focusItems} expectedRevision={quickLookAsset?.revision} workSets={workSets}
+    {focused&&libraryProjection.state==='ready'&&createPortal(<LibraryFocus error={locationError} dismiss={session.dismissLocationError} key={scope} asset={focused} items={focusItems} unavailable={!focusedRow} expectedRevision={focusedRow?.revision} workSets={workSets}
       selectFrame={setId=>{
-        if(!focused.revision||focused.revision!==quickLookAsset?.revision)return
+        if(!focused.revision||focused.revision!==focusedRow?.revision)return
         closeQuick()
         if(setId){setRecoveredMediaAsset(focused.id);setReferenceSet(setId)}
         else setWorkSetIntent({kind:'add',assetIds:[focused.id],expectedSources:[{assetId:focused.id,revision:focused.revision}]})

@@ -181,3 +181,10 @@ await test('a pending exact lookup cannot select after a switch or a newer windo
     if(operation==='later')assert.ok(f.calls.includes('select:new'))
   }
 })
+
+await test('a synchronous unavailable bridge rejects the return without an unhandled navigation error',async()=>{
+  const f=fixture()
+  f.inspect=()=>{throw Error('NO_BRIDGE')}
+  await f.module.receive({kind:'card-return',context})
+  assert.deepEqual(f.calls,['inspect'])
+})

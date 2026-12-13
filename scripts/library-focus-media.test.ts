@@ -87,6 +87,29 @@ await withLibraryRoute(async page=>{
   assert.ok(await button('返回受控预览').isEnabled())
   await button('返回受控预览').click()
   await width(90)
+  const replace=async (id:string)=>page.evaluate(id=>{
+    const {qa,store}=(window as any).__libraryQA
+    qa.rows.find((a:any)=>a.id===id).revision='rev:2'
+    store.setState((s:any)=>({assets:s.assets.map((a:any)=>a.id===id?{...a,revision:'rev:2'}:a)}))
+  },id)
+  await button('添加笔记').click()
+  await name.fill('版本变化前的输入')
+  const previousReads=read.slice()
+  await replace('poster')
+  const warning=focus.getByRole('alert').filter({hasText:/版本.*变化/}).first()
+  await warning.waitFor()
+  assert.equal(await name.inputValue(),'版本变化前的输入')
+  assert.equal(await button('查看库内原件').count(),0)
+  assert.equal(await focus.locator('.canvas-image-frame img').count(),0)
+  await page.keyboard.press('Control+s')
+  assert.equal(await name.inputValue(),'版本变化前的输入')
+  assert.deepEqual(read,previousReads)
+  await button('下一张').click()
+  await focus.locator('video[controls]').waitFor()
+  await replace('clip')
+  await warning.waitFor()
+  assert.equal(await focus.locator('video').count(),0)
+  assert.equal(await button('加入工作集选帧').count(),0)
   await button('关闭专注模式').click()
 },{assets,withWorkSets:true,withFocusMedia:true,media:async route=>{
   const path=new URL(route.request().url()).pathname
