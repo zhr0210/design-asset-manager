@@ -11,6 +11,8 @@ const subjects = [
 ]
 const setName = 'Studio 03'
 const ordered = ['Proof', 'Tidal', 'Blank']
+const filterName = '海报系列'
+const tidalCaptions = subjects.filter(([title, , caption]) => title === 'Tidal' && caption).map(([, , caption]) => caption)
 
 async function poster(index, file) {
   const month = subjects[index][1]
@@ -37,6 +39,42 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
   const requery = async (page, n) => {
     await button(page, '重新查询').click()
     await count(page, n)
+  }
+  const openSmartFilter = async (page, expectedCaptions, label) => {
+    await button(page, '智能筛选').click()
+    const smart = role(page, 'dialog', '智能筛选')
+    await visible(smart)
+    const openFilter = button(smart, '打开筛选 ' + filterName)
+    await visible(openFilter)
+    requireThat(await smart.getByRole('button', { name: /^打开筛选 / }).count() === 1, 'Unexpected extra smart filter persisted')
+    await openFilter.click()
+    await hidden(smart)
+    await count(page, expectedCaptions.length)
+    requireThat(await textbox(page, '搜索素材').inputValue() === 'Tidal', 'Smart filter query did not load')
+    requireThat(await button(page, '查看 Tidal').count() === expectedCaptions.length, 'Smart filter card count mismatch')
+    await visible(page.getByRole('article').first().getByText(/标题：Tidal|文件名：Tidal\.png/))
+    const seen = new Set()
+    for (const k of expectedCaptions.keys()) {
+      await button(page, '查看 Tidal').nth(k).click()
+      const editor = region(page, '素材编辑工具')
+      await visible(editor)
+      const anyCaption = expectedCaptions.reduce((acc, text) => acc ? acc.or(exact(editor, text)) : exact(editor, text), null)
+      await visible(anyCaption.first())
+      let matched = ''
+      for (const text of expectedCaptions) {
+        if (await exact(editor, text).isVisible()) { matched = text; break }
+      }
+      requireThat(Boolean(matched) && !seen.has(matched), 'Smart filter returned unexpected poster edition')
+      seen.add(matched)
+      await button(page, '关闭素材详情').click()
+      await hidden(editor)
+    }
+    requireThat(seen.size === expectedCaptions.length, 'Smart filter missed a poster edition')
+    record('T22 · smart filter matched all Tidal editions', { stage: label, filterName, captions: [...seen] })
+    await proof(page, label)
+    await button(page, '清除搜索').click()
+    await count(page, subjects.length)
+    requireThat((await textbox(page, '搜索素材').inputValue()) === '', 'Smart filter query was not cleared')
   }
   const source = i => join(home, 'set-' + i, subjects[i][0] + '.png')
   const hashes = []
@@ -83,10 +121,54 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
     await button(editor, '保存').click()
     await visible(exact(editor, caption))
     await button(start, '关闭素材详情').click()
+    if (i === 0) {
+      begin('T22 · search Tidal with one poster and save a named smart filter')
+      const search = textbox(start, '搜索素材')
+      await search.fill('Tidal')
+      await search.press('Enter')
+      await count(start, 1)
+      await visible(start.getByRole('article').getByText(/标题：Tidal|文件名：Tidal\.png/))
+      requireThat(await button(start, '查看 Tidal').count() === 1, 'Expected one Tidal match before saving smart filter')
+      requireThat((await textbox(other, '搜索素材').inputValue()) === '', 'Session search leaked')
+      await button(start, '查看 Tidal').click()
+      await visible(exact(region(start, '素材编辑工具'), caption))
+      await button(start, '关闭素材详情').click()
+      await hidden(region(start, '素材编辑工具'))
+      await button(start, '智能筛选').click()
+      const smart = role(start, 'dialog', '智能筛选')
+      await visible(smart)
+      await button(smart, '保存当前搜索').click()
+      await textbox(smart, '筛选名称').fill(filterName)
+      requireThat(await textbox(smart, '保存的查询').inputValue() === 'Tidal', 'Smart filter query mismatch')
+      await visible(exact(smart, '全库'))
+      await visible(smart.getByText('文字与标签'))
+      await visible(smart.getByText('相关程度'))
+      await visible(smart.getByText(/已确认|建议/))
+      const smartUpgrade = smart.getByRole('checkbox', { name: /升级.*v17|v17.*升级/ })
+      const readyToSave = smart.getByRole('button', { name: '保存智能筛选', exact: true, disabled: false })
+      await visible(smartUpgrade.or(readyToSave).first())
+      if (await smartUpgrade.isVisible()) {
+        requireThat(!(await smartUpgrade.isChecked()), 'Smart filter upgrade must be explicitly confirmed')
+        await smartUpgrade.check()
+        requireThat(await smartUpgrade.isChecked(), 'Smart filter upgrade confirmation was not checked')
+      }
+      await proof(start, 'smart-filter-save')
+      await button(smart, '保存智能筛选').click()
+      await visible(button(smart, '打开筛选 ' + filterName))
+      requireThat(await smart.getByRole('button', { name: /^打开筛选 / }).count() === 1, 'Unexpected extra smart filter persisted')
+      await button(smart, '关闭智能筛选').click()
+      await hidden(smart)
+      await button(start, '清除搜索').click()
+      await count(start, 1)
+      await visible(start.getByRole('article').filter({ hasText: '人工描述 · ' + caption }))
+      requireThat((await search.inputValue()) === '', 'Smart filter setup query was not cleared')
+    }
   }
   await verifyOriginals(library)
   await requery(other, subjects.length)
   await proof(start, 'posters')
+  begin('T22 · open the saved smart filter on both clients after importing all posters')
+  for (const page of pages) await openSmartFilter(page, tidalCaptions, 'smart-filter-all')
   const findJuly = async page => {
     const started = performance.now()
     await textbox(page, '搜索素材').fill('七月版')
@@ -314,6 +396,7 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
   for (const page of pages) {
     await count(page, subjects.length)
     requireThat((await textbox(page, '搜索素材').inputValue()) === '', 'Query survived close')
+    await openSmartFilter(page, tidalCaptions, 'smart-filter-restored')
     await findJuly(page)
     await openNotes(page)
     await mergedNotes(page)

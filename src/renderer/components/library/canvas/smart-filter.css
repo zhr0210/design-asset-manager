@@ -1,0 +1,37 @@
+.gallery-design dialog.smart-dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 16px 52px #12162126;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.gallery-design .smart-dialog button {
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--canvas);
+  color: var(--ink);
+  cursor: pointer;
+}
+.gallery-design .smart-dialog button:disabled { opacity: .6; cursor: default; }
+.gallery-design .smart-dialog button:enabled:hover { background: var(--accent-soft); }
+.gallery-design .smart-dialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gallery-design .smart-dialog fieldset { min-width: 0; gap: 12px; }
+.gallery-design .smart-dialog label { font-size: 13px; }
+.gallery-design .smart-dialog input:not([type=checkbox]) { background: var(--canvas); padding: 8px 12px; color: var(--ink); }
+.smart-create, .smart-list li, .smart-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.smart-create, .smart-list li { justify-content: space-between; }
+.smart-create p, .smart-list li > div:first-child { flex: 1 1 180px; }
+.smart-list { margin: 16px 0 0; padding: 0; list-style: none; }
+.smart-list li { border-top: 1px solid var(--border); padding: 12px 0; }
+.gallery-design .smart-dialog .smart-title { font-weight: 600; background: transparent; padding-inline: 0; text-align: left; }
+.smart-list small { display: block; font-size: 12px; }
+.smart-summary { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 6px 20px; border-block: 1px solid var(--border); padding-block: 14px; }
+.smart-summary dd { font-weight: 500; margin: 0; }
+.gallery-design .smart-dialog .organization-upgrade, .smart-conflict { color: var(--ink); margin-top: 16px; }
+.smart-conflict, .smart-dialog [role=alert] { padding: 12px; border-radius: 10px; background: var(--canvas); }
+.smart-dialog [role=alert], .smart-dialog [role=status] { margin-bottom: 12px; }

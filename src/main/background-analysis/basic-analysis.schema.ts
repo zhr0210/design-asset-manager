@@ -1,3 +1,4 @@
+import {isKnownLibrarySchemaVersion} from '../library-lifecycle/library-schema-version'
 import type Database from 'better-sqlite3'
 import { applyTagExecutionSchema } from '../independent-tags/tag-execution.schema'
 import { applyTagDecisionSchema } from '../independent-tags/tag-decision.schema'
@@ -64,7 +65,7 @@ CREATE TABLE basic_analysis_outbox (
 `
 export function applyBasicAnalysisSchema(db: Database.Database) {
   const version = Number(db.pragma('user_version', { simple: true }))
-  if (version >= 14 && version <= 16) return
+  if (isKnownLibrarySchemaVersion(version,14)) return
   applyTagExecutionSchema(db)
   applyTagDecisionSchema(db)
   applyBackgroundAnalysisSchema(db)

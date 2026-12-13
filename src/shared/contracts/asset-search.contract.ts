@@ -15,6 +15,7 @@ export interface AssetSearchScope {
   mediaType?: AssetMediaType
 }
 export interface AssetSearchRequest extends AssetSearchScope {
+  smartFilter?: {id:string;revision:number}
   sort?: 'relevance' | 'oldest' | 'newest'
   libraryIdentity: string; generation: string; query: string; tagScope: 'confirmed-only' | 'includes-pending';
   sourceSiteId?: string; tagQueries?: readonly string[]; color?:AssetColorFilter;fields?:readonly AssetSearchField[]; limit: number; cursor?: string;
@@ -34,7 +35,7 @@ export function validateAssetSearchRequest(value: unknown): AssetSearchRequest {
   const v = value as AssetSearchRequest
   const id = (s: unknown) => typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(s)
   if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some(k =>
-    !['libraryIdentity','generation','query','tagScope','sourceSiteId','folderId','aiFolderId','untagged','unclassified','mediaType','sort','tagQueries','color','fields','limit','cursor','retainSnapshot'].includes(k)) ||
+    !['libraryIdentity','generation','query','tagScope','sourceSiteId','folderId','aiFolderId','untagged','unclassified','mediaType','sort','tagQueries','color','fields','limit','cursor','retainSnapshot','smartFilter'].includes(k)) ||
     !id(v.libraryIdentity) || !id(v.generation) || typeof v.query !== 'string' || v.query.length > 1024 ||
     !['confirmed-only','includes-pending'].includes(v.tagScope) || !Number.isInteger(v.limit) || v.limit < 1 || v.limit > 100 ||
     v.sourceSiteId !== undefined && (!id(v.sourceSiteId)) || v.folderId!==undefined&&!id(v.folderId) || v.aiFolderId!==undefined&&!isAiFolderId(v.aiFolderId) || v.cursor !== undefined && (!id(v.cursor)) ||
@@ -42,6 +43,8 @@ export function validateAssetSearchRequest(value: unknown): AssetSearchRequest {
     v.unclassified !== undefined && typeof v.unclassified !== 'boolean' ||
     v.mediaType !== undefined && !ASSET_MEDIA_TYPES.includes(v.mediaType) ||
     v.sort !== undefined && !['relevance','oldest','newest'].includes(v.sort) ||
+    v.smartFilter !== undefined && (!v.smartFilter||typeof v.smartFilter!=='object'||Object.keys(v.smartFilter).sort().join(',')!=='id,revision'||
+      !id(v.smartFilter.id)||!Number.isSafeInteger(v.smartFilter.revision)||v.smartFilter.revision<1) ||
     v.retainSnapshot !== undefined && (typeof v.retainSnapshot !== 'boolean' || v.retainSnapshot === false && v.cursor !== undefined) ||
     v.tagQueries !== undefined && (!Array.isArray(v.tagQueries) || v.tagQueries.length > 30 ||
       v.tagQueries.some(q => typeof q !== 'string' || q.length > 256))) throw Error('ASSET_SEARCH_INPUT_INVALID')

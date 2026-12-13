@@ -14,6 +14,8 @@ import {readWorkMedia as readSavedWorkMedia,writeWorkMedia as writeSavedWorkMedi
 import type {WorkVideoRuntime} from '../work-mode/windows-video-runtime'
 import {readWorkSets as readSavedWorkSets,writeWorkLayout as writeSavedWorkLayout} from './work-sets'
 import {measurePreviewColors as measureColors} from './measure-preview-colors'
+import {validateSmartRead} from '../../shared/contracts/smart-filter.contract'
+import {readSmartFilters as smartCatalog,checkSmartSearch} from './smart-filters'
 import {readOrganization as readLibraryOrganization,writeOrganization as writeLibraryOrganization} from './library-organization'
 import {readNotebook as readAssetNotebook,saveNotebook as saveAssetNotebook} from './asset-notebook'
 import { readAssets, readAssetContext as readSelectedAssetContext } from './active-library-asset-queries'
@@ -401,10 +403,19 @@ export function createActiveLibraryHost(
       assetId:asset.id,assetRevision:asset.revision,previewGeneration:asset.thumbnailRef}),
     assertAuthority() { if (binding !== active || inspect().state !== 'ready') throw hostError('library-generation-conflict')
       if(schemaMaintenance.isAdmissionClosed()||businessSuspensions.size)throw hostError('library-quiescing') } })
-  const searchAssetPage: ActiveLibraryHost['searchAssetPage'] = input => run(active => {
+  const smartSpace=(active:Binding)=>{
+    const selected=dependencies.retrievalRuntime?.()?.currentSpace()?.spaceId
+    return selected&&retrievalStore(active).activeSpace()===selected?selected:null
+  }
+  const filterLibrary=(active:Binding)=>({...active,smartSpace:()=>smartSpace(active)})
+  const searchAssetPage: ActiveLibraryHost['searchAssetPage'] = input => run(async active => {
     const value = validateAssetSearchRequest(input)
     if (value.libraryIdentity !== active.identity || value.generation !== active.generation) throw hostError('library-generation-conflict')
-    return searchIndex(active).search(value)
+    if(!value.smartFilter)return searchIndex(active).search(value)
+    checkSmartSearch(filterLibrary(active),value)
+    const result=await searchIndex(active).search(value)
+    checkSmartSearch(filterLibrary(active),value)
+    return result
   })
   const readSearchIndex: ActiveLibraryHost['readSearchIndex'] = () => run(active => searchIndex(active).status())
   const rebuildSearchIndex: ActiveLibraryHost['rebuildSearchIndex'] = () => run(active => searchIndex(active).rebuild())
@@ -429,8 +440,15 @@ export function createActiveLibraryHost(
     const value=parseRetrievalGeneration(input);retrievalScope(active,value);return retrievalStore(active).start(value)})
   const pauseRetrievalGeneration:ActiveLibraryHost['pauseRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{retrievalScope(active,scope);return retrievalStore(active).pause(id)})
   const resumeRetrievalGeneration:ActiveLibraryHost['resumeRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{retrievalScope(active,scope);return retrievalStore(active).resume(id)})
-  const searchSemanticPage:ActiveLibraryHost['searchSemanticPage']=(input,owner,external)=>retrievalRun(active=>{
-    const value=parseAssetSemanticSearch(input);retrievalScope(active,value);return retrievalStore(active).search(value,owner,external)})
+  const searchSemanticPage:ActiveLibraryHost['searchSemanticPage']=(input,owner,external)=>retrievalRun(async active=>{
+    const value=parseAssetSemanticSearch(input)
+    retrievalScope(active,value)
+    if(!value.smartFilter)return retrievalStore(active).search(value,owner,external)
+    checkSmartSearch(filterLibrary(active),value)
+    const result=await retrievalStore(active).search(value,owner)
+    checkSmartSearch(filterLibrary(active),value)
+    return result
+  })
   const cancelSemanticQuery:ActiveLibraryHost['cancelSemanticQuery']=(scope,queryId,owner)=>retrievalRun(active=>{retrievalScope(active,scope);retrievalStore(active).cancel(queryId,owner)})
   const rebuildRetrievalIndex:ActiveLibraryHost['rebuildRetrievalIndex']=()=>retrievalRun(active=>retrievalStore(active).rebuild())
   const switchRetrievalSpace:ActiveLibraryHost['switchRetrievalSpace']=(scope,id)=>retrievalRun(active=>{retrievalScope(active,scope);return retrievalStore(active).switchSpace(id)})
@@ -629,7 +647,7 @@ export function createActiveLibraryHost(
     },
     run,
     quarantine: active => { state = { state: 'recovery-required', identity: active.identity, generation: active.generation } },
-    stateError, hostError, executionBinding, ocrBinding, ocrAuthority,
+    stateError, hostError, smartSpace, executionBinding, ocrBinding, ocrAuthority,
     get hooks() { return dependencies.tagIntentTestHooks }
   }, dependencies.schemaMaintenanceStorage)
   const { enableTagExecution, enableBasicAnalysis,configureBackgroundExecution,configureBackgroundOcr, configureBackgroundAnalysis,
@@ -736,6 +754,8 @@ export function createActiveLibraryHost(
   const readWorkSets:ActiveLibraryHost['readWorkSets']=(scope,device)=>run(active=>readSavedWorkSets(active,scope,device))
   const writeWorkSet:ActiveLibraryHost['writeWorkSet']=(input,device,layout)=>schemaMaintenance.writeWorkSet(input,device,layout)
   const writeWorkLayout:ActiveLibraryHost['writeWorkLayout']=(input,device)=>run(active=>writeSavedWorkLayout(active,input,device))
+  const readSmartFilters:ActiveLibraryHost['readSmartFilters']=scope=>run(active=>smartCatalog(filterLibrary(active),validateSmartRead(scope)))
+  const writeSmartFilter=schemaMaintenance.writeSmartFilter
   const readOrganization:ActiveLibraryHost['readOrganization']=scope=>run(active=>readLibraryOrganization(active,scope))
   const writeOrganization:ActiveLibraryHost['writeOrganization']=input=>run(active=>writeLibraryOrganization(active,input))
   const readNotebook:ActiveLibraryHost['readNotebook']=scope=>run(active=>readAssetNotebook(active,scope))
@@ -745,7 +765,7 @@ export function createActiveLibraryHost(
     readBackgroundOcr,configureBackgroundOcr,revokeBackgroundOcr,claimBackgroundOcr,markBackgroundOcrSent:markOcrSent,commitBackgroundOcr,finishBackgroundOcr,
     enableBasicAnalysis,beginBasicRequest:beginBasic,claimBasicAnalysis,markBasicAnalysisSent,commitCaption,finishBasicAnalysis,readCaptions,readBasicAttempts,recoverBasicAnalysis,
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
-    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
+    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readSmartFilters,writeSmartFilter,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
     workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
     readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,

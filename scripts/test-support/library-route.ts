@@ -9,6 +9,7 @@ import { chromium, type Browser, type Page, type Route } from 'playwright'
 export interface LibraryFixture {
   assets?: {id:string;title:string;file_name:string;thumbnail_path:string;width:number;height:number;ai_caption:string;ai_caption_is_user_edited?:number;file_type:string}[]
   withWorkSets?:boolean
+  withSmartFilters?:boolean
   media?(route:Route): Promise<void>
 }
 
@@ -52,6 +53,8 @@ const projections = () => rows.map(r=>({id:r.id,revision:(r as any).revision??'r
 const qa = { rows, calls: [] as unknown[], searches: [] as any[], listeners: {} as Record<string, (value: any) => unknown>,
   projection: {state:'ready',identity:'qa-library',generation:'qa-generation'} as any,
   inspect: () => Promise.resolve(qa.projection) }
+const filters = {sessionToken:'fixture-session',schemaVersion:17,filters:[] as any[]}
+const smart = {filters,receipts:new Map(),lose:true,reads:[] as any[],writes:[] as any[],drafts:[] as any[],releasedGrants:[] as string[]}
 const subscribers = new Map<string, Set<(value: any) => unknown>>()
 const listen = (name: string) => (callback: (value: any) => unknown) => {
   const group=subscribers.get(name)??new Set();subscribers.set(name,group);group.add(callback)
@@ -70,9 +73,24 @@ const settings = {
   onConnectionChanged: listen('connection'), onWorkspaceChanged: listen('workspace'),
   onSettingsChanged: listen('settings'), onNavigate: listen('navigate'),
   onDraftsChanged: listen('drafts'),
-  drafts: {list:async()=>[],put:async()=>({}),remove:async()=>{}},
+  drafts: {list:async()=>[],put:async(d:any)=>{smart.drafts.push(d);return {}},remove:async()=>{}},
+  transitions:${Boolean(fixture.withSmartFilters)}?{ready:async()=>{},pending:async()=>null,onState:()=>()=>{},onFlush:()=>()=>{},onReview:()=>()=>{}}:undefined,
   onReconcile: () => () => {},
   library: {
+    smartFilters:async(input:any)=>{smart.reads.push(input);return {success:true,value:structuredClone({...filters,receipt:smart.receipts.get(input.requestId)})}},
+    saveSmartFilter:async(request:any)=>{
+      smart.writes.push(request)
+      const c=request.command,id=c.id||'filter:'+smart.writes.length,prior=filters.filters.find(v=>v.id===id)
+      if(c.kind!=='create'&&prior?.revision!==c.expectedRevision)return {success:false,code:'smart-filter-conflict',error:'智能筛选已变化。'}
+      if(prior&&!prior.criteria&&c.kind==='save')return {success:false,code:'smart-filter-paused',error:'不能覆盖其它版本保存的定义，请使用兼容版本。'}
+      const revision=(prior?.revision||0)+1
+      filters.filters=filters.filters.filter(v=>v.id!==id)
+      if(c.kind!=='delete')filters.filters.push({name:c.name,id,revision,criteria:c.criteria})
+      const receipt={requestId:request.requestId,kind:c.kind,id,revision}
+      smart.receipts.set(request.requestId,receipt)
+      if(smart.lose){smart.lose=false;throw Error('connection interrupted after commit')}
+      return {success:true,value:structuredClone({...filters,receipt})}
+    },
     organizationRead: async()=>({success:true,value:{folders:[],revision:0,sessionToken:'fixture-session',requiresUpgrade:false}}),
     inspect: () => qa.inspect(), close: async () => { qa.projection={state:'closed',identity:null,generation:null};return {success:true} }, notebookRead: async () => ({success:true,value:{book:{pages:[],active:null},revision:0,sessionToken:'qa-session',sourceRef:'preview:qa',requiresUpgrade:false}}) },
   workSets:${Boolean(fixture.withWorkSets)}?{
@@ -80,7 +98,18 @@ const settings = {
     read:async()=>({success:true,value:{sets:[],sessionToken:'test-session',requiresUpgrade:false}}),
     write:async(request:unknown)=>{qa.calls.push(request);return {success:true,value:{sets:[],sessionToken:'test-session',requiresUpgrade:false}}}
   }:undefined,
-  retrieval:{coverage:async()=>null},
+  retrieval:${Boolean(fixture.withSmartFilters)}?{
+    coverage:async()=>null,
+    selectFile:async()=>({grant:'query-file:11111111-1111-4111-8111-111111111111',name:'external-ref.png',bytes:1024,expiresAt:Date.now()+60_000,inputSha256:'b'.repeat(64)}),
+    releaseFile:async(grant:string)=>{smart.releasedGrants.push(grant)},
+    query:async(request:any)=>{
+      qa.searches.push({...request,time:performance.now()})
+      return {matches:projections().map(asset=>({asset,explanation:null})),total:rows.length,nextCursor:null,
+        index:{state:'ready',indexed:rows.length,total:rows.length},mode:request.mode,
+        coverage:{state:'ready',spaceId:null,selectedSpaceId:null,indexed:rows.length,total:rows.length,indexGeneration:'g1',error:null,jobs:[]},notice:null}
+    },
+    cancel:async()=>{}
+  }:{coverage:async()=>null},
   retrievalModels:{read:async()=>({entries:[]})},
   imageTools: { onSaved: listen('tools') },
   assetOcr: { onChanged: listen('ocr'), read: async()=>({ok:false,error:'Synthetic OCR unavailable'}), status: async()=>({ok:false,error:'Synthetic OCR unavailable'}) },
@@ -92,6 +121,11 @@ const settings = {
   searchAssetsPage: async (request:any) => {
     if (request.retainSnapshot === false) qa.calls.push(request)
     else qa.searches.push({...request,time:performance.now()})
+    if (request.smartFilter) {
+      const saved = filters.filters.find(v => v.id === request.smartFilter.id)
+      if (!saved || saved.revision !== request.smartFilter.revision) throw Error('smart-filter-conflict')
+      if (!saved.criteria || saved.problem) throw Error('smart-filter-paused')
+    }
     if(request.query==='expire'){
       if(request.cursor)throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
       const times=qa.searches.filter(r=>r.query==='expire'&&!r.cursor).length
@@ -120,7 +154,7 @@ const { useAssetStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/re
 const { default: Library } = await import(${JSON.stringify(routePath)})
 const { default: AppShell } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/components/layout/AppShell.tsx`)})
 const { useLibraryViewStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/stores/library-view.store.ts`)})
-;(window as any).__libraryQA = { store: useAssetStore, view: useLibraryViewStore, qa }
+;(window as any).__libraryQA = { store: useAssetStore, view: useLibraryViewStore, qa, smart }
 createRoot(document.getElementById('root')!).render(React.createElement(MemoryRouter, {initialEntries:['/library']},
   React.createElement(Routes, null, React.createElement(Route, {element:React.createElement(AppShell)},
     React.createElement(Route, {path:'/library',element:React.createElement(Library)})))))

@@ -1,3 +1,6 @@
+import {applySmartFilterSchema} from './smart-filter.schema'
+import {checkSmartWrite,writeSmartFilter as persistSmartFilter} from './smart-filters'
+import {validateSmartWrite} from '../../shared/contracts/smart-filter.contract'
 import {applyWorkSetRetirementSchema} from './work-set-retirement.schema'
 import {readWorkSets,writeWorkSet as persistWorkSet} from './work-sets'
 import {validateWorkWrite} from '../../shared/contracts/work-set.contract'
@@ -55,6 +58,7 @@ interface HostMaintenanceAccess<B extends MaintenanceBinding> {
   quarantine(active: B): void
   stateError(state: ActiveLibraryHostState): ActiveLibraryHostError
   hostError(code: ActiveLibraryHostErrorCode): ActiveLibraryHostError
+  smartSpace?(active:B):string|null
   executionBinding(active: B): TagExecutionBinding
   ocrBinding(active: B): B & { ocrAuthority: BackgroundOcrAuthority }
   ocrAuthority: BackgroundOcrAuthority
@@ -190,6 +194,32 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
     return readBackgroundAnalysis(active, input)
   })
 
+  const writeSmartFilter:ActiveLibraryHost['writeSmartFilter']=async input=>{
+    const request=validateSmartWrite(input)
+    const bind=(active:B)=>({...active,smartSpace:()=>access.smartSpace?.(active)??null})
+    const needsUpgrade=await access.run(active=>Number(active.database.pragma('user_version',{simple:true}))<17)
+    if(!needsUpgrade)return access.run(active=>active.database.transaction(()=>persistSmartFilter(bind(active),request))())
+    return maintain(null,async(active,prepareBackup)=>{
+      const check=()=>{
+        if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+        checkSmartWrite(bind(active),request)
+      }
+      check()
+      const version=Number(active.database.pragma('user_version',{simple:true}))
+      if(version>=17)return active.database.transaction(()=>persistSmartFilter(bind(active),request))()
+      const backup=await prepareBackup(check)
+      return commit(active,backup,()=>{
+        check()
+        applySmartFilterSchema(active.database)
+        if(version<10)seedTagCurrent(access.executionBinding(active))
+        access.hooks?.afterDdl?.()
+        assertLibraryDataSchema(active.database)
+        const saved=persistSmartFilter(bind(active),request)
+        access.hooks?.beforeCommit?.()
+        return saved
+      })
+    })
+  }
   const writeWorkSet:ActiveLibraryHost['writeWorkSet']=async(input,device,layout)=>{
     const request=validateWorkWrite(input)
     const needsUpgrade=await access.run(active=>Number(active.database.pragma('user_version',{simple:true}))<16)
@@ -291,5 +321,5 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
   const saveTagIntent: ActiveLibraryHost['saveTagIntent'] = (input, signal) => persistTagIntents([input], active => existingTagIntent(active, input), active => insertTagIntent(active, input), signal)
   const saveTagBatch: ActiveLibraryHost['saveTagBatch'] = (input, signal) => persistTagIntents(tagBatchInputs(input), active => existingTagBatch(active, input), active => insertTagBatch(active, input), signal)
 
-  return { writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
+  return { writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
 }

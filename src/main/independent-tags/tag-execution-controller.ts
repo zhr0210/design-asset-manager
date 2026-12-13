@@ -1,3 +1,4 @@
+import {isKnownLibrarySchemaVersion} from '../library-lifecycle/library-schema-version'
 import {backendExecutionBinding,backendLocation,executionCostNotice} from '../ai-gateway/backend-binding'
 import {requireReasoningConfiguration,reasoningNotice} from '../../shared/workflows/ai-reasoning.workflow'
 import {createHash,randomUUID} from 'node:crypto'
@@ -59,7 +60,7 @@ export function createTagExecutionController(deps:{
     try{if(deps.host.inspect().state==='ready'){
      await deps.host.readVisualSession(plan.input)
      const known=await deps.host.readAssetContext([])
-     if(known.schemaVersion>=9&&known.schemaVersion<=16){deps.legacy.resume();deps.admission.resume()}
+     if(isKnownLibrarySchemaVersion(known.schemaVersion,9)){deps.legacy.resume();deps.admission.resume()}
     }}finally{releaseBarrier()}
    }
   })().finally(()=>{cutover=undefined})

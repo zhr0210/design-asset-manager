@@ -183,7 +183,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     for(const [id,c] of cursors)if(!snapshots.has(c.snapshot))cursors.delete(id)}
   function dropSnapshot(id:string){snapshots.delete(id);canonical.prepare('DELETE FROM hits WHERE snapshot=?').run(id)}
   return {
-    coverage,
+    activeSpace,coverage,
     start(input:RetrievalGenerationRequest){
       d.assertAuthority();if(running)throw Error('RETRIEVAL_GENERATION_BUSY')
       const space=d.runtime()?.currentSpace();if(!space)throw Error('RETRIEVAL_NOT_QUALIFIED')
@@ -217,6 +217,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         if(input.mode==='image'&&input.imageAssetId){const reference=readAssets(d.database,[input.imageAssetId])[0];if(reference&&!imageAsset(reference))throw Error('RETRIEVAL_QUERY_VIDEO_UNSUPPORTED')}
         if(input.color&&!input.cursor)await d.synchronizeColors?.(controller.signal)
         if(!space||!runtime||!runtime.currentSpace()||!input.cursor&&coverage().indexed===0){
+          if(input.smartFilter)throw Error('RETRIEVAL_SMART_FILTER_UNAVAILABLE')
           if (input.mode === 'image') {
             return {matches:[],total:0,nextCursor:null,index:d.lexicalStatus(),mode:'image',coverage:coverage(),
               notice:'以图查找需要可用的图文模型和索引。请先准备模型，或移除例图后按文字查找。'}

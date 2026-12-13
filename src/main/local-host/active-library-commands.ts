@@ -1,3 +1,4 @@
+import {SMART_FILTER_READ,SMART_FILTER_WRITE,validateSmartRead,validateSmartWrite} from '../../shared/contracts/smart-filter.contract'
 import {ORGANIZATION_COLORS,validateColorRequest,ORGANIZATION_READ,ORGANIZATION_WRITE,validateOrganizationScope,validateOrganizationWrite} from '../../shared/contracts/library-organization.contract'
 import {NOTEBOOK_READ,NOTEBOOK_SAVE,validateNotebook,type NotebookScope,type NotebookSaveRequest} from '../../shared/contracts/asset-notebook.contract'
 import { validateAssetSearchRequest } from '../../shared/contracts/asset-search.contract'
@@ -51,7 +52,7 @@ export function createActiveLibraryCommands(
     handlers.set(channel, handler)
   }
   const changedChannels = new Set([
-    CHANNEL_LIBRARY_ADD_DISPATCH, ORGANIZATION_WRITE, NOTEBOOK_SAVE,
+    CHANNEL_LIBRARY_ADD_DISPATCH, ORGANIZATION_WRITE, SMART_FILTER_WRITE, NOTEBOOK_SAVE,
     'library-recovery:run', CHANNEL_LIBRARY_TRASH_DISPATCH, 'tag:create', 'tag:update', 'asset-tag:add',
     'asset-tag:remove', 'asset-tag:batch-add', 'asset-tag:batch-remove', 'asset-tag:replace',
     'assets:update-caption', 'assets:reset-caption-edited',
@@ -79,6 +80,8 @@ export function createActiveLibraryCommands(
       return { success: false, error: 'The Active Library operation failed.', code: 'LIBRARY_OPERATION_FAILED' }
     }
   }
+  handle(SMART_FILTER_READ,input=>invoke(()=>dependencies.host.readSmartFilters(validateSmartRead(input))))
+  handle(SMART_FILTER_WRITE,input=>invoke(()=>dependencies.host.writeSmartFilter(validateSmartWrite(input))))
   handle(ORGANIZATION_COLORS,(input)=>invoke(()=>dependencies.host.measurePreviewColors(validateColorRequest(input))))
   handle(ORGANIZATION_READ,(input)=>invoke(()=>dependencies.host.readOrganization(validateOrganizationScope(input))))
   handle(ORGANIZATION_WRITE,(input)=>invoke(()=>dependencies.host.writeOrganization(validateOrganizationWrite(input))))

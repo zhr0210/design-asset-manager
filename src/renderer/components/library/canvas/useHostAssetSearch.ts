@@ -5,7 +5,7 @@ import type { AssetSearchIndexStatus, AssetSearchRequest,AssetColorCoverage,Asse
 import {refreshAssetDiscoveryMatch,type AssetDiscoveryMatch} from '../../../../shared/workflows/asset-discovery.workflow'
 import type { ActiveLibraryHostProjection } from '../../../../shared/contracts/active-library.contract'
 import type {AssetSemanticSearchRequest,AssetSemanticSearchPage,RetrievalCoverage} from '../../../../shared/contracts/retrieval-workspace.contract'
-export interface SearchOptions extends AssetSearchScope {mode:'lexical'|'semantic'|'hybrid';includePending?:boolean;sort?:AssetSearchRequest['sort'];example?:{assetId?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
+export interface SearchOptions extends AssetSearchScope {smartFilter?:{id:string;revision:number;name:string};mode:'lexical'|'semantic'|'hybrid';includePending?:boolean;sort?:AssetSearchRequest['sort'];example?:{assetId?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
 
 export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query: string, site: string,
   tags: string[], sourceChange: readonly Asset[],options:SearchOptions={mode:'lexical'}) {
@@ -40,7 +40,8 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     }
     const scopeKey=JSON.stringify([authority.identity,authority.generation])
     if(lastScope.current!==scopeKey){lastScope.current=scopeKey;accepted.current=null;setMatches([]);setCursor(null);setColors(null);setCoverage(null);setIndex(null);setTotal(0)}
-    const lexical:AssetSearchRequest={libraryIdentity:authority.identity,generation:authority.generation,query,
+    const lexical:AssetSearchRequest={...(options.smartFilter?{smartFilter:{id:options.smartFilter.id,revision:options.smartFilter.revision}}:{}),
+      libraryIdentity:authority.identity,generation:authority.generation,query,
       sourceSiteId:site||undefined,folderId:options.folderId,aiFolderId:options.aiFolderId,untagged:options.untagged,unclassified:options.unclassified,mediaType:options.mediaType,
       sort:options.mode==='lexical'&&!options.example?options.sort:undefined,tagQueries:tags,
       tagScope:options.includePending||options.fields?.includes('ai-tags')?'includes-pending':'confirmed-only',color:options.color,fields:options.fields,limit:80}
@@ -130,7 +131,11 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   return {matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
 function searchError(error:unknown){const message=error instanceof Error?error.message:String(error)
-  const reasons:Record<string,string>={RETRIEVAL_QUERY_TOO_LONG:'这次查询超过模型的64个词元限制。内容没有被截短，请缩短查询后再试。',
+  const reasons:Record<string,string>={
+    'smart-filter-paused':'智能筛选的依赖已变化，请在智能筛选中核对条件。',
+    'smart-filter-conflict':'智能筛选已修改或删除，请重新打开。',
+    RETRIEVAL_SMART_FILTER_UNAVAILABLE:'图文检索空间未准备好，智能筛选已暂停。',
+    RETRIEVAL_QUERY_TOO_LONG:'这次查询超过模型的64个词元限制。内容没有被截短，请缩短查询后再试。',
     RETRIEVAL_NOT_QUALIFIED:'图文模型尚未取得当前运行资格，文字检索仍可用。请在“AI 与模型”验证。',
     RETRIEVAL_QUERY_IMAGE_EXPIRED:'示例图授权已到期或资料库已切换，请重新选择一张图片。',
     RETRIEVAL_IMAGE_UNSUPPORTED:'此图片格式、尺寸或帧数不在当前单图范围内，没有取部分内容替代。',

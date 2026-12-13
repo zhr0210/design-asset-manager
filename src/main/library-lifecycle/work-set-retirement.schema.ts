@@ -1,3 +1,4 @@
+import {isKnownLibrarySchemaVersion} from './library-schema-version'
 import type Database from 'better-sqlite3'
 import {applyWorkMediaSchema} from '../work-mode/work-media.schema'
 
@@ -5,7 +6,7 @@ import {applyWorkMediaSchema} from '../work-mode/work-media.schema'
  * stay readable until an explicit write authorizes retirement. */
 export function applyWorkSetRetirementSchema(db:Database.Database) {
   const version=Number(db.pragma('user_version',{simple:true}))
-  if(version===16)return
+  if(isKnownLibrarySchemaVersion(version,16))return
   if(!Number.isInteger(version)||version<1||version>15)throw Error('WORK_SET_SCHEMA_UNSUPPORTED')
   applyWorkMediaSchema(db)
   db.exec('ALTER TABLE work_sets DROP COLUMN note; ALTER TABLE work_sets DROP COLUMN colors_json;')
