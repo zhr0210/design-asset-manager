@@ -1,5 +1,5 @@
-import type { WorkScope } from './work-set.contract';
-import { workId, workRecord, workRevision, validateWorkScope } from './work-set.contract';
+import type { WorkScope, WorkSetSource } from './work-set.contract';
+import { workId, workRecord, workRevision, validateWorkScope, validateWorkSources } from './work-set.contract';
 export interface ReferenceFrame {
     id: string;
     assetId: string;
@@ -86,10 +86,12 @@ export type WorkHandoffRequest = WorkMediaScope & {
     frameId?: string;
     imageTransform?: WorkImageTransform;
     assetIds?: string[];
+    expectedSources?: WorkSetSource[];
     composition?:{direction:'vertical'|'horizontal';gap:number;scale?:'original'|'uniform'};
     action: 'prepare' | 'open';
 };
 export interface WorkHandoffReceipt {
+    unavailable?: string;
     id: string;
     fileName: string;
     bytes: number;
@@ -150,7 +152,7 @@ export function validateWorkMediaWrite(value: unknown): WorkMediaWrite {
     throw Error('视频操作无效。');
 }
 export function validateWorkHandoff(value: unknown): WorkHandoffRequest {
-    const r = workRecord(value, ['libraryIdentity', 'generation', 'setId', 'assetId', 'kind', 'frameId', 'imageTransform', 'assetIds', 'composition','action']);
+    const r = workRecord(value, ['libraryIdentity', 'generation', 'setId', 'assetId', 'kind', 'frameId', 'imageTransform', 'assetIds', 'composition','action','expectedSources']);
     const scope = validateWorkMediaScope({ libraryIdentity: r.libraryIdentity, generation: r.generation, setId: r.setId, assetId: r.assetId });
     if (typeof r.kind !== 'string' || typeof r.action !== 'string' || !['original', 'preview', 'compatible-png', 'reference-frame', 'processed-image', 'zip','pdf','stitch','ocr-text'].includes(r.kind) || !['prepare', 'open'].includes(r.action) || (r.kind === 'reference-frame') !== (r.frameId !== undefined) || (r.kind === 'processed-image') !== (r.imageTransform !== undefined) || (['zip','pdf','stitch'].includes(r.kind)) !== (r.assetIds !== undefined) || (r.kind==='stitch') !== (r.composition!==undefined))
         throw Error('文件交付选项无效。');
@@ -161,7 +163,11 @@ export function validateWorkHandoff(value: unknown): WorkHandoffRequest {
         if (assetIds[0] !== scope.assetId || new Set(assetIds).size !== assetIds.length) throw Error('ZIP参考顺序或成员无效，请重新选择。');
     }
     let composition:WorkHandoffRequest['composition'];if(r.composition!==undefined){const c=workRecord(r.composition,['direction','gap','scale']);if(!['vertical','horizontal'].includes(String(c.direction))||!Number.isInteger(c.gap)||Number(c.gap)<0||Number(c.gap)>256)throw Error('拼接参数无效');if(c.scale!==undefined&&!['original','uniform'].includes(String(c.scale)))throw Error('拼接缩放策略无效');composition={...(c.scale?{scale:c.scale as 'original'|'uniform'}:{}),direction:c.direction as 'vertical'|'horizontal',gap:Number(c.gap)}}
-    return { ...scope,...(composition?{composition}:{}), kind: r.kind as WorkHandoffKind, action: r.action as WorkHandoffRequest['action'], ...(r.frameId !== undefined ? { frameId: workId(r.frameId) } : {}), ...(r.imageTransform !== undefined ? { imageTransform: validateWorkImageTransform(r.imageTransform) } : {}), ...(assetIds ? { assetIds } : {}) };
+    const ids=assetIds??[scope.assetId];
+    const expectedSources=r.expectedSources===undefined?undefined:validateWorkSources(r.expectedSources,ids);
+    if(expectedSources && (expectedSources.length!==ids.length || expectedSources.some((s,i)=>s.assetId!==ids[i])))
+        throw Error('待核对版本与交付名单不一致。');
+    return { ...scope,...(expectedSources?{expectedSources}:{}),...(composition?{composition}:{}), kind: r.kind as WorkHandoffKind, action: r.action as WorkHandoffRequest['action'], ...(r.frameId !== undefined ? { frameId: workId(r.frameId) } : {}), ...(r.imageTransform !== undefined ? { imageTransform: validateWorkImageTransform(r.imageTransform) } : {}), ...(assetIds ? { assetIds } : {}) };
 }
 export function validateWorkImageTransform(value: unknown): WorkImageTransform {
     const r = workRecord(value, ['format', 'quality', 'resize', 'stripMetadata','annotations']);

@@ -401,6 +401,9 @@
     "test-visual-ai-intake-integration": "node scripts/run-electron-node-test.mjs scripts/visual-ai-intake.integration.test.ts",
 "test-work-set-retirement": "node scripts/run-electron-node-test.mjs scripts/work-set-retirement.test.ts",
     "test-work-set-draft-retirement": "node scripts/run-electron-node-test.mjs scripts/work-set-draft-retirement.test.ts",
+    "test-work-handoff-source-integrity": "node scripts/run-electron-node-test.mjs scripts/work-handoff-source-integrity.test.ts",
+    "test-work-set-archive-selection-view": "node scripts/work-set-archive-selection-view.test.mjs",
+    "test-work-file-handoff-panel-view": "node scripts/work-file-handoff-panel-view.test.mjs",
     "test-work-image-document": "node scripts/run-electron-node-test.mjs scripts/work-image-document.test.ts"
   },
   "dependencies": {

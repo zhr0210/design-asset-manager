@@ -33,7 +33,7 @@ try{
  await picture('beta').dispatchEvent('dragstart');await page.waitForFunction(()=>window.fixture.inspect().drags.length===1);const imageDrag=(await inspect()).drags[0]
  await page.getByText('按参考顺序归档 2 份原件副本。未加密；原件保持。每批最多64份，输入及输出各不超过96 MiB。',{exact:true}).waitFor()
  await zipPrepare().click();await zipDrag().waitFor();const firstZip=(await zipRequests())[0]
- assert.deepEqual(firstZip,{token:'native:archive-fixture',request:{libraryIdentity:'library:fixture',generation:'generation:fixture',setId:'work-set:fixture',assetId:'asset:alpha',assetIds:['asset:alpha','asset:beta'],kind:'zip',action:'prepare'}})
+ assert.deepEqual(firstZip,{token:'native:archive-fixture',request:{libraryIdentity:'library:fixture',generation:'generation:fixture',setId:'work-set:fixture',assetId:'asset:alpha',assetIds:['asset:alpha','asset:beta'],expectedSources:[{assetId:'asset:alpha',revision:'one'},{assetId:'asset:beta',revision:'one'}],kind:'zip',action:'prepare'}})
  assert.equal(new Set(firstZip.request.assetIds).size,firstZip.request.assetIds.length)
  await zipDrag().dispatchEvent('dragstart');await page.waitForFunction(()=>window.fixture.inspect().drags.length===2);const zipId=(await inspect()).drags[1].id;assert.notEqual(zipId,imageDrag.id);assert.equal((await inspect()).drags[1].token,'native:archive-fixture')
  await zipPrepare().click();assert.equal((await zipRequests()).length,1,'same ordered targets reuse their confirmed archive')

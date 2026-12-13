@@ -18,9 +18,10 @@ type Editing = {
     }>;
 };
 const editing = (scope: WorkMediaScope, s: WorkMediaSnapshot): Editing => ({ setId: scope.setId, assetId: scope.assetId, sourceUrl: s.sourceUrl, positionTicks: s.positionTicks, selectedFrameId: s.selectedFrameId, frames: s.frames.map(f => ({ id: f.id, note: f.note })) });
-export function WorkMediaPanel({ scope, title, close, actions = workspaceWorkMediaActions, onDirty }: {
+export function WorkMediaPanel({ scope, sourceRevision, title, close, actions = workspaceWorkMediaActions, onDirty }: {
     scope: WorkMediaScope;
     title: string;
+    sourceRevision?:string;
     close: () => void;
     actions?: WorkMediaActions;
     onDirty?: (dirty: boolean) => void;
@@ -167,7 +168,7 @@ export function WorkMediaPanel({ scope, title, close, actions = workspaceWorkMed
             })}</ol></fieldset>
       {busy && <button onClick={() => void actions.cancel().then(r => setStatus(r.success ? busyRef.current ? r.value.message : '视频操作已结束；已有参考帧保持。' : r.error))}>取消视频操作</button>}
       {conflict && <div role="alert"><p>视频参考已在另一界面变化，当前输入保留。</p><details><summary>核对当前保存内容</summary><p>{snapshot.sourceUrl} · {snapshot.frames.length} 帧 · {(snapshot.positionTicks / 1e7).toFixed(3)} 秒</p></details><button disabled={busy} onClick={() => { setBase({ revision: snapshot.revision, value: editing(scope, snapshot) }); setError(''); setStatus('已采用当前保存版本为基准，输入仍保留；帧列表不一致时需继续核对。'); }}>核对后采用当前版本为基准</button></div>}
-      <WorkFileHandoffPanel scope={scope} frameId={selected?.id} video actions={actions}/>
+      <WorkFileHandoffPanel scope={scope} sourceRevision={sourceRevision} frameId={selected?.id} frameUnavailable={Boolean(value.selectedFrameId&&!selected)} video actions={actions}/>
       <p role="status">{dirty ? '视频参考有未保存输入 · 离开后保留为本机草稿' : '视频参考设置已保存'}{status ? ' · ' + status : ''}</p>
       {(error || sourceError) && <p role="alert">{error || sourceError}</p>}
     </>}

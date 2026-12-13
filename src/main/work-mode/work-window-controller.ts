@@ -174,13 +174,27 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
    if(action.kind==='focus'){member(action.assetId);e.state={...e.state,focusAssetId:action.assetId,focusRequest:(e.state.focusRequest??0)+1};e.port.publish(e.state);e.port.openFocus?.(action.assetId);return{ok:true}}
    if(action.kind==='paste'){const reply=await actEntry(e,{token:e.state.token,kind:'paste-image',requestId:randomUUID(),expectedRevision:e.state.set.revision});return reply.success?{ok:true}:{ok:false,message:reply.error}}
    const admittedEpoch=e.nativeCancelEpoch??0
+   const frozenAssets=new Map(e.state.assets.map(asset=>[asset.id,asset]))
    const prepare=async(id:string,kind:import('../../shared/contracts/work-media.contract').WorkHandoffKind,extra:Record<string,unknown>={})=>{
     member(id);if((e.nativeCancelEpoch??0)!==admittedEpoch)throw Error('操作已取消。');if(!deps.media)throw Error('交付模块尚未就绪。')
-    const asset=e.state.assets.find(a=>a.id===id)!,current=(await deps.host.readAssetContext([id])).assets[0];member(id);if(!current||current.revision!==asset.revision||current.thumbnailRef!==asset.thumbnailRef)throw Error('素材已变化，请重新读取工作集后操作。');const key=JSON.stringify([id,asset.revision,asset.thumbnailRef,kind,extra])
+    const ids:string[]=Array.isArray(extra.assetIds)?extra.assetIds:[id]
+    const expectedSources=ids.map(assetId=>{
+     member(assetId)
+     const asset=frozenAssets.get(assetId),now=e.state.assets.find(a=>a.id===assetId)
+     if(!asset||!now||asset.revision!==now.revision||asset.thumbnailRef!==now.thumbnailRef)throw Error('参考已变化，请重新核对。')
+     return{assetId,revision:asset.revision}
+    })
+    const current=new Map((await deps.host.readAssetContext(ids)).assets.map(a=>[a.id,a]))
+    for(const {assetId,revision} of expectedSources){
+     member(assetId)
+     if(current.get(assetId)?.revision!==revision||current.get(assetId)?.thumbnailRef!==frozenAssets.get(assetId)?.thumbnailRef)
+       throw Error('素材已变化，请重新读取工作集后操作。')
+    }
+    const key=JSON.stringify([id,expectedSources,kind,extra])
     e.nativeReceipts??=new Map();e.nativeUnknown??=new Set()
     const cached=e.nativeReceipts.get(key);if(cached){try{await deps.media.files.nativeFile(fileActor(e),cached);member(id);return cached}catch{e.nativeReceipts.delete(key)}}
     if(e.nativeUnknown.has(key))throw Error('上一份副本结果未确认，请核对交付记录，未重复创建。')
-    const request={...e.state.scope,setId:e.state.set.id,assetId:id,kind,action:'prepare',...extra}
+    const request={...e.state.scope,setId:e.state.set.id,assetId:id,kind,action:'prepare',...extra,expectedSources}
     let reply;try{reply=await deps.media.handoff(fileActor(e),request)}catch{e.nativeUnknown.add(key);throw Error('副本结果未确认，请核对保留记录。')}
     if(!reply.success)throw Error(reply.error);member(id);e.nativeReceipts.set(key,reply.value.id);return reply.value.id
    }

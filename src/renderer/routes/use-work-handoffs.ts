@@ -30,6 +30,14 @@ export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowS
   const s=current.current.snapshot,id=request.assetId
   if(!api||!s||request.libraryIdentity!==s.scope.libraryIdentity||request.generation!==s.scope.generation||request.setId!==s.set.id||!current.current.ids.includes(id))return Promise.resolve(failed('此参考已失效，请重新读取工作集。'))
   const member=memberKey(s,id);if(member===null)return Promise.resolve(failed('此参考暂不可用。'))
+  const expectedSources:NonNullable<WorkHandoffRequest['expectedSources']>=[]
+  for(const assetId of request.assetIds??[id]){
+   const source=s.assets.find(asset=>asset.id===assetId)
+   if(!source?.revision||!memberKey(s,assetId))return Promise.resolve(failed('交付名单中的素材版本不可用，请重新核对。'))
+   expectedSources.push({assetId,revision:source.revision})
+  }
+  if(request.expectedSources?.some((expected,i)=>expected.revision!==expectedSources[i].revision))return Promise.resolve(failed('交付名单中的素材版本已变化，请重新核对。'))
+  request={...request,expectedSources}
   const cacheKey=[scopeKey(s),id,member,request.kind,request.frameId||'',JSON.stringify(request.imageTransform||null),JSON.stringify(request.assetIds||null)].join('|'),version=invalidations.current.get(id)||0
   const existing=pending.current.get(cacheKey);if(existing)return existing
   if(unknown.current.has(cacheKey))return Promise.resolve(failed('上一份交付结果尚未确认；请核对保留记录，不能自动重复创建。'))
@@ -60,13 +68,19 @@ export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowS
   if(!targets.length||targets.length>64||new Set(targets).size!==targets.length){setMessage('每批请选择1至64份可用参考。');return}
   if(targets.some(id=>!current.current.ids.includes(id)||memberKey(s,id)===null)){setMessage('选中的参考包含不可用成员，请重新选择。');return}
   const batch={stop:false,key:scopeKey(s)};run.current=batch;setBusy(true);setMessage('正在依次准备独立原件副本…')
-  let completed=0,errors=0
-  try{for(const id of targets){if(batch.stop||current.current.snapshot&&scopeKey(current.current.snapshot)!==batch.key)break
+  const checked=targets.map(id=>({id,member:memberKey(s,id)!,version:invalidations.current.get(id)||0}))
+  let completed=0,errors=0,changed=0
+  try{for(const {id,member,version} of checked){
+   if(batch.stop||!current.current.snapshot||scopeKey(current.current.snapshot)!==batch.key)break
+   if(!valid(s,id,member)||version!==(invalidations.current.get(id)||0)){
+    changed++
+    continue
+   }
    const reply=await handoff({...s.scope,setId:s.set.id,assetId:id,kind:'original',action:'prepare'})
    if(reply.success)completed++;else errors++
   }}finally{
    if(run.current===batch)run.current=null
-   if(live.current){setBusy(false);if(current.current.snapshot&&scopeKey(current.current.snapshot)===batch.key)setMessage(`${batch.stop?'已停止后续准备':'准备结束'}：${completed}份副本已完成${errors?`，${errors}份未完成`:''}。已完成副本保留。`)}
+   if(live.current){setBusy(false);if(current.current.snapshot&&scopeKey(current.current.snapshot)===batch.key)setMessage(`${batch.stop?'已停止后续准备':'准备结束'}：${completed}份副本已完成${changed?`，${changed}份参考已变化，需重新核对`:''}${errors?`，${errors}份未完成`:''}。已完成副本保留。`)}
   }
  },[handoff])
  const stop=useCallback(()=>{if(run.current){run.current.stop=true;setMessage('正在等待当前副本结果；随后停止，已完成副本保留。')}},[])

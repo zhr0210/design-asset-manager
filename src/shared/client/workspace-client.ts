@@ -289,6 +289,10 @@ return Object.freeze({
   },
   ...legacyClient,
   workSets:{
+    nativeFiles:transport.nativeFiles?{
+      open:(id:string):Promise<WorkResult<WorkHandoffReceipt>>=>transport.invoke('work-files:open-existing',{id}),
+      drag:(id:string):Promise<WorkResult<{message:string}>>=>transport.invoke('work-files:drag',{id})
+    }:undefined,
     listHandoffs:(scope:WorkMediaScope):Promise<WorkResult<WorkHandoffReceipt[]>>=>transport.invoke('work-files:list',scope),
     mediaStatus:(scope:WorkScope):Promise<WorkResult<{schemaVersion:number;sessionToken:string}>>=>transport.invoke('work-media:status',scope),
     mediaEnable:(input:WorkScope&{sessionToken:string;allowUpgrade:boolean;expectedSchemaVersion:number}):Promise<WorkResult<{schemaVersion:number;sessionToken:string}>>=>transport.invoke('work-media:enable',input),
@@ -324,7 +328,7 @@ return Object.freeze({
     open: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_OPEN); return result?.success ? result.value : result },
     close: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_CLOSE); return result?.success ? result.value : result },
     archive: async (kind:'backup'|'restore') => {
-      const result=await transport.invoke(kind==='backup'?CHANNEL_LIBRARY_BACKUP:CHANNEL_LIBRARY_RESTORE)
+      const result=kind==='backup'?await transport.invoke(CHANNEL_LIBRARY_BACKUP):await transport.invoke(CHANNEL_LIBRARY_RESTORE)
       return result?.success?result.value:result
     },
     reopen: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_REOPEN); return result?.success ? result.value : result },

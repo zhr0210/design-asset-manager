@@ -1,6 +1,6 @@
 import type { WorkMediaScope, WorkMediaSnapshot, WorkMediaWrite, WorkHandoffRequest, WorkHandoffReceipt } from '../../../../shared/contracts/work-media.contract';
 import type { WorkResult } from '../../../../shared/contracts/work-set.contract';
-import { requireWorkspaceClient, workspaceMediaUrl } from '../../../workspace-client';
+import { getWorkspaceClient, requireWorkspaceClient, workspaceMediaUrl } from '../../../workspace-client';
 export interface WorkMediaActions {
     read(input: WorkMediaScope): Promise<WorkResult<WorkMediaSnapshot>>;
     write(input: WorkMediaWrite): Promise<WorkResult<WorkMediaSnapshot>>;
@@ -18,6 +18,8 @@ export interface WorkMediaActions {
     }>>;
 }
 export const workspaceWorkMediaActions: WorkMediaActions = {
+    get open(){return getWorkspaceClient()?.workSets?.nativeFiles?.open},
+    get drag(){return getWorkspaceClient()?.workSets?.nativeFiles?.drag},
     list: scope => requireWorkspaceClient().workSets.listHandoffs(scope),
     read: scope => requireWorkspaceClient().workSets.mediaRead(scope),
     write: input => requireWorkspaceClient().workSets.mediaWrite(input), cancel: () => requireWorkspaceClient().workSets.mediaCancel(),

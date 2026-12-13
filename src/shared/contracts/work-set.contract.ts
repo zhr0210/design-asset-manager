@@ -43,6 +43,16 @@ export function validateWorkValue(v:unknown):WorkSetValue {
  const ids=r.assetIds.map(workId);if(new Set(ids).size!==ids.length)return invalid()
  return{name:r.name.trim(),assetIds:ids,columns:Number(r.columns)}
 }
+export function validateWorkSources(input:unknown,assetIds:readonly string[]):WorkSetSource[]{
+  if(!Array.isArray(input)||input.length>assetIds.length)return invalid()
+  const members=new Set(assetIds)
+  return input.map(source=>{
+   const entry=workRecord(source,['assetId','revision']),assetId=workId(entry.assetId)
+   if(!members.delete(assetId)||typeof entry.revision!=='string'||!entry.revision||entry.revision.length>256||
+     entry.revision.trim()!==entry.revision||/[\\/\0\r\n]/u.test(entry.revision))return invalid()
+   return {assetId,revision:entry.revision}
+  })
+}
 export function validateWorkWrite(v:unknown):WorkSetWrite {
  const r=workRecord(v,['libraryIdentity','generation','sessionToken','allowUpgrade','command','expectedSources'])
  const c=workRecord(r.command,['kind','id','expectedRevision','value','move'])
@@ -67,14 +77,8 @@ export function validateWorkWrite(v:unknown):WorkSetWrite {
   sessionToken:workId(r.sessionToken),allowUpgrade:r.allowUpgrade,command
  }
  if(r.expectedSources!==undefined) {
-  if(command.kind==='delete'||!Array.isArray(r.expectedSources)||r.expectedSources.length>command.value.assetIds.length)return invalid()
-  const members=new Set(command.value.assetIds)
-  request.expectedSources=r.expectedSources.map(source=>{
-   const entry=workRecord(source,['assetId','revision']),assetId=workId(entry.assetId)
-   if(!members.delete(assetId)||typeof entry.revision!=='string'||!entry.revision||entry.revision.length>256||
-     entry.revision.trim()!==entry.revision||/[\\/\0\r\n]/u.test(entry.revision))return invalid()
-   return {assetId,revision:entry.revision}
-  })
+  if(command.kind==='delete')return invalid()
+  request.expectedSources=validateWorkSources(r.expectedSources,command.value.assetIds)
  }
  return request
 }

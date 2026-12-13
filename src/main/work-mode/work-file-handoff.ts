@@ -117,7 +117,24 @@ export function createWorkFileHandoffs(input: {
         return readVerifiedOwnedFile({ root: input.root, role: input.root, relative, expectedSize: bytes.length, expectedDigest: sha(bytes), maximumBytes: 128 * 1024 });
     };
     const immutableRecord = (record: HeldHandoff) => JSON.stringify({ scope: record.scope, actor: record.actor, sourceGeneration: record.sourceGeneration, sourceMembers: record.sourceMembers, location:record.location,trashed:record.trashed, provenance: record.provenance, receipt: { id: record.receipt.id, kind: record.receipt.kind, fileName: record.receipt.fileName, bytes: record.receipt.bytes, sha256: record.receipt.sha256, image: record.receipt.image, archive: record.receipt.archive } });
-    const load = async (id: string, fresh = false) => {
+    const checkVersions = async (request:WorkHandoffRequest) => {
+        if(!request.expectedSources)return;
+        const {assets}=await input.host.readAssetContext(request.expectedSources.map(s=>s.assetId));
+        const current=new Map(assets.map(a=>[a.id,a.revision]));
+        if(request.expectedSources.some(s=>current.get(s.assetId)!==s.revision))
+            throw Object.assign(Error('交付名单中的素材版本已变化或不可用，请重新核对。'),{code:'WORK_HANDOFF_SOURCE_UNAVAILABLE'});
+    };
+    const verifyOriginal = async (scope:WorkMediaScope,expected:string) => {
+        const source = await input.host.readWorkMediaFile(scope);
+        if (source.sourceGeneration !== expected || expected !== 'sha256:' + sha(source.bytes))
+            throw Error('素材原件已变化，请重新核对来源。');
+    };
+    const verifyFrame = async (scope:WorkMediaScope,expected:string,frameId:string,digest:string) => {
+        const frame = await input.host.readWorkMediaFile({ ...scope, frameId });
+        if (frame.sourceGeneration !== expected || sha(frame.bytes) !== digest)
+            throw Error('所选参考帧已变化，请重新选择。');
+    };
+    const loadReceipt = async (id: string, fresh = false) => {
         if (!/^handoff:[a-f0-9-]{36}$/.test(id))
             throw Error('交付记录无效。');
         const cached = records.get(id);
@@ -141,6 +158,14 @@ export function createWorkFileHandoffs(input: {
         if (current.state !== 'ready' || current.identity !== record.scope.libraryIdentity || !current.generation)
             throw Error('请先授权打开交付副本所属的素材库。');
         const restoredScope = { libraryIdentity: record.scope.libraryIdentity, generation: current.generation, setId: record.scope.setId, assetId: record.scope.assetId };
+        return {record,restoredScope};
+    };
+    const load = async (id: string, fresh = false, verifiedOriginal?:()=>Promise<void>) => {
+        const {record,restoredScope} = await loadReceipt(id,fresh);
+        const info = await input.host.readWorkMedia(restoredScope);
+        await checkVersions(record.scope);
+        if (info.sourceGeneration !== record.sourceGeneration)
+            throw Object.assign(Error('素材来源已变化，请重新准备交付。'),{code:'WORK_HANDOFF_SOURCE_UNAVAILABLE'});
         if (['zip','pdf','stitch'].includes(record.scope.kind)) {
             const request = validateWorkHandoff(record.scope), ids = request.assetIds!, members = record.sourceMembers, archive = record.receipt.archive;
             if (!Array.isArray(members) || members.length !== ids.length || !archive || archive.count !== ids.length || !Array.isArray(archive.items) || archive.items.length !== ids.length) throw Error('ZIP交付成员记录无效。');
@@ -155,21 +180,33 @@ export function createWorkFileHandoffs(input: {
                 const memberScope = { ...restoredScope, assetId: ids[index] }, currentMember = await input.host.readWorkMedia(memberScope), original = await input.host.readWorkMediaFile(memberScope);
                 if (currentMember.sourceGeneration !== stored.sourceGeneration || original.sourceGeneration !== stored.sourceGeneration || original.bytes.length !== item.bytes || sha(original.bytes) !== stored.digest) throw Error('ZIP成员来源已变化，请重新准备交付。');
             }
-        } else if (record.sourceMembers !== undefined || record.receipt.archive !== undefined) throw Error('交付记录无效。');
-        const info = await input.host.readWorkMedia(restoredScope);
-        if (info.sourceGeneration !== record.sourceGeneration)
-            throw Error('素材来源已变化，请重新准备交付。');
+        } else {
+            if (record.sourceMembers !== undefined || record.receipt.archive !== undefined) throw Error('交付记录无效。');
+            try {
+                await (verifiedOriginal?.() ?? verifyOriginal(restoredScope,record.sourceGeneration));
+                if (record.scope.frameId)
+                    await verifyFrame(restoredScope,record.sourceGeneration,record.scope.frameId,record.receipt.sha256);
+            } catch (cause) {
+                throw Object.assign(Error('原件或参考帧已变化或不可用，请核对来源，原副本保持。'),{code:'WORK_HANDOFF_SOURCE_UNAVAILABLE',cause});
+            }
+        }
         return record;
     };
-    const read = async (id: string) => {
-        const record = await load(id);if(record.trashed)throw Error('此交付副本已移至系统废纸篓，可恢复；不能再次交付。');const relative = id.slice(8) + '/' + record.receipt.fileName;
+    const readCopy = async (record:HeldHandoff) => {
+        const id=record.receipt.id;
+        if(record.trashed)throw Error('此交付副本已移至系统废纸篓，可恢复；不能再次交付。');const relative = id.slice(8) + '/' + record.receipt.fileName;
         const location=record.location
         const filePath=location?.path ?? path.join(input.root,relative),directory=path.dirname(filePath)
         if(location){if(!path.isAbsolute(filePath)||await fs.realpath(directory)!==directory)throw Error('副本目的位置已变化。');const stamp=await fs.lstat(filePath,{bigint:true});if(stamp.dev.toString()!==location.dev||stamp.ino.toString()!==location.ino)throw Error('移动后的副本身份已变化。')}
         const file = await readVerifiedOwnedFile({ root: location?directory:input.root, role: location?directory:input.root, relative: location?path.basename(filePath):relative, expectedSize: record.receipt.bytes, expectedDigest: record.receipt.sha256, maximumBytes: 96 * 1024 * 1024 });
         if (record.scope.kind === 'zip' && (file.bytes[0] !== 0x50 || file.bytes[1] !== 0x4b || file.bytes[2] !== 0x03 || file.bytes[3] !== 0x04)) throw Error('ZIP副本格式无效，未交付。');
-        await load(id);
         return { record, bytes: file.bytes, path: filePath };
+    };
+    const read = async (id:string) => {
+        const {record}=await loadReceipt(id,true);
+        const checked=await readCopy(record);
+        await load(id,true);
+        return checked;
     };
     const saveRecord=async(record:HeldHandoff)=>{
         const directory=path.join(input.root,record.receipt.id.slice(8)),target=path.join(directory,'receipt.json'),temporary=path.join(directory,'receipt-update-'+randomUUID()+'.json')
@@ -226,6 +263,7 @@ export function createWorkFileHandoffs(input: {
         check();
         const request = validateWorkHandoff(value), scope = { libraryIdentity: request.libraryIdentity, generation: request.generation, setId: request.setId, assetId: request.assetId };
         permit = await input.admission?.reserveLocalWork('media', 512 * 1024 * 1024, signal); check();
+            await wait(()=>checkVersions(request));
             const before = await wait(() => input.host.readWorkMedia(scope)), asset = (await wait(() => input.host.readAssetContext([scope.assetId]))).assets[0];
             if (!asset)
                 throw Error('素材不可用。');
@@ -367,6 +405,11 @@ export function createWorkFileHandoffs(input: {
             const held: HeldHandoff = { receipt, scope: request, actor, sourceGeneration: before.sourceGeneration, ...(sourceMembers ? { sourceMembers } : {}), provenance: { sourceUrl: before.sourceUrl, transform: request.kind === 'zip' ? 'archiver/7.0.1/zip/deflate-6/utf8/v1' : request.kind==='pdf'?'image-pages/pdf-1.4/v1':request.kind==='stitch'?'sharp-stitch/v1' : request.kind === 'processed-image' ? 'sharp-processed-image/v1' : request.kind === 'compatible-png' ? 'sharp-auto-orient/full-resolution/png' : request.kind === 'preview' ? 'required-preview' : selectedFrame?.transform ?? 'byte-identical-original-copy', ...(archive ? { archive: { method: 'archiver/7.0.1/zip/deflate-6/utf8/v1', inputs: sourceMembers! } } : {}), ...(image ? { sourceSha256, image: { request: request.imageTransform!, result: image, operations: imageOperations! } } : {}), ...(selectedFrame ? { frame: { actualTicks: selectedFrame.actualTicks, requestedTicks: selectedFrame.requestedTicks, timeBase: selectedFrame.timeBase, method: selectedFrame.method } } : {}) } };
             const serializeReceipt = () => { const json = JSON.stringify(held, null, 2) + '\n'; if (Buffer.byteLength(json) > receiptLimit(request.kind)) throw Error('交付记录超过' + (receiptLimit(request.kind) / 1024) + ' KiB，不能保存；已有资料和副本保留。'); return json; };
             const preparedJson = serializeReceipt();
+            if (!sourceMembers) {
+                await wait(() => verifyOriginal(scope,before.sourceGeneration));
+                if (request.frameId) await wait(() => verifyFrame(scope,before.sourceGeneration,request.frameId!,receipt.sha256));
+            }
+            await wait(()=>checkVersions(request));
             check(); await persistPreparedCopy(directory, fileName, bytes, preparedJson, signal);
             records.set(id, held); committed = receipt;
             if (request.action === 'open') {
@@ -403,11 +446,10 @@ export function createWorkFileHandoffs(input: {
             const check = () => { assertNotCancelled(abort.signal); guard?.(checkedScope); }; let permit: Awaited<ReturnType<VisualAdmission['reserveLocalWork']>> | undefined, dispatched = false;
             try {
                 check(); permit = await input.admission?.reserveLocalWork('media', 512 * 1024 * 1024, abort.signal); check();
-                const record = await load(id, true);
-                checkedScope = { libraryIdentity: record.scope.libraryIdentity, generation: input.host.inspect().generation!, setId: record.scope.setId, assetId: record.scope.assetId }; check();
+                const {record,restoredScope} = await loadReceipt(id,true);
+                checkedScope=restoredScope;
+                check();
                 if (record.actor !== actor) throw Object.assign(Error('交付副本不属于当前窗口。'), { code: 'WORK_HANDOFF_ACTOR_MISMATCH' });
-                const verified = await read(id); check();
-                if (immutableRecord(verified.record) !== immutableRecord(record)) throw Error('交付记录已变化，未请求接收应用。');
                 const metadata = await readReceipt(id); check();
                 const currentMetadata = JSON.parse(Buffer.from(metadata.bytes).toString()) as HeldHandoff;
                 if (immutableRecord(currentMetadata) !== immutableRecord(record)) throw Error('交付记录已变化，未请求接收应用。');
@@ -419,8 +461,7 @@ export function createWorkFileHandoffs(input: {
                 }
                 check(); if (directories.length > 64 || total + receiptLimit(record.scope.kind) > 1024 ** 3) throw Error('交付记录更新超过保留预算，未请求接收应用。');
                 const finalVerified = await read(id); check();
-                const finalRecord = await load(id, true); check();
-                if (immutableRecord(finalRecord) !== immutableRecord(record) || finalVerified.path !== verified.path) throw Error('交付副本已变化，未请求接收应用。');
+                if (immutableRecord(finalVerified.record) !== immutableRecord(record)) throw Error('交付副本已变化，未请求接收应用。');
                 // No new copy or preparation. A cancellation before this point
                 // never reaches the OS; after dispatch it cannot withdraw it.
                 dispatched = true;
@@ -428,8 +469,7 @@ export function createWorkFileHandoffs(input: {
                 try { error = await input.open(finalVerified.path); } catch { throw Object.assign(Error('系统打开请求已发出，但结果未确认；副本保留，请先核对接收应用，勿盲目重开。'), { code: 'WORK_HANDOFF_OPEN_UNKNOWN' }); }
                 guard?.(checkedScope);
                 const afterRequest = await read(id); guard?.(checkedScope);
-                const afterRecord = await load(id, true); guard?.(checkedScope);
-                if (afterRequest.path !== finalVerified.path || immutableRecord(afterRecord) !== immutableRecord(record)) throw Error('系统请求期间副本已变化。');
+                if (afterRequest.path !== finalVerified.path || immutableRecord(afterRequest.record) !== immutableRecord(record)) throw Error('系统请求期间副本已变化。');
                 record.receipt.status = error ? 'open-rejected' : 'open-requested';
                 record.receipt.message = (error ? '接收应用拒绝打开；原交付副本仍保留。' : '已请求默认应用打开已准备的副本；请在接收应用核对，此状态不代表接收完成。') + (abort.signal.aborted ? '取消发生在系统请求发出后，不能撤回该请求。' : '');
                 const json = JSON.stringify(record, null, 2) + '\n';
@@ -463,7 +503,8 @@ export function createWorkFileHandoffs(input: {
     };
     return { prepare, openExisting, cancel, whenIdle, hasActive: (actor: string) => Boolean(jobs.get(actor)?.size),
         list: async (scope: import('../../shared/contracts/work-media.contract').WorkMediaScope) => {
-            await input.host.readWorkMedia(scope);
+            const current = await input.host.readWorkMedia(scope);
+            let verified:Promise<void>|undefined;
             let dirs: import('node:fs').Dirent[];
             try {
                 dirs = (await retainedDirectories()).directories;
@@ -477,17 +518,23 @@ export function createWorkFileHandoffs(input: {
             for (const dir of dirs) {
                 if (!dir.isDirectory() || dir.isSymbolicLink() || !/^[a-f0-9-]{36}$/.test(dir.name))
                     throw Error('交付目录包含未知内容，请检查。');
-                const bytes = await fs.readFile(path.join(input.root, dir.name, 'receipt.json'));
-                if (bytes.length > 128 * 1024)
-                    throw Error('交付记录无效。');
-                const held = JSON.parse(bytes.toString()) as HeldHandoff;
+                const id = 'handoff:' + dir.name;
+                const {bytes} = await readReceipt(id);
+                const held = JSON.parse(Buffer.from(bytes).toString()) as HeldHandoff;
+                if(held.receipt.id!==id)throw Error('交付记录无效。');
                 const storedScope = validateWorkHandoff(held.scope);
                 if (bytes.length > receiptLimit(storedScope.kind) || held.receipt.kind !== storedScope.kind) throw Error('交付记录无效。');
                 if (held.scope.libraryIdentity === scope.libraryIdentity && held.scope.setId === scope.setId && held.scope.assetId === scope.assetId) {
-                    const record = await load('handoff:' + dir.name);
-                    receipts.push({ ...record.receipt });
+                    try {
+                        const record = await load(id, true, () => verified ??= verifyOriginal(scope,current.sourceGeneration));
+                        receipts.push({ ...record.receipt,...(record.trashed?{unavailable:'此副本已移至系统废纸篓。'}:{}) });
+                    } catch (error) {
+                        if(!(error instanceof Error && 'code' in error && error.code==='WORK_HANDOFF_SOURCE_UNAVAILABLE'))throw error;
+                        receipts.push({ ...held.receipt, unavailable:error.message });
+                    }
                 }
             }
+            await input.host.readWorkMedia(scope);
             return receipts;
         },
         readFile: async (id: string) => { const value = await read(id); const kind = value.record.receipt.kind; return { bytes: value.bytes, type: kind==='ocr-text'?'text/plain':kind === 'pdf'?'application/pdf':kind==='stitch'?'image/png':kind === 'zip' ? 'application/zip' : kind === 'processed-image' && value.record.receipt.image ? 'image/' + value.record.receipt.image.format : kind === 'original' && value.record.receipt.fileName.endsWith('.mp4') ? 'video/mp4' : kind === 'original' ? 'application/octet-stream' : kind === 'preview' && value.bytes[0] !== 137 ? 'application/octet-stream' : 'image/png', fileName: value.record.receipt.fileName,message:value.record.receipt.message }; },
@@ -502,6 +549,20 @@ export function createWorkFileHandoffs(input: {
         }),
         nativeFile: async (actor: string, id: string) => { const checked = await read(id); if (checked.record.actor !== actor)
             throw Error('交付副本不属于当前窗口。'); return {file:checked.path,assetId:checked.record.scope.assetId,kind:checked.record.receipt.kind}; },
-        clear: (id: string) => serialize(async () => { const record=await load(id);if(!record.trashed){const checked=await read(id);await input.trash(checked.path)} await fs.unlink(path.join(input.root,id.slice(8),'receipt.json')); await fs.rmdir(path.join(input.root,id.slice(8))); records.delete(id); return { message: '交付副本已移至系统回收站；库中原件和参考帧保持。' }; })
+        clear: (id: string) => serialize(async () => {
+            const {record,restoredScope}=await loadReceipt(id,true);
+            if(!record.trashed){
+                const checked=record.location?await read(id):await readCopy(record);
+                const current=await loadReceipt(id,true);
+                if(current.restoredScope.generation!==restoredScope.generation || immutableRecord(current.record)!==immutableRecord(record))
+                    throw Error('交付记录已变化，请重新核对副本。');
+                await input.trash(checked.path)
+            }
+            const directory=path.join(input.root,id.slice(8));
+            await fs.unlink(path.join(directory,'receipt.json'));
+            await fs.rmdir(directory);
+            records.delete(id);
+            return { message: '交付副本已移至系统回收站，库中原件和参考帧保持。' };
+        })
     };
 }
