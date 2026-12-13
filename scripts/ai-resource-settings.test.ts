@@ -90,3 +90,21 @@ await test('settings expose Host release evidence, review a local installation a
     assert.deepEqual(messages, [])
   } finally { await browser.close() }
 })
+
+await test('resource policy changes compare the observed value and persist before making a new budget effective',()=>{
+  const admission=createVisualAdmission({memory:()=>({free:8*1024**3,total:16*1024**3})})
+  const base=admission.resourceStatus().policy
+  const first={mode:'quiet' as const,reserveFraction:0.4}
+  const second={mode:'accelerated' as const,reserveFraction:0.25}
+  const writes:typeof base[]=[]
+  const store=(next:typeof base)=>writes.push({...next})
+  admission.configureResources(first,{expected:base,persist:store})
+  assert.deepEqual(writes,[first])
+  assert.deepEqual(admission.resourceStatus().policy,first)
+  assert.throws(()=>admission.configureResources(second,{expected:base,persist:store}),/POLICY_CHANGED/)
+  assert.throws(()=>admission.configureResources(second,{expected:undefined as any,persist:store}),/POLICY_INVALID/)
+  assert.throws(()=>admission.configureResources({...second,reserveFraction:1},{expected:first,persist:store}),/POLICY_INVALID/)
+  assert.throws(()=>admission.configureResources(second,{expected:first,persist(){throw Error('STORAGE_FULL')}}),/STORAGE_FULL/)
+  assert.deepEqual(admission.resourceStatus().policy,first)
+  assert.deepEqual(writes,[first])
+})

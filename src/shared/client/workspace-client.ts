@@ -1,3 +1,4 @@
+import type { AiResourcePolicy } from '../contracts/local-ai-resources.contract'
 import type {WorkScope,WorkSetWrite,WorkResult,WorkWindowControlState,WorkWindowControlInput,WorkWindowControlResult} from '../contracts/work-set.contract'
 import type {WorkMediaScope,WorkMediaWrite,WorkMediaSnapshot,WorkHandoffRequest,WorkHandoffReceipt} from '../contracts/work-media.contract'
 import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
@@ -271,7 +272,7 @@ return Object.freeze({
   managedVision:{status:()=>transport.invoke('managed-vision:status'),configure:()=>transport.invoke('managed-vision:configure'),activate:()=>transport.invoke('managed-vision:activate'),deactivate:()=>transport.invoke('managed-vision:deactivate')},
   managedModels:{read:()=>transport.invoke('managed-models:read'),action:(input:import('../contracts/managed-model-library.contract').ManagedModelAction)=>transport.invoke('managed-models:action',input)},
   retrievalModels:{read:()=>transport.invoke('retrieval-models:read'),action:(input:import('../contracts/retrieval-workspace.contract').RetrievalModelAction)=>transport.invoke('retrieval-models:action',input)},
-  aiResources:{read:()=>transport.invoke('ai-resources:read'),diagnostics:():Promise<{stages:import('../contracts/ai-diagnostics.contract').AiStageRecord[];recoveries:Array<Record<string,unknown>>}>=>transport.invoke('ai-resources:diagnostics'),releaseIdle:()=>transport.invoke('ai-resources:release-idle'),configure:(policy:{mode:'quiet'|'normal'|'accelerated';reserveFraction:number})=>transport.invoke('ai-resources:configure',policy)},
+  aiResources:{read:()=>transport.invoke('ai-resources:read'),diagnostics:():Promise<{stages:import('../contracts/ai-diagnostics.contract').AiStageRecord[];recoveries:Array<Record<string,unknown>>}>=>transport.invoke('ai-resources:diagnostics'),releaseIdle:()=>transport.invoke('ai-resources:release-idle'),configure:(policy:AiResourcePolicy,expected:AiResourcePolicy)=>transport.invoke('ai-resources:configure',policy,expected)},
 
   assetCard: {
     open: (request: AssetCardOpenRequest) => transport.invoke(CHANNEL_ASSET_CARD_OPEN, request),

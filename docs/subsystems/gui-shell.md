@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | 可信桌面Host | 创建主窗口，注册业务/传输，拥有库身份、文件、数据库、账号与执行；不是前端Store | [Main](../../src/main/index.ts)的`createWindow`，业务链查[Local Host](local-host.md) |
 | Renderer启动 | 区分普通工作区、单素材卡片和Electron工作窗；普通路径先安装Client再导入App | [main.tsx](../../src/renderer/main.tsx)的`startWorkspace`、[workspace-client.ts](../../src/renderer/workspace-client.ts) |
-| 共享路由/外壳 | HashRouter组成普通页面；AppShell持有会话、全局参与者/覆盖层，设置子路由共用Settings实例 | [App](../../src/renderer/App.tsx)、[AppShell](../../src/renderer/components/layout/AppShell.tsx)、[导航workflow](../../src/shared/workflows/app-navigation.workflow.ts) |
+| 共享路由/外壳 | createHashRouter 与 RouterProvider 组成普通页面；AppShell持有会话、全局参与者/覆盖层，设置子路由共用Settings实例 | [App](../../src/renderer/App.tsx)、[AppShell](../../src/renderer/components/layout/AppShell.tsx)、[导航workflow](../../src/shared/workflows/app-navigation.workflow.ts) |
 | Client与平台传输 | 同一命名产品API；Desktop由Preload适配IPC，Browser由HTTP/SSE适配。Transport不作为Renderer任意调用全局暴露 | [Client工厂](../../src/shared/client/workspace-client.ts)、[Preload](../../src/preload/index.ts)、[BrowserTransport](../../src/renderer/browser-transport.ts) |
 | 会话与展示状态 | 会话投影Host身份/代际，Store管理列表、选择和输入；不是第二份持久数据库/库授权引擎 | [createAssetWorkspaceSession](../../src/renderer/asset-workspace-session.internal.ts)、[Renderer局部说明](../../src/renderer/README.md)、[素材专题](gui-shell.md#asset-workspace) |
 | 设置编辑 | 表单输入与原基准分离；expected随补丁提交；冲突采用、选择器和恢复均保留明确用户动作 | [Settings](../../src/renderer/routes/Settings.tsx)、[设置专题](local-host.md#configuration)、[settings.store](../../src/renderer/stores/settings.store.ts) |
@@ -78,6 +78,10 @@ BrowserTransport有`connected`、`reconciling`和校准序号。SSE连接/恢复
 ### 设置基准、草稿与旧响应
 
 Settings 的路径偏好草稿 `pathDraft` 仅在当前渲染窗口的内存中保留路径输入和编辑基准。后台设置更新不覆盖输入，双方都变更则提示冲突。`handleSave`构造patch/expected；明确采用新基准不等于保存输入。当前底部保存条只保存路径偏好，不能把它描述成所有AI配置的全局保存。更改此交互需更新所属规格，不能仅改系统说明来宣布新行为已交付。
+
+Settings 的 `useBlocker` 统一处理工作台链接、设置子页导航和浏览器后退。路径草稿可随分类切换保留，离开设置时可选择暂存。其他编辑由 `useTransientWorkspaceEdit` 单独登记，未保存时须继续编辑或明确放弃该页输入。连接表单的临时内容不随路径草稿保存。
+
+资源策略编辑取首次成功返回的 Host 策略为基准。更新携带预期值，Host 同步核对并持久化成功后才更改新任务的准入策略。未收到回执时按当前值核对，不自动重发。模型状态和诊断读取失败时撤下旧结果，重试不触发安装或加载。旧库确认打开的回执独立于随后的状态和列表读取，后续读取失败仍可关闭该旧库。
 
 会话输入、Host收到的恢复草稿与已提交Library内容分别计数；本机sessionStorage不是业务数据库。写入顺序、writer身份、恢复采用/丢弃和过期读响应由[workspace-drafts](../../src/renderer/workspace-drafts.ts)与Host草稿拥有者协作，细节见[Local Host模块](../../src/main/local-host/README.md)。选择器取消、保存失败和未确认提交保持输入；不能通过路由卸载规避草稿审查。
 

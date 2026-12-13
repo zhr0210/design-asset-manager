@@ -1,12 +1,14 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 const editing = new Set<object>()
 /** Short-lived forms must finish or cancel before a global transition. */
-export function useTransientWorkspaceEdit(dirty: boolean): void {
+export function useTransientWorkspaceEdit(dirty: boolean): () => boolean {
+  const owner = useRef({}).current
   useEffect(() => {
     if (!dirty) return
-    const token = {}; editing.add(token)
-    return () => { editing.delete(token) }
-  }, [dirty])
+    editing.add(owner)
+    return () => { editing.delete(owner) }
+  }, [dirty, owner])
+  return () => editing.size > (editing.has(owner) ? 1 : 0)
 }
 export function hasTransientWorkspaceEdits(): boolean { return editing.size > 0 }

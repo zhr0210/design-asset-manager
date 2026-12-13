@@ -812,9 +812,13 @@ function setupIpcHandlers() {
     if(!isTrustedWorkspace(context)||!visualAdmission)throw Error('AI_RESOURCE_UNAVAILABLE')
     visualAdmission.releaseIdleMaterials();await Promise.all([managedVision?.releaseIdle(),retrievalRuntime?.releaseIdle()]);return visualAdmission.resourceStatus()
   })
-  registerWorkspaceCommand('ai-resources:configure',async(_context,policy)=>{
-    visualAdmission!.configureResources(policy)
-    appStorage!.database.prepare('INSERT INTO ai_resource_policy VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET policy=excluded.policy').run(JSON.stringify(policy))
+  registerWorkspaceCommand('ai-resources:configure',async(_context,policy,expected)=>{
+    visualAdmission!.configureResources(policy, {
+      expected,
+      persist: next => appStorage!.database.prepare(
+        'INSERT INTO ai_resource_policy VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET policy=excluded.policy'
+      ).run(JSON.stringify(next))
+    })
     await Promise.all([managedVision?.rebalance(),retrievalRuntime?.rebalance()]);return visualAdmission!.resourceStatus()
   })
   imageTools = createImageToolsController({ host: activeLibraryHost, onSaved: scope => {

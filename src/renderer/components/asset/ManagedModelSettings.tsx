@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { useModelStatus } from './useModelStatus'
 import ModelInstallContents from './ModelInstallContents'
 import { requireWorkspaceClient } from '../../workspace-client'
 import type { ManagedModelAction, ManagedModelLibrarySummary, ModelAcquisitionReview } from '../../../shared/contracts/managed-model-library.contract'
@@ -58,8 +59,18 @@ const errorMessage = (value: unknown) => {
   return Object.entries(errors).find(([key]) => code.includes(key))?.[1] ?? '操作未完成，已有版本与结果保留。请核对状态后重试。'
 }
 
+async function loadVisionStatus() {
+  const value = await requireWorkspaceClient().managedVision.status()
+  if (!Object.hasOwn(states, value?.state) || typeof value.configured !== 'boolean'
+    || !Array.isArray(value.library?.models) || !Array.isArray(value.library.tasks) || !Array.isArray(value.library.catalog)) {
+    throw Error('LOCAL_RUNTIME_UNAVAILABLE')
+  }
+  return value
+}
+
 export default function ManagedModelSettings() {
-  const [status, setStatus] = useState<any>(null), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const {status, failed, read} = useModelStatus(loadVisionStatus)
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [importMode, setImportMode] = useState<'reference' | 'managed-copy'>('reference')
   const [review, setReview] = useState<ModelAcquisitionReview | null>(null), [acknowledged, setAcknowledged] = useState(false)
   const [recommendations, setRecommendations] = useState<GgufModelRecommendation[]>([])
@@ -68,14 +79,6 @@ export default function ManagedModelSettings() {
   const currentReview = useRef<string | null>(null)
   useEffect(() => { currentReview.current = review?.review ?? null }, [review])
   useEffect(() => () => { if (currentReview.current) void requireWorkspaceClient().managedModels.action({ kind: 'discard-review', review: currentReview.current }).catch(() => {}) }, [])
-  const read = useCallback(async () => { setStatus(await requireWorkspaceClient().managedVision.status()) }, [])
-  useEffect(() => {
-    let live = true
-    const refresh = () => void requireWorkspaceClient().managedVision.status().then(value => { if (live) setStatus(value) }).catch(() => {})
-    refresh()
-    const timer = setInterval(refresh, 2000), stop = requireWorkspaceClient().onSettingsChanged(refresh)
-    return () => { live = false; clearInterval(timer); stop() }
-  }, [])
   const library = status?.library as (ManagedModelLibrarySummary & { preparing: boolean }) | undefined
   const act = async (action: ManagedModelAction) => {
     setBusy(true); setError('')
@@ -100,10 +103,15 @@ export default function ManagedModelSettings() {
   const installed = library?.models.filter(model => !model.retired) ?? []
   const archived = library?.models.filter(model => model.retired) ?? []
   const transfers = library?.tasks.filter(task => !['complete', 'abandoned'].includes(task.state)) ?? []
+  if (!status) return <section className="ui-card" aria-label="本地视觉模型管理">
+    <h2>本地视觉模型</h2>
+    {failed ? <p role="alert">暂时无法读取视觉模型状态。恢复后可继续核对已安装的模型。</p> : <p role="status">正在读取视觉模型状态…</p>}
+    <button className="ui-button ui-button-secondary" onClick={() => void read()}>重新读取模型状态</button>
+  </section>
   return <section className="ui-card" aria-label="本地视觉模型管理">
     <h2>本地视觉模型</h2>
     <p>从 ModelScope 境内来源安装支持组合，或导入已有完整制品。DAM 通过共享预算加载、复用与卸载；素材在本机推理。</p>
-    <p role="status">{states[status?.state] ?? '正在读取状态'}{status?.configured ? ` · ${status.model}` : ''} · {status?.device ?? 'cpu'} / {status?.dtype ?? '尚未选择'}</p>
+    <p role="status">{states[status?.state] ?? '正在读取状态'}{status?.configured ? ` · ${status.model}` : ''}{status.configured && status.device && status.dtype && ` · ${status.device} / ${status.dtype}`}</p>
     {status?.modelEntryId && status?.bindingFingerprint && <div className="ui-button-row">
       <span>{status.enabled ? '已启用' : '已选择，未启用'} · {status.loadPlan?.deviceId ?? status.device}
         {locked ? ' · 已锁定，资源不足时等待' : ' · 同版本可在已验证方案间调整'}</span>
@@ -112,10 +120,10 @@ export default function ManagedModelSettings() {
       })}>{locked ? '解除锁定' : '锁定版本、量化和执行位置'}</button>
     </div>}
     {status?.nativePackage?.state === 'preparing' && <p role="status">正在准备固定 llama.cpp {status.nativePackage.release} 运行包 · {gib(status.nativePackage.completedBytes)} / {gib(status.nativePackage.totalBytes)}。不执行安装脚本。</p>}
-    {status?.measurement && <p>进程测量：{status.measurementModel} · 内存峰值 {gib(status.measurement.peakRamBytes)} · {status.measurement.threads} 个计算线程。{status.loadMs != null ? `加载 ${(status.loadMs / 1000).toFixed(1)} 秒。` : ''}{status.unloadMs != null ? `实际退出 ${(status.unloadMs / 1000).toFixed(1)} 秒。` : ''}</p>}
+    {status.measurement && status.bindingFingerprint && status.measurementFingerprint === status.bindingFingerprint && <p>进程测量：{status.measurementModel} · 内存峰值 {gib(status.measurement.peakRamBytes)} · {status.measurement.threads} 个计算线程。{status.loadMs != null ? `加载 ${(status.loadMs / 1000).toFixed(1)} 秒。` : ''}{status.unloadMs != null ? `实际退出 ${(status.unloadMs / 1000).toFixed(1)} 秒。` : ''}</p>}
     <div className="ui-button-row">
       <button className="ui-button ui-button-secondary" disabled={!status?.switching && (!status?.configured || ['inactive', 'unconfigured'].includes(status?.state))} onClick={() => void stop()}>{status?.switching ? '取消加载或验证' : '停用并释放'}</button>
-      <button className="ui-button ui-button-secondary" onClick={() => void read().catch(error => setError(errorMessage(error)))}>重新读取模型状态</button>
+      <button className="ui-button ui-button-secondary" onClick={() => void read()}>重新读取模型状态</button>
     </div>
     {(error || status?.error) && <p role="alert">{error || errorMessage(status.error)}
       {typeof status?.error === 'string' && /^(LOCAL|MODEL|NATIVE|AI|VISUAL)_[A-Z_0-9]+$/.test(status.error) && <span> · 错误码 {status.error}</span>}

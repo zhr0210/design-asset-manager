@@ -168,12 +168,11 @@ const { useAssetStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/re
 const { default: Library } = await import(${JSON.stringify(routePath)})
 const { default: AppShell } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/components/layout/AppShell.tsx`)})
 const { useLibraryViewStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/stores/library-view.store.ts`)})
-const Settings = ${Boolean(fixture.withSettings)}?(await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/routes/Settings.tsx`)})).default:null
+const App = ${Boolean(fixture.withSettings)}?(await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/App.tsx`)})).default:null
 const {readCanvasSession} = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/components/library/canvas/canvas-session.ts`)})
 ;(window as any).__libraryQA = { store: useAssetStore, view: useLibraryViewStore, qa, smart, readCanvasSession }
-createRoot(document.getElementById('root')!).render(React.createElement(MemoryRouter, {initialEntries:['/library']},
+createRoot(document.getElementById('root')!).render(App?React.createElement(App):React.createElement(MemoryRouter, {initialEntries:['/library']},
   React.createElement(Routes, null, React.createElement(Route, {element:React.createElement(AppShell)},
-    Settings&&React.createElement(Route, {path:'/settings',element:React.createElement(Settings)}),
     React.createElement(Route, {path:'/library',element:React.createElement(Library)})))))
 `
 }

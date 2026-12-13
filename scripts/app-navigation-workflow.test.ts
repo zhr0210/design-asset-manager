@@ -19,6 +19,7 @@ await test('global AI canonical paths, old aliases and ownership resolve without
 assert.equal(resolveAppPath('/ai-console'),'/settings/ai/connections')
 assert.equal(resolveAppPath('/settings','?section=ai'),'/settings/ai/connections')
 assert.equal(resolveAppPath('/model-library'),'/settings/ai/local-models')
+assert.equal(resolveAppPath('/ai/task-models'),'/settings/ai/task-models')
 assert.equal(getAppNavigationItem('/downloads'),undefined)
 assert.equal(new Set(APP_NAVIGATION_ITEMS.map(item=>item.path)).size,APP_NAVIGATION_ITEMS.length)
 for(const id of AI_SECTION_ROUTES){assert.equal(appScope(id),'app');assert.ok(appPath(id).startsWith('/settings/ai/'))}

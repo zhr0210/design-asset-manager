@@ -20,7 +20,7 @@ console.log('Settings route '+(sourceRoot?'frozen-source-root':'working-tree')+'
 console.log('Settings regression source sha256='+createHash('sha256').update(await fs.readFile(new URL(import.meta.url))).digest('hex'))
 await build({absWorkingDir:process.cwd(),bundle:true,platform:'browser',format:'iife',outfile:fixture,logLevel:'silent',plugins:[{name:'actual-settings-caller-snapshot',setup(builder){builder.onLoad({filter:/routes[\\/]Settings\.tsx$/},args=>({contents:source,loader:'tsx',resolveDir:path.dirname(args.path)}))}}],stdin:{resolveDir:process.cwd(),loader:'jsx',contents:`
  import React from'react';import{createRoot}from'react-dom/client';
- import{MemoryRouter,Routes,Route,Link}from'react-router-dom';
+ import{createMemoryRouter,RouterProvider,Link}from'react-router-dom';
  import{installWorkspaceClient}from'./src/renderer/workspace-client';
  import{WorkspaceConnectionError}from'./src/shared/client/workspace-connection-error';
  import{hasTransientWorkspaceEdits}from'./src/renderer/workspace-edit-guards';
@@ -45,7 +45,13 @@ await build({absWorkingDir:process.cwd(),bundle:true,platform:'browser',format:'
   defaults={...clone(useSettingsStore.getState().settings),libraryPath:'Synthetic/Library/Base',modelRootDir:'Synthetic/Models/Base'};
   stored=clone(defaults);
   const app=createRoot(document.getElementById('root'));
-  function App(){return<MemoryRouter initialEntries={['/settings?section=library']}><Routes><Route path='/settings' element={<Settings/>}/><Route path='/library' element={<main><h1>Fixture workspace</h1><Link to='/settings?section=library'>重新打开设置</Link></main>}/></Routes></MemoryRouter>}
+  function App(){
+   const [router]=React.useState(()=>createMemoryRouter([
+    {path:'/settings',element:<Settings/>},
+    {path:'/library',element:<main><h1>Fixture workspace</h1><Link to='/settings?section=library'>重新打开设置</Link></main>}
+   ],{initialEntries:['/settings?section=library']}))
+   return <RouterProvider router={router}/>
+  }
   window.fixture={inspect:()=>clone({stored,writes,selections,loads,pendingWrite,editing:hasTransientWorkspaceEdits(),settings:useSettingsStore.getState().settings}),
    remote:async(patch,notify=true)=>{stored={...stored,...clone(patch)};if(notify)await useSettingsStore.getState().loadSettings()},
    offline:value=>{failRead=value},hold:()=>{holdWrite=true},release:()=>{holdWrite=false;releaseWrite?.();releaseWrite=null},fail:()=>{failNext=true},loseReply:(failFollowingRead=false)=>{loseNextReply=true;failRead=failFollowingRead},

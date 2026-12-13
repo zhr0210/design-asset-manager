@@ -1,13 +1,11 @@
+import { isResourcePolicy, sameResourcePolicy, type AiResourcePolicy } from '../../shared/contracts/local-ai-resources.contract'
 import os from "node:os";
 import { systemVisualAiClock, type VisualAiClock } from "../visual-ai/visual-ai-clock";
 import type { AiDeviceResourceSample, ModelResourceCost, InferenceKind, AdmissionWaitReason, ResidentPhase, LocalWorkStatus } from '../../shared/contracts/local-ai-resources.contract'
 type Kind = "prepare" | "combined" | "tags-only" | "ocr" | "backup" | "retrieval";
 type Permit = { release(): void };
 export type AiWorkPriority = "foreground" | "background";
-export interface AiResourcePolicy {
-  mode: "quiet" | "normal" | "accelerated";
-  reserveFraction: number;
-}
+export type { AiResourcePolicy } from '../../shared/contracts/local-ai-resources.contract'
 export interface ResidencyPermit extends Permit {
   observe(bytes: number, peakBytes?: number): void;
   observeGpu(deviceId: string, bytes: number): void;
@@ -358,18 +356,16 @@ export function createLocalAiResourceGovernor(deps: {
   }
 
   return {
-    configureResources(next: AiResourcePolicy) {
-      if (
-        !next ||
-        Object.keys(next).some(
-          (k) => !["mode", "reserveFraction"].includes(k),
-        ) ||
-        !["quiet", "normal", "accelerated"].includes(next.mode) ||
-        !Number.isFinite(next.reserveFraction) ||
-        next.reserveFraction < 0.05 ||
-        next.reserveFraction > 0.8
-      )
-        throw Error("AI_RESOURCE_POLICY_INVALID");
+    configureResources(next: AiResourcePolicy, change?: {
+      expected: AiResourcePolicy
+      persist(value: AiResourcePolicy): void
+    }) {
+      if (!isResourcePolicy(next)) throw Error('AI_RESOURCE_POLICY_INVALID')
+      if (change) {
+        if (!isResourcePolicy(change.expected)) throw Error('AI_RESOURCE_POLICY_INVALID')
+        if (!sameResourcePolicy(change.expected, policy)) throw Error('AI_RESOURCE_POLICY_CHANGED')
+        change.persist(next)
+      }
       policy = { ...next };
       pump();
     },

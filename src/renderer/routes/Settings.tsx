@@ -1,7 +1,7 @@
 import { getWorkspaceClient } from '../workspace-client'
 import {appPath, getAppNavigationItem, AI_SECTION_ROUTES} from '../../shared/workflows/app-navigation.workflow'
 import React, { useEffect, useState } from 'react'
-import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Outlet, useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { FolderOpen, HardDrive, Moon, Sun, Save, Sparkles, ShieldCheck, Keyboard, Tags, LayoutDashboard, Archive, HelpCircle, History, LogOut } from 'lucide-react'
 import { useSettingsStore } from '../stores/settings.store'
 import { useUIStore } from '../stores/ui.store'
@@ -22,6 +22,8 @@ const sections = [
   { id: 'about', label: '帮助与关于', Icon: HelpCircle, target: appPath('about') }
 ] as const
 
+const isSettingsPage = (path: string) => path === '/settings' || path.startsWith('/settings/')
+
 export default function Settings() {
   const { settings, pathDraft, readState, updateSettings, loadSettings } = useSettingsStore()
   const { theme, toggleTheme } = useUIStore()
@@ -34,14 +36,24 @@ export default function Settings() {
   const [query, setQuery] = useState('')
   const [saving, setSaving] = useState(false)
   const [choosing, setChoosing] = useState(false)
-  const [leave, setLeave] = useState<'library' | 'manage' | null>(null)
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null)
   const libraryPath = pathDraft?.value ?? settings.libraryPath
   const dirty = Boolean(pathDraft) && (saving || libraryPath !== settings.libraryPath)
   const conflicting = dirty && !saving && pathDraft?.base !== settings.libraryPath
   const busy = saving || choosing
   const ready = readState === 'ready'
-  useTransientWorkspaceEdit(dirty || busy)
+  const hasOtherEdits = useTransientWorkspaceEdit(dirty || busy)
+  const blocker = useBlocker(({currentLocation, nextLocation}) => {
+    if (currentLocation.pathname === nextLocation.pathname) return false
+    return hasOtherEdits() || ((busy || dirty) && !isSettingsPage(nextLocation.pathname))
+  })
+  const leave = blocker.state === 'blocked'
+  const leavingSettings = leave && !isSettingsPage(blocker.location.pathname)
+  const pathReview = leavingSettings && dirty
+  const formReview = leave && hasOtherEdits()
+  useEffect(() => {
+    if (blocker.state === 'blocked' && busy) blocker.reset()
+  }, [blocker, busy])
   useEffect(() => { void loadSettings() }, [loadSettings])
   useEffect(() => {
     if (ready && pathDraft && !dirty) useSettingsStore.setState({ pathDraft: undefined })
@@ -53,15 +65,6 @@ export default function Settings() {
   const cancel = () => {
     useSettingsStore.setState({ pathDraft: undefined })
     setFeedback(null)
-  }
-  const beforeReturn = (event: React.MouseEvent, to: 'library' | 'manage') => {
-    if (!dirty && !busy) return
-    event.preventDefault()
-    if (!busy) setLeave(to)
-  }
-  const returnToLibrary = (discard: boolean) => {
-    if (discard) cancel()
-    navigate('/library', { state: leave === 'manage' ? { libraryManage: true } : null })
   }
   const selectFolder = async () => {
     if (busy || !ready) return
@@ -92,7 +95,7 @@ export default function Settings() {
     } finally { setSaving(false) }
   }
   return <div className="ui-page ui-tool-page preferences-page structured-preferences settings-screen" aria-label="设置">
-    <PageHeader eyebrow="PREFERENCES" title="设置" description="按工作方式组织偏好，清楚知道每一项影响哪里。" actions={<Link className="ui-button ui-button-secondary" to="/library" aria-disabled={busy} onClick={e => beforeReturn(e, 'library')}>返回素材工作区</Link>} />
+    <PageHeader eyebrow="PREFERENCES" title="设置" description="按工作方式组织偏好，清楚知道每一项影响哪里。" actions={<Link className="ui-button ui-button-secondary" to="/library" aria-disabled={busy}>返回素材工作区</Link>} />
     {feedback && <Notice tone={feedback.error ? 'danger' : 'positive'}>{feedback.text}</Notice>}
     {conflicting && <Notice>
       <p>另一界面已保存新的偏好，当前输入仍保留。</p>
@@ -102,13 +105,19 @@ export default function Settings() {
         setFeedback({ error: false, text: '已采用当前偏好为保存基准。页面输入仍待保存。' })
       }}>核对后采用当前偏好为基准</Button>
     </Notice>}
-    {leave && <ReviewSheet label="未保存的路径偏好" onCancel={() => setLeave(null)} transitionSurface>
-      <section className="ui-card"><h2>未保存的路径偏好</h2>
-        <p>暂存的输入仅在本窗口保留，关闭后会丢失。返回工作区不会更改存储位置。</p>
+    {leave && !busy && <ReviewSheet label={pathReview ? '未保存的路径偏好' : '未保存的设置'} onCancel={blocker.reset} transitionSurface>
+      <section className="ui-card"><h2>{pathReview ? '未保存的路径偏好' : '未保存的设置'}</h2>
+        {pathReview && <p>路径输入可以暂存在本窗口，关闭后会丢失。返回工作区不会更改存储位置。</p>}
+        {formReview && <p>离开会放弃当前分类中未保存的修改。已经提交的操作会继续。</p>}
         <div className="ui-actions">
-          <Button onClick={() => setLeave(null)}>继续编辑</Button>
-          <Button variant="primary" onClick={() => returnToLibrary(false)}>暂存输入并返回</Button>
-          <Button onClick={() => returnToLibrary(true)}>放弃修改并返回</Button>
+          <Button onClick={blocker.reset}>继续编辑</Button>
+          {pathReview && <Button variant="primary" onClick={blocker.proceed}>
+            {formReview ? '暂存路径并放弃本页修改' : '暂存输入并返回'}
+          </Button>}
+          <Button onClick={() => {
+            if (pathReview) cancel()
+            blocker.proceed()
+          }}>{leavingSettings ? '放弃修改并返回' : '放弃修改并离开'}</Button>
         </div>
       </section>
     </ReviewSheet>}
@@ -131,7 +140,7 @@ export default function Settings() {
     </nav><main className="preferences-content">
       <section hidden={nested || section !== 'appearance'} className="ui-card"><h2>外观与操作</h2><p className="ui-meta">应用外观即时生效，查看模式从素材工作区底部切换。</p><div className="appearance-options">{(['light', 'dark'] as const).map(value => <button type="button" key={value} className="appearance-choice" aria-label={value === 'light' ? '浅色外观' : '深色外观'} aria-pressed={theme === value} onClick={() => { if (theme !== value) toggleTheme() }}><span className={`appearance-miniature ${value}`}><span /><span><i /><i /><i /></span></span><span className="appearance-choice-label">{value === 'light' ? <Sun size={16} /> : <Moon size={16} />}{value === 'light' ? '浅色' : '深色'}</span></button>)}</div><p className="ui-meta">模式切换采用玻璃过渡。开启系统“减少动态效果”后改用短淡入淡出；减少透明度或增强对比度时使用更实的背景。</p></section>
       <form id="workspace-preferences" onSubmit={handleSave}>
-        <section hidden={nested || section !== 'library'} className="ui-card"><h2>资料库</h2><Notice>这里保存默认路径偏好，不切换当前资料库或迁移文件。</Notice><div className="ui-actions"><Link className="ui-button ui-button-secondary" to="/library" state={{ libraryManage: true }} aria-disabled={busy} onClick={e => beforeReturn(e, 'manage')}>打开与管理资料库</Link><Link className="ui-button ui-button-secondary" to={appPath('legacy-library')}>找回旧素材</Link></div><label className="ui-field"><span>素材存储路径偏好</span><span className="ui-actions"><input className="ui-input flex-1 min-w-0" aria-label="素材存储路径偏好" value={pathDraft || ready ? libraryPath : ''} disabled={choosing || (!ready && !pathDraft)} onChange={event => editPath(event.target.value)} required /><Button disabled={busy || !ready} onClick={selectFolder}><FolderOpen />浏览文件夹</Button></span></label></section>
+        <section hidden={nested || section !== 'library'} className="ui-card"><h2>资料库</h2><Notice>这里保存默认路径偏好，不切换当前资料库或迁移文件。</Notice><div className="ui-actions"><Link className="ui-button ui-button-secondary" to="/library" state={{ libraryManage: true }} aria-disabled={busy}>打开与管理资料库</Link><Link className="ui-button ui-button-secondary" to={appPath('legacy-library')}>找回旧素材</Link></div><label className="ui-field"><span>素材存储路径偏好</span><span className="ui-actions"><input className="ui-input flex-1 min-w-0" aria-label="素材存储路径偏好" value={pathDraft || ready ? libraryPath : ''} disabled={choosing || (!ready && !pathDraft)} onChange={event => editPath(event.target.value)} required /><Button disabled={busy || !ready} onClick={selectFolder}><FolderOpen />浏览文件夹</Button></span></label></section>
 
       </form>
       <section hidden={nested || section !== 'shortcuts'} className="ui-card"><h2>快捷键</h2>{[['搜索素材', '⌘ F / Ctrl F'], ['快速查看', '空格'], ['关闭当前浮层', 'Esc'], ['切换查看模式', '在底部模式条使用左右方向键']].map(([label, shortcut]) => <div className="preference-row" key={label}><span>{label}</span><kbd>{shortcut}</kbd></div>)}</section>
