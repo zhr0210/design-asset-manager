@@ -1,6 +1,6 @@
 import { app, screen } from 'electron'
 import {createShelfMotionTrace} from './shelf-motion-trace'
-import { parseShelfAction, type ShelfAction, type ShelfReply } from './native-shelf-actions'
+import { dispatchShelfAction, type ShelfAction, type ShelfReply } from './native-shelf-actions'
 import { spawn } from 'node:child_process'
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
@@ -129,9 +129,7 @@ export function createNativeShelfWorkWindow(
       } else if(e.event==='action') {
         if(typeof e.requestId!=='string'||e.requestId.length>100)throw Error()
         const {event:_event,requestId,...value}=e
-        const action=parseShelfAction(value)
-        if(!actionHandler)throw Error('NATIVE_SHELF_HANDLER_UNAVAILABLE')
-        void actionHandler(action).then(reply=>send({op:'reply',requestId,...reply})).catch(()=>send({op:'reply',requestId,ok:false,message:'操作未完成，当前内容保留。'}))
+        void dispatchShelfAction(value,actionHandler).then(reply=>send({op:'reply',requestId,...reply}))
       } else if (e.event === 'dockIntent' && (e.edge === 'left' || e.edge === 'right')) {
         recordMotion({phase:'dockIntent',edge:e.edge})
         if(!Number.isSafeInteger(e.gestureId)||e.gestureId!==gestureVersion||typeof e.deltaX!=='number'||!Number.isFinite(e.deltaX))return

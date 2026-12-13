@@ -15,7 +15,19 @@ final class WorkShelfAnnotationCanvas:NSView {
     var recognized:[[String:Any]]=[] {didSet{regions=recognized.indices.map{WorkShelfTextRegion(canvas:self,index:$0)};NSAccessibility.post(element:self,notification:.layoutChanged)}}
     private var regions:[WorkShelfTextRegion]=[]
     var history:[[[String:Any]]]=[]
+    var locked=false
     var selectedIndex:Int?
+    func resetRecognition(){
+        marks.removeAll{$0["ocrIndex"] != nil}
+        recognized=[]
+        history=history.map{$0.filter{$0["ocrIndex"]==nil}}
+        selectedIndex=nil
+        adjusting=false
+        start=nil
+        initialMark=nil
+        current=nil
+        needsDisplay=true
+    }
     var adjusting=false,resizing=false
     var initialMark:[String:Any]?
     var smart=false {didSet{NSAccessibility.post(element:self,notification:.layoutChanged)}}
@@ -49,13 +61,14 @@ final class WorkShelfAnnotationCanvas:NSView {
     func markFrame(_ mark:[String:Any])->NSRect{let r=imageFrame;return NSRect(x:r.minX+(mark["x"] as? Double ?? 0)*r.width,y:r.minY+(mark["y"] as? Double ?? 0)*r.height,width:(mark["width"] as? Double ?? 0)*r.width,height:(mark["height"] as? Double ?? 0)*r.height)}
     func saveUndo(){history.append(marks);if history.count>100{history.removeFirst()}}
     @discardableResult func toggleRecognized(_ index:Int)->Bool{
-        guard smart,recognized.indices.contains(index) else{return false};let mark=recognized[index]
+        guard !locked,smart,recognized.indices.contains(index) else{return false};let mark=recognized[index]
         if let existing=marks.firstIndex(where:{($0["ocrIndex"] as? Int)==(mark["ocrIndex"] as? Int)}){saveUndo();marks.remove(at:existing)}else{guard marks.count<100 else{return false};saveUndo();marks.append(mark)}
         needsDisplay=true;return true
     }
-    func undo(){guard let previous=history.popLast() else{return};marks=previous;selectedIndex=nil;needsDisplay=true}
-    override func keyDown(with event:NSEvent){if event.keyCode==51,let selectedIndex,marks.indices.contains(selectedIndex){saveUndo();marks.remove(at:selectedIndex);self.selectedIndex=nil;needsDisplay=true}else{super.keyDown(with:event)}}
+    func undo(){guard !locked,let previous=history.popLast() else{return};marks=previous;selectedIndex=nil;needsDisplay=true}
+    override func keyDown(with event:NSEvent){guard !locked else{return};if event.keyCode==51,let selectedIndex,marks.indices.contains(selectedIndex){saveUndo();marks.remove(at:selectedIndex);self.selectedIndex=nil;needsDisplay=true}else{super.keyDown(with:event)}}
     override func mouseDown(with event:NSEvent){
+        guard !locked else{return}
         let point=convert(event.locationInWindow,from:nil);guard imageFrame.contains(point) else{return};window?.makeFirstResponder(self)
         start=point;current=point;adjusting=false;initialMark=nil
         if smart {
@@ -84,13 +97,30 @@ final class WorkShelfAnnotationCanvas:NSView {
         start=nil;current=nil;adjusting=false;initialMark=nil;needsDisplay=true
     }
 }
+struct WorkShelfImageBasis {
+    let ids:[String], revision:Int, imageKeys:[String]
+    init(_ shelf:NativeWorkShelf,_ ids:[String]) {
+        self.ids=ids
+        revision=shelf.revision
+        imageKeys=ids.map { id in shelf.items.first(where:{$0.id==id})?.imageKey ?? "" }
+    }
+    var payload:[String:Any]{["revision":revision,"imageKeys":imageKeys]}
+    func matches(_ shelf:NativeWorkShelf)->Bool {
+        guard !shelf.frozen,!shelf.retired,revision==shelf.revision else{return false}
+        return zip(ids,imageKeys).allSatisfy { id,key in
+            shelf.items.contains{$0.id==id && $0.available && $0.imageKey==key}
+        }
+    }
+}
+
 final class WorkShelfRedaction:NSViewController {
     weak var shelf:NativeWorkShelf?
-    let sourceRevision:Int,sourceImageKey:String
+    let basis:WorkShelfImageBasis
+    var evidence:[String:Any]?
     let id:String,canvas=WorkShelfAnnotationCanvas(),status=NSTextField(labelWithString:"拖动绘制；仅导出独立副本，素材笔记和原件保持。")
     let mode=NSPopUpButton(),export=NSButton(title:"导出 PNG 副本…",target:nil,action:nil)
     var generation=UUID()
-    init(shelf:NativeWorkShelf,id:String){self.shelf=shelf;self.id=id;sourceRevision=shelf.revision;sourceImageKey=shelf.items.first(where:{$0.id==id})?.imageKey ?? "";super.init(nibName:nil,bundle:nil)}
+    init(shelf:NativeWorkShelf,id:String){self.shelf=shelf;self.id=id;basis=WorkShelfImageBasis(shelf,[id]);super.init(nibName:nil,bundle:nil)}
     required init?(coder:NSCoder){nil}
     override func loadView(){
         view=NSView(frame:NSRect(x:0,y:0,width:600,height:500));canvas.frame=NSRect(x:12,y:80,width:576,height:350);canvas.image=shelf?.items.first(where:{$0.id==id})?.image;view.addSubview(canvas)
@@ -102,30 +132,127 @@ final class WorkShelfRedaction:NSViewController {
         let cancel=NSButton(title:"取消编辑",target:self,action:#selector(close));cancel.frame=NSRect(x:390,y:10,width:190,height:30);view.addSubview(cancel)
     }
     override func viewDidDisappear(){super.viewDidDisappear();generation=UUID();if !export.isEnabled{shelf?.action("cancel",presentsReply:true,completion:{_ in})}}
+    func current(_ token:UUID)->Bool{
+        guard generation==token,view.window != nil,let shelf else{return false}
+        guard basis.matches(shelf),canvas.image != nil else{
+            status.stringValue="素材或工作集在编辑期间发生变化，请重新打开核对。"
+            setBusy(false)
+            return false
+        }
+        return true
+    }
+    func setBusy(_ value:Bool){
+        export.isEnabled = !value
+        mode.isEnabled = !value
+        canvas.locked=value
+    }
     @objc func changeToolMode(){
+        guard export.isEnabled else{return}
+        let token=UUID()
+        generation=token
+        evidence=nil
+        canvas.resetRecognition()
         canvas.smart=mode.indexOfSelectedItem==1
-        guard canvas.smart else{canvas.needsDisplay=true;return}
-        let token=generation
-        shelf?.action("ocr",["assetId":id,"operation":"read"],presentsReply:true){[weak self] reply in
-            guard let self,self.generation==token,self.view.window != nil,self.canvas.smart else{return}
-            guard reply["ok"] as? Bool==true,let value=reply["value"] as? [String:Any],let evidence=value["evidence"] as? [String:Any],let observation=evidence["observation"] as? [String:Any],let blocks=observation["blocks"] as? [[String:Any]] else{self.canvas.smart=false;self.mode.selectItem(at:0);self.status.stringValue="智能遮挡需要已完成的本机 OCR；请先从菜单识别文字。";return}
-            self.canvas.recognized=blocks.prefix(100).enumerated().compactMap{index,block in guard let points=block["polygon"] as? [[Double]],points.count==4 else{return nil};let xs=points.map{$0[0]},ys=points.map{$0[1]},x=xs.min()!,y=ys.min()!,w=xs.max()!-x,h=ys.max()!-y;guard w>0,h>0 else{return nil};return["kind":"redact","x":x,"y":y,"width":w,"height":h,"color":"#000000","ocrIndex":index,"text":block["text"] as? String ?? ""]}
-            self.canvas.needsDisplay=true;self.status.stringValue=blocks.isEmpty ? "有效空结果：未识别到文字，可使用手动遮挡。":"点击蓝框文字区域选择或取消遮挡，再导出独立副本。"
+        guard canvas.smart else{
+            status.stringValue="已移除文字定位标记，可手动遮挡。"
+            return
+        }
+        guard current(token) else{return}
+        status.stringValue="正在核对当前预览的文字位置…"
+        let recipe:[String:Any]=["format":"png","quality":100,"stripMetadata":true]
+        shelf?.action("image-review",["assetId":id,"basis":basis.payload,"imageTransform":recipe],presentsReply:true){[weak self] reply in
+            guard let self,self.current(token),self.canvas.smart else{return}
+            guard reply["ok"] as? Bool==true,let value=reply["value"] as? [String:Any],
+                let positions=value["positions"] as? [String:Any],
+                let evidenceId=positions["evidenceId"] as? String,let revision=positions["revision"] as? Int,
+                let blocks=positions["blocks"] as? [[String:Any]],!blocks.isEmpty else{
+                self.canvas.smart=false
+                self.mode.selectItem(at:0)
+                self.status.stringValue=reply["message"] as? String ?? "没有当前可核对的文字位置，请手动遮挡。"
+                return
+            }
+            self.evidence=["evidenceId":evidenceId,"revision":revision]
+            self.canvas.recognized=blocks.enumerated().compactMap{index,block in
+                guard let rect=block["rect"] as? [String:Double] else{return nil}
+                var mark:[String:Any]=rect
+                mark["kind"]="redact"
+                mark["color"]=self.canvas.color
+                mark["ocrIndex"]=index
+                mark["text"]=block["text"] as? String ?? ""
+                return mark
+            }
+            self.canvas.needsDisplay=true
+            self.status.stringValue="核对蓝框后选择文字区域。每份副本最多遮挡 100 处。"
         }
     }
-    @objc func setAnnotationColor(_ sender:NSColorWell){guard let c=sender.color.usingColorSpace(.sRGB) else{return};canvas.color=String(format:"#%02X%02X%02X",Int(c.redComponent*255),Int(c.greenComponent*255),Int(c.blueComponent*255));for index in canvas.recognized.indices{canvas.recognized[index]["color"]=canvas.color}}
+    @objc func setAnnotationColor(_ sender:NSColorWell){guard export.isEnabled,let c=sender.color.usingColorSpace(.sRGB) else{return};canvas.color=String(format:"#%02X%02X%02X",Int(c.redComponent*255),Int(c.greenComponent*255),Int(c.blueComponent*255));for index in canvas.recognized.indices{canvas.recognized[index]["color"]=canvas.color}}
     @objc func undo(){canvas.undo()}
     @objc func close(){generation=UUID();if shelf?.tools?.contentViewController === self{shelf?.tools?.close()}}
     @objc func save(){
-        guard view.window != nil,shelf?.retired==false,shelf?.frozen==false else{return}
-        guard shelf?.revision==sourceRevision,shelf?.items.first(where:{$0.id==id})?.imageKey==sourceImageKey else{status.stringValue="素材或工作集在编辑期间变化，未导出；请重新打开核对。";return}
-        guard export.isEnabled,!canvas.marks.isEmpty else{status.stringValue="请先绘制至少一项标注。";return};let generation=UUID();self.generation=generation
-        let panel=NSSavePanel();panel.nameFieldStringValue="标注副本.png";panel.allowedContentTypes=[.png];guard panel.runModal() == .OK,let destination=panel.url else{return}
-        export.isEnabled=false
-        shelf?.action("handoff",["assetIds":[id],"handoffKind":"processed-image","imageTransform":["format":"png","quality":100,"stripMetadata":true,"annotations":canvas.marks.map{mark in var value=mark;value.removeValue(forKey:"ocrIndex");value.removeValue(forKey:"text");return value}]],presentsReply:true){[weak self] reply in
-            guard let self,self.generation==generation,self.view.window != nil,self.shelf?.retired==false else{return};self.export.isEnabled=true
-            guard reply["ok"] as? Bool==true,let records=reply["receipts"] as? [[String:String]],let receipt=records.first?["id"] else{self.status.stringValue=reply["message"] as? String ?? "未完成，草稿保持。";return}
-            self.shelf?.action("file-action",["id":receipt,"operation":"copy","destination":destination.path],presentsReply:true){[weak self] reply in guard let self,self.generation==generation else{return};self.status.stringValue=reply["message"] as? String ?? "副本导出结果未确认。"}
+        guard export.isEnabled,current(generation) else{return}
+        guard !canvas.marks.isEmpty else{status.stringValue="请先绘制至少一项标注。";return}
+        var transform:[String:Any]=["format":"png","quality":100,"stripMetadata":true,
+            "annotations":canvas.marks.map{mark in mark.filter{key,_ in key != "text" && key != "ocrIndex"}}]
+        if canvas.marks.contains(where:{$0["ocrIndex"] != nil}){
+            guard canvas.smart,let evidence else{status.stringValue="文字位置未确认，请重新选择。";return}
+            transform["ocr"]=evidence
+        }
+        let token=UUID()
+        generation=token
+        setBusy(true)
+        status.stringValue="正在预览遮挡结果…"
+        shelf?.action("image-review",["assetId":id,"basis":basis.payload,"imageTransform":transform],presentsReply:true){[weak self] reply in
+            guard let self,self.current(token) else{return}
+            guard reply["ok"] as? Bool==true,let value=reply["value"] as? [String:Any],
+                  let digest=value["digest"] as? String,digest.count==64,
+                  let result=value["image"] as? [String:Any],let width=result["width"] as? Int,let height=result["height"] as? Int,
+                  let encoded=value["outputPng"] as? String,let data=Data(base64Encoded:encoded),let image=NSImage(data:data),image.isValid else{
+                self.setBusy(false)
+                self.status.stringValue=reply["message"] as? String ?? "无法核对遮挡结果，请调整后再预览。"
+                return
+            }
+            let alert=NSAlert()
+            alert.messageText="核对 PNG 副本 · \(width) × \(height)"
+            alert.informativeText="已按原图方向覆盖选区像素并移除元数据。请检查遗漏和边缘。"
+            let picture=NSImageView(frame:NSRect(x:0,y:0,width:480,height:300))
+            picture.imageScaling = .scaleProportionallyUpOrDown
+            picture.image=image
+            picture.setAccessibilityLabel("处理结果预览")
+            alert.accessoryView=picture
+            alert.addButton(withTitle:"选择导出位置…")
+            alert.addButton(withTitle:"返回编辑")
+            guard alert.runModal() == .alertFirstButtonReturn else{
+                self.setBusy(false);self.status.stringValue="继续核对遮挡范围。";return
+            }
+            guard self.current(token) else{return}
+            let panel=NSSavePanel()
+            panel.nameFieldStringValue="标注副本.png"
+            panel.allowedContentTypes=[.png]
+            guard panel.runModal() == .OK,let destination=panel.url else{
+                self.setBusy(false);self.status.stringValue="已取消导出，当前标记保留。";return
+            }
+            guard self.current(token) else{return}
+            self.write(transform,digest:digest,token:token,destination:destination)
+        }
+    }
+    private func write(_ transform:[String:Any],digest:String,token:UUID,destination:URL){
+        let request:[String:Any]=["assetIds":[id],"handoffKind":"processed-image","imageTransform":transform,
+            "basis":basis.payload,"reviewDigest":digest]
+        status.stringValue="正在核对来源与副本…"
+        shelf?.action("handoff",request,presentsReply:true){[weak self] reply in
+            guard let self,self.current(token) else{return}
+            guard reply["ok"] as? Bool==true,let records=reply["receipts"] as? [[String:String]],records.count==1,
+                  records[0]["assetId"]==self.id,let receipt=records[0]["id"] else{
+                self.setBusy(false)
+                self.status.stringValue=reply["message"] as? String ?? "副本未确认，原标记保留。"
+                return
+            }
+            let copy:[String:Any]=["id":receipt,"operation":"copy","destination":destination.path,"basis":self.basis.payload]
+            self.shelf?.action("file-action",copy,presentsReply:true){[weak self] reply in
+                guard let self,self.generation==token else{return}
+                self.setBusy(false)
+                self.status.stringValue=reply["message"] as? String ?? "副本导出结果未确认，请核对目的文件。"
+            }
         }
     }
 }

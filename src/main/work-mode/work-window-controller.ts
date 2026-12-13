@@ -4,7 +4,7 @@ import path from 'node:path'
 import {constants} from 'node:fs'
 import {memberImageMetadata} from './member-image-metadata'
 import {createShelfAutosave} from './shelf-autosave'
-import type {ShelfAction,ShelfReply} from './native-shelf-actions'
+import type {ShelfAction,ShelfReply,ShelfImageBasis} from './native-shelf-actions'
 import {validateWorkMediaScope} from '../../shared/contracts/work-media.contract'
 import type { WorkspaceDraftScope } from '../../shared/contracts/workspace-draft.contract'
 import type {ActiveLibraryHost} from '../../shared/contracts/active-library.contract'
@@ -223,6 +223,28 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
    if(action.kind==='paste'){const reply=await actEntry(e,{token:e.state.token,kind:'paste-image',requestId:randomUUID(),expectedRevision:e.state.set.revision});return reply.success?{ok:true}:{ok:false,message:reply.error}}
    const admittedEpoch=e.nativeCancelEpoch??0
    const frozenAssets=new Map(e.state.assets.map(asset=>[asset.id,asset]))
+   const checkBasis=(ids:string[],basis:ShelfImageBasis)=>{
+    if(e.state.set.revision!==basis.revision||basis.imageKeys.length!==ids.length)throw Error('工作集版本已变化，请重新核对。')
+    for(const [i,id] of ids.entries()){
+     member(id)
+     const now=e.state.assets.find(a=>a.id===id)
+     if(!now||[now.revision,now.thumbnailRef].join('|')!==basis.imageKeys[i])throw Error('图像已变化，请重新预览。')
+    }
+    if((e.nativeCancelEpoch??0)!==admittedEpoch)throw Error('操作已取消。')
+   }
+   const verifyBasis=async(ids:string[],basis:ShelfImageBasis)=>{
+    checkBasis(ids,basis)
+    const catalog=await deps.host.readWorkSets(e.state.scope,deps.deviceId)
+    const set=catalog.sets.find(s=>s.id===e.state.set.id)
+    if(set?.revision!==basis.revision||ids.some(id=>!set.assetIds.includes(id)||set.unavailableIds.includes(id)))
+     throw Error('工作集版本或成员已变化，请重新核对。')
+    const assets=(await deps.host.readAssetContext(ids)).assets
+    for(const [i,id] of ids.entries()){
+     const asset=assets.find(a=>a.id===id)
+     if(!asset||[asset.revision,asset.thumbnailRef].join('|')!==basis.imageKeys[i])throw Error('图像已变化，请重新预览。')
+    }
+    checkBasis(ids,basis)
+   }
    const prepare=async(id:string,kind:import('../../shared/contracts/work-media.contract').WorkHandoffKind,extra:Record<string,unknown>={})=>{
     member(id);if((e.nativeCancelEpoch??0)!==admittedEpoch)throw Error('操作已取消。');if(!deps.media)throw Error('交付模块尚未就绪。')
     const ids:string[]=Array.isArray(extra.assetIds)?extra.assetIds:[id]
@@ -248,6 +270,17 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
    }
    const run=async():Promise<ShelfReply>=>{
     assertCurrent(e);if((e.nativeCancelEpoch??0)!==admittedEpoch)throw Error('操作在开始前已取消。')
+    if(action.kind==='image-review'){
+     if(!deps.media)throw Error('交付模块未就绪。')
+     const {assetId,basis,imageTransform}=action
+     await verifyBasis([assetId],basis)
+     const asset=frozenAssets.get(assetId)
+     if(!asset)throw Error('当前素材已不可用。')
+     const proof=await mediaReply(deps.media.reviewImage(fileActor(e),{...e.state.scope,setId:e.state.set.id,
+      assetId,kind:'processed-image',action:'prepare',imageTransform,expectedSources:[{assetId,revision:asset.revision}]}))
+     await verifyBasis([assetId],basis)
+     return {ok:true,value:{digest:proof.digest,image:proof.image,outputPng:proof.outputPng,positions:proof.positions}}
+    }
     if(action.kind==='saved-files'){
      if(!deps.media)throw Error('交付模块未就绪。');const files:NonNullable<ShelfReply['files']>=[];let skipped=0
      for(const assetId of action.assetIds){member(assetId);const scope={...e.state.scope,setId:e.state.set.id,assetId},receipts=await deps.media.files.list(scope)
@@ -282,7 +315,8 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
     }
     if(action.kind==='file-action'){
      if(!deps.media)throw Error('交付模块未就绪。');const checked=await deps.media.files.nativeFile(fileActor(e),action.id);member(checked.assetId)
-     const value=await deps.media.files.fileAction(fileActor(e),action.id,action.operation,action.destination,()=>{member(checked.assetId);if((e.nativeCancelEpoch??0)!==admittedEpoch)throw Error('操作已取消。')});assertCurrent(e)
+     if(action.basis)await verifyBasis([checked.assetId],action.basis)
+     const value=await deps.media.files.fileAction(fileActor(e),action.id,action.operation,action.destination,()=>{if(action.basis)checkBasis([checked.assetId],action.basis);member(checked.assetId);if((e.nativeCancelEpoch??0)!==admittedEpoch)throw Error('操作已取消。')});assertCurrent(e)
      e.nativeReceipts?.clear();return{ok:true,message:value.message}
     }
     if(action.kind==='system-files'){
@@ -311,10 +345,27 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
      return{ok:true,message:'副本写入完成；请在接收应用核对。'}
     }
     if(action.kind==='handoff'){
+     if(action.handoffKind==='processed-image'){
+      if(!action.basis||action.imageTransform?.annotations?.length&&!action.reviewDigest)throw Error('请重新预览处理副本。')
+      await verifyBasis(action.assetIds,action.basis)
+     }
      action.assetIds.forEach(member);const receipts:NonNullable<ShelfReply['receipts']>=[],details:string[]=[]
      const targets=['zip','pdf','stitch'].includes(action.handoffKind)?[action.assetIds[0]]:action.assetIds
      try{
-      for(const id of targets){const receipt=await prepare(id,action.handoffKind,{...(['zip','pdf','stitch'].includes(action.handoffKind)?{assetIds:action.assetIds}:{}),...(action.imageTransform?{imageTransform:action.imageTransform}:{}),...(action.composition?{composition:action.composition}:{})});await deps.media!.files.nativeFile(fileActor(e),receipt);member(id);const data=await deps.media!.files.readFile(receipt);receipts.push({id:receipt,fileName:data.fileName,assetId:id});details.push(data.message)}
+      for(const id of targets){
+       if(action.basis)checkBasis(action.assetIds,action.basis)
+       const receipt=await prepare(id,action.handoffKind,{
+        ...(['zip','pdf','stitch'].includes(action.handoffKind)?{assetIds:action.assetIds}:{}),
+        ...(action.imageTransform?{imageTransform:action.imageTransform}:{}),
+        ...(action.reviewDigest?{reviewDigest:action.reviewDigest}:{}),
+        ...(action.composition?{composition:action.composition}:{})})
+       await deps.media!.files.nativeFile(fileActor(e),receipt)
+       member(id)
+       const data=await deps.media!.files.readFile(receipt)
+       if(action.basis)checkBasis(action.assetIds,action.basis)
+       receipts.push({id:receipt,fileName:data.fileName,assetId:id})
+       details.push(data.message)
+      }
      }catch(error){
       assertCurrent(e)
       const message=error instanceof Error?error.message:'执行结果未确认，请核对保留记录。'

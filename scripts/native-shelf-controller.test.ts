@@ -10,7 +10,7 @@ import {createWorkFileHandoffs} from '../src/main/work-mode/work-file-handoff'
 import {createWorkMediaController} from '../src/main/work-mode/work-media-controller'
 import {createShelfDraftStore} from '../src/main/work-mode/shelf-draft-store'
 import {createWorkMemberTools} from '../src/main/work-mode/work-member-tools'
-import type {ShelfAction,ShelfReply} from '../src/main/work-mode/native-shelf-actions'
+import {parseShelfAction,type ShelfAction,type ShelfReply} from '../src/main/work-mode/native-shelf-actions'
 import type {WorkWindowSnapshot,WorkWindowLayout} from '../src/shared/contracts/work-set.contract'
 const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-shelf-controller-'))),library=path.join(root,'library'),first=path.join(root,'first.png'),second=path.join(root,'second.png'),receiver=path.join(root,'receiver')
 await fs.mkdir(receiver);await sharp({create:{width:80,height:90,channels:3,background:'#195af0'}}).png().toFile(first);await sharp({create:{width:110,height:70,channels:3,background:'#cdaa99'}}).png().toFile(second)
@@ -38,6 +38,41 @@ try{
  const details=await memberCall('details');assert.equal(details.success,true);if(details.success){const value=details.value as {width:number;height:number;fileName:string};assert.equal(value.width,80);assert.equal(value.height,90);assert.equal(value.fileName,'first.png')}
  const palette=await memberCall('colors');assert.equal(palette.success,true);if(palette.success){const value=palette.value as {colors:{hex:string;percentage:number}[]};assert.equal(value.colors[0].hex,'#195AF0');assert.equal(value.colors.reduce((n,c)=>n+c.percentage,0),100)}
  assert.equal((await memberCall('details','asset:outside')).success,false);assert.equal((await memberCall('details',asset.id,{})).success,false);assert.equal((await memberCall('arbitrary-file-read')).success,false);assert.equal((await memberCall('ai-backends')).success,false);assert.equal((await memberCall('ocr-status')).success,false)
+ const imageTransform={format:'png',quality:100,stripMetadata:true,
+   annotations:[{kind:'redact',x:0,y:0,width:.2,height:.3,color:'#000000'}]}
+ const basis={revision:inspected.value.set.revision,imageKeys:[[asset.revision,asset.thumbnailRef].join('|')]}
+ const edit={kind:'image-review',assetId:asset.id,imageTransform,basis}
+ const submit={kind:'handoff',assetIds:[asset.id],handoffKind:'processed-image',imageTransform,basis}
+ const staleKeys={...basis,imageKeys:['old-key']}
+ const staleSet={...basis,revision:basis.revision+1}
+ const runShelf=async(input:unknown)=>action!(parseShelfAction(input))
+ assert.throws(()=>parseShelfAction(submit),'a marked export needs the inspected preview')
+ assert.throws(()=>parseShelfAction({...edit,basis:{...basis,imageKeys:[]}}))
+ assert.throws(()=>parseShelfAction({...edit,imageTransform:{...imageTransform,stripMetadata:false}}))
+ assert.equal((await runShelf({...edit,basis:staleKeys})).ok,false)
+ assert.equal((await runShelf({...edit,basis:staleSet})).ok,false)
+ const preview=await runShelf(edit)
+ assert.equal(preview.ok,true,preview.message)
+ const evidence=preview.value as {digest:string;outputPng:string;sourcePng?:string}
+ assert.equal(evidence.sourcePng,undefined)
+ assert.match(evidence.digest,/^[0-9a-f]{64}$/)
+ assert.equal((await files.list({...scope,setId:id,assetId:asset.id})).length,0)
+ const shown={...submit,reviewDigest:evidence.digest}
+ assert.equal((await runShelf({...shown,basis:staleKeys})).ok,false)
+ assert.equal((await runShelf({...shown,basis:staleSet})).ok,false)
+ assert.equal((await runShelf({...shown,reviewDigest:'f'.repeat(64)})).ok,false)
+ const delivery=await runShelf(shown)
+ assert.equal(delivery.ok,true,delivery.message)
+ const copy={kind:'file-action',operation:'copy',id:delivery.receipts![0].id,destination:path.join(receiver,'processed.png'),basis}
+ assert.equal((await runShelf({...copy,basis:staleKeys})).ok,false)
+ assert.equal((await runShelf({...copy,basis:staleSet})).ok,false)
+ await assert.rejects(fs.stat(copy.destination))
+ assert.equal((await runShelf(copy)).ok,true)
+ assert.equal((await runShelf(copy)).ok,false,'name collisions must leave the first delivered copy untouched')
+ const received=await sharp(await fs.readFile(copy.destination)).removeAlpha().raw().toBuffer()
+ assert.deepEqual(received,await sharp(Buffer.from(evidence.outputPng,'base64')).removeAlpha().raw().toBuffer())
+ assert.deepEqual([...received.subarray(0,3)],[0,0,0])
+ assert.deepEqual(await fs.readFile(first),original)
  const destination=path.join(receiver,'first.png');assert.equal((await action!({kind:'promise',assetId:asset.id,destination})).ok,true);assert.deepEqual(await fs.readFile(destination),original)
  assert.equal((await action!({kind:'promise',assetId:asset.id,destination})).ok,false);assert.deepEqual(await fs.readFile(destination),original)
  assert.equal((await action!({kind:'members',transfer:{...scope,assetIds:[asset.id]}})).ok,true);assert.equal((await host.readWorkSets(scope,'fixture-device')).sets[0].assetIds.length,1)

@@ -36,6 +36,51 @@ func emit(_ value:[String:Any]){events.append(value)}
   canvas.smart=true;canvas.recognized=[["kind":"redact","x":0.1,"y":0.1,"width":0.5,"height":0.1,"color":"#000000","ocrIndex":0,"text":"PUBLIC 9"]]
   let regions=canvas.accessibilityChildren() ?? [];precondition(regions.count==1,"Recognized text regions must be operable through native accessibility")
   let region=regions[0] as! NSAccessibilityElement;precondition(region.isAccessibilityElement() && region.isAccessibilityEnabled() && region === (canvas.accessibilityChildren()![0] as! NSAccessibilityElement),"Virtual regions must retain stable enabled accessible objects while visible");precondition(region.accessibilityPerformPress() && canvas.marks.count==1);precondition(region.accessibilityPerformPress() && canvas.marks.isEmpty);canvas.undo();precondition(canvas.marks.count==1)
+  do {
+   let editorShelf=NativeWorkShelf(root:root)
+   func changeSource(_ key:String) throws {
+    try editorShelf.command(["op":"publish","name":"Masks","revision":4,
+      "items":[["id":"asset:edit","fileName":"fixture.png","fileType":"png","imageKey":key]]])
+   }
+   try changeSource("r1|p1")
+   let editor=WorkShelfRedaction(shelf:editorShelf,id:"asset:edit")
+   editorShelf.root.addSubview(editor.view)
+   editor.canvas.image=NSImage(size:NSSize(width:400,height:240))
+   editor.canvas.marks=[shape]
+   editor.mode.selectItem(at:1);editor.changeToolMode()
+   let firstRead=events.last!
+   precondition(firstRead["kind"] as? String=="image-review","Only the reviewed source can provide native text positions")
+   let basis=firstRead["basis"] as! [String:Any]
+   precondition(basis["revision"] as? Int==4 && basis["imageKeys"] as? [String]==["r1|p1"])
+   let positions:[String:Any]=["evidenceId":"ocr:fixture","revision":6,
+     "blocks":[["text":"FIXTURE","rect":["x":0.2,"y":0.1,"width":0.3,"height":0.1]]]]
+   func answer(_ event:[String:Any],_ value:[String:Any])throws{
+    try editorShelf.command(["op":"reply","requestId":event["requestId"]!,"ok":true,"value":value])
+   }
+   editor.mode.selectItem(at:0);editor.changeToolMode()
+   editor.mode.selectItem(at:1);editor.changeToolMode()
+   let secondRead=events.last!
+   try answer(firstRead,["positions":positions])
+   precondition(editor.canvas.recognized.isEmpty,"An older OCR reply must not reactivate stale marks")
+   try answer(secondRead,["positions":positions])
+   precondition(editor.canvas.recognized.count==1 && editor.canvas.toggleRecognized(0))
+   precondition(editor.canvas.marks.count==2)
+   editor.save()
+   let preview=events.last!,recipe=preview["imageTransform"] as! [String:Any]
+   precondition(preview["kind"] as? String=="image-review")
+   precondition((recipe["ocr"] as? [String:Any])?["revision"] as? Int==6)
+   precondition(!(String(describing:recipe).contains("FIXTURE")))
+   try answer(preview,["digest":"not-a-preview"])
+   precondition(editor.export.isEnabled && events.last!["requestId"] as? String==preview["requestId"] as? String)
+   editor.mode.selectItem(at:0);editor.changeToolMode();editor.undo()
+   precondition(editor.canvas.marks.count==1 && editor.canvas.marks[0]["ocrIndex"]==nil && editor.canvas.recognized.isEmpty)
+   editor.mode.selectItem(at:1);editor.changeToolMode();try answer(events.last!,[:])
+   precondition(!editor.canvas.smart && editor.mode.indexOfSelectedItem==0,"No validated position means manual-only")
+   try changeSource("r2|p2")
+   let count=events.count;editor.save()
+   precondition(events.count==count && editor.status.stringValue.contains("变化"))
+   editor.view.removeFromSuperview();editorShelf.retire()
+  }
   let markCanvas=WorkShelfAnnotationCanvas(frame:NSRect(x:0,y:0,width:300,height:250));markCanvas.image=NSImage(size:NSSize(width:80,height:40));shelf.root.addSubview(markCanvas)
   func mouse(_ type:NSEvent.EventType,_ point:NSPoint)->NSEvent{NSEvent.mouseEvent(with:type,location:markCanvas.convert(point,to:nil),modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:shelf.window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!}
   markCanvas.mouseDown(with:mouse(.leftMouseDown,NSPoint(x:40,y:80)));markCanvas.mouseDragged(with:mouse(.leftMouseDragged,NSPoint(x:110,y:110)));markCanvas.mouseUp(with:mouse(.leftMouseUp,NSPoint(x:110,y:110)));precondition(markCanvas.marks.count==1)

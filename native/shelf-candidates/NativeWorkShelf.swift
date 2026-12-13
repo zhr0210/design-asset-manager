@@ -747,6 +747,7 @@ final class WorkShelfTools:NSViewController {
     weak var shelf:NativeWorkShelf?
     let kind:String
     let ids:[String]
+    let basis:WorkShelfImageBasis
     let summary:String
     let status=NSTextField(labelWithString:"")
     let width=NSTextField(string:"1024"),height=NSTextField(string:"1024")
@@ -760,7 +761,7 @@ final class WorkShelfTools:NSViewController {
     let result=WorkShelfReceiptDrag()
     let cancel=NSButton(title:"取消",target:nil,action:nil)
     var operation=UUID()
-    init(shelf:NativeWorkShelf,kind:String,ids:[String],summary:String?=nil) { self.shelf=shelf;self.kind=kind;self.ids=ids;self.summary=summary ?? "\(ids.count) 项参考";super.init(nibName:nil,bundle:nil) }
+    init(shelf:NativeWorkShelf,kind:String,ids:[String],summary:String?=nil) { self.shelf=shelf;self.kind=kind;self.ids=ids;self.basis=WorkShelfImageBasis(shelf,ids);self.summary=summary ?? "\(ids.count) 项参考";super.init(nibName:nil,bundle:nil) }
     required init?(coder:NSCoder) { fatalError("programmatic") }
     override func loadView() {
         view=NSView(frame:NSRect(x:0,y:0,width:300,height:["processed-image","convert","compress","metadata","stitch"].contains(kind) ? 400 : 220))
@@ -788,6 +789,11 @@ final class WorkShelfTools:NSViewController {
         var paths:[URL]=[]
         func next(_ index:Int){
             guard self.operation==token,!shelf.retired,!shelf.frozen,self.view.window != nil else{return}
+            if ["processed-image","convert","compress","metadata"].contains(self.kind),!self.basis.matches(shelf){
+                self.export.isEnabled=true
+                self.status.stringValue="来源已变化。已生成副本保留，未继续导出。"
+                return
+            }
             if index==receipts.count {
                 if revealChoice==1{NSWorkspace.shared.activateFileViewerSelecting(paths)}
                 if revealChoice==2{for url in paths{if !NSWorkspace.shared.open(url){self.status.stringValue="系统未能打开副本，已保留。"}}}
@@ -811,6 +817,8 @@ final class WorkShelfTools:NSViewController {
         if ["processed-image","convert","compress","metadata"].contains(kind) {
             var transform:[String:Any]=["format":format.titleOfSelectedItem ?? "png","quality":quality.integerValue,"stripMetadata":strip.state == .on]
             if resizeEnabled.state == .on{transform["resize"]=["fit":"inside","width":width.integerValue,"height":height.integerValue]}
+            guard let shelf,basis.matches(shelf) else{status.stringValue="工作集或素材已变化，请重新打开核对。";return}
+            input["basis"]=basis.payload
             input["imageTransform"]=transform
         }
         export.isEnabled=false;result.receipts=[];result.isHidden=true;status.stringValue="正在生成 · \(summary)…"
