@@ -43,7 +43,7 @@ import {createManagedGgufPackages,assertNativeRuntimeUrl} from './services/ai-ru
 import {parseManagedModelAction} from '../shared/contracts/managed-model-library.contract'
 import {createRetrievalModelLibrary,type RetrievalModelLibrary} from './retrieval-workspace/retrieval-model-library'
 import {createRetrievalRuntime,type RetrievalRuntime} from './retrieval-workspace/retrieval-runtime'
-import {canSearchByImage,parseRetrievalModelAction,parseRetrievalGeneration,parseAssetSemanticSearch,type RetrievalScope} from '../shared/contracts/retrieval-workspace.contract'
+import {canSearchByImage,parseRetrievalModelAction,parseRetrievalGeneration,parseAssetSemanticSearch,parseSimilarityReview,type RetrievalScope} from '../shared/contracts/retrieval-workspace.contract'
 import {createQueryFileGrants,type QueryFileGrants} from './retrieval-workspace/query-file-grants'
 import {OCR_CHANGED, OCR_RUNTIME_CHANGED} from '../shared/contracts/asset-ocr.contract'
 import {randomUUID} from 'node:crypto'
@@ -778,6 +778,13 @@ function setupIpcHandlers() {
     const value=parseAssetSemanticSearch(input),owner=draftOwner(context)
     if(value.externalGrant)return queryFileGrants!.use(owner,value,value.externalGrant,(bytes,signal)=>activeLibraryHost!.searchSemanticPage(value,owner,bytes,signal))
     return activeLibraryHost!.searchSemanticPage(value,owner)
+  }))
+  registerWorkspaceCommand('asset-retrieval:review-similarity',(context,input)=>workspaceRetrievalQuery(async()=>{
+    const value=parseSimilarityReview(input),owner=draftOwner(context)
+    const {search}=value
+    if(search.externalGrant)return queryFileGrants!.use(owner,search,search.externalGrant,(_bytes,signal)=>
+      activeLibraryHost!.reviewSimilarAssets(value,owner,signal))
+    return activeLibraryHost!.reviewSimilarAssets(value,owner)
   }))
   const validatePickerId=(value:unknown)=>{
     if(typeof value!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value))throw Error('RETRIEVAL_ACTION_INVALID')

@@ -28,6 +28,7 @@ import { useSettingsStore } from '../stores/settings.store'
 import {readCanvasSession} from '../components/library/canvas/canvas-session'
 import { useHostAssetSearch,type SearchOptions } from '../components/library/canvas/useHostAssetSearch'
 import SearchFilters from '../components/library/canvas/SearchFilters'
+import SimilarityButton from '../components/library/canvas/SimilarityReview'
 import RetrievalSearchControls from '../components/library/canvas/RetrievalSearchControls'
 import type { ActiveLibraryHostProjection } from '../../shared/contracts/active-library.contract'
 import { useAssetWorkspaceSession } from '../asset-workspace-session.context'
@@ -194,6 +195,7 @@ export default function Library() {
   useEffect(()=>getWorkspaceClient()?.onConnectionChanged?.(state=>{
     if(!state.connected)pauseExternalExample()
   }),[])
+  const refreshSearch=useRef<HTMLButtonElement>(null)
   const hostedSearch = useHostAssetSearch(libraryProjection,searchQuery,filterSite,activeTagSearchQueries,assets,{...searchOptions,...searchFolderScope},
     (example,action)=>setSearchOptions(previous=>previous.example===example?
       {...previous,example:action==='pause'?{}:undefined}:previous))
@@ -424,7 +426,8 @@ export default function Library() {
         {hostedSearch.error&&<span role="alert">{hostedSearch.error}</span>}
         {retrievalFeedback.busy&&<span role="status">正在核对检索操作…</span>}
         {retrievalFeedback.error&&<span role="alert">{retrievalFeedback.error}</span>}
-        <button disabled={hostedSearch.busy} onClick={hostedSearch.reload}>重新查询</button>
+        <button ref={refreshSearch} disabled={hostedSearch.busy} onClick={hostedSearch.reload}>重新查询</button>
+        {hostedSearch.similarity&&<SimilarityButton key={hostedSearch.similarity.pageId} source={hostedSearch.similarity} invalidate={hostedSearch.invalidateSimilarity} fallback={refreshSearch}/>}
         <button aria-haspopup="dialog" aria-label="智能筛选" onClick={()=>setSmartOpen(true)}>智能筛选</button>
         {searchOptions.smartFilter&&<button onClick={handleClearFilters} aria-label="退出智能筛选">
           {searchOptions.smartFilter.name} ×

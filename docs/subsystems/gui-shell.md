@@ -63,6 +63,8 @@ flowchart LR
 
 `createAssetWorkspaceSession`检查Host projection的状态/身份/代际，并用inspection sequence、scope lifetime、route/app lifetime淘汰旧异步结果；`ready`还须有identity/generation。只在当前投影有效时加载素材/标签，卡片返回须重新inspect Host，不能把旧窗口状态带进另一库。
 
+查看[相似推荐与分组](../../src/renderer/components/library/canvas/SimilarityReview.tsx)时，首批结果引用只留在当前页面。核对有单独的取消编号。无关行刷新保留已打开的推荐，首批来源失效则撤下，明确的例图或检索依赖失效交回原查询处理。引用和推荐不进书签、智能筛选或工作集。
+
 检索面板按底栏实际可用宽度收放。刷新覆盖发现另一端切换空间或撤销当前模型信任时，画布撤下旧图文结果、数量和游标，保留查找条件和勾选。下一次查询由用户发起。图文翻页失效也不自动改排。旧随机顺序只属于该次结果，返回已保存的画布位置仍保留它。
 
 检索状态区分已接受的页面和本次请求。重查失败或取消不能抹去原有的仅文字提示。断连使在途回读失效，校准完成后可重新读取未取消的首页。行更新不因翻页丢失，操作过程中有新排序时保留所选并提示重查。详见[画布查询](../../src/renderer/components/library/canvas/useHostAssetSearch.ts)。

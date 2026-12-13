@@ -155,7 +155,7 @@ async function fixture() {
     const assets = await add('red', 'blue')
     await fill()
     state.current = next.spaceId
-    return { state, models, review, entry, switchTo, wait, start, fill, add, trash, restore, assets, query, reopen,
+    return { state, models, admission, review, entry, switchTo, wait, start, fill, add, trash, restore, assets, query, reopen,
       host: () => host, scope, registry, backup, dispose }
   } catch (error) { await dispose(); throw error }
 }

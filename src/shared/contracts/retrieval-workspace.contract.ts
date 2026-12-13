@@ -103,7 +103,29 @@ export interface AssetSemanticSearchRequest extends AssetSearchRequest {
   imageRevision?:string
   externalGrant?:string
 }
+export const SIMILARITY_LIMIT = 80
+export const RELATED_COSINE = .65
+export const GROUP_COSINE = .90
+export interface SimilarityReviewRequest {
+  search: AssetSemanticSearchRequest
+  pageId: string
+  requestId: string
+}
+export interface SimilarityReview {
+  spaceId: string
+  compared: number
+  recommendations: Array<{id:string;relatedId:string;similarity:number}>
+  groups: string[][]
+}
+export function parseSimilarityReview(input:unknown):SimilarityReviewRequest {
+  const v=input as SimilarityReviewRequest
+  const id=(x:unknown)=>typeof x==='string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x)
+  if(!v || typeof v!=='object' || Array.isArray(v) || Object.keys(v).sort().join(',')!=='pageId,requestId,search' ||
+    !id(v.pageId) || !id(v.requestId) || parseAssetSemanticSearch(v.search).cursor)throw Error('RETRIEVAL_REVIEW_INVALID')
+  return v
+}
 export interface AssetSemanticSearchPage extends AssetSearchPage {
+  similarityPageId?:string
   mode:'semantic'|'hybrid'|'image'|'lexical-only'
   coverage:RetrievalCoverage
   notice:string|null

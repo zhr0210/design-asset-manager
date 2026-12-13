@@ -62,6 +62,12 @@ The receipt and screenshots are local evidence under `.scratch`, not releases.
 
 ## Boundaries
 
+- The [read command list](../../shared/client/workspace-read-commands.ts) includes
+  `asset-retrieval:review-similarity`. A review remains bound to its original client,
+  query and library session. The Host rechecks an external example grant and never
+  accepts a replacement set of image IDs. [Review lifetime](../retrieval-workspace/README.md#相似推荐与分组)
+  is independent of paging and saved searches.
+
 - `local-dam-server.ts`: binds `127.0.0.1` on an OS-assigned port; a one-use launch
   exchanges for an HttpOnly/SameSite session. Every document gets its own client
   identity. Origin, Host, CSRF and registered-command checks precede invocation.

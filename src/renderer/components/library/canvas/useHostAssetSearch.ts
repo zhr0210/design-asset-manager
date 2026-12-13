@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import {canSearchByImage} from '../../../../shared/contracts/retrieval-workspace.contract'
+import {SIMILARITY_LIMIT,canSearchByImage} from '../../../../shared/contracts/retrieval-workspace.contract'
 import { getWorkspaceClient, requireWorkspaceClient } from '../../../workspace-client'
 import { mapSearchAsset, type Asset } from '../../../stores/asset.store'
 import type { AssetSearchIndexStatus, AssetSearchPage, AssetSearchRequest,AssetColorCoverage,AssetSearchScope } from '../../../../shared/contracts/asset-search.contract'
@@ -21,6 +21,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   const [colors,setColors]=useState<AssetColorCoverage|null>(null),[hasUpdates,setHasUpdates]=useState(false)
   const [acceptedKey,setAcceptedKey]=useState('')
   const [renewed,setRenewed]=useState(false)
+  const [similarity,setSimilarity]=useState<{pageId:string;search:AssetSemanticSearchRequest;spaceId:string;assets:Asset[]}|null>(null)
   const [resultVersion,setResultVersion]=useState(0)
   const expiredKey=useRef('')
   const matchesRef=useRef(matches);matchesRef.current=matches
@@ -43,6 +44,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   }
   const discardResults=()=>{
     accepted.current=null
+    setSimilarity(null)
     setAcceptedKey('')
     setMatches([])
     setCursor(null)
@@ -120,6 +122,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       connected.current=state.connected
       connectionEpoch.current++
       if(!state.connected){
+        setSimilarity(null)
         if(canceled.current===epoch.current)setCancelNotice(cancelMessage())
         epoch.current++
         if(queryTimer.current!==null)clearTimeout(queryTimer.current)
@@ -185,7 +188,11 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
           return
         }
         accepted.current=request;setAcceptedKey(key);setResultVersion(value=>value+1)
-        setMatches(page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation})))
+        const results=page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation}))
+        setMatches(results)
+        setSimilarity('mode' in request && 'coverage' in page && page.mode!=='lexical-only' && page.similarityPageId && page.coverage.spaceId
+          ?{pageId:page.similarityPageId,spaceId:page.coverage.spaceId,search:request,assets:results.slice(0,SIMILARITY_LIMIT).map(m=>m.asset)}
+          :null)
         accept(page)
       },e=>{if(seq===epoch.current&&canceled.current!==seq)reportFailure(e,request)})
         .finally(()=>{if(seq===epoch.current){pendingFirstPage.current=false;setBusy(false);if(canceled.current===seq)setCancelNotice(cancelMessage())}})
@@ -230,12 +237,17 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
         if(!source||request.imageRevision&&source.revision!==request.imageRevision)
           throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
       }
-      setMatches(old=>old.flatMap(match=>{
-        if(!ids.includes(match.asset.id))return[match]
+      const refreshed=new Map<string,AssetDiscoveryMatch<Asset>>()
+      const requested=new Set(ids)
+      for(const match of matchesRef.current){
         const asset=fresh.get(match.asset.id)
-        if(!asset||asset.revision!==match.asset.revision||asset.thumbnailPath!==match.asset.thumbnailPath)return[]
-        const current=refreshAssetDiscoveryMatch(match,asset,request);return current?[current]:[]
-      }))
+        if(!asset || asset.revision!==match.asset.revision || asset.thumbnailPath!==match.asset.thumbnailPath)continue
+        const current=refreshAssetDiscoveryMatch(match,asset,request)
+        if(current)refreshed.set(asset.id,current)
+      }
+      setSimilarity(page=>page && page.search===request && page.assets.every(a=>refreshed.has(a.id))
+        ?{...page,assets:page.assets.map(a=>refreshed.get(a.id)!.asset)}:null)
+      setMatches(old=>old.flatMap(match=>requested.has(match.asset.id)?refreshed.get(match.asset.id)??[]:match))
       setHasUpdates(true)
     })().catch(error=>{
       if(!stillCurrent())return
@@ -285,8 +297,14 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     if(!('mode' in request)||!request.queryId){setBusy(false);setCancelNotice('查询已取消。');return}
     setCancelNotice('正在取消查询，执行占用会在实际结束后释放。')
     void requireWorkspaceClient().retrieval.cancel(request,request.queryId).catch(e=>{if(seq===epoch.current)setError(searchError(e))})}
+  const invalidateSimilarity=(error:unknown)=>{
+    if(!similarity || similarity.search!==accepted.current)return
+    discardSwitchedSpace(searchError(error,Boolean(similarity.search.smartFilter)))
+    if(options.example?.grant && String(error).includes('RETRIEVAL_QUERY_IMAGE_EXPIRED'))
+      recoverExample?.(options.example,'pause')
+  }
   const ready=acceptedKey===key&&authority.state==='ready'
-  return {resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
+  return {invalidateSimilarity,similarity:ready&&!busy&&!error?similarity:null,resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
 function searchError(error:unknown,smart=false){const message=error instanceof Error?error.message:String(error)
   const reasons:Record<string,string>={
@@ -299,6 +317,7 @@ function searchError(error:unknown,smart=false){const message=error instanceof E
     RETRIEVAL_NOT_QUALIFIED:'图文模型尚未取得当前运行资格，文字检索仍可用。请在“AI 与模型”验证。',
     RETRIEVAL_QUERY_IMAGE_EXPIRED:'示例图授权已到期或资料库已切换，请重新选择一张图片。',
     RETRIEVAL_IMAGE_UNSUPPORTED:'此图片格式、尺寸或帧数不在当前单图范围内，没有取部分内容替代。',
+    RETRIEVAL_REVIEW_SOURCE_CHANGED:'图片版本或筛选范围已变化。已保留查询与勾选，请重新查询。',
     RETRIEVAL_SPACE_CHANGED:'检索空间或运行器已变化。请核对图文覆盖并重新查询。',
     LOCAL_MODEL_CHANGED:'检索文件或运行环境已变化，旧向量保留；需要重新验证当前环境。',
     AI_MEMORY_WAIT:'当前设备余量不足，等待其他任务释放资源后可重新查询。'}

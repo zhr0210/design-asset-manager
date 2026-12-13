@@ -18,7 +18,7 @@ const reads = new Set([
   'assets:list', 'assets:get-custom-category',
   'asset-search:query', 'asset-search:status', 'asset-search:read-assets',
   'retrieval-models:read',
-  'asset-retrieval:coverage','asset-retrieval:query',
+  'asset-retrieval:coverage','asset-retrieval:query','asset-retrieval:review-similarity',
   'tag:get', 'tag:list', 'tag:search', 'asset-tag:list-by-asset',
   'tag-search:assets', 'tag-search:untagged', 'tag-search:ai-pending',
   'model-library-workspace:summarize',

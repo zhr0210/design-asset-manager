@@ -26,6 +26,16 @@
 
 对应 `npm run test-retrieval-search-continuity` 和 `npm run test-library-search-continuity`。双端无模型路径见 [search 专项](../../../.codex/skills/verify-dam/features/search.md)。
 
+## 相似推荐与分组
+
+首次图文查询在实际返回的首批结果中取前 80 份。Host 暂存至多 64 个五分钟有效的引用，包含归属、请求摘要、图文空间指纹、素材身份与视图、例图依赖。单独的只读命令 `asset-retrieval:review-similarity` 由两端 `retrieval.reviewSimilarity` 调用。调用者提供首批查询、引用和独立的取消编号。不能自填候选。外部例图必须再次通过同一端的授权检查。
+
+[核对实现](similarity-review.ts)在取到 8 MiB 本地工作额度后复验当前空间、例图、素材版本、文件夹、标签、配色及其他硬条件。只读有效持久向量，不调用编码器、不补算颜色。智能筛选在异步核对前后检查修订。返回只有空间、数量、图片之间的相似关系和组内身份。切换、挂起或释放客户端时撤销相应引用。
+
+[比较方法](ranking.ts)为每份图片找余弦最大的另一份，达到 0.65 才推荐。原排名靠前的未分组图片依次成为组首，后续未分组图片和组首直接比较，达到 0.90 才归组。两者都是查看候选的显示门槛，未用作去重判据。最大边际相关性重排仅供[对照实验](../../../docs/checkpoints/issue-37-20261213/search-protocol.md)，没有更改线上排序或持久格式。
+
+对应 `npm run test-retrieval-similarity`、`npm run test-library-similarity` 和 `npm run test-retrieval-ranking`。
+
 ## 例图来源与撤销
 
 库内例图带素材身份和选中时的修订。先核对仍属本库，当前运行器与空间一致且预览版本匹配时，读取并验证持久向量。否则只能通过有资格的对应运行器处理当前受控预览。查询、翻页和最后返回均核对来源。智能筛选保存稳定引用和空间，重开时重新计算。

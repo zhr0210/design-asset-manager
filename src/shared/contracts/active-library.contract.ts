@@ -320,6 +320,7 @@ export interface ActiveLibraryHost {
   pauseRetrievalGeneration(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   resumeRetrievalGeneration(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   searchSemanticPage(input:import('./retrieval-workspace.contract').AssetSemanticSearchRequest,owner?:string,external?:Uint8Array,authorization?:AbortSignal):Promise<import('./retrieval-workspace.contract').AssetSemanticSearchPage>
+  reviewSimilarAssets(input:import('./retrieval-workspace.contract').SimilarityReviewRequest,owner?:string,authorization?:AbortSignal):Promise<import('./retrieval-workspace.contract').SimilarityReview>
   cancelSemanticQuery(scope:import('./retrieval-workspace.contract').RetrievalScope,queryId:string,owner?:string):Promise<void>
   rebuildRetrievalIndex():Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   switchRetrievalSpace(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string,reviewId:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>

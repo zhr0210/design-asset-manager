@@ -5,13 +5,15 @@ import Database from 'better-sqlite3'
 import type {VisualAdmission} from '../visual-ai/visual-admission'
 import {readAssets} from '../library-lifecycle/active-library-asset-queries'
 import {decodeVector,validateRetrievalVectors} from './vector-storage'
+import {similarityPages} from './similarity-review'
+import {cosine,insertCandidate,reciprocalRank} from './ranking'
 import {publicCode} from './retrieval-model-library'
 import {createSpaceMigration,retrievalView as view} from './space-migration'
 import {searchFolderMembers} from '../asset-search/folder-scope'
 import {projectAssetDiscovery,refreshAssetDiscoveryMatch,type AssetDiscoveryExplanation,type AssetDiscoveryEvidence} from '../../shared/workflows/asset-discovery.workflow'
 import type {ActiveLibraryAssetProjection} from '../../shared/contracts/active-library.contract'
 import type {AssetSearchRequest,AssetSearchPage,AssetSearchIndexStatus} from '../../shared/contracts/asset-search.contract'
-import type {RetrievalQualification,RetrievalGenerationRequest,RetrievalCoverage,AssetSemanticSearchRequest,AssetSemanticSearchPage} from '../../shared/contracts/retrieval-workspace.contract'
+import type {RetrievalQualification,RetrievalGenerationRequest,RetrievalCoverage,AssetSemanticSearchRequest,AssetSemanticSearchPage,SimilarityReviewRequest} from '../../shared/contracts/retrieval-workspace.contract'
 
 export interface RetrievalRuntimePort {
   subjectImages?():Promise<Uint8Array[]>
@@ -40,7 +42,6 @@ function textFallbackReason(error:unknown) {
 }
 const imageAsset=(a:ActiveLibraryAssetProjection)=>a.fileType?.toLowerCase()!=='mp4'
 const vectorBytes=(vector:number[])=>{const bytes=Buffer.alloc(768*4);vector.forEach((v,i)=>bytes.writeFloatLE(v,i*4));return bytes}
-const cosine=(a:number[],b:number[])=>a.reduce((sum,v,i)=>sum+v*b[i],0)
 interface Registry {version:1;identity:string;storeId:string;canonical:string;index:string}
 interface Job {id:string;spaceId:string;state:'running'|'paused'|'interrupted'|'failed'|'complete';total:number;completed:number;failed:number;error:string|null}
 interface VectorRow {space:string;id:string;view:string;input_sha:string;vector:Buffer}
@@ -137,6 +138,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
   }
   const migration=createSpaceMigration({retainedIndexBytes,database:d.database,canonical,index:()=>index,indexGeneration:()=>indexGeneration,
     generation:d.generation,activeSpace,runtime:d.runtime,assertAuthority:d.assertAuthority})
+  const similarity=similarityPages({...d,canonical,controllers,servingSpace:migration.servingSpace})
   let switching:AbortController|undefined
   function coverage():RetrievalCoverage {
     d.assertAuthority()
@@ -380,7 +382,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               // permit while waiting for lexical sync deadlocks a single slot.
               do{controller.signal.throwIfAborted();const page=await d.lexical({...input,limit:100,cursor},controller.signal);controller.signal.throwIfAborted();d.assertAuthority();cursor=page.nextCursor??undefined
                 const add=canonical.prepare('INSERT INTO hits VALUES(?,?,?,?,?,?)')
-                canonical.transaction(()=>{for(const match of page.matches){rank++;add.run(snapshotId,match.asset.id,view(match.asset),1/(60+rank),null,match.explanation?JSON.stringify(match.explanation):null)}})()
+                canonical.transaction(()=>{for(const match of page.matches){rank++;add.run(snapshotId,match.asset.id,view(match.asset),reciprocalRank(rank),null,match.explanation?JSON.stringify(match.explanation):null)}})()
               }while(cursor)
             }
             permit=await d.admission?.reserveLocalWork('index',(input.color?64:32)*1024**2,controller.signal)
@@ -393,15 +395,13 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
                 if(!members.has(row.id)||input.color&&!colors?.has(row.id))continue
                 if(!projectAssetDiscovery({...input,assets:[asset],query:''}).matches.length)continue
                 const similarity=cosine(embedded.vectors[0],decodeVector(row.vector)),candidate={id:asset.id,view:row.view,similarity}
-                let low=0,high=candidates.length
-                while(low<high){const mid=(low+high)>>>1,other=candidates[mid];if(other.similarity>similarity||other.similarity===similarity&&other.id<asset.id)low=mid+1;else high=mid}
-                if(low<200){candidates.splice(low,0,candidate);if(candidates.length>200)candidates.pop()}
+                insertCandidate(candidates,candidate)
               }
               await new Promise<void>(resolve=>setImmediate(resolve))
             }
             // RRF v1 fuses independent ranks, never adds cosine and lexical scores.
             canonical.transaction(()=>{const add=canonical.prepare('INSERT INTO hits VALUES(?,?,?,?,?,?) ON CONFLICT(snapshot,id) DO UPDATE SET rank=rank+excluded.rank,similarity=excluded.similarity,view=excluded.view')
-              for(const [i,row] of candidates.entries())add.run(snapshotId,row.id,row.view,1/(60+i+1),row.similarity,null)})()
+              for(const [i,row] of candidates.entries())add.run(snapshotId,row.id,row.view,reciprocalRank(i+1),row.similarity,null)})()
             const count=Number(canonical.prepare('SELECT COUNT(*) FROM hits WHERE snapshot=?').pluck().get(snapshotId))
             snapshots.set(snapshotId,{owner,key,expires:Date.now()+300000,total:count,space,mode:input.mode,indexGeneration:epoch,imageSource})
           }finally{permit?.release();const n=(readers.get(sourceIndex)??1)-1;if(n)readers.set(sourceIndex,n);else readers.delete(sourceIndex);if(!n&&retired.has(sourceIndex)){sourceIndex.close();retired.delete(sourceIndex)}}
@@ -440,13 +440,17 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         const status=coverage()
         const partial=status.indexed<status.total?'全库图片仅部分覆盖，'+(status.total-status.indexed)+' 份未参与图文排序。':''
         const lane=snapshot.mode==='hybrid'?'文字命中另行保留。':snapshot.mode==='image'?'按例图相似度查找。':'按画面含义查找。'
-        return {matches:safe,total:snapshot.total,nextCursor,index:lexicalIndex,...(input.color?{colors:d.colorCoverage?.()}:{ }),
+        const similarityPageId=input.cursor?undefined:similarity.remember(owner,key,selected,safe,snapshot.imageSource,authorization)
+        return {matches:safe,...(similarityPageId?{similarityPageId}:{}),total:snapshot.total,nextCursor,index:lexicalIndex,...(input.color?{colors:d.colorCoverage?.()}:{ }),
           mode:snapshot.mode,coverage:status,notice:partial+lane+'相似度只用于排序，图文候选最多 200 项。'}
       }catch(e){if(snapshotId&&!closed&&(!input.cursor||e instanceof Error&&e.message==='RETRIEVAL_QUERY_IMAGE_EXPIRED'))dropSnapshot(snapshotId);throw e}
       finally{authorization?.removeEventListener('abort',revoke);clearTimeout(deadline);controllers.delete(requestKey)}
     },
+    reviewSimilarAssets(input:SimilarityReviewRequest,owner='host',authorization?:AbortSignal){
+      return similarity.review(input,hash(input.search),owner,authorization)
+    },
     cancel(queryId:string,owner='host'){controllers.get(owner+':'+queryId)?.abort()},
-    cancelOwner(owner:string){for(const [key,c] of controllers)if(key.startsWith(owner+':'))c.abort()
+    cancelOwner(owner:string){similarity.revoke(owner);for(const [key,c] of controllers)if(key.startsWith(owner+':'))c.abort()
       for(const [id,page] of textPages)if(page.owner===owner)textPages.delete(id)
       for(const [id,s] of snapshots)if(s.owner===owner)dropSnapshot(id)},
     async rebuild(){
@@ -514,15 +518,15 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       try{
         await migration.verify(spaceId,reviewId,total(),switching.signal)
         for(const controller of controllers.values())controller.abort(Error('RETRIEVAL_SPACE_CHANGED'))
-        cursors.clear();textPages.clear()
+        cursors.clear();textPages.clear();similarity.clear()
         for(const id of snapshots.keys())dropSnapshot(id)
       }finally{clearTimeout(deadline);switching=undefined}
       return coverage()
     },
-    async close(){closed=true;switching?.abort();jobAbort?.abort();for(const controller of controllers.values())controller.abort();await running
+    async close(){closed=true;similarity.clear();switching?.abort();jobAbort?.abort();for(const controller of controllers.values())controller.abort();await running
       // Host waits for its held query operations before closing this storage.
       index.close();for(const db of retired)db.close();canonical.close()},
-    suspend(){switching?.abort();jobAbort?.abort();rebuildAbort?.abort();for(const controller of controllers.values())controller.abort()},
+    suspend(){similarity.clear();switching?.abort();jobAbort?.abort();rebuildAbort?.abort();for(const controller of controllers.values())controller.abort()},
   }
 }
 export type AssetRetrievalStore=ReturnType<typeof createAssetRetrievalStore>

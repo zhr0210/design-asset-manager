@@ -7,6 +7,8 @@ refresh existing rows and flag possible changes without re-embedding.
 
 The Library keeps the explanation for an accepted page separate from progress and cancellation. A connection change invalidates outstanding reads. Only a pending first-page read can restart on reconnection. A membership refresh follows the accepted request across pagination and checks the connection again. Unrelated palette changes never invalidate a page. Selecting or inspecting while a replacement for the same search is pending holds the existing order until another explicit query. A changed source, permission, scope or serving space still takes precedence.
 
+[Similar images](SimilarityReview.tsx) reads the accepted first page only on request. It uses a separate cancellation ID, keeps the grid and selection intact, and releases the review on disconnect or a change to a participating image. The Host checks dependencies again before returning image pairs or groups.
+
 Each renderer keeps up to 32 navigation steps within the current library session.
 Returning replays the query and conditions, refetches the previous depth, and restores
 the focused item and relative scroll offset or explains a move to a neighbor.

@@ -27,7 +27,7 @@ import {readNotebook as readAssetNotebook,saveNotebook as saveAssetNotebook} fro
 import { readAssets, readAssetContext as readSelectedAssetContext } from './active-library-asset-queries'
 import { createAssetSearchIndex, type AssetSearchIndex } from '../asset-search/asset-search-index'
 import {createAssetRetrievalStore,type AssetRetrievalStore,type RetrievalRuntimePort} from '../retrieval-workspace/asset-retrieval-store'
-import {parseRetrievalGeneration,parseAssetSemanticSearch} from '../../shared/contracts/retrieval-workspace.contract'
+import {parseRetrievalGeneration,parseAssetSemanticSearch,parseSimilarityReview} from '../../shared/contracts/retrieval-workspace.contract'
 import type { VisualAdmission } from '../visual-ai/visual-admission'
 import { validateAssetSearchRequest } from '../../shared/contracts/asset-search.contract'
 import { listIntakeRecovery as listRecovery, prepareIntakeRecovery as prepareRecovery, runIntakeRecovery as recoverIntake, type PreparedIntake } from './intake-recovery'
@@ -456,6 +456,14 @@ export function createActiveLibraryHost(
     checkSmartSearch(filterLibrary(active),value)
     return result
   })
+  const reviewSimilarAssets:ActiveLibraryHost['reviewSimilarAssets']=(input,owner,authorization)=>retrievalRun(async active=>{
+    const value=parseSimilarityReview(input)
+    assertLibraryScope(active,value.search)
+    checkSmartSearch(filterLibrary(active),value.search)
+    const review=await retrievalStore(active).reviewSimilarAssets(value,owner,authorization)
+    checkSmartSearch(filterLibrary(active),value.search)
+    return review
+  })
   const cancelSemanticQuery:ActiveLibraryHost['cancelSemanticQuery']=(scope,queryId,owner)=>retrievalRun(active=>{assertLibraryScope(active,scope);retrievalStore(active).cancel(queryId,owner)})
   const rebuildRetrievalIndex:ActiveLibraryHost['rebuildRetrievalIndex']=()=>retrievalRun(active=>retrievalStore(active).rebuild())
   const switchRetrievalSpace:ActiveLibraryHost['switchRetrievalSpace']=(scope,id,reviewId)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).switchSpace(id,reviewId)})
@@ -821,7 +829,7 @@ export function createActiveLibraryHost(
     readVectorStatus,readStoredVector,saveVector,
     workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
-    readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,
+    readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,reviewSimilarAssets,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,
     prepareAddAssets, prepareDroppedAssets, dispatchDroppedAssets, resolveDroppedAssetReferences, dispatchAddAssets, inspectCapture,
     readAssetContext,readBackgroundAnalysis,configureBackgroundAnalysis,changeBackgroundIntent,readTagRecovery,readTagEffectReceipt, readTagDecisionContext,decideTag,holdBusinessAdmission,enableTagExecution,claimTagExecution,markTagExecutionSent,commitTagExecution,finishTagExecution,readTagExecutionRequest,readTagOutbox,ackTagOutbox,readTagExecution, readTagIntentContext, readTagIntents, saveTagIntent,saveTagBatch, listAssets, searchAssets, listTags, searchTags, getTag, listTrash, readPreview, readVisualSession,readVisualPreview, readManagedOriginal, createTag, updateTag, addTagToAsset,
     createTagAlias, removeTagAlias, setTagParent, removeTagFromAsset, batchAddTagsToAssets, batchRemoveTagsFromAssets, replaceTagForAssets, listAssetTags, updateAssetCaption, resetAssetCaptionEdited,
