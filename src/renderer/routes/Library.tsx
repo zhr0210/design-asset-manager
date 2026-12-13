@@ -334,7 +334,7 @@ export default function Library() {
   const focused=focusedRow&&focusedRow.revision===quickLookAsset?.revision?focusedRow:quickLookAsset
   const focusItems=quickIds.map(id=>focused?.id===id?focused:displayAssets.find(a=>a.id===id)).filter((a):a is Asset=>Boolean(a))
   const analysis=selectedAsset&&aiScope?<VisualAiPanel key={`${scope}:${selectedAsset.id}`} scope={aiScope} assetIds={bulkSelectedAssetIds.length?bulkSelectedAssetIds:[selectedAsset.id]} promptDraft={view.prompts[selectedAsset.id]??''} onUsePrompt={value=>view.setPrompt(selectedAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>:undefined
-  const workspaceTools=selectedAsset&&aiScope?<ImageToolsPanel key={`tools:${scope}:${selectedAsset.id}`} scope={{...aiScope,assetId:selectedAsset.id}}/>:undefined
+  const workspaceTools=selectedAsset&&aiScope?<ImageToolsPanel key={`tools:${scope}:${selectedAsset.id}`} revision={selectedAsset.revision} fileType={selectedAsset.fileType} scope={{...aiScope,assetId:selectedAsset.id}}/>:undefined
   const legacyDetails=selectedAsset?<AssetInspectorDrawer onSearchTag={searchTag} key={`${scope}:${selectedAsset.id}`} selectedAsset={selectedAsset} setSelectedAsset={setSelectedAsset} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited} generateAiSuggestions={generateAiSuggestions} deleteAsset={deleteAsset} activeLibraryMode embedded workspaceTools={workspaceTools} onPreview={()=>openQuick(selectedAsset)} retainTriggerFocus/>:null
   const details=selectedAsset?<LibraryDetails findColor={findColor} ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} preview={()=>openQuick(selectedAsset)} editor={legacyDetails} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} deleteAsset={deleteAsset}/></>} addWork={()=>setWorkSetIntent({kind:'add',assetIds:[selectedAsset.id]})}/>:null
   const notebook=useMemo(()=>libraryNotebookSession({libraryIdentity:libraryProjection.identity||'',generation:libraryProjection.generation||''},()=> getWorkspaceClient()?.library),[scope,libraryProjection.identity,libraryProjection.generation])
@@ -347,7 +347,7 @@ export default function Library() {
     onClose={()=>changeMode('library')} onFocus={()=>openQuick(focusAsset)} onPopout={openingCard?undefined:()=>{void popout()}}
     onPrevious={discovery.matches.findIndex(m=>m.asset.id===focusAsset.id)>0?()=>stepAsset(-1):undefined}
     onNext={discovery.matches.findIndex(m=>m.asset.id===focusAsset.id)<discovery.matches.length-1?()=>stepAsset(1):undefined}
-    toolsPanel={aiScope&&<ImageToolsPanel scope={{...aiScope,assetId:focusAsset.id}}/>}
+    toolsPanel={aiScope&&<ImageToolsPanel revision={focusAsset.revision} fileType={focusAsset.fileType} scope={{...aiScope,assetId:focusAsset.id}}/>}
     aiPanel={aiScope&&<VisualAiPanel scope={aiScope} assetIds={[focusAsset.id]} promptDraft={view.prompts[focusAsset.id]??''} onUsePrompt={value=>view.setPrompt(focusAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>}
     onConfigureAi={()=>navigate(appPath('ai-console'))} error={cardError}/>:<p className="lc-empty">请先导入或选择一个素材。</p>
   return <>

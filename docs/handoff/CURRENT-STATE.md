@@ -4,6 +4,8 @@
 
 macOS 隔离工作台已分别从桌面和本机浏览器走通同名海报、笔记竞争、工作集定位与返回、误删恢复、闭库备份及独立副本读回。浏览器下载比对原件字节。空配置的提前加载与浏览器图标 404 已在本次分支复现并修复，详见 [DAM-P003](../agents/DEVELOPMENT-PROBLEMS.md#dam-p003)。各次候选与未验平台见[实施检查点](../checkpoints/issue-37-20261213/README.md)。这些工程结果不授予发布或真实模型资格。
 
+双端已在 macOS 隔离构建上从同一受管图片生成并独立导出 SVG，Inkscape 实际修改路径、另存并重开。适用范围见[合成样本对照](../checkpoints/issue-37-20261213/vector-results.md)。未测其他设计软件或端到端模型。
+
 ## 开发协作与双端回归（2026-12-13）
 
 本机 macOS 已在隔离构建 `dam-b2d7e19df3f14841` 上验证[四条生成样本路径](../../.codex/skills/verify-dam/features/README.md)。工程检查、只读试查、手动刷新与重开库的实际范围见[治理检查点](../checkpoints/agent-governance-20261213/README.md)。未验证真实库、真实推理或其他平台。下方旧候选和已知失败仍按原版本保留。

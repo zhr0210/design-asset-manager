@@ -14,3 +14,11 @@ await authority.execute('alice',[],async()=>({receipt:'plan:new'}),'library:crea
 generation='two'
 await assert.rejects(authority.execute('alice',['plan:new'],async()=>true,'library:create:confirm'),/RECEIPT/)
 console.log('PASS receipts reject unknown, foreign, expired and wrong-purpose grants; shared projections do not steal authority')
+
+const prior=await authority.execute('alice',[],async()=>({receipt:'vector:one'}),'vectors:prepare')
+await assert.rejects(authority.execute('bob',[prior.receipt],async()=>true,'vectors:export'),/RECEIPT/)
+await assert.rejects(authority.execute('alice',[prior.receipt],async()=>true,'image-tools:save'),/RECEIPT/)
+const binary=new Uint8Array(8)
+Object.defineProperty(binary,'unrelated',{enumerable:true,get(){throw Error('Binary contents were traversed as receipt objects')}})
+await authority.execute('alice',[],async()=>({before:binary,after:binary,receipt:'vector:two'}),'vectors:prepare')
+assert.equal(await authority.execute('alice',['vector:two'],async()=>true,'vectors:export'),true)

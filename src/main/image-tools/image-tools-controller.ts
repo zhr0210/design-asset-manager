@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
+import {createVectorController} from './vector-controller'
+import {runVectorWorker} from './vector-worker-port'
 import type { ActiveLibraryHost } from '../../shared/contracts/active-library.contract'
 import type { ImageCropRect, ImageToolOptions, ImageToolRequest, ImageToolReview, ImageVariantInput } from '../../shared/contracts/image-tools.contract'
 import { MAX_IMAGE_TOOL_BYTES as MAX_IMAGE_SOURCE_BYTES } from '../../shared/contracts/image-tools.contract'
@@ -8,12 +10,19 @@ const MAX_IMAGE_PIXELS = 50_000_000
 type Plan = { owner: string; review: ImageToolReview; input: ImageVariantInput; abort: AbortController }
 export function createImageToolsController(deps: {
   host: Pick<ActiveLibraryHost, 'inspect' | 'readAssetContext' | 'readPreview' | 'readManagedOriginal' | 'saveImageVariant'>
+  vector?: {worker:string;chooseFolder():Promise<string|undefined>}
   onSaved(scope: { libraryIdentity: string; generation: string; assetId: string }): void
 }) {
   const plans = new Map<string, Plan>()
   const pending = new Map<string, AbortController>()
   const saving = new Set<Plan>()
   let originalBusy = false
+  const vector = deps.vector
+  const vectors = vector && createVectorController({
+    host:deps.host, chooseFolder:vector.chooseFolder,
+    generate:(bytes,options,signal)=>runVectorWorker(vector.worker,bytes,options,signal),
+    otherTask:()=>originalBusy || pending.size>0 || saving.size>0
+  })
   const matches = (scope: ImageToolRequest | ImageVariantInput) => {
     const current = deps.host.inspect()
     return current.state === 'ready' && current.identity === scope.libraryIdentity && current.generation === scope.generation
@@ -24,10 +33,11 @@ export function createImageToolsController(deps: {
     for (const plan of saving) if (plan.owner === owner) plan.abort.abort()
   }
   return {
+    vectors,
     async prepare(owner: string, request: ImageToolRequest): Promise<ImageToolReview> {
       if (!request || Object.keys(request).some(key => !['libraryIdentity', 'generation', 'assetId', 'options'].includes(key)) || typeof request.assetId !== 'string' || !validOptions(request.options) || !matches(request)) throw new Error('素材或工具参数不可用，请重新选择。')
       for (const [id, plan] of plans) if (Date.parse(plan.review.expiresAt) < Date.now()) plans.delete(id)
-      if (pending.has(owner)) throw new Error('预览正在生成，请稍后重试。')
+      if (pending.has(owner) || vectors?.active()) throw new Error('预览正在生成，请稍后重试。')
       const source = request.options.source ?? 'preview'
       if (source === 'original' && originalBusy) throw new Error('另一项原件处理正在进行，请稍后重试。')
       discardOwner(owner)
@@ -74,7 +84,7 @@ export function createImageToolsController(deps: {
       const plan = plans.get(receipt)
       if (!plan || plan.owner !== owner || Date.parse(plan.review.expiresAt) < Date.now() || !matches(plan.input)) throw new Error('预览已失效，请重新生成。')
       const original = plan.input.options.source === 'original'
-      if (original && originalBusy) throw new Error('另一项原件处理正在进行，请稍后保存。')
+      if (vectors?.active() || (original && originalBusy)) throw new Error('另一项原件处理正在进行，请稍后保存。')
       if (original) originalBusy = true
       plans.delete(receipt); saving.add(plan)
       try {
@@ -87,8 +97,8 @@ export function createImageToolsController(deps: {
       } finally { saving.delete(plan); if (original) originalBusy = false }
     },
     discard(owner: string, receipt: string) { const plan = plans.get(receipt); if (plan?.owner === owner) { plan.abort.abort(); plans.delete(receipt) } },
-    discardOwner,
-    invalidate() { for (const abort of pending.values()) abort.abort(); for (const plan of saving) plan.abort.abort(); plans.clear() }
+    discardOwner(owner:string) { discardOwner(owner); vectors?.discardOwner(owner) },
+    invalidate() { vectors?.invalidate(); for (const abort of pending.values()) abort.abort(); for (const plan of saving) plan.abort.abort(); plans.clear() }
   }
 }
 

@@ -1,3 +1,4 @@
+import type { VectorApi } from '../contracts/vector-trace.contract'
 import type { AiResourcePolicy } from '../contracts/local-ai-resources.contract'
 import type {WorkScope,WorkSetWrite,WorkResult,WorkWindowControlState,WorkWindowControlInput,WorkWindowControlResult} from '../contracts/work-set.contract'
 import type {WorkMediaScope,WorkMediaWrite,WorkMediaSnapshot,WorkHandoffRequest,WorkHandoffReceipt,WorkImageReview} from '../contracts/work-media.contract'
@@ -211,6 +212,11 @@ return Object.freeze({
     transport.on('workspace:connection', receive)
     return () => transport.removeListener('workspace:connection', receive)
   },
+  vectors: {
+    prepare: input => transport.invoke('vectors:prepare',input),
+    export: receipt => transport.invoke('vectors:export',receipt),
+    cancel: requestId => transport.invoke('vectors:cancel',requestId)
+  } satisfies VectorApi,
   imageTools: {
     prepare: (input: unknown) => transport.invoke('image-tools:prepare', input),
     save: (receipt: string) => transport.invoke('image-tools:save', receipt),

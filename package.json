@@ -275,6 +275,8 @@
     "test-host-schema-maintenance": "node scripts/run-electron-node-test.mjs scripts/host-schema-maintenance.test.ts",
     "test-active-library-capture-composition": "node scripts/run-electron-node-test.mjs scripts/active-library-capture-composition.test.ts",
     "test-vector-trace": "node scripts/run-ts-test.mjs scripts/vector-trace.test.ts",
+    "test-vector-trace-view": "node scripts/vector-trace-view.test.mjs",
+    "test-vector-export": "node scripts/run-ts-test.mjs scripts/vector-export.test.ts",
     "test-vector-worker": "node scripts/run-ts-test.mjs scripts/vector-worker.test.ts",
     "measure-vector-trace": "node scripts/measure-vector-trace.mjs",
     "test-image-tools-integration": "node scripts/run-electron-node-test.mjs scripts/image-tools.integration.test.ts",

@@ -1,6 +1,6 @@
 interface Grant { owner: string; generation: string; purpose: string; expires: number }
 const rawReceiptCommands = new Set([
-  'library:create:confirm','library:add:dispatch','image-tools:save','image-tools:discard',
+  'library:create:confirm','library:add:dispatch','image-tools:save','image-tools:discard','vectors:export',
   'ai-connection:confirm-validation','ai-connection:discard-validation',
   'background-ocr:confirm','background-ocr:discard','asset-ocr:run','tag-decision:confirm','tag-decision:discard',
   'background-analysis:confirm','background-analysis:confirm-execution','background-analysis:discard','basic-analysis:run','basic-analysis:discard','tag-batch:run','tag-batch:discard',
@@ -13,7 +13,7 @@ export function createCommandReceiptAuthority(input: { generation(): string; now
   const now = input.now ?? Date.now
   const keyOf = (owner: string, receipt: string) => JSON.stringify([owner,receipt])
   const strings = (value: unknown, found: string[] = [], depth = 0): string[] => {
-    if (depth > 12 || !value || typeof value !== 'object') return found
+    if (depth > 12 || !value || typeof value !== 'object' || ArrayBuffer.isView(value)) return found
     if (Array.isArray(value)) { for (const entry of value) strings(entry, found, depth + 1); return found }
     for (const [key, item] of Object.entries(value)) {
       if (['receipt', 'planReceipt', 'review'].includes(key) && typeof item === 'string') found.push(item)
