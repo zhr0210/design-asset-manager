@@ -40,7 +40,7 @@ export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowS
   request={...request,expectedSources}
   const cacheKey=[scopeKey(s),id,member,request.kind,request.frameId||'',JSON.stringify([request.imageTransform,request.composition,request.reviewDigest,request.expectedSources])].join('|'),version=invalidations.current.get(id)||0
   const existing=pending.current.get(cacheKey);if(existing)return existing
-  if(unknown.current.has(cacheKey))return Promise.resolve(failed('上一份交付结果尚未确认；请核对保留记录，不能自动重复创建。'))
+  if(unknown.current.has(cacheKey))return Promise.resolve({success:false,code:'WORK_HANDOFF_UNKNOWN',error:'上一份交付结果尚未确认，请核对保留记录。'})
   if(request.action==='prepare'){
    const receipt=cache.current.get(cacheKey)
    if(receipt){publish(id,{phase:'ready',kind:request.kind,receipt,token:scopeKey(s),member});return Promise.resolve({success:true,value:receipt})}
@@ -58,7 +58,7 @@ export function useWorkHandoffs(api:WorkWindowApi|undefined,snapshot:WorkWindowS
     const error='交付结果尚未确认；请核对保留记录，暂不重复创建。'
     unknown.current.add(cacheKey)
     if(valid(s,id,member)&&(invalidations.current.get(id)||0)===version)publish(id,{phase:'error',kind:request.kind,error,token:scopeKey(s),member})
-    return failed(error)
+    return {success:false as const,error,code:'WORK_HANDOFF_UNKNOWN'}
    }finally{pending.current.delete(cacheKey);if(live.current)redraw(n=>n+1)}
   })();pending.current.set(cacheKey,task);return task
  },[api])

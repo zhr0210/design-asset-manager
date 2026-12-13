@@ -529,7 +529,7 @@ export function createWorkFileHandoffs(input: {
         return review
     }
     return { prepare, reviewImage, openExisting, cancel, whenIdle, hasActive: (actor: string) => Boolean(jobs.get(actor)?.size),
-        list: async (scope: import('../../shared/contracts/work-media.contract').WorkMediaScope) => {
+        list: async (scope: WorkMediaScope, owner?:string) => {
             const current = await input.host.readWorkMedia(scope);
             let verified:Promise<void>|undefined;
             let dirs: import('node:fs').Dirent[];
@@ -551,6 +551,7 @@ export function createWorkFileHandoffs(input: {
                 if(held.receipt.id!==id)throw Error('交付记录无效。');
                 const storedScope = validateWorkHandoff(held.scope);
                 if (bytes.length > receiptLimit(storedScope) || held.receipt.kind !== storedScope.kind) throw Error('交付记录无效。');
+                if (owner!==undefined && owner!==held.actor)continue
                 if (held.scope.libraryIdentity === scope.libraryIdentity && held.scope.setId === scope.setId && held.scope.assetId === scope.assetId) {
                     try {
                         const record = await load(id, true, () => verified ??= verifyOriginal(scope,current.sourceGeneration));

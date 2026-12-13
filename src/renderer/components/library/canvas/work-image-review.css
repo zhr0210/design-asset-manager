@@ -1,0 +1,66 @@
+.work-file-handoff {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.work-file-handoff :is(select, button, input, fieldset) {min-width: 0; max-width: 100%; box-sizing: border-box}
+.work-file-handoff :is(ul, ol) {padding-inline-start: 1.4em}
+.work-file-handoff .image-review-controls {
+  display: grid;
+  gap: 10px;
+  border: 0;
+  border-block-start: 1px solid var(--gallery-border, #8886);
+  padding: 10px 0 0;
+  margin: 16px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.image-review-controls legend {font-weight: 600; padding-inline-end: .6em}
+.image-review-controls :is(p, figure, label) {margin: 0}
+.work-file-handoff .image-review-controls label {display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-block: 4px}
+.work-file-handoff .image-review-controls input[type=checkbox] {width: auto; margin: 0}
+.image-review-controls :is(.image-marking, .image-marking > div) {display: grid; gap: 8px; min-width: 0}
+.image-review-controls figcaption {font-weight: 600; margin-bottom: 6px}
+.image-mark-stage, .image-review-output img {
+  background: repeating-conic-gradient(#8884 0 25%, #8881 0 50%) 0 / 16px 16px;
+}
+.image-mark-stage {position: relative; width: fit-content; max-width: 100%; margin: auto}
+.image-mark-stage > span {position: absolute; pointer-events: none; forced-color-adjust: none}
+.work-file-handoff .image-review-controls figure img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(52vh, 540px);
+  margin-inline: auto;
+  display: block;
+  border-radius: 0;
+  object-fit: unset;
+}
+.image-mark-stage img {cursor: crosshair; user-select: none; touch-action: none}
+.image-rect-inputs {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7.5em,100%), 1fr)); gap: 4px 8px}
+.image-rect-inputs p {grid-column: 1 / -1}
+.work-file-handoff .image-rect-inputs label {display: grid; align-content: end; font-size: 12px}
+.work-file-handoff .image-rect-inputs input {
+  width: 100%;
+  min-height: 32px;
+  font: inherit;
+  padding: 6px;
+  border: 1px solid var(--gallery-border,#8889);
+  color: inherit;
+  background: transparent;
+  border-radius: 6px;
+}
+.image-ocr-regions ol, .image-processing-record ol {max-height: 13em; overflow: auto; padding: 4px}
+.image-ocr-regions li {margin-block-end: 6px}
+.image-ocr-regions li span {display: block; white-space: pre-wrap}
+.work-file-handoff .image-review-controls button {justify-self: start; height: auto; white-space: normal; min-height: 32px}
+.image-processing-record, .image-review-controls summary {font-size: 12px; line-height: 1.6}
+.work-file-handoff :is(summary, select) {cursor: pointer}
+@container (min-width: 620px) {
+  .work-file-handoff .image-review-controls:has(.image-review-output) {grid-template-columns: repeat(2, minmax(0,1fr))}
+  .image-review-controls:has(.image-review-output) > * {grid-column: 1 / -1}
+  .image-review-controls:has(.image-review-output) > .image-marking {display: contents}
+  .image-review-controls:has(.image-review-output) .image-marking > figure {grid-row: 5; grid-column: 1}
+  .image-review-controls:has(.image-review-output) .image-marking > div {grid-column: 1 / -1; grid-row: 6}
+  .image-review-controls:has(.image-review-output) > .image-review-output {grid-row: 5; grid-column: 2}
+}

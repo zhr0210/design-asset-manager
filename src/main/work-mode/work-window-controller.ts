@@ -135,6 +135,15 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
  const nativeMediaRead=(event:unknown,input:unknown)=>result(async()=>{const {e,request}=scopedMediaEntry(event,input);if(!deps.media)throw Error('MEDIA_UNAVAILABLE');const value=await mediaReply(deps.media.read(request));assertCurrent(e);return value})
  const nativeMediaWrite=(event:unknown,input:unknown)=>result(async()=>{const {e,request}=scopedMediaEntry(event,input);if(!deps.media)throw Error('MEDIA_UNAVAILABLE');const value=await mediaReply(deps.media.write('work-native:'+e.state.token,request));assertCurrent(e);return value})
  const nativeMediaCancel=(event:unknown,input:unknown)=>result(async()=>{const r=workRecord(input,['token']),e=locateEntry(event,workId(r.token));if(!deps.media)throw Error('MEDIA_UNAVAILABLE');return mediaReply(deps.media.cancel('work-native:'+e.state.token,{}))})
+ const nativeListFiles=(event:unknown,input:unknown)=>result(async()=>{
+  const {e,request}=scopedMediaEntry(event,input)
+  assertFileAdmission(e)
+  if(!deps.media)throw Error('MEDIA_UNAVAILABLE')
+  const records=await deps.media.files.list(validateWorkMediaScope(request),fileActor(e))
+  if(scopedMediaEntry(event,input).e!==e)throw Error('MEMBERSHIP_NOT_GRANTED')
+  assertCurrent(e)
+  return records
+ })
  const nativeReviewImage=(event:unknown,input:unknown)=>result(async()=>{
   const {e,request}=scopedMediaEntry(event,input)
   assertFileAdmission(e)
@@ -421,5 +430,5 @@ export function createWorkWindowController(deps:{retireWorkSetDrafts?:(libraryId
  const hasUnsaved=()=>[...entries.values()].some(entryUnsaved)
  const isTrusted=(event:unknown)=>{try{locateEntry(event);return true}catch{return false}}
  const permitsDraft=(event:unknown,scope:WorkspaceDraftScope)=>{try{const e=locateEntry(event);return scope.libraryIdentity===e.state.scope.libraryIdentity&&scope.generation===e.state.scope.generation&&(scope.kind==='work-set'?scope.entityId===e.state.set.id:(scope.kind==='work-media'&&e.state.set.assetIds.some(id=>scope.entityId===e.state.set.id+'~'+id&&!e.state.set.unavailableIds.includes(id))||scope.kind==='notebook'&&e.state.set.assetIds.includes(scope.entityId))&&!e.state.set.unavailableIds.includes(scope.entityId))}catch{return false}}
- return{retireWorkSetDrafts,memberTools,nativeMediaRead,nativeMediaWrite,nativeMediaCancel,nativeReviewImage,nativeHandoff,nativeOpenFile,nativeDrag,nativeDragFiles,isTrusted,permitsDraft,hasUnsaved,read,write,windows,control,open,restore,recover,recoverDisplays,inspect,act,notebookRead,notebookSave,invalidate,refresh,drain,hideMain:()=>result(()=>{if(!entries.size)throw Error('NO_WORK_WINDOWS');entries.values().next().value?.port.show();deps.hideMain();return{count:entries.size}}),count:()=>entries.size}
+ return{retireWorkSetDrafts,memberTools,nativeMediaRead,nativeMediaWrite,nativeMediaCancel,nativeListFiles,nativeReviewImage,nativeHandoff,nativeOpenFile,nativeDrag,nativeDragFiles,isTrusted,permitsDraft,hasUnsaved,read,write,windows,control,open,restore,recover,recoverDisplays,inspect,act,notebookRead,notebookSave,invalidate,refresh,drain,hideMain:()=>result(()=>{if(!entries.size)throw Error('NO_WORK_WINDOWS');entries.values().next().value?.port.show();deps.hideMain();return{count:entries.size}}),count:()=>entries.size}
 }

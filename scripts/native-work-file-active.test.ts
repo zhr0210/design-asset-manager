@@ -33,6 +33,15 @@ try{
  }})
  const opened=await controller.open({...scope,id:set.id});if(!opened.success)throw Error(opened.error);const token=opened.value.token,actor='work-native:'+token,request={...scope,setId:set.id,assetId:first.id,kind:'original' as const,action:'prepare' as const}
  const completed=await controller.nativeHandoff(owner,{token,request});assert.equal(completed.success,true);if(!completed.success)throw Error(completed.error);const originalReceipt=completed.value
+ const readHistory={token,request:{...scope,setId:set.id,assetId:first.id}}
+ assert.equal((await controller.nativeListFiles({},readHistory)).success,false)
+ assert.equal((await controller.nativeListFiles(owner,{token,request:{...readHistory.request,assetId:'asset:unknown'}})).success,false)
+ const history=await controller.nativeListFiles(owner,readHistory)
+ assert.deepEqual(history.success&&history.value.map(item=>item.id),[originalReceipt.id])
+ const preview={token,request:{...readHistory.request,kind:'processed-image',action:'prepare',
+   expectedSources:[{assetId:first.id,revision:first.revision}],imageTransform:{format:'png',quality:85,stripMetadata:true}}}
+ assert.equal((await controller.nativeReviewImage(owner,preview)).success,true)
+ assert.equal((await controller.nativeReviewImage({},preview)).success,false)
  assert.equal((await controller.act(owner,{token,kind:'notes-dirty',dirty:true})).success,true)
  assert.equal((await controller.act(owner,{token,kind:'dock',edge:'left'})).success,true,'notesDirty is not an active file task');assert.equal((await controller.act(owner,{token,kind:'undock'})).success,true)
  assert.equal((await controller.act(owner,{token,kind:'notes-dirty',dirty:false})).success,true)
