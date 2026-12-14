@@ -8,6 +8,14 @@ import './components/gallery/tokens.css'
 import './styles/app-design.css'
 
 async function startWorkspace() {
+  const {assistantWindowAPI} = window as Window & {assistantWindowAPI?:import('../shared/contracts/assistant.contract').AssistantPanelApi}
+  if(assistantWindowAPI){
+    document.documentElement.classList.add('app-design')
+    document.documentElement.classList.toggle('dark',window.matchMedia('(prefers-color-scheme: dark)').matches)
+    const {default:AssistantPanel}=await import('./components/assistant/AssistantPanel')
+    ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><AssistantPanel api={assistantWindowAPI}/></React.StrictMode>)
+    return
+  }
   const native = window as Window & { assetCardAPI?: unknown; workWindowAPI?: unknown }
   if (native.assetCardAPI || native.workWindowAPI) {
     if (native.assetCardAPI && !native.workWindowAPI) document.documentElement.classList.add('app-design')

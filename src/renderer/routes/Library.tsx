@@ -30,7 +30,6 @@ import { useHostAssetSearch,type SearchOptions } from '../components/library/can
 import SearchFilters from '../components/library/canvas/SearchFilters'
 import SimilarityButton from '../components/library/canvas/SimilarityReview'
 import RetrievalSearchControls from '../components/library/canvas/RetrievalSearchControls'
-import type { ActiveLibraryHostProjection } from '../../shared/contracts/active-library.contract'
 import { useAssetWorkspaceSession } from '../asset-workspace-session.context'
 
 // Presentational & panel components
@@ -99,13 +98,13 @@ export default function Library() {
   // Bulk actions popover states
   const [bulkActionType, setBulkActionType] = useState<'add' | 'remove' | null>(null)
   const { loadSettings } = useSettingsStore()
-  const [libraryProjection, setLibraryProjection] = useState<ActiveLibraryHostProjection>(() => session.getSnapshot().projection)
+  const {projection:libraryProjection} = React.useSyncExternalStore(session.subscribe, session.getSnapshot)
   const lastPreview = useRef(session.getSnapshot().cardPreview)
   const resetRevision = useRef(session.getSnapshot().reset?.revision ?? 0)
   useEffect(() => {
     const update = () => {
       const next = session.getSnapshot()
-      setLibraryProjection(next.projection); setLibraryError(next.error); setLocationError(next.locationError)
+      setLibraryError(next.error); setLocationError(next.locationError)
       const preview=next.cardPreview
       if(preview&&preview!==lastPreview.current){
         setReferencedAssets(rows=>[...rows.filter(row=>row.id!==preview.id),preview])
@@ -286,7 +285,8 @@ export default function Library() {
     return () => {live=false;window.removeEventListener('workspace-recovered-draft', receive)}
   }, [libraryProjection.identity, libraryProjection.generation, hasLoadedAssets])
   const workNavigation=useWorkSetNavigation(s=>s.request)
-  const [revealWorkAsset,setRevealWorkAsset]=useState(0)
+  const [reveal,setReveal]=useState<{scope:string;sequence:number}>()
+  const revealAsset=()=>setReveal(last=>({scope,sequence:(last?.sequence??0)+1}))
   useEffect(()=>{
     if(!workNavigation||libraryProjection.state!=='ready'||!hasLoadedAssets)return
     useWorkSetNavigation.getState().clear()
@@ -298,7 +298,7 @@ export default function Library() {
     setReferencedAssets(old=>[...old.filter(a=>a.id!==asset.id),asset])
     setSelectedAsset(asset)
     view.setMode('library')
-    setRevealWorkAsset(v=>v+1)
+    revealAsset()
   },[workNavigation,libraryProjection.state,libraryProjection.identity,libraryProjection.generation,hasLoadedAssets])
   const [organizationIntent,setOrganizationIntent]=useState<OrganizationIntent|null>(null)
   useEffect(()=>{setOrganizationIntent(null);setBulkActionType(null)},[scope])
@@ -390,9 +390,15 @@ export default function Library() {
     aiPanel={aiScope&&<VisualAiPanel scope={aiScope} assetIds={[focusAsset.id]} target={focusAsset} promptDraft={view.prompts[focusAsset.id]??''} onUsePrompt={value=>view.setPrompt(focusAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>}
     onConfigureAi={()=>navigate(appPath('ai-console'))} error={cardError}/>:<p className="lc-empty">请先导入或选择一个素材。</p>
   return <>
-    <LibraryCanvas resume={resume} holdOrder={hostedSearch.holdOrder} locationNotice={locationError&&<div role="alert" className="gallery-notice">
+    <LibraryCanvas assistantInspect={asset=>{
+      setQuickLookAsset(null)
+      setReferencedAssets(old=>[...old.filter(a=>a.id!==asset.id),asset])
+      setSelectedAsset(asset)
+      view.setMode('library')
+      revealAsset()
+    }} resume={resume} holdOrder={hostedSearch.holdOrder} locationNotice={locationError&&<div role="alert" className="gallery-notice">
       {locationError}<button onClick={session.dismissLocationError}>关闭定位提示</button>
-    </div>} revealWorkAsset={revealWorkAsset} workSets={workSets} openWorkSet={setReferenceSet} editWorkSet={setWorkSetIntent} organization={organization} organize={setOrganizationIntent} addFiles={()=>libraryControlsRef.current?.addFiles()} key={scope} scope={scope} authority={libraryProjection} assets={displayAssets} matches={discovery.matches} tags={tags} selected={selectedAsset}
+    </div>} revealWorkAsset={reveal?.scope===scope?reveal.sequence:undefined} workSets={workSets} openWorkSet={setReferenceSet} editWorkSet={setWorkSetIntent} organization={organization} organize={setOrganizationIntent} addFiles={()=>libraryControlsRef.current?.addFiles()} key={scope} scope={scope} authority={libraryProjection} assets={displayAssets} matches={discovery.matches} tags={tags} selected={selectedAsset}
       pick={asset=>{if(asset)hostedSearch.holdOrder();setSelectedAsset(asset)}}
       openFocus={(asset,ids)=>{hostedSearch.holdOrder();openQuick(asset,ids)}}
       suggestedColor={suggestedColor} dismissColor={()=>setSuggestedColor(undefined)}
@@ -450,7 +456,7 @@ export default function Library() {
         if(setId){setRecoveredMediaAsset(focused.id);setReferenceSet(setId)}
         else setWorkSetIntent({kind:'add',assetIds:[focused.id],expectedSources:[{assetId:focused.id,revision:focused.revision}]})
       }} change={id=>{const a=displayAssets.find(a=>a.id===id);if(a)setQuickLookAsset(a)}} close={closeQuick} notebook={notebook} details={<LibraryDetails findColor={hex=>{closeQuick();findColor(hex)}} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} organize={setOrganizationIntent} key={focused.id} asset={focused} focus editor={<button onClick={()=>{closeQuick();setSelectedAsset(focused)}}>在侧栏编辑与分析</button>}/>}/>,document.body)}
-    {referenceSet&&workSets.catalog&&<WorkSetReferenceView shown={batchContext.shown} key={scope+referenceSet} id={referenceSet} initialMediaAssetId={recoveredMediaAsset} model={workSets} assets={displayAssets} close={()=>{setReferenceSet(null);setRecoveredMediaAsset(null)}} preview={openQuick} locate={asset=>{setSelectedAsset(asset);view.setMode('library');setRevealWorkAsset(v=>v+1)}}/>}
+    {referenceSet&&workSets.catalog&&<WorkSetReferenceView shown={batchContext.shown} key={scope+referenceSet} id={referenceSet} initialMediaAssetId={recoveredMediaAsset} model={workSets} assets={displayAssets} close={()=>{setReferenceSet(null);setRecoveredMediaAsset(null)}} preview={openQuick} locate={asset=>{setSelectedAsset(asset);view.setMode('library');revealAsset()}}/>}
     {workSetIntent&&!workSets.catalog&&<div className="work-intent-pending" role="status">{workSets.error||'正在读取工作集…'}<button onClick={()=>void workSets.refresh()}>重试</button><button onClick={()=>setWorkSetIntent(null)}>取消</button></div>}
     {workSetIntent&&workSets.catalog&&<WorkSetModal key={scope+JSON.stringify(workSetIntent)} model={workSets} intent={workSetIntent} assets={displayAssets} close={()=>setWorkSetIntent(null)}/>}
     {organizationIntent&&<OrganizationModal key={'organization:'+scope+JSON.stringify(organizationIntent)} context={batchContext} model={organization} intent={organizationIntent} close={()=>setOrganizationIntent(null)}/>}

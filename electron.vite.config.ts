@@ -42,7 +42,8 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
           'asset-card': resolve(__dirname, 'src/preload/asset-card.ts'),
-          'work-window': resolve(__dirname, 'src/preload/work-window.ts')
+          'work-window': resolve(__dirname, 'src/preload/work-window.ts'),
+          'assistant-window': resolve(__dirname, 'src/preload/assistant-window.ts')
         },
         output: {
           format: 'cjs',

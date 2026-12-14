@@ -15,6 +15,7 @@ export interface LibraryQuiescenceParticipants {
   tagDecisions?: { invalidate(): void }
   tagBatches?: ResumableDrainable & { invalidate(): void }
   tagRecovery?: { invalidate(): void; flush(scope: LibraryScope): Completion }
+  assistant?: ResumableDrainable
   visualAi?: ResumableDrainable
   tagExecution?: ResumableDrainable
   tagIntents?: { invalidate(): void }
@@ -71,6 +72,7 @@ export function createLibraryQuiescence(dependencies: LibraryQuiescenceDependenc
     current().backgroundAnalysis?.suspendAndDrain(),
     current().basicAnalysis?.suspendAndDrain(),
     current().tagBatches?.suspendAndDrain(),
+    current().assistant?.suspendAndDrain(),
     current().visualAi?.suspendAndDrain(),
     current().tagExecution?.suspendAndDrain(),
     current().ocr?.suspendAndDrain(),
@@ -90,6 +92,7 @@ export function createLibraryQuiescence(dependencies: LibraryQuiescenceDependenc
     current().aiConnections?.resume()
     current().aiAcceptance?.resume()
     current().retrievalRuntime?.resume()
+    current().assistant?.resume()
   }
 
   return {

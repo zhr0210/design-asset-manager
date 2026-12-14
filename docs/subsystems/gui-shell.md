@@ -27,7 +27,7 @@
 | 部分 | 当前责任与状态 | 关键源码/符号 |
 | --- | --- | --- |
 | 可信桌面Host | 创建主窗口，注册业务/传输，拥有库身份、文件、数据库、账号与执行；不是前端Store | [Main](../../src/main/index.ts)的`createWindow`，业务链查[Local Host](local-host.md) |
-| Renderer启动 | 区分普通工作区、单素材卡片和Electron工作窗；普通路径先安装Client再导入App | [main.tsx](../../src/renderer/main.tsx)的`startWorkspace`、[workspace-client.ts](../../src/renderer/workspace-client.ts) |
+| Renderer启动 | 区分普通工作区、单素材卡片、助手浮窗和Electron工作窗；普通路径先安装Client再导入App | [main.tsx](../../src/renderer/main.tsx)的`startWorkspace`、[workspace-client.ts](../../src/renderer/workspace-client.ts) |
 | 共享路由/外壳 | createHashRouter 与 RouterProvider 组成普通页面；AppShell持有会话、全局参与者/覆盖层，设置子路由共用Settings实例 | [App](../../src/renderer/App.tsx)、[AppShell](../../src/renderer/components/layout/AppShell.tsx)、[导航workflow](../../src/shared/workflows/app-navigation.workflow.ts) |
 | Client与平台传输 | 同一命名产品API；Desktop由Preload适配IPC，Browser由HTTP/SSE适配。Transport不作为Renderer任意调用全局暴露 | [Client工厂](../../src/shared/client/workspace-client.ts)、[Preload](../../src/preload/index.ts)、[BrowserTransport](../../src/renderer/browser-transport.ts) |
 | 会话与展示状态 | 会话投影Host身份/代际，Store管理列表、选择和输入；不是第二份持久数据库/库授权引擎 | [createAssetWorkspaceSession](../../src/renderer/asset-workspace-session.internal.ts)、[Renderer局部说明](../../src/renderer/README.md)、[素材专题](gui-shell.md#asset-workspace) |
@@ -147,6 +147,8 @@ Web模糊不等于系统Liquid Glass；现有原生材质接线不证明已达�
 **失败、取消与兼容保护。** 按owner/frame/token/成员/库代际核对，旧会话不复活；未保存/unknown flush保留内容和窗口。motionId/gestureId关联终态，迟到动画不覆盖新操作；物理子进程未退出不能释放槽/文件。布局迁移先保留旧记录，不改工作集内容。
 
 **技术与平台边界。** 当前原生B仅macOS，Windows普通窗仍Electron/React。AppKit不等于SwiftUI；B在macOS 26使用NSGlassEffectView，旧系统回退NSVisualEffectView；胶囊用AppKit vibrancy，不将其冒称NSGlassEffectView。原生输入、动画/帧率、多屏/Spaces、接收应用必须实际验收，Browser结果不能替代。菜单紧凑全部/展开所选优先的范围已经确认；性能门槛等未确认项保留在交互规格。
+
+**[本机助手](../design/INTERACTIONS.md#本机助手)。** 画布负责快捷键、原入口焦点和检查器定位。桌面使用隔离预载的独立浮窗，网页在本页显示同一个面板。返回设置前后的问题只在本窗口、同一库的内存中保留。收起、清空和撤权的后果各自独立。[会话与资源](../../src/main/assistant/README.md)在 Main 维护，工作窗不能借用助手会话。
 
 **网页工作集和桌面页面。** [批量交付](../design/INTERACTIONS.md#工作模式里的批量交付)在工作模式内运行。名单刷新、原件版本变更、断线核对与部分失败由页面维护，Host 拥有[交付记录和来源验证](../../src/main/work-mode/README.md)。独立工作窗的选择另按窗口契约处理。
 

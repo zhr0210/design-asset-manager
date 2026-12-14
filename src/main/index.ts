@@ -49,6 +49,8 @@ import {OCR_CHANGED, OCR_RUNTIME_CHANGED} from '../shared/contracts/asset-ocr.co
 import {randomUUID} from 'node:crypto'
 import {screen,nativeTheme,clipboard,nativeImage} from 'electron'
 import {createNativeClipboardImageReader} from './work-mode/native-clipboard-image'
+import {createAssistantWindow} from './assistant/assistant-window'
+import {createAssistantWorkspace} from './assistant/assistant-workspace'
 import {createWorkWindowController} from './work-mode/work-window-controller'
 import {createMacVideoRuntime} from './work-mode/macos-video-runtime'
 import {createWindowsVideoRuntime} from './work-mode/windows-video-runtime'
@@ -143,6 +145,7 @@ let activeLibraryHost: ReturnType<typeof createProductionActiveLibraryHost> | un
 let legacyRuntime: ReturnType<typeof createLegacyReadOnlyRuntime> | undefined
 let workWindows:ReturnType<typeof createWorkWindowController>|undefined
 let workMedia:ReturnType<typeof createWorkMediaController>|undefined
+let assistant: ReturnType<typeof createAssistantWorkspace> | undefined
 let assetCard: ReturnType<typeof createAssetCardController> | undefined
 let imageTools: ReturnType<typeof createImageToolsController> | undefined
 let backgroundOcr:ReturnType<typeof createBackgroundOcrController>|undefined
@@ -211,7 +214,7 @@ const workspaceTransitions = createWorkspaceTransitions({
   }
 })
 const workspaceHandlers = new Map<string, MainIpcHandler>()
-const browserDeniedChannels = new Set(['work-files:open-existing','work-files:drag','app:prepare-browser-entry','asset-card:inspect', 'asset-card:action', 'work-window:inspect', 'work-window:member', 'work-window:action', 'work-window:note-read', 'work-window:note-save','work-window:media-read','work-window:media-write','work-window:media-cancel','work-window:file-handoff','work-window:review-image','work-window:list-files','work-window:open-file','work-window:drag-file','work-window:drag-files'])
+const browserDeniedChannels = new Set(['assistant-window:read','assistant-window:act','work-files:open-existing','work-files:drag','app:prepare-browser-entry','asset-card:inspect', 'asset-card:action', 'work-window:inspect', 'work-window:member', 'work-window:action', 'work-window:note-read', 'work-window:note-save','work-window:media-read','work-window:media-write','work-window:media-cancel','work-window:file-handoff','work-window:review-image','work-window:list-files','work-window:open-file','work-window:drag-file','work-window:drag-files'])
 const nativeDraftChannels = new Set(['drafts:put', 'drafts:remove', 'workspace:ready', 'workspace:flush-ack'])
 const nativeCardChannels = new Set([
   'asset-card:inspect', 'asset-card:action', 'tag-decision:prepare', 'tag-decision:confirm', 'tag-decision:discard',
@@ -263,6 +266,7 @@ function registerWorkspaceCommand(channel: string, handler: MainIpcHandler): voi
   const invoke: MainIpcHandler = (context, ...args) => {
     if (!isTrustedWorkspace(context)) {
       const nativeAllowed = !isBrowserContext(context) && (
+        (channel.startsWith('assistant-window:') && assistant?.trusted(context)) ||
         (nativeDraftChannels.has(channel) && isTrustedParticipant(context)) ||
         (nativeCardChannels.has(channel) && assetCard?.isTrusted(context)) ||
         (channel.startsWith('work-window:') && browserDeniedChannels.has(channel) && workWindows?.isTrusted(context)))
@@ -294,6 +298,13 @@ function registerWorkspaceCommand(channel: string, handler: MainIpcHandler): voi
 }
 
 function publishWorkspaceEvent(channel: string, payload?: unknown): void {
+  // The post-transition workspace refresh covers the work windows drained for the old library.
+  if (channel === 'work-sets:changed' && workspaceTransitions.applying()) return
+  if (channel === 'workspace:changed' && workspaceTransitions.applying()) {
+    workspaceTransitions.afterApply(channel, () => publishWorkspaceEvent(channel, payload))
+    return
+  }
+  if (channel === 'workspace:changed') void assistant?.recheck()
   try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload) } catch { /* Commit outcome is independent of notification delivery. */ }
   try { localServer?.publish(channel, payload) } catch { /* Reconnect reconciles a fresh snapshot. */ }
 }
@@ -358,15 +369,16 @@ function createWindow() {
   if(syntheticE2e?.interactiveDialogs)windowInstance.on('page-title-updated',event=>event.preventDefault())
   windowInstance.on('close',event=>{if(workWindows&&workWindows.count()>0){event.preventDefault();windowInstance.hide()}})
   const windowOwner = `native:${windowInstance.webContents.id}`
-  const releaseExamples=()=>{
+  const releaseView=()=>{
+    assistant?.release(windowOwner)
     queryFileGrants?.revoke(windowOwner)
     activeLibraryHost?.cancelSemanticOwner(windowOwner)
   }
   windowInstance.webContents.on('did-start-navigation',(_event,_url,isInPlace,isMainFrame)=>{
-    if(isMainFrame&&!isInPlace)releaseExamples()
+    if(isMainFrame&&!isInPlace)releaseView()
   })
-  windowInstance.webContents.on('render-process-gone',releaseExamples)
-  windowInstance.once('closed',releaseExamples)
+  windowInstance.webContents.on('render-process-gone',releaseView)
+  windowInstance.once('closed',releaseView)
   workspaceDrafts?.touch(windowOwner)
   windowInstance.once('closed', () => { ocr?.cancelOwner('main'); workspaceClients.delete(windowOwner); workspaceDrafts?.release(windowOwner); assetCard?.invalidate(); if (mainWindow === windowInstance) { mainWindow = null; trustedMainFrame = null } })
   trustedMainFrame = windowInstance.webContents.mainFrame ?? null
@@ -408,7 +420,10 @@ app.whenReady().then(async () => {
       aiDeviceSampler=createLocalAiDeviceSampler()
       await aiDeviceSampler.refresh()
     }
-    visualAdmission = createVisualAdmission({memory:()=>aiDeviceSampler?.memory()??{free:os.freemem(),total:os.totalmem()},devices:()=>aiDeviceSampler?.read()??[],activity:()=>{const idle=powerMonitor.getSystemIdleState(5);return idle==='idle'?'idle':idle==='active'||idle==='locked'?'active':'unknown'}})
+    const memory = syntheticE2e?.controlledResources
+      ? () => ({free:8*1024**3,total:16*1024**3})
+      : () => aiDeviceSampler?.memory()??{free:os.freemem(),total:os.totalmem()}
+    visualAdmission = createVisualAdmission({memory,devices:()=>aiDeviceSampler?.read()??[],activity:()=>{const idle=powerMonitor.getSystemIdleState(5);return idle==='idle'?'idle':idle==='active'||idle==='locked'?'active':'unknown'}})
     const unbindDevicePower=bindDevicePower(powerMonitor,aiDeviceSampler,visualAdmission)
     const videoRuntime=process.platform==='darwin'?createMacVideoRuntime({admission:visualAdmission}):createWindowsVideoRuntime({directory:join(__dirname,'windows-video'),admission:visualAdmission})
     const libraryPlatform = {videoRuntime,admission: visualAdmission,retrievalRuntime:()=>retrievalRuntime, backupBundleDirectory: app.isPackaged
@@ -440,6 +455,7 @@ app.whenReady().then(async () => {
       displayTimer=setTimeout(()=>{
         void workWindows?.recoverDisplays()
         assetCard?.recoverDisplays()
+        assistant?.recoverDisplays()
       },150)
     }
     screen.on('display-added',recoverDisplays)
@@ -474,10 +490,11 @@ app.whenReady().then(async () => {
         const owner=draftOwner(context)
         const client=workspaceClients.get(owner)
         if(client)client.connected=false
+        assistant?.release(owner)
         queryFileGrants?.revoke(owner)
         activeLibraryHost?.cancelSemanticOwner(owner)
       },
-      revoked: context => { ocr?.cancelOwner(draftOwner(context)); workspaceClients.delete(draftOwner(context)); workspaceDrafts?.release(draftOwner(context)); receiptAuthority.release(draftOwner(context)); fileSelection.revoke(context.id);imageTools?.discardOwner(draftOwner(context));queryFileGrants?.revoke(draftOwner(context));workMedia?.revoke(draftOwner(context));activeLibraryHost?.cancelSemanticOwner(draftOwner(context)) },
+      revoked: context => { assistant?.release(draftOwner(context)); ocr?.cancelOwner(draftOwner(context)); workspaceClients.delete(draftOwner(context)); workspaceDrafts?.release(draftOwner(context)); receiptAuthority.release(draftOwner(context)); fileSelection.revoke(context.id);imageTools?.discardOwner(draftOwner(context));queryFileGrants?.revoke(draftOwner(context));workMedia?.revoke(draftOwner(context));activeLibraryHost?.cancelSemanticOwner(draftOwner(context)) },
       channels: () => [...workspaceHandlers.keys()].filter(channel => !browserDeniedChannels.has(channel)),
       invoke: async (context, channel, args) => {
         if (!isTrustedWorkspace(context)) throw Error('SESSION_EXPIRED')
@@ -597,7 +614,7 @@ app.on('window-all-closed', () => {})
 
 const libraryQuiescence = createLibraryQuiescence({
   current: () => ({
-    visualAdmission, activeLibraryHost, workWindows, assetCard,
+    visualAdmission, activeLibraryHost, workWindows, assetCard, assistant,
     tagDecisions, tagBatches, tagRecovery, visualAi, tagExecution, tagIntents,
     imageTools, backgroundAnalysis, basicAnalysis, backgroundOcr, ocr, aiConnections, aiAcceptance, managedVision, retrievalRuntime, queryFileGrants
   }),
@@ -696,6 +713,19 @@ function setupIpcHandlers() {
     })
   }
   if (!appStorage || !activeLibraryHost || !legacyRuntime || !visualAdmission) throw new Error('Main application state is unavailable.')
+  const workspaceAssistant = assistant = createAssistantWorkspace({
+    host:activeLibraryHost, admission:visualAdmission, platform:process.platform, runtime:()=>undefined,
+    createWindow:options=>createAssistantWindow({...options,entryUrl:trustedRendererEntryUrl,preloadPath:join(__dirname,'../preload/assistant-window.cjs')}),
+    publish:(owner,channel,payload)=>workspaceTransitions.afterApply(owner+':'+channel,
+      ()=>publishToWorkspace(owner,channel,payload)),
+    focusWorkspace:()=>{if(mainWindow&&!mainWindow.isDestroyed()){mainWindow.show();mainWindow.focus()}}
+  })
+  registerWorkspaceCommand('assistant:status',()=>workspaceAssistant.status())
+  registerWorkspaceCommand('assistant:open',(context,input)=>workspaceAssistant.open(draftOwner(context),input,isBrowserContext(context)))
+  registerWorkspaceCommand('assistant:read',context=>workspaceAssistant.read(draftOwner(context)))
+  registerWorkspaceCommand('assistant:act',(context,input)=>workspaceAssistant.act(draftOwner(context),input))
+  registerWorkspaceCommand('assistant-window:read',context=>workspaceAssistant.read(workspaceAssistant.ownerOfWindow(context)))
+  registerWorkspaceCommand('assistant-window:act',(context,input)=>workspaceAssistant.act(workspaceAssistant.ownerOfWindow(context),input))
   const settingsService = syntheticE2e ? createSyntheticSettingsService(syntheticE2e, syntheticFixtures) : SettingsService.getInstance()
   aiDiagnostics=createAiDiagnostics(appStorage.database,DAM_BUILD_IDENTITY.buildId)
   appStorage.database.exec('CREATE TABLE IF NOT EXISTS ai_resource_policy(singleton INTEGER PRIMARY KEY CHECK(singleton=1),policy TEXT NOT NULL)')
@@ -966,6 +996,7 @@ interface SyntheticE2eConfiguration {
   evidenceDirectory: string
   sourceSelections: readonly (readonly string[])[]
   interactiveDialogs?: boolean
+  controlledResources?: true
 }
 
 function readSyntheticE2eConfiguration(): SyntheticE2eConfiguration | null {
@@ -977,8 +1008,9 @@ function readSyntheticE2eConfiguration(): SyntheticE2eConfiguration | null {
   try { value = JSON.parse(encoded) } catch { throw new Error('SYNTHETIC_E2E_CONFIG_INVALID') }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('SYNTHETIC_E2E_CONFIG_INVALID')
   const record = value as Record<string, unknown>
-  const allowed = ['rootDirectory', 'profileDirectory', 'libraryDirectory', 'evidenceDirectory', 'sourceSelections','interactiveDialogs']
+  const allowed = ['rootDirectory', 'profileDirectory', 'libraryDirectory', 'evidenceDirectory', 'sourceSelections','interactiveDialogs','controlledResources']
   if (!['rootDirectory', 'profileDirectory', 'libraryDirectory', 'evidenceDirectory', 'sourceSelections'].every(key=>key in record)||Object.keys(record).some((key) => !allowed.includes(key))||(record.interactiveDialogs!==undefined&&typeof record.interactiveDialogs!=='boolean')) throw new Error('SYNTHETIC_E2E_CONFIG_INVALID')
+  if ('controlledResources' in record && (record.controlledResources !== true || record.interactiveDialogs)) throw Error('SYNTHETIC_E2E_CONFIG_INVALID')
   const rootDirectory = requireAbsoluteString(record.rootDirectory)
   const rootRealPath = fs.realpathSync(rootDirectory)
   const tempRealPath = fs.realpathSync(os.tmpdir())
@@ -994,7 +1026,7 @@ function readSyntheticE2eConfiguration(): SyntheticE2eConfiguration | null {
       return filePath
     }))
   fs.mkdirSync(evidenceDirectory, { recursive: true })
-  return Object.freeze({ rootDirectory: rootRealPath, profileDirectory, libraryDirectory, evidenceDirectory, sourceSelections,...(record.interactiveDialogs===true?{interactiveDialogs:true}:{}) })
+  return Object.freeze({ rootDirectory: rootRealPath, profileDirectory, libraryDirectory, evidenceDirectory, sourceSelections,...(record.controlledResources===true?{controlledResources:true as const}:{}),...(record.interactiveDialogs===true?{interactiveDialogs:true}:{}) })
 }
 
 function requireAbsoluteString(value: unknown): string {

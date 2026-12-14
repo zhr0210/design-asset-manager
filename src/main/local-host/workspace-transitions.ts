@@ -17,6 +17,12 @@ export function createWorkspaceTransitions(input: {
 }) {
   let review: Review | undefined
   let preparing = false, applying = false, stopped = false
+  const deferredRefreshes = new Map<string, () => void>()
+  const publishRefreshes = () => {
+    const latest = [...deferredRefreshes.values()]
+    deferredRefreshes.clear()
+    if (!stopped) for (const refresh of latest) refresh()
+  }
   const get = (owner: string, id: string) => {
     if (!review || review.owner !== owner || review.view.id !== id) throw Error('UNTRUSTED_TRANSITION')
     return review
@@ -27,6 +33,7 @@ export function createWorkspaceTransitions(input: {
     applying = false
     if (committed && record.view.action === 'quit') stopped = true
     input.notify(null, stopped)
+    publishRefreshes()
   }
   const armExpiry = (record: Review) => {
     clearTimeout(record.timer)
@@ -36,6 +43,11 @@ export function createWorkspaceTransitions(input: {
   }
   return Object.freeze({
     applying: () => applying || stopped,
+    afterApply(key: string, refresh: () => void) {
+      if (stopped) return
+      if (applying) deferredRefreshes.set(key, refresh)
+      else refresh()
+    },
     /** Other global freeze owners must exclude pending and preparing reviews too. */
     busy: () => Boolean(review) || preparing || applying || stopped,
     async request(owner: string, action: TransitionReview['action'], operation: () => Promise<unknown>) {
@@ -46,7 +58,7 @@ export function createWorkspaceTransitions(input: {
         const snapshot = await input.snapshot()
         if (action !== 'quit' && snapshot.drafts === 0 && snapshot.nativeDrafts === 0 && snapshot.accounts === 0) {
           try { await input.flush(true); const latest = await input.snapshot(); if (latest.fingerprint !== snapshot.fingerprint) throw Error('内容已变化，请重新发起切库。'); applying = true; return await operation() }
-          finally { applying = false; input.notify(null) }
+          finally { applying = false; input.notify(null); publishRefreshes() }
         }
         return await new Promise<unknown>((resolve, reject) => {
           const record: Review = { owner, operation, resolve, reject, snapshot, confirming: false,

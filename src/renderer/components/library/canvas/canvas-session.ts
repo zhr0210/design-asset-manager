@@ -40,4 +40,11 @@ export function holdCanvasSession(scope:string,value:CanvasSession){
   snapshot={scope,value:copy}
 }
 export function readCanvasSession(scope:string):CanvasSession|null{return snapshot?.scope===scope?structuredClone(snapshot.value):null}
-export function clearCanvasSession(){snapshot=null}
+let assistantInput: {scope: string; question: string} | null = null
+export function holdAssistantInput(scope: string, question: string) {
+  assistantInput = question ? { scope, question } : null
+}
+export function readAssistantInput(scope: string) {
+  return scope === assistantInput?.scope ? assistantInput.question : ''
+}
+export function clearCanvasSession(){snapshot=null; assistantInput=null}

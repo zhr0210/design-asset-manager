@@ -19,6 +19,8 @@
 <a id="clients"></a>
 ### 进程、双客户端与生命周期
 
+[切库协调器](../../src/main/local-host/workspace-transitions.ts)在实际切库时合并重复的工作区刷新和各端助手通知。无论切换成功或失败，都在解除冻结后再通知读取。关闭旧工作窗产生的刷新由工作区统一处理。正式退出不再要求客户端读取。助手浮窗只接收所属会话的更新和面板操作，不能使用主窗口的完整客户端。见[窗口与会话](../../src/main/assistant/README.md)。
+
 **职责与状态权威。** 同一明确profile的Electron Local Host拥有文件、SQLite、账号和执行。Desktop通过Preload/IPC，Browser通过本机HTTP/SSE进入同一命名业务处理器；两端共享React，关闭界面和退出Host不是同一动作。
 
 页面/窗口组成、Client安装、连接校准与外壳参与退出的跨层链见[GUI系统说明](gui-shell.md)；本专题继续拥有Host生命周期/权限与传输边界，不把视觉规范搬进来。

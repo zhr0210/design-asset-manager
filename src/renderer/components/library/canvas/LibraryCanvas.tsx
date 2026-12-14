@@ -1,3 +1,4 @@
+import {useCanvasAssistant} from '../../assistant/useCanvasAssistant'
 import { SmartFilterDialog } from './SmartFilterDialog'
 import { currentCriteria, filterLocation, mediaByCategory } from './smart-filter-view'
 import type { RetrievalCoverage } from '../../../../shared/contracts/retrieval-workspace.contract'
@@ -33,6 +34,7 @@ import '../../gallery/tokens.css'
 import '../../gallery/gallery.css'
 import './library-canvas.css'
 interface Props{
+ assistantInspect?:(asset:Asset,intent:import('../../../../shared/contracts/assistant.contract').AssistantNavigation)=>void
  resume?:CanvasSession|null
  holdOrder?:()=>void
  suggestedColor?:{hex:string};dismissColor?:()=>void
@@ -209,6 +211,9 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  },[p.revealWorkAsset])
  const folderChildren=folders.filter(f=>f.parentId===(currentFolder?.id||null)&&(!location.palettes||f.kind==='palette')&&(!folderQuery||folderLabel(f,folders).toLowerCase().includes(folderQuery.toLowerCase())))
  const assetById=useMemo(()=>new Map(p.assets.map(a=>[a.id,a])),[p.assets])
+ const assistant=useCanvasAssistant({scope:p.scope,authority:p.authority,assets:assetById,ids:p.bulkIds,selected:p.selected,
+   enabled:!missing&&assetPage&&!manage,notice:setNotice,settings:()=>navigate(appPath('model-library')),
+   inspect:(asset,intent)=>p.assistantInspect?.(asset,intent)})
  const compare=()=>{
    const selection=p.bulkIds.map(id=>assetById.get(id)).filter((asset):asset is Asset=>Boolean(asset?.revision))
    if(selection.length!==p.bulkIds.length){setNotice('正在核对已选素材，请稍后再试或移除不可用的引用。');return}
@@ -246,7 +251,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
     open={item=>{p.smart?.close();go(filterLocation(item))}}/>}
   <div className={`app-shell ${hasSide?'has-side-inspector':''}`}>
    <WorkspaceRail destination={destination} onDestination={id=>go({destination:id})} onManage={()=>setManage(true)}/>
-   <main className="main-view lc-center"><FloatingNavigation back={()=>travel(-1)} forward={()=>travel(1)} canBack={cursor>0} canForward={cursor<history.length-1} add={missing?undefined:()=>{setManage(true);p.addFiles?.()}}></FloatingNavigation>
+   <main className="main-view lc-center"><FloatingNavigation back={()=>travel(-1)} forward={()=>travel(1)} canBack={cursor>0} canForward={cursor<history.length-1} add={missing?undefined:()=>{setManage(true);p.addFiles?.()}}>{assistant.entry}</FloatingNavigation>{assistant.panel}
     {<div hidden={!missing&&!manage} className={`library-manager ${missing?'library-onboarding':''}`} role={missing?'region':'dialog'} aria-label="资料库管理" onKeyDown={event=>{
       if(missing||event.defaultPrevented||event.nativeEvent.isComposing||event.key!=='Escape'||!event.currentTarget.contains(event.target as Node))return
       if((event.target as Element).closest('[role="dialog"],dialog')!==event.currentTarget)return
@@ -260,7 +265,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
     {!missing&&p.organization?.error&&<div role="alert" className="organization-error">{p.organization.error}<button onClick={()=>void p.organization?.refresh()}>重新读取文件夹</button></div>}
     {aiDirectory.error&&<div className="organization-error" role="status">{aiDirectory.error}<button onClick={aiDirectory.reload}>重新读取 AI 文件夹</button></div>}
     {!missing&&assetPage&&<>
-     {p.bulkIds.length>0&&<div className="selectionbar glass"><span><Check size={15}/>已选择 {p.bulkIds.length} 份</span>{hiddenCount>0&&<span role="status">当前未显示 {hiddenCount} 份</span>}{p.bulkIds.length>1&&<button onClick={compare}>比较已选素材</button>}<button onClick={()=>setReview(true)}>核对已选素材</button><button onClick={()=>p.bulkAction('add')}>批量添加标签</button><button onClick={()=>p.bulkAction('remove')}>批量移除标签</button><button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>p.organize?.({kind:'assign',assetIds:p.bulkIds})}>加入文件夹</button>{currentFolder?.kind==='assets'&&<button disabled={p.organization?.busy} onClick={()=>void removeMembers()}>从此文件夹移除</button>}<button disabled={!p.workSets?.catalog||p.workSets.busy} onClick={()=>p.editWorkSet?.({kind:'add',assetIds:p.bulkIds})}>加入工作集</button><button onClick={p.clearBulk}>取消选择</button></div>}
+     {p.bulkIds.length>0&&<div className="selectionbar glass"><span><Check size={15}/>已选择 {p.bulkIds.length} 份</span>{hiddenCount>0&&<span role="status">当前未显示 {hiddenCount} 份</span>}{p.bulkIds.length>1&&<button onClick={compare}>比较已选素材</button>}{assistant.attach}<button onClick={()=>setReview(true)}>核对已选素材</button><button onClick={()=>p.bulkAction('add')}>批量添加标签</button><button onClick={()=>p.bulkAction('remove')}>批量移除标签</button><button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>p.organize?.({kind:'assign',assetIds:p.bulkIds})}>加入文件夹</button>{currentFolder?.kind==='assets'&&<button disabled={p.organization?.busy} onClick={()=>void removeMembers()}>从此文件夹移除</button>}<button disabled={!p.workSets?.catalog||p.workSets.busy} onClick={()=>p.editWorkSet?.({kind:'add',assetIds:p.bulkIds})}>加入工作集</button><button onClick={p.clearBulk}>取消选择</button></div>}
      {comparison?.scope===p.scope&&<AssetComparison selection={comparison.selection} assets={assetById} shown={visibleIds}
        ready={Boolean(p.workSets?.catalog&&!p.workSets.busy&&p.editWorkSet)} close={()=>setComparison(null)}
        add={expectedSources=>{

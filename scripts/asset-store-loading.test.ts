@@ -760,6 +760,23 @@ async function runTests() {
         'refresh keeps still-authorized cross-page selections in click order, including new selections while awaiting a page')
       assert.equal(useAssetStore.getState().assets.some(a=>a.id==='midflight'),true)
       assert.equal(useAssetStore.getState().assetLoadStatus,'ready')
+      let legacyReads=0
+      mockListAssets=async()=>{legacyReads++;return []}
+      let inspected='closed'
+      Object.assign(mockApi,{library:{inspect:async()=>({state:inspected,identity:null,generation:null})}})
+      for (inspected of ['closed','quiescing','unopened','recovery-required']){
+        useAssetStore.getState().resetForLibraryTransition()
+        await useAssetStore.getState().loadAssets()
+        assert.equal(legacyReads,0,'Scoped clients must not fall back to listing an unready library')
+        assert.equal(useAssetStore.getState().assetLoadStatus,'idle')
+      }
+      const pages=requests.length
+      Object.assign(mockApi,{library:{inspect:async()=>{
+        useAssetStore.getState().resetForLibraryTransition()
+        return {state:'ready',identity:'prior',generation:'prior-generation'}
+      }}})
+      await useAssetStore.getState().loadAssets()
+      assert.equal(requests.length,pages,'Do not use the previous scope after switching libraries during inspect')
     }finally{for(const key of ['library','searchAssetsPage','readSearchAssets'])Reflect.deleteProperty(mockApi,key)}
   }
   console.log('--- All asset-store-loading behavior tests PASSED successfully ---')

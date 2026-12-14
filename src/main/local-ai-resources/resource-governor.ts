@@ -2,7 +2,7 @@ import { isResourcePolicy, sameResourcePolicy, type AiResourcePolicy } from '../
 import os from "node:os";
 import { systemVisualAiClock, type VisualAiClock } from "../visual-ai/visual-ai-clock";
 import type { AiDeviceResourceSample, ModelResourceCost, InferenceKind, AdmissionWaitReason, ResidentPhase, LocalWorkStatus } from '../../shared/contracts/local-ai-resources.contract'
-type Kind = "prepare" | "combined" | "tags-only" | "ocr" | "backup" | "retrieval";
+type Kind = "prepare" | "combined" | "tags-only" | "ocr" | "backup" | "retrieval" | "assistant";
 type Permit = { release(): void };
 export type AiWorkPriority = "foreground" | "background";
 export type { AiResourcePolicy } from '../../shared/contracts/local-ai-resources.contract'
@@ -205,6 +205,7 @@ export function createLocalAiResourceGovernor(deps: {
     );
   };
   const inference = (kind: Kind, compute: number): InferenceKind | null => {
+    if (kind === 'assistant') return 'vision'
     if (kind === 'ocr' || kind === 'retrieval') return kind
     return compute > 0 && (kind === 'combined' || kind === 'tags-only') ? 'vision' : null
   }
@@ -497,7 +498,7 @@ export function createLocalAiResourceGovernor(deps: {
           if (released) return;
           released = true;
           residents.delete(owner);
-          if (owner === 'retrieval-runtime' || owner.startsWith('managed-vision:')) {
+          if (owner === 'retrieval-runtime' || owner === 'assistant' || owner.startsWith('managed-vision:')) {
             const releasedAt = clock.now()
             recentReleases.unshift({ kind: owner === 'retrieval-runtime' ? 'retrieval' : 'vision',
               peakBytes: r.peakBytes, heldMs: Math.max(0, releasedAt - heldAt), releasedAt })

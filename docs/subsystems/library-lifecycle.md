@@ -21,6 +21,8 @@ Main持有受检session、独占lease与事务；Original、Preview、Variant、
 <a id="library"></a>
 ### 库身份、持锁与维护
 
+[切库排空](../../src/main/library-quiescence.ts)包含本机助手的附图读取、在途核对与推理。收起面板不释放会话。切库则先撤销旧会话和回答，再等待正在读取的素材结算。前端已支持按库查询时，不在库未就绪或读到旧代际时回退为全库列表。
+
 **职责与状态权威。** Active Library Host组合inspection、库身份/代际、独占lease、私有SQLite与存储角色；Main为当前选中库的唯一写入权威。App设置与旧只读库不是这个数据库的别名。
 
 **正式入口与运行链。** 可见资料库控件发出命名open/create/close等意图；受检并持锁的session才能建立写入能力。Asset/Tag/Trash、Copy、笔记/工作集与schema维护复用同一Host。单独planner和*.tracer文件是局部验证Seam，不代表正式组合尚未存在。

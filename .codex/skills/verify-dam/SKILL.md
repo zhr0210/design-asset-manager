@@ -11,6 +11,8 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 
 [后台分析与暂停](features/background.md)用 `background` 核对本机回环服务收到的预览、库内标签以及完整重启后的执行规则。
 
+[本机助手](features/assistant.md)用 `assistant` 独立复验桌面浮窗、网页面板及缺少已验证模型时的阻止行为。
+
 ## Launch
 
 - 使用包含原生源码的完整 Git 检出、macOS 图形会话、Xcode 命令行工具、Node.js 和 npm。需要本机已按锁文件准备好的 Electron、Playwright、sharp 和原生依赖。可用 `npm ci` 准备干净检出，注意它会重建 `node_modules` 并运行安装脚本，已有可用依赖时不要重装。浏览器优先用已安装的 Playwright Chromium，否则用 `/Applications/Google Chrome.app`。缺依赖时报告缺口，助手不负责安装或下载。

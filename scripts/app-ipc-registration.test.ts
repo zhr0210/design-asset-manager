@@ -85,6 +85,8 @@ const preloadSources = await Promise.all([
   readFile(path.join(process.cwd(), 'src/preload/index.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/preload/asset-card.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/preload/work-window.ts'), 'utf8'),
+  readFile(path.join(process.cwd(), 'src/shared/client/assistant.client.ts'), 'utf8'),
+  readFile(path.join(process.cwd(), 'src/preload/assistant-window.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/preload/model-library-workspace.preload.ts'), 'utf8')
 ])
 // The composition owns feature registrars; the Host composition root owns local

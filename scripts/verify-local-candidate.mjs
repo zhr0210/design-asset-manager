@@ -25,7 +25,7 @@ assert.ok(members.includes('out/main/index.js'))
 const nativeName = name => name.split('/').join(path.sep)
 const main = asar.extractFile(archive, nativeName('out/main/index.js')).toString('utf8')
 assert.ok(main.includes(build.sourceDigest), 'packaged Main must contain the exact current source identity')
-for (const name of ['out/preload/index.cjs','out/preload/asset-card.cjs','out/preload/work-window.cjs',
+for (const name of ['out/preload/index.cjs','out/preload/asset-card.cjs','out/preload/work-window.cjs','out/preload/assistant-window.cjs',
   'out/main/windows-video/video.exe']) {
   assert.ok(members.includes(name), 'missing packaged entry/resource: ' + name)
   assert.equal(sha(asar.extractFile(archive, nativeName(name))), await fileSha(name), 'packaged bytes differ: ' + name)

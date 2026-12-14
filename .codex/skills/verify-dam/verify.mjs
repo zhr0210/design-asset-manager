@@ -13,14 +13,16 @@ import { _electron, chromium } from 'playwright'
 import sharp from 'sharp'
 import { verifyOrganization } from '../../../scripts/verify-organization-path.mjs'
 import { verifyVectorPath } from '../../../scripts/verify-vector-path.mjs'
+import {stageApplication} from '../../../scripts/test-support/stage-application.mjs'
+import {verifyAssistant} from '../../../scripts/verify-assistant-path.mjs'
 import { verifyMotion } from '../../../scripts/verify-motion-path.mjs'
 import { verifyTidal } from '../../../scripts/verify-tidal-path.mjs'
 
 const run = promisify(execFile)
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
 const mode = process.argv[2]
-if (process.argv.length !== 3 || !['doctor', 'intake', 'search', 'focus', 'caption', 'all', 'tidal', 'tidal-web', 'motion', 'vector', 'organization', 'transcription', 'background'].includes(mode)) {
-  console.error('Usage: verify.mjs doctor|intake|search|focus|caption|all|tidal|tidal-web|motion|vector|organization|transcription|background')
+if (process.argv.length !== 3 || !['doctor', 'intake', 'search', 'focus', 'caption', 'all', 'tidal', 'tidal-web', 'assistant', 'motion', 'vector', 'organization', 'transcription', 'background'].includes(mode)) {
+  console.error('Usage: verify.mjs doctor|intake|search|focus|caption|all|tidal|tidal-web|assistant|motion|vector|organization|transcription|background')
   process.exit(2)
 }
 if (process.platform !== 'darwin' || process.env.PWDEBUG || process.env.DEBUG) {
@@ -58,7 +60,7 @@ const textbox = (page, name) => role(page, 'textbox', name)
 const visible = locator => locator.waitFor({ state: 'visible' })
 const hidden = locator => locator.waitFor({ state: 'hidden' })
 const exact = (scope, text) => scope.getByText(text, { exact: true })
-const surface = page => page === desktop ? 'desktop' : 'browser'
+const surface = page => page === desktop ? 'desktop' : page === web ? 'browser' : 'assistant'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const digest = async path => hash(await fs.readFile(path))
 const transcriptionFile=join(repo,'scripts','verify-transcription-path.mjs')
@@ -66,6 +68,8 @@ const backgroundFile=join(repo,'scripts','verify-background-path.mjs')
 const organizationFile=join(repo,'scripts','verify-organization-path.mjs')
 const vectorFiles=['verify-vector-path.mjs','test-support/vector-editor.mjs','test-support/vector-fixtures.mjs'].map(name=>join(repo,'scripts',name))
 const vectorInputs=async()=>Promise.all(vectorFiles.map(digest))
+const stagingFile=join(repo,'scripts/test-support/stage-application.mjs')
+const assistantFile=join(repo,'scripts/verify-assistant-path.mjs')
 const motionFile = join(repo, 'scripts/verify-motion-path.mjs')
 const tidalFile = join(repo, 'scripts/verify-tidal-path.mjs')
 const json = async path => JSON.parse(await fs.readFile(path, 'utf8'))
@@ -111,37 +115,18 @@ async function proof(page, label) {
 async function build() {
   begin('build isolated candidate')
   for (const dir of [candidate, home, temp]) await fs.mkdir(dir)
-  const inputs = [
-    'src', 'native/shelf-candidates', 'ai-service/tools', 'build/installer.nsh',
-    'package.json', 'package-lock.json', 'electron.vite.config.ts', 'tsconfig.json',
-    'postcss.config.js', 'tailwind.config.js', 'scripts/windows-backup-build-closure.mjs',
-    'scripts/build-shelf-candidates.mjs', 'scripts/build-macos-runtime.mjs', 'scripts/build-identity.mjs',
-    'scripts/launch-local-dam.mjs', 'scripts/local-dam-launch-command.mjs', 'scripts/run-electron-builder.mjs',
-    'scripts/electron-builder-runner-options.mjs', 'scripts/native-package-inputs.mjs',
-    'pi-runtime/worker.mjs', 'pi-runtime/provider-policy.json', 'pi-runtime/auth-interaction.mjs', 'pi-runtime/auth-protocol.json',
-    'pi-runtime/openai-chatgpt-auth.mjs', 'pi-runtime/model-reasoning.mjs', 'pi-runtime/release.json',
-  ]
   const git = async args => (await run('git', args, { cwd: repo })).stdout
   report.verifier = await digest(fileURLToPath(import.meta.url))
   report.background = await digest(backgroundFile)
   report.organization = await digest(organizationFile)
   report.transcription = await digest(transcriptionFile)
   report.vector = await vectorInputs()
+  report.assistant=await digest(assistantFile)
   report.motion = await digest(motionFile)
   report.tidal = await digest(tidalFile)
   report.revision = (await git(['rev-parse', 'HEAD'])).trim()
-  const files = (await git(['ls-files', '-cz', '--others', '--exclude-standard', '--', ...inputs])).split('\0').filter(Boolean)
-  const inputsHash = createHash('sha256')
-  for (const file of files.sort()) {
-    const source = join(repo, file)
-    const dest = join(candidate, file)
-    requireThat(await fs.realpath(source) === source && (await fs.stat(source)).isFile(), 'Non-regular build input')
-    await fs.mkdir(dirname(dest), { recursive: true })
-    await fs.copyFile(source, dest)
-    inputsHash.update(file + '\0' + await digest(dest))
-  }
-  report.inputs = inputsHash.digest('hex')
-  await fs.symlink(join(repo, 'node_modules'), join(candidate, 'node_modules'), 'dir')
+  report.staging=await digest(stagingFile)
+  report.inputs=await stageApplication(repo,candidate)
   const buildHome = join(root, 'build-home')
   await fs.mkdir(buildHome)
   const result = await run('npm', ['run', 'build'], {
@@ -662,7 +647,7 @@ function failure(error) {
   const message = String(error.message).split('\n')[0]
   const reason = error.name === 'TimeoutError' ? 'Playwright timeout' :
     error.code ? String(error.code) : /^[a-zA-Z][a-zA-Z0-9 .,()+-]{1,130}$/.test(message) ? message : 'Check failed'
-  const frame = String(error.stack).match(/verify(?:-(?:tidal|motion|vector|organization|transcription|background)-path)?\.mjs:\d+:\d+/)?.[0]
+  const frame = String(error.stack).match(/verify(?:-(?:tidal|assistant|motion|vector|organization|transcription|background)-path)?\.mjs:\d+:\d+/)?.[0]
   return { step, reason, frame }
 }
 
@@ -709,7 +694,8 @@ try {
     if (selected('search')) await search()
     if (selected('focus')) await focus()
     if (selected('caption')) await edit()
-    await reopen()
+    if(mode==='assistant')await verifyAssistant({desktop,web,app,observe,begin,proof,record,visible,hidden,button,textbox,role,requireThat,reopen})
+    else await reopen()
     if (selected('caption')) {
       await readCaption(desktop)
       await readCaption(web)
@@ -722,6 +708,8 @@ try {
   requireThat(report.background === await digest(backgroundFile), 'Background helper changed during verification')
   requireThat(report.organization === await digest(organizationFile), 'Organization helper changed during verification')
   requireThat(report.vector.join() === (await vectorInputs()).join(), 'Vector helper changed during verification')
+  requireThat(report.staging===await digest(stagingFile),'Build helper changed during verification')
+  requireThat(report.assistant===await digest(assistantFile),'Assistant helper changed during verification')
   requireThat(report.motion === await digest(motionFile), 'Movie helper changed during verification')
   requireThat(report.tidal === await digest(tidalFile), 'Journey changed during verification')
   requireThat(!report.pageErrors && !report.foreignRequests, 'Page error or unexpected renderer origin')

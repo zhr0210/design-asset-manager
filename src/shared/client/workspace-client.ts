@@ -134,9 +134,12 @@ import { createLegacyReadOnlyWorkspaceClient } from './legacy-readonly-workspace
 // Named product operations shared by Desktop and Browser. The transport stays private.
 type SmartFilterResult = {success:true;value:SmartCatalog} | {success:false;error:string;code:string}
 
+import { assistantClient } from './assistant.client'
+
 export function createWorkspaceClient(transport: WorkspaceTransport) {
 const legacyClient=createLegacyReadOnlyWorkspaceClient({invoke:(channel,request)=>transport.invoke(channel,request)})
 return Object.freeze({
+  assistant: assistantClient(transport),
   transitions: {
     ready: (input: { draftWriterId: string }) => transport.invoke('workspace:ready', input),
     acknowledge: (request: { id: string; ok: boolean; transient: boolean }) => transport.invoke('workspace:flush-ack', request),

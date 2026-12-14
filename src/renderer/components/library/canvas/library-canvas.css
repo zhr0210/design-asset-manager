@@ -164,7 +164,23 @@
 .search-filters details p{max-width:700px;margin:6px 0;line-height:1.6}.search-filters small{flex-basis:100%}
 .library-search-status>p{flex-basis:100%;margin:0;line-height:1.5}
 .gallery-design .library-search-status button{min-height:30px}
-.gallery-design.minimal-prototype .library-search-status+.selectionbar{position:relative;inset:auto;margin:4px 0 14px;height:auto;min-height:40px;flex-wrap:wrap;overflow:visible}
+.gallery-design.minimal-prototype .lc-center > .selectionbar {
+  position:relative;
+  inset:auto;
+  margin:10px 128px 0 100px;
+  flex:0 0 auto;
+  height:auto;
+  min-height:40px;
+  max-height:25vh;
+  flex-wrap:wrap;
+  overflow:auto;
+  scrollbar-width:thin;
+}
+.gallery-design.minimal-prototype .lc-center > .selectionbar ~ .lc-gallery-scroll {padding-top:18px}
+@media (max-width:960px) {
+  .gallery-design.minimal-prototype .lc-center > .selectionbar {margin:60px 0 0}
+  .gallery-design.minimal-prototype .has-side-inspector .lc-center > .selectionbar {margin-right:var(--inspector-width,0px)}
+}
 .retrieval-search-controls details{margin-top:5px}
 .retrieval-search-controls summary{cursor:pointer}
 .retrieval-search-controls p{line-height:1.6;margin:6px 0;max-width:85ch}

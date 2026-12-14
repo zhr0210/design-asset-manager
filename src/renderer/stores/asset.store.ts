@@ -379,8 +379,15 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     }
 
     try {
-      const authority = typeof currentApi.searchAssetsPage === 'function' ? await currentApi.library.inspect() : null
-      const scope = authority?.state==='ready' ? {libraryIdentity:authority.identity!,generation:authority.generation!} : null
+      const scoped = typeof currentApi.searchAssetsPage === 'function'
+      const authority = scoped ? await currentApi.library.inspect() : null
+      if (requestId !== latestAssetLoadRequestId) return
+      if (authority && authority.state !== 'ready') {
+        set({ assetLoadStatus: 'idle' })
+        return
+      }
+      if (scoped && (!authority?.identity || !authority.generation)) throw Error('INVALID_LIBRARY_AUTHORITY')
+      const scope = authority ? { libraryIdentity: authority.identity!, generation: authority.generation! } : null
       const firstPage = scope ? await currentApi.searchAssetsPage({...scope,query:'',tagScope:'confirmed-only',limit:100,retainSnapshot:false}) : null
       const selectedRows: import('../../shared/contracts/active-library.contract').ActiveLibraryAssetProjection[] = []
       if (scope && firstPage) {
@@ -398,6 +405,8 @@ export const useAssetStore = create<AssetState>((set, get) => ({
           }
         }
       }
+      if (requestId !== latestAssetLoadRequestId) return
+      if (scoped && !firstPage) throw Error('INVALID_ASSET_PAGE')
       const dbAssets = firstPage ? [] : await currentApi.listAssets({ keyword:queries.length?queries.join(' '):undefined,includePending })
 
       if (requestId !== latestAssetLoadRequestId) {
