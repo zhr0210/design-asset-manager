@@ -49,6 +49,7 @@ Host拥有文字/颜色派生索引、分页快照及持久canonical向量；派
 以下是相关聚焦检查入口，按改动风险选择，不自动执行整组：
 
 - `npm run test-asset-discovery-workflow`
+- [双编码器隔离评估](../../src/main/retrieval-workspace/README.md#双编码器隔离评估)只读公开样本和明确给出的本机文件。它不更改安装、空间或启用状态。
 - `npm run test-retrieval-comparison` 与 `npm run measure-retrieval-ranking` 检查[对照规则](../../src/main/retrieval-workspace/README.md#对照排序)及合成反例，不用于取得新模型资格。
 - `npm run test-scoped-asset-reads`
 - `npm run test-retrieval-space-migration`

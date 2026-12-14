@@ -11,7 +11,7 @@ import {RETRIEVAL_RESIDENT_BYTES,RETRIEVAL_COMPUTE_BYTES,publicCode,type Retriev
 import type {RetrievalQualification,RetrievalWorkspaceStatus} from '../../shared/contracts/retrieval-workspace.contract'
 import {createRetrievalRunnerArchive} from './retrieval-runner-archive'
 
-import {checkRetrievalSubjects,dot} from './subject-checks'
+import {checkRetrievalSubjects,dot,readSubjectImages} from './subject-checks'
 import {validateRetrievalVectors} from './vector-storage'
 export {validateRetrievalVectors} from './vector-storage'
 interface Binding {python:string;modelId:string|null;fingerprint:string|null}
@@ -209,13 +209,7 @@ export function createRetrievalRuntime(d:{database:Database.Database;runner:stri
       touch()
     }
   }
-  async function subjectImages(){
-    const images:Buffer[]=[]
-    for(const [name,sha] of [['astronaut.jpg','e54bf41617611bb18a83e8b8dd5ab49ac32b6b9fa25be5b507343da78ea29b9c'],['flag.jpg','80c6f7565f45f9e51c4c0e288521136dad77e14c4b739af746c46858ecda4ead']]){
-      const bytes=await fs.readFile(path.join(path.dirname(d.runner),'retrieval_probe',name));if(createHash('sha256').update(bytes).digest('hex')!==sha)throw Error('RETRIEVAL_PROBE_CHANGED');images.push(bytes)
-    }
-    return images
-  }
+  const subjectImages=()=>readSubjectImages(d.runner)
   const api={
     status,currentSpace,qualificationForSpace,subjectImages,
     async selectRuntime(){if(activation||pending||validating||queue.size)throw Error('RETRIEVAL_RUNTIME_BUSY');const python=await d.selectPython();if(!python)return

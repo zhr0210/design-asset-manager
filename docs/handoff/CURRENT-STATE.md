@@ -4,7 +4,7 @@
 
 macOS 隔离工作台已分别从桌面和本机浏览器走通同名海报、笔记竞争、工作集定位与返回、误删恢复、闭库备份及独立副本读回。浏览器下载比对原件字节。空配置的提前加载与浏览器图标 404 已在本次分支复现并修复，详见 [DAM-P003](../agents/DEVELOPMENT-PROBLEMS.md#dam-p003)。各次候选与未验平台见[实施检查点](../checkpoints/issue-37-20261213/README.md)。这些工程结果不授予发布或真实模型资格。
 
-[无模型查找与分页](../checkpoints/issue-37-20261213/README.md#search-continuity)已验证桌面和本机浏览器保留文字命中与勾选。运行期失效、断连、翻页和迟到排序由受控测试覆盖。仍采用整页返回和既有倒数排名融合。[检索对照条件](../checkpoints/issue-37-20261213/search-protocol.md)尚未取得真实双模型及人工留出对照。
+[无模型查找与分页](../checkpoints/issue-37-20261213/README.md#search-continuity)已验证桌面和本机浏览器保留文字命中与勾选。运行期失效、断连、翻页和迟到排序由受控测试覆盖。仍采用整页返回和既有倒数排名融合。[检索对照条件](../checkpoints/issue-37-20261213/search-protocol.md)尚未取得真实双模型及人工留出对照。[隔离评估](../checkpoints/issue-37-20261213/README.md#retrieval-encoders)的受控进程、文件和缓存检查已通过。本机没有获准的模型包，EmbeddingGemma 2 未实测或启用。
 
 [相似推荐与分组](../checkpoints/issue-37-20261213/README.md#similarity)已用真实临时库、受控编码器和工作台合成数据核对归属、只读范围及操作恢复。没有真人盲评，不启用探索重排。
 

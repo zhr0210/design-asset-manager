@@ -344,3 +344,11 @@ analysis-target-red 在正式 Library 路由复现检查器停在 A、勾选 B �
 每轮 4 题的 p95 即最大值，计时只含内存过滤和排序。样本刻意含重复词与同系列构图。取消整句或字段奖励会退步，边界奖励的删除缺少收益证据，探索把以图查询的目标推离前十。因此保留现行规则、原始排序和只读推荐。没有实际编码器对照、独立留出集、双人盲评、重建和设备成本，不能作为上线依据。未向产品开放试验参数。
 
 `test-retrieval-comparison` 5 项、`test-retrieval-ranking` 4 项及检索相关 15 组命令通过，脚本另过严格类型检查。曾逐个取消范围过滤、整句消融、分歧处理或集合隔离，对应行为断言均失败，恢复后通过。过载试验另核对为结果尾部保留的内存和返回前时限。
+
+<a id="retrieval-encoders"></a>
+### #51　图文编码器隔离评估
+
+基线 `839f7e3`。[复验命令与限制](../../../src/main/retrieval-workspace/README.md#双编码器隔离评估)。核对 [Google 图文配置及查询提示](https://developers.googleblog.com/en/embeddinggemma-2-the-developer-guide/)、[模型卡](https://huggingface.co/google/embeddinggemma-2)、[Sentence Transformers 参数](https://sbert.net/docs/package_reference/sentence_transformer/SentenceTransformer.html)及两套公开文件清单。[EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2/tree/f9972ac22e696a105c482202646979e33e4b5a1e) 与 [SigLIP2](https://huggingface.co/google/siglip2-base-patch16-224/tree/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2) 的版本标识来自官方历史或元数据，文件大小与 SHA-256 分别来自 [Gemma 目录](https://modelscope.cn/models/google/embeddinggemma-2/files) 和 [SigLIP2 目录](https://modelscope.cn/models/google/siglip2-base-patch16-224/files)。两套权重、两套分词器各两件的摘要均与官方文件页一致。用官方 main 的小配置核对 Gemma 全部十个辅助文件，含准确大整数、缩进和换行。并未从固定提交下载或运行模型。现行 SigLIP2 Worker 未改字节。
+
+- `encoder-red` 仅清单通过。随后两次受控进程启动、失败退出、回执、超限、取消、仓库外加文件、链接、替换、完整缓存重用、空间隔离和损坏缓存分别核对。切换一张样图仅重算该张。实际命令在低空闲内存下曾先等预算，空目录用例 15 秒超时，改为准入前查清单、复制前再查、等待上限 5 秒。修复后含无参数及相对路径的三次启动总计约 239 ms。
+- `encoders-final51` 共 20 组通过。包含 Node 侧 6 例及 Python 侧 3 例、迁移、搜索、相似推荐、模型库、隔离与类型检查。脚本另过严格类型检查。无参数运行 `measure-retrieval-encoders` 的两个运行器及同题比较均返回 NOT_RUN，未授予资格。缺本机授权权重、有效环境和独立留出集，真实图文能力、跨编码器迁移、占用与设备速度均未验。
