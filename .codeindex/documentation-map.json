@@ -200,6 +200,7 @@
         "src/main/strict-json.ts",
         "scripts/model-json-content.test.ts",
         "scripts/ai-resource-policy.test.ts",
+        "scripts/retrieval-residency.test.ts",
         "scripts/ai-device-resume.test.ts",
         "scripts/background-analysis-ui.test.mjs",
         "scripts/basic-analysis.integration.test.ts",
