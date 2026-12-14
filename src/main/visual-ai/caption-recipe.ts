@@ -12,8 +12,13 @@ export function parseCaption(payload:unknown):string{
  const c=response.choices[0];if(c.finish_reason==='length')throw Error('CAPTION_OUTPUT_TRUNCATED')
  if(c.finish_reason!==undefined&&c.finish_reason!=='stop'||typeof c.message?.content!=='string')throw Error('CAPTION_OUTPUT_INVALID')
  let value:unknown;try{value=parseModelJsonContent(c.message.content)}catch{throw Error('CAPTION_OUTPUT_INVALID')}
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==1||!('caption' in value)||typeof value.caption!=='string'||!value.caption.trim()||value.caption.trim().length>240||/[\x00-\x1f]/.test(value.caption))throw Error('CAPTION_OUTPUT_INVALID')
- return value.caption.trim()
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==1||!('caption' in value))throw Error('CAPTION_OUTPUT_INVALID')
+ return validateShortCaption(value.caption)
+}
+
+export function validateShortCaption(value:unknown):string{
+ if(typeof value!=='string'||!value.trim()||value.trim().length>240||/[\x00-\x1f]/.test(value))throw Error('CAPTION_OUTPUT_INVALID')
+ return value.trim()
 }
 export async function runCaption(input:{backend:AiBackendConfig;model:string;jpeg:Uint8Array;signal:AbortSignal}&LocalRecoveryScope,provider:VisionProvider=openAiVisionProvider):Promise<CaptionOutput>{
  requireBackendInference(input.backend);const url=new URL(input.backend.baseUrl);url.pathname=url.pathname.replace(/\/+$/,'')+'/chat/completions'

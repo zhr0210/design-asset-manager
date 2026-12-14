@@ -40,6 +40,8 @@ export const packages={
   }
 }
 
+const visionFiles=new Set(['MiniCPM-V-4_7-1B-Q4_K_M.gguf','MiniCPM-V-4_7-1B-F16.gguf','mmproj-model-f16.gguf'])
+
 export async function inspectFiles(items:PinnedFile[],source:string,signal:AbortSignal) {
   signal.throwIfAborted()
   const top=await fs.lstat(source)
@@ -49,7 +51,7 @@ export async function inspectFiles(items:PinnedFile[],source:string,signal:Abort
   for(const {name,bytes,sha256} of items){
     signal.throwIfAborted()
     const file=path.join(root,name)
-    if(!/^(?:(?:1_Pooling|2_Normalize)\/)?[a-z_]+\.[a-z]+$/.test(name) || await fs.realpath(file)!==file)throw Error('PROBE_SOURCE')
+    if((!visionFiles.has(name) && !/^(?:(?:1_Pooling|2_Normalize)\/)?[a-z_]+\.[a-z]+$/.test(name)) || await fs.realpath(file)!==file)throw Error('PROBE_SOURCE')
     const stat=await fs.lstat(file)
     if(!stat.isFile() || stat.isSymbolicLink() || stat.size!==bytes)throw Error('PROBE_SOURCE')
     files.push({file,stat,name,bytes,sha256})

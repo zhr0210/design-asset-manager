@@ -383,3 +383,21 @@ analysis-target-red 在正式 Library 路由复现检查器停在 A、勾选 B �
 - 隔离批 `sweep48` 17 组命令通过，计入测试统计的 143 项通过，两个 Windows 特定用例跳过。类型、路径与 CI 卫生通过。单查四份 TypeScript 测试发现旧夹具多传回收预检字段，删除后严格检查与 19 项后台集成重跑通过。双面板 19 项及设置路由 8 项覆盖取消、修订、重新核对、切库与 1280、720、560 宽确认区的可读性。
 - 同一构建 `dam-9dbbb66b2b7e74d9` 依次完成 `doctor-dRtYaA`、`background-Zs52U2`、`organization-xFJPjx`、`transcription-eZs8VZ`，证据分别为 5、14、24、14 项，正常退出并回收临时目录。桌面只选标签，取消零请求，确认后浏览器读回。启用前的 Lagoon 与网页暂停后的 Lagoon-three 未执行。服务只收到 Lagoon-two 一张受控预览，核对尺寸比例、颜色和请求种类。完全退出重启后双端均仅第二张有待确认标签、同一已存尝试和已暂停规则。三份原件摘要不变。复看 05–08 和 13，核对与暂停说明、按钮均可见。相邻标签修正及视觉文字冲突、撤销和重开仍通过。
 - 该服务不证明 MiniCPM 的识别效果、外部实际计费或 Windows 资格。既有模型没有迁移，未启用未经验证的绑定。
+
+<a id="analysis49"></a>
+
+## #48–50 分项、联合调用与中断恢复
+
+2026-12-14，基线 `2d5226d` 加本批。先冻结[入库分析对照约定](analysis-protocol.md)，SHA-256 为 `4eaa75890a5f91685f66a666988f85b7e8fd8af1df872153d0b7b9d1f1ae1b48`。本轮没有授权目录中的 MiniCPM 或现行基线权重，没有下载制品。离线整理、已获资格的服务和人工校对继续使用现有路径。
+
+- 先复现重复 JSON 字段、损坏字符、超长响应、最后一次异步核对后的取消仍被发送、局部覆盖误报无字、未请求的项目被误记为漏项。收紧现有视觉答复的解析，复用标签和描述校验，在隔离读图调度中分别核对处理、取消、补写与用量。三项成功只需一次调用，单独重跑标签不会要求读字或生成额外建议。
+- `scripts/visual-transcription.test.ts` 第九项通过。真实 Host、临时 SQLite 和合成图，受控推理。只保存标签后中断，手工把 JUN 校成 JULY，关库重开只请求描述，再重开无请求。一条标签回执与一条描述回执，JULY 可查、JUN 无命中。未以专用 OCR 身份提交基础视觉文字。
+- `npm run measure-analysis-fields -- --controlled` 使用 11 张去元数据的开发样图，包括同系列不同月份海报、长图、小字及低对比变体。先 3 轮分项，再 AB、BA 交替各 3 次。每轮 33 项，分项 33 次调用，联合固定漏文字后 11 次初调加 11 次补读。两侧每轮都接受 32 项，长图缩小后文字待补。风格另做 11 次单项。固定答复只验证测量管线，未计为质量、耗时、资源或人工成本改善。未指定输入时返回 `NOT_RUN`，错误参数和不存在的制品均拒绝，未尝试联网。
+- 隔离批 `sweep49` 的 26 组命令通过，带测试统计的 150 项通过，两个 Windows 负向用例跳过。另对本批测试和实现做严格 TypeScript 检查。受控结果在本机 `.scratch/issue37/controlled49.json`，含输入与配方摘要、各轮次物理调用、字段结果和分层计分。
+
+### 本机已有权重的开发对照入口
+
+仅接受已获准的离线文件。macOS 先运行 `npm run build:macos-runtime` 生成自有进程采样程序。执行 `npm run measure-analysis-fields -- --q4 <权重目录绝对路径> <受管运行器压缩包绝对路径>`。先做分项。用 `--f16` 代替 `--q4` 做参照。末尾 `--paired` 仅用于对照分项与合并，`--fine` 则单测更大读字输入。二者互斥。入口要求隔离环境下的设备准入、原生包验证和进程退出确认。试验配置限定 CPU、两线程、6 GiB 驻留上限，普通/精细图像预算分别为 256/1024 token。上限不是实测峰值。
+
+- 按[发布说明](https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf/blob/main/README.md)使用根目录非思考模板。依据[官方制品清单](https://modelscope.cn/api/v1/models/OpenBMB/MiniCPM-V-4.7-1B-gguf/repo/files?Revision=master&Recursive=true)，固定主权重提交 `09e8653c42269381b9c5a3921dac6ec72585e230` 的 Q4_K_M 或 F16，匹配投影 `1a59d59ef7feb3a642a0133d495fd7b0480c6a3d` 的 `mmproj-model-f16.gguf`，文件名、长度与摘要见 `scripts/test-support/analysis-gguf.ts`。[运行器参数](https://github.com/ggml-org/llama.cpp/blob/d81235049384534c167caea52b85a694f6103d14/tools/server/README.md)对应受管 b11429。制品说明与参数核对不能证明该构建实际支持这对权重。
+- 尚无真实模型执行、独立留出集、对照组人审、文字实际找回、峰值与设备实测。保留现有绑定，不启用联合处理或新的自动任务。

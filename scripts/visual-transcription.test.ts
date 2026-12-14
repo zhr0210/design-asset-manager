@@ -1,3 +1,4 @@
+import {runAnalysis, type AnalysisPorts, type FieldRequest} from '../src/main/background-analysis/analysis-run'
 import {createOcrController} from '../src/main/ocr/ocr-controller'
 import {readWorkImagePositions} from '../src/main/work-mode/work-image-processing'
 import {createHash} from 'node:crypto'
@@ -221,4 +222,92 @@ test('a lost v20 acknowledgement still retires pre-v16 local fields and announce
   await assert.rejects(c.correct(input),/OCR_RESULT_CONFLICT/)
   assert.equal(retired.length,1)
   assert.equal((await read()).revision,1)
+})
+
+test('a controlled joint answer interrupted after the tag commit resumes from Host receipts and manual text',async t=>{
+  const {host,asset,seed,read,edit,match}=await setup(t,'png')
+  await seed('prior-reading','JULV',1)
+  const auth=()=>({libraryIdentity:host.inspect().identity!,generation:host.inspect().generation!,assetId:asset.id})
+  const before=await read()
+  await host.enableBasicAnalysis({...auth(),sessionToken:before.sessionToken,expectedSchemaVersion:before.schemaVersion!,allowUpgrade:true})
+  const {asset:original,sessionToken}=await host.readTagIntentContext(auth())
+  const modelSha256=createHash('sha256').update('controlled-field-test').digest('hex')
+  const source={assetRevision:original.revision,previewGeneration:original.previewGeneration}
+  const actualPreview=await host.readVisualPreview({...auth(),...source,sessionToken})
+  const digest=createHash('sha256').update(actualPreview).digest('hex')
+  const backend={backendId:'fixture',model:'fixture-only'}
+  const nextCaption=(token:string)=>({...auth(),...source,...backend,requestId:'field-caption',sessionToken:token,
+    capability:'caption' as const,recipe:'caption-v1',location:'local' as const,bindingSha256:modelSha256})
+  await host.saveTagIntent({...auth(),...source,...backend,sessionToken,expectedSchemaVersion:14,allowUpgrade:false,
+    requestId:'field-tags',backendBindingSha256:modelSha256,recipeId:'independent-tags-v1',recipeVersion:'1'})
+  await host.beginBasicRequest(nextCaption(sessionToken))
+  const sent:string[][]=[]
+  const execute=async(interrupt:boolean)=>{
+    const stop=new AbortController()
+    const {sessionToken:token}=await host.readVisualSession(auth())
+    const input={...auth(),...source,sessionToken:token,inputSha256:digest,view:'complete',coverage:'whole' as const,preprocessing:'controlled-preview',
+      modelSha256,authorization:'explicit-fixture',recipe:'fixture-only'}
+    const requests:FieldRequest[]=(['tags','caption','text'] as const).map(field=>({
+      input,id:'field-'+field,signal:stop.signal,field
+    }))
+    const ports:AnalysisPorts={
+      async inspect(r){
+        const latest=await host.readTagIntentContext(auth())
+        if(latest.sessionToken!==token||latest.asset.revision!==input.assetRevision||
+          latest.asset.previewGeneration!==input.previewGeneration)return 'stale'
+        if(r.field==='text')return (await read()).editedText===null?'needed':'human'
+        if(r.field==='tags')return (await host.readTagEffectReceipt({...auth(),sessionToken:token,requestId:r.id})).receipt?'stored':'needed'
+        const item=(await host.readBasicAttempts(auth())).items.find(entry=>entry.requestId===r.id)
+        if(!item||!item.sourceMatches)return 'unknown'
+        return item.hasReceipt?'stored':item.attemptId===null?'needed':'unknown'
+      },
+      async read(src){return host.readVisualPreview(src)},
+      async invoke(q){
+        sent.push([...q.fields])
+        const reply={tags:['几何'],caption:'蓝色图形',text:{state:'read',text:'JUN'}}
+        const content=JSON.stringify(Object.fromEntries(q.fields.map(f=>[f,reply[f as keyof typeof reply]])))
+        return {choices:[{finish_reason:'stop',message:{content}}]}
+      },
+      async commit(r,value,callId,signal){
+        assert.ok(callId)
+        if(value.field==='tags'){
+          const scope={...auth(),sessionToken:token,requestId:r.id}
+          const {attemptToken}=await host.claimTagExecution({...scope,origin:'tags-only',inputSha256:digest})
+          await host.markTagExecutionSent({...scope,attemptToken})
+          await host.commitTagExecution({...scope,attemptToken,tags:value.value},signal)
+          if(interrupt)stop.abort()
+          return 'stored'
+        }
+        if(value.field==='caption'){
+          const claim=await host.claimBasicAnalysis({...nextCaption(token),inputSha256:digest})
+          await host.markBasicAnalysisSent(claim)
+          await host.commitCaption(claim,value.value,signal)
+          return 'stored'
+        }
+        assert.fail('No other field is eligible to write')
+      }
+    }
+    return runAnalysis(requests,ports,{combined:true,retryMissing:true,signal:stop.signal})
+  }
+  const first=await execute(true)
+  assert.equal(first.calls.length,1)
+  assert.deepEqual(first.results.map(r=>r.status),['stored','cancelled','cancelled'])
+  assert.deepEqual((await host.readTagExecution(auth())).current?.tags,['几何'])
+  assert.equal((await host.readCaptions(auth())).length,0)
+  await host.correctOcr(edit(await read(),'JULY',true))
+  await host.close()
+  await host.reopen()
+  assert.notEqual((await read()).sessionToken,sessionToken)
+  const recovered=await execute(false)
+  assert.equal(recovered.calls.length,1)
+  assert.deepEqual(recovered.results.map(r=>r.status),['stored','stored','human'])
+  assert.deepEqual(sent,[['tags','caption','text'],['caption']])
+  await host.close()
+  await host.reopen()
+  assert.equal((await execute(false)).calls.length,0)
+  assert.equal((await host.readTagExecution(auth())).jobs.length,1)
+  assert.deepEqual((await host.readCaptions(auth())).map(c=>c.caption),['蓝色图形'])
+  assert.equal((await read()).editedText,'JULY')
+  assert.equal(await match('JULY'),1)
+  assert.equal(await match('JUN'),0)
 })

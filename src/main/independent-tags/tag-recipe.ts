@@ -13,9 +13,14 @@ export function parseIndependentTags(payload:unknown):string[]{
  if(!object(choice.message)||typeof choice.message.content!=='string')throw Error('TAG_OUTPUT_INVALID')
  let result:unknown
  try{result=parseModelJsonContent(choice.message.content)}catch{throw Error('TAG_OUTPUT_INVALID')}
- if(!object(result)||Object.keys(result).length!==1||!Array.isArray(result.tags)||result.tags.length>8||result.tags.some(t=>typeof t!=='string'||!t.trim()||t.length>80||/[\x00-\x1f]/.test(t)))throw Error('TAG_OUTPUT_INVALID')
+ if(!object(result)||Object.keys(result).length!==1)throw Error('TAG_OUTPUT_INVALID')
+ return validateTagSuggestions(result.tags)
+}
+
+export function validateTagSuggestions(values:unknown):string[]{
+ if(!Array.isArray(values)||values.length>8||values.some(t=>typeof t!=='string'||!t.trim()||t.length>80||/[\x00-\x1f]/.test(t)))throw Error('TAG_OUTPUT_INVALID')
  const seen=new Set<string>(),tags:string[]=[]
- for(const value of result.tags as string[]){const label=value.trim(),key=label.normalize('NFKC').toLowerCase();if(!seen.has(key)){seen.add(key);tags.push(label)}}
+ for(const value of values as string[]){const label=value.trim(),key=label.normalize('NFKC').toLowerCase();if(!seen.has(key)){seen.add(key);tags.push(label)}}
  return tags
 }
 export async function runIndependentTags(input:{backend:AiBackendConfig;model:string;jpeg:Uint8Array;signal:AbortSignal}&LocalRecoveryScope,provider:VisionProvider=openAiVisionProvider):Promise<string[]>{

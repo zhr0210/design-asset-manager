@@ -24,20 +24,40 @@ async function boundedJson(response: Response, signal: AbortSignal) {
 export async function launchManagedGguf(configuration: ManagedVisionConfiguration, signal: AbortSignal) {
   const native = configuration.native, bundle = configuration.gguf
   if (!native || !bundle) throw Error('LOCAL_RUNTIME_UNCONFIGURED')
-  const { binding, plan } = native
-  const requestDirectory = await fs.mkdtemp(path.join(path.dirname(binding.root), 'request-'))
+  const language = bundle.files.find(file => !file.name.split('/').at(-1)!.startsWith('mmproj-'))
+  const projector = bundle.files.find(file => file.name.split('/').at(-1)!.startsWith('mmproj-'))
+  if (!language || !projector || !configuration.model) throw Error('LOCAL_RUNTIME_UNCONFIGURED')
+  return launchGgufVisionProcess({ ...native, model:configuration.model,
+    language:path.join(configuration.root,language.name),projector:path.join(configuration.root,projector.name) },signal)
+}
+
+type Native = NonNullable<ManagedVisionConfiguration['native']>
+interface VisionProcess {
+  binding: Native['binding']
+  plan: Pick<Native['plan'], 'context' | 'batch' | 'microBatch' | 'gpuLayers' | 'kvType' | 'deviceIndex' |
+    'deviceBackend' | 'projectorOnGpu' | 'kvOnGpu'>
+  threads: number
+  model: string
+  language: string
+  projector: string
+  probe?: { home: string; imageTokens: 256 | 1024 }
+}
+
+/** Owns transport only. Selection, verification and resource admission belong to the caller. */
+export async function launchGgufVisionProcess(configuration: VisionProcess, signal: AbortSignal) {
+  const { binding, plan, probe, threads } = configuration
+  const requestDirectory = await fs.mkdtemp(path.join(probe?.home ?? path.dirname(binding.root), 'request-'))
   const keyFile = path.join(requestDirectory, 'api-key'), key = randomBytes(32).toString('hex')
   await fs.writeFile(keyFile, key, { flag: 'wx', mode: 0o600 })
-  const language = bundle.files.find(file => !file.name.split('/').at(-1)!.startsWith('mmproj-'))!
-  const projector = bundle.files.find(file => file.name.split('/').at(-1)!.startsWith('mmproj-'))!
   const args = ['--host', '127.0.0.1', '--port', '0', '--no-webui', '--api-key-file', keyFile,
-    '--model', path.join(configuration.root, language.name), '--mmproj', path.join(configuration.root, projector.name),
-    '--alias', configuration.model!, '--fit', 'off', '--parallel', '1', '--ctx-size', String(plan.context),
+    '--model', configuration.language, '--mmproj', configuration.projector,
+    '--alias', configuration.model, '--fit', 'off', '--parallel', '1', '--ctx-size', String(plan.context),
     '--batch-size', String(plan.batch), '--ubatch-size', String(plan.microBatch), '--gpu-layers', String(plan.gpuLayers),
-    '--cache-type-k', plan.kvType, '--cache-type-v', plan.kvType, '--threads', String(native.threads),
-    '--threads-batch', String(native.threads), '--image-max-tokens', '256', '--cache-ram', '0',
+    '--cache-type-k', plan.kvType, '--cache-type-v', plan.kvType, '--threads', String(threads),
+    '--threads-batch', String(threads), '--image-max-tokens', String(probe?.imageTokens ?? 256), '--cache-ram', '0',
     // INFO=3 carries the bound ephemeral port. TRACE=4 is deliberately excluded.
     '--no-cache-prompt', '--no-context-shift', '--sleep-idle-seconds', '-1', '--log-verbosity', '3']
+  if (probe) args.push('--offline')
   if (plan.deviceIndex !== null && plan.deviceBackend !== 'metal') args.push('--device', `CUDA${plan.deviceIndex}`)
   if (!plan.projectorOnGpu) args.push('--no-mmproj-offload')
   if (!plan.kvOnGpu) args.push('--no-kv-offload')
