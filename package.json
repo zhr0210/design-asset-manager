@@ -391,6 +391,8 @@
     "test-retrieval-space-migration": "node scripts/run-electron-node-test.mjs scripts/retrieval-space-migration.test.ts",
     "test-retrieval-search-continuity": "node scripts/run-electron-node-test.mjs scripts/retrieval-search-continuity.test.ts",
     "test-library-search-continuity": "node scripts/run-ts-test.mjs scripts/library-search-continuity.test.ts",
+    "measure-retrieval-ranking": "node scripts/run-ts-test.mjs scripts/measure-retrieval-ranking.ts",
+    "test-retrieval-comparison": "node scripts/run-ts-test.mjs scripts/retrieval-comparison.test.ts",
     "test-retrieval-ranking": "node scripts/run-ts-test.mjs scripts/retrieval-ranking.test.ts",
     "test-retrieval-similarity": "node scripts/run-electron-node-test.mjs scripts/retrieval-similarity.test.ts",
     "test-library-similarity": "node scripts/run-ts-test.mjs scripts/library-similarity.test.ts",

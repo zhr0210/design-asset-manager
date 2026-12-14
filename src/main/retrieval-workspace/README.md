@@ -54,3 +54,9 @@
 ## 回归验证
 
 迁移由 `npm run test-retrieval-space-migration` 和 `npm run test-library-space-migration` 覆盖受控 Host 与工作台。其他聚焦检查包括 `retrieval-model-workspace`、`retrieval-package-format`、`retrieval-runner-archive`、`asset-retrieval-host` 和 `query-file-grants`。正式 Windows Browser 的指定公开样本、中英/混合/跨语言与以图命中、暂停恢复、重开和空间回退分列在本轮 PROGRESS；损坏实验仅使用可恢复副本。当前限制、未验收项与父级完成状态以 TASK/CURRENT-STATE 为准，不以内部检查代替用户结果。
+
+### 对照排序
+
+`npm run measure-retrieval-ranking` 用调试集核对[检索对照约定](../../../docs/checkpoints/issue-37-20261213/search-protocol.md)。先在同一几何的两个基上比较，再分别停用整句附加分、字段优先级、完整及前缀奖励，最后单独比较探索重排。只有实验脚本给词法打分函数传第二个参数，正式请求不提供这个选项。人工标签别名、范围和成员资格始终生效。
+
+`runComparison` 的每道题固定可见资料、文件夹和实测配色的交集、资产版本及其他硬条件。两套空间只替换文本或例图向量及对应图像向量。缺目标、分组判断不一致、缺向量回退、精确项退步、未满足每层独立系列数分别报告。计时包含内存中的过滤和打分，不包含推理、数据库或界面。正式结论另需独立盲评、有效目标、真实端到端时延及设备成本。

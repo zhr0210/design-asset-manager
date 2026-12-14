@@ -56,5 +56,6 @@ test('exploration cannot borrow stale views, short pages without vectors, invali
   assert.equal(exploreOrder(hits,[...stored,stored[0]],'s1').items,hits)
   assert.equal(exploreOrder(hits,stored,'s1',{budgetMs:0}).items,hits)
   assert.equal(exploreOrder(hits,stored,'s1',{maxBytes:500}).items,hits)
+  assert.equal(exploreOrder(hits,stored,'s1',{maxBytes:80*(768*8+512)}).items,hits)
   assert.throws(()=>exploreOrder(hits,stored,'s1',{signal:AbortSignal.abort()}),/abort/i)
 })

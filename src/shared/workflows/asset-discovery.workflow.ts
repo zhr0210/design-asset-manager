@@ -261,12 +261,16 @@ function tagEvidence(asset:AssetDiscoveryAssetLike,request:SearchConditions):Ass
     .map(tag=>({kind:'ai-tag',match:'exact',label:'AI 建议标签：'+createBoundedExcerpt(tag,tag)}))
 }
 
-function fieldRank(priority:number,normalized:string,term:string) {
+type RankOmission = 'phrase' | 'field' | 'boundary'
+
+function fieldRank(priority:number,normalized:string,term:string,omit?:RankOmission) {
+  if(omit==='field')priority=0
+  if(omit==='boundary')return priority*100+10
   return priority*100+(normalized===term?30:normalized.startsWith(term)?20:10)
 }
 
 /** Compute membership and sorting without allocating display excerpts for every candidate. */
-export function createDiscoveryScorer(request:SearchConditions) {
+export function createDiscoveryScorer(request:SearchConditions,omit?:RankOmission) {
   const query=normalizeText(request.query),terms=tokenizeQuery(query)
   return (asset:AssetDiscoveryAssetLike):number|null=>{
     if(!inScope(asset,request))return null
@@ -276,7 +280,7 @@ export function createDiscoveryScorer(request:SearchConditions) {
       .map(field=>({priority:field.priority,value:normalizeText(field.value)}))
     const bestRank=(term:string)=>{
       let best=0
-      for(const field of fields)if(field.value.includes(term))best=Math.max(best,fieldRank(field.priority,field.value,term))
+      for(const field of fields)if(field.value.includes(term))best=Math.max(best,fieldRank(field.priority,field.value,term,omit))
       return best
     }
     let score=0
@@ -285,7 +289,7 @@ export function createDiscoveryScorer(request:SearchConditions) {
       if(!rank)return null
       score+=rank
     }
-    return score+bestRank(query)
+    return omit==='phrase'?score:score+bestRank(query)
   }
 }
 

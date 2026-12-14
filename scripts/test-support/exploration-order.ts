@@ -17,7 +17,7 @@ export function exploreOrder<T extends {id:string;view:string;exact:boolean}>(
   if (!check()) return fallback('time')
   const page=original.slice(0,SIMILARITY_LIMIT)
   if (page.length<2 || !space || vectors.length!==page.length) return fallback('coverage')
-  if (!(page.length*(768*8+512)<=Math.min(8*1024**2,options.maxBytes??Infinity))) return fallback('memory')
+  if (!(page.length*(768*8+512)+16*original.length<=Math.min(8*1024**2,options.maxBytes??Infinity))) return fallback('memory')
   const byId=new Map(vectors.map(row=>[row.id,row]))
   if (byId.size!==page.length || new Set(page.map(row=>row.id)).size!==page.length) return fallback('duplicate')
   const rows=page.map(row=>byId.get(row.id))
@@ -44,5 +44,6 @@ export function exploreOrder<T extends {id:string;view:string;exact:boolean}>(
   }
   const tail=remaining.values()
   for (let i=first;i<page.length;i++) if (!page[i].exact) order[i]=page[tail.next().value!]
-  return check()?{items:order.concat(original.slice(page.length))}:fallback('time')
+  const items=order.concat(original.slice(page.length))
+  return check()?{items}:fallback('time')
 }
