@@ -8,6 +8,7 @@ import path from 'node:path'
 
 import { _electron as electron } from 'playwright'
 import sharp from 'sharp'
+import { cleanElectronEnv, closeElectronApp } from './electron-e2e-close.mjs'
 
 if (!process.env.DAM_SKIP_BUILD) execFileSync(process.execPath, ['node_modules/electron-vite/bin/electron-vite.js', 'build'], {
   cwd: process.cwd(),
@@ -41,6 +42,7 @@ const configuration = {
   profileDirectory,
   libraryDirectory,
   evidenceDirectory,
+  controlledResources: true,
   sourceSelections: [
     [unsupportedSource],
     [...sourceFiles, unsupportedSource],
@@ -79,20 +81,23 @@ const fixtureServer = http.createServer(async (request, response) => {
   if (request.url === '/fixture.png') { imageRequests++; response.setHeader('Content-Type', 'image/png'); response.end(await fs.readFile(sourceFiles[0])); return }
   if (request.url === '/v1/chat/completions' && request.method === 'POST') {
     visionRequests++; for await (const _chunk of request) { /* Consume fixture input without logging image bytes. */ }
-    response.setHeader('Content-Type', 'application/json')
-    response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ caption: 'Synthetic visual description', ocrText: 'E2E VISION TEXT', prompt: 'Synthetic mountain poster prompt', tags: ['synthetic-vision-tag'] }) } }] })); return
+    const out = { caption: 'Synthetic visual description', ocrText: 'E2E VISION TEXT', prompt: 'Synthetic mountain poster prompt', tags: ['synthetic-vision-tag'] }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    response.write('data: ' + JSON.stringify({ id: 'e2e', choices: [{ index: 0, delta: { role: 'assistant', content: JSON.stringify(out) }, finish_reason: null }] }) + '\n\n')
+    response.end('data: ' + JSON.stringify({ id: 'e2e', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n'); return
   }
   response.writeHead(404); response.end()
 })
 await new Promise(resolve => fixtureServer.listen(0, '127.0.0.1', resolve))
 const fixtureOrigin = `http://127.0.0.1:${fixtureServer.address().port}`
+await fs.mkdir(path.join(root, 'fixtures'), { recursive: true })
+await fs.writeFile(path.join(root, 'fixtures', 'registry.json'), JSON.stringify({ schema: 1, origin: fixtureOrigin, ocr: false }))
 const launchOptions = {
   args: ['.', '--dam-active-library-synthetic-e2e', `--user-data-dir=${profileDirectory}`],
-  env: {
-    ...process.env,
+  env: cleanElectronEnv({
     NODE_ENV: 'test',
     DAM_ACTIVE_LIBRARY_SYNTHETIC_E2E: JSON.stringify(configuration)
-  }
+  })
 }
 let electronApp = await electron.launch(launchOptions)
 
@@ -135,7 +140,7 @@ try {
   await openLibraryManager(page)
   await page.getByTestId('library-add-assets').click()
   await page.getByTestId('library-copy-review').waitFor()
-  await page.getByText('没有可收录的图片，请重新选择 PNG、JPG 或 WEBP 文件。', { exact: true }).waitFor()
+  await page.getByText('没有可收录的素材，请重新选择 PNG、JPG、WEBP 或支持的 MP4 文件。', { exact: true }).waitFor()
   assert.equal(await page.getByTestId('library-copy-confirm').isDisabled(), true)
   await page.getByTestId('library-copy-cancel').click()
   assert.equal(await cardCount(page), 0)
@@ -175,7 +180,7 @@ try {
     const result=await page.evaluate(async()=>{const authority=await window.damClient.library.inspect(),assets=await window.damClient.listAssets();const scope={libraryIdentity:authority.identity,generation:authority.generation,assetId:assets[0].id};const read=await window.damClient.library.notebookRead(scope);return window.damClient.library.notebookSave({...scope,sessionToken:read.value.sessionToken,sourceRef:read.value.sourceRef,expectedRevision:0,allowUpgrade:true,book:{pages:[{id:'compatibility-note',name:'Compatibility',elements:[]}],active:'compatibility-note'}})});
     assert.equal(result.success,true);milestones.push('notebook-v5-enabled-before-ai-download-and-recovery')
     if(process.env.DAM_E2E_WORKSETS==='1'){
-      const result=await page.evaluate(async()=>{const a=await window.damClient.library.inspect(),scope={libraryIdentity:a.identity,generation:a.generation},c=await window.damClient.workSets.read(scope);return window.damClient.workSets.write({...scope,sessionToken:c.value.sessionToken,allowUpgrade:true,command:{kind:'create',value:{name:'Compatibility work set',note:'',assetIds:[],colors:[],columns:2}}})});assert.equal(result.success,true);milestones.push('workset-v7-enabled-before-ai-download-and-recovery')
+      const result=await page.evaluate(async()=>{const a=await window.damClient.library.inspect(),scope={libraryIdentity:a.identity,generation:a.generation},c=await window.damClient.workSets.read(scope);return window.damClient.workSets.write({...scope,sessionToken:c.value.sessionToken,allowUpgrade:true,command:{kind:'create',value:{name:'Compatibility work set',assetIds:[],columns:2}}})});assert.equal(result.success,true);milestones.push('workset-v16-enabled-before-ai-download-and-recovery')
     }
 
     if(process.env.DAM_E2E_ORGANIZATION==='1'){
@@ -190,15 +195,13 @@ try {
   const sidebarBefore = await page.getByTestId('library-sidebar').boundingBox()
   const menuButton = page.getByRole('button', { name: '更多功能菜单', exact: true })
   await menuButton.hover()
-  assert.equal(await page.getByTestId('global-navigation-menu-popover').count(), 0, 'Moving across navigation must not open an accidental menu.')
-  await menuButton.click()
-  await page.getByRole('menuitem', { name: '切换明暗外观', exact: true }).click()
-  await page.keyboard.press('Escape')
+  assert.equal(await page.getByTestId('library-actions-popover').count(), 0, 'Moving across navigation must not open an accidental menu.')
+  const themeButton = page.getByRole('button', { name: '切换明暗外观', exact: true })
+  await themeButton.click()
   assert.equal(await page.locator('html').evaluate(element => element.classList.contains('dark')), true)
   await page.screenshot({ path: path.join(evidenceDirectory, 'workspace-dark.png'), fullPage: true, animations: 'disabled' })
-  await menuButton.click()
-  await page.getByRole('menuitem', { name: '切换明暗外观', exact: true }).click()
-  await page.keyboard.press('Escape')
+  await themeButton.click()
+  assert.equal(await page.locator('html').evaluate(element => element.classList.contains('dark')), false)
   const density = page.getByRole('slider', { name: '缩略图大小' })
   await density.focus()
   const initialDensity = Number(await density.inputValue())
@@ -351,7 +354,9 @@ try {
   }))
   await page.screenshot({ path: path.join(evidenceDirectory, 'active-library-trash.png'), fullPage: true, animations: 'disabled' })
   await trashPanel.getByRole('button', { name: /恢复素材/ }).click()
+  await trashPanel.getByText('回收站为空', { exact: true }).waitFor()
   await page.getByRole('navigation',{name:'工作区导航'}).getByRole('button',{name:'全部',exact:true}).click()
+  await page.getByRole('button', { name: '重新查询', exact: true }).click()
   await waitForCardCount(page, 3)
   assert.equal((await searchByTag(page, 'manual-blue')).map((asset) => asset.id).includes(firstAssetId), true, 'Restore must retain manual Tag relationships.')
   milestones.push('trash-preview-and-restore')
@@ -457,8 +462,7 @@ try {
   const revokedWindow = await revokedWindowPromise
   await revokedWindow.getByRole('region', { name: '素材悬浮卡片' }).waitFor()
   const revokedClosed = revokedWindow.waitForEvent('close')
-  await openLibraryManager(page)
-  await page.getByTestId('library-close').click()
+  await closeLibrary(page)
   await revokedClosed
   await page.getByTestId('library-reopen').click()
   await waitForCardCount(page, 3)
@@ -472,8 +476,7 @@ try {
     try { return (await fetch(url)).status } catch { return 0 }
   }, firstAssetId)
   assert.notEqual(wrongGenerationStatus, 200, 'A mismatched generation must not serve preview bytes.')
-  await openLibraryManager(page)
-  await page.getByTestId('library-close').click()
+  await closeLibrary(page)
   await page.getByTestId('active-library-controls').getByText('已关闭', { exact: true }).waitFor()
   assert.equal(await page.locator('.lc-card').count(), 0)
   const stalePreviewStatus = await page.evaluate(async (url) => {
@@ -485,8 +488,7 @@ try {
   await page.getByTestId('active-library-controls').getByText('已打开', { exact: true }).waitFor({state:'attached'})
   await waitForCardCount(page, 3)
   assert.equal((await searchByTag(page, 'manual-blue')).length, 1)
-  await openLibraryManager(page)
-  await page.getByTestId('library-close').click()
+  await closeLibrary(page)
   await page.getByTestId('active-library-controls').getByText('已关闭', { exact: true }).waitFor()
   await page.getByTestId('library-reopen').click()
   await page.getByTestId('active-library-controls').getByText('已打开', { exact: true }).waitFor({state:'attached'})
@@ -500,30 +502,28 @@ try {
     assert.equal(await page.getByTestId('browser-workspace').count(), 0)
   }
   await page.getByRole('button', { name: '更多功能菜单', exact: true }).click()
-  const menu = page.getByRole('menu', { name: '更多功能' })
-  for (const removed of ['网页采集','来源发现','网站账号']) assert.equal(await menu.getByRole('link', { name: removed, exact: true }).count(), 0)
-  assert.equal(await menu.getByRole('menuitem', { name: '下载队列', exact: true }).count(), 1)
+  const menu = page.getByRole('menu', { name: '素材操作' })
+  for (const removed of ['网页采集','来源发现','网站账号','下载队列']) assert.equal(await menu.getByRole('menuitem', { name: removed, exact: true }).count(), 0)
+  assert.equal(await menu.getByRole('menuitem', { name: '打开资料库与导入', exact: true }).count(), 1)
   await page.keyboard.press('Escape')
   assert.equal(await page.evaluate(() => ['browserLoadUrl','onInjectedDownloadTrigger','runSearch','listSites','extractorScanPage'].some(key => typeof window.damClient[key] === 'function')), false)
   assert.equal(await electronApp.evaluate(({ ipcMain }) => [...ipcMain._invokeHandlers.keys()].some(key => /^(browser:|sites:|search:run|extractor:)/.test(key))), false)
   milestones.push('web-routes-and-bridge-removed-local-library-and-downloads-retained')
   await page.evaluate(() => { window.location.hash = '#/settings?section=ai' })
-  const backendPanel = page.getByRole('region', { name: '模型服务配置' })
-  await backendPanel.getByRole('button', { name: '添加服务', exact: true }).click()
-  await backendPanel.getByRole('textbox', { name: '服务名称', exact: true }).fill('Synthetic service configuration')
-  await backendPanel.getByRole('button', { name: '保存服务', exact: true }).click()
-  await backendPanel.getByText('服务配置已保存。', { exact: true }).waitFor()
-  assert.equal((await page.evaluate(() => window.damClient.aiBackendList())).some(item => item.name === 'Synthetic service configuration'), true)
-  await backendPanel.getByRole('button', { name: '移除配置', exact: true }).click()
-  await backendPanel.getByRole('button', { name: '确认移除配置', exact: true }).click()
-  await backendPanel.getByText('配置已移除。', { exact: true }).waitFor()
-  assert.equal((await page.evaluate(() => window.damClient.aiBackendList())).some(item => item.name === 'Synthetic service configuration'), false)
+  const backendPanel = page.getByRole('region', { name: '连接与账号' })
+  await backendPanel.getByRole('button', { name: '连接本机服务', exact: true }).click()
+  await backendPanel.getByRole('textbox', { name: '连接名称', exact: true }).fill('Synthetic service configuration')
+  await backendPanel.getByRole('textbox', { name: '服务地址', exact: true }).fill(`${fixtureOrigin}/v1`)
+  await backendPanel.getByRole('button', { name: '保存连接', exact: true }).click()
+  await waitForAsync(() => page.evaluate(async () => (await window.damClient.aiBackendList()).some(item => item.name === 'Synthetic service configuration')))
+  await backendPanel.getByRole('button', { name: '删除连接', exact: true }).click()
+  await waitForAsync(() => page.evaluate(async () => !(await window.damClient.aiBackendList()).some(item => item.name === 'Synthetic service configuration')))
   await page.screenshot({ path: path.join(evidenceDirectory, 'production-settings-ai.png'), animations: 'disabled' })
   milestones.push('ai-service-settings-crud-through-real-preload')
   milestones.push('local-settings-and-navigation-policy')
 
   // Only generated materials and a test-owned loopback HTTP service are used here.
-  await page.evaluate(async baseUrl => window.damClient.aiBackendSave({ id: 'e2e-vision', name: 'Synthetic vision', type: 'openai-compatible', enabled: true, baseUrl, defaultModel: 'synthetic-vision', timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: false, modelManagement: false } }), `${fixtureOrigin}/v1`)
+  await page.evaluate(async baseUrl => window.damClient.aiBackendSave({ id: 'e2e-vision', name: 'Synthetic vision', type: 'openai-compatible', transport: 'pi', providerKind: 'openai-compatible', authMode: 'none', processingLocation: 'local-service', enabled: true, baseUrl, defaultModel: 'synthetic-vision', timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: false, modelManagement: false } }), `${fixtureOrigin}/v1`)
   await page.evaluate(() => { window.location.hash = '#/library' })
   await page.locator(`[data-asset-id="${firstAssetId}"] button[id^="asset-card-open-"]`).click()
   await selectCurrentMode(page, '悬浮卡片')
@@ -539,7 +539,8 @@ try {
   assert.equal(outsideAsset.ok, false, 'Native card cannot analyze another asset.')
   assert.equal(visionRequests, 0)
   const visionPanel = visionWindow.getByRole('region', { name: 'AI 分析与反推', exact: true })
-  await visionPanel.getByRole('button', { name: '反推提示词', exact: true }).click()
+  await visionPanel.getByLabel('分析模型服务').selectOption('e2e-vision')
+  await visionPanel.getByRole('button', { name: '高级反推提示词', exact: true }).click()
   await visionPanel.getByRole('region', { name: '确认 AI 执行范围' }).waitFor().catch(async error => { await visionWindow.screenshot({ path: path.join(evidenceDirectory, 'visual-ai-failure.png') }); throw error })
   assert.equal(visionRequests, 0, 'Preparing in native UI must not transmit.')
   await visionPanel.getByRole('button', { name: /^(确认执行|同意发送并执行)$/ }).click()
@@ -622,7 +623,7 @@ try {
   try { const current=await electronApp.firstWindow();await current.screenshot({path:path.join(evidenceDirectory,'failure.png')});await electronApp.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())) } catch {}
   throw error
 } finally {
-  await electronApp.close()
+  await closeElectronApp(electronApp)
   fixtureServer.closeAllConnections(); await new Promise(resolve => fixtureServer.close(resolve))
 }
 
@@ -633,7 +634,7 @@ assert.deepEqual(sourceHashesAfter, sourceHashesBefore, 'Copy Into Library must 
 const databasePath = path.join(libraryDirectory, '.dam', 'library.sqlite')
 const databaseSummary = execFileSync('/usr/bin/sqlite3', [databasePath, "SELECT (SELECT COUNT(*) FROM assets),(SELECT COUNT(*) FROM asset_lifecycle WHERE lifecycle_state='active'),(SELECT COUNT(*) FROM asset_lifecycle WHERE lifecycle_state='trash'),(SELECT COUNT(*) FROM tags),(SELECT COUNT(*) FROM asset_tags WHERE status='confirmed');"], { encoding: 'utf8' }).trim()
 assert.equal(databaseSummary, '5|5|0|3|2')
-assert.equal(execFileSync('/usr/bin/sqlite3', [databasePath, 'PRAGMA user_version; SELECT COUNT(*) FROM visual_ai_evidence; '], { encoding: 'utf8' }).trim(), `${process.env.DAM_E2E_WORKSETS==='1'?7:process.env.DAM_E2E_ORGANIZATION==='1'?6:process.env.DAM_E2E_NOTEBOOKS==='1'?5:4}\n1`)
+assert.equal(execFileSync('/usr/bin/sqlite3', [databasePath, 'PRAGMA user_version; SELECT COUNT(*) FROM visual_ai_evidence; '], { encoding: 'utf8' }).trim(), `${process.env.DAM_E2E_WORKSETS==='1'?16:process.env.DAM_E2E_ORGANIZATION==='1'?6:process.env.DAM_E2E_NOTEBOOKS==='1'?5:4}\n1`)
 const tagMetadataSummary = execFileSync('/usr/bin/sqlite3', [databasePath, "SELECT a.alias,p.name FROM tags t JOIN tag_aliases a ON a.tag_id=t.id JOIN tags p ON p.id=t.parent_id WHERE t.name='manual-blue';"], { encoding: 'utf8' }).trim()
 assert.equal(tagMetadataSummary, 'Ocean Blue|Colors')
 milestones.push('sqlite-and-source-hash-postconditions')
@@ -741,6 +742,7 @@ async function selectCurrentMode(page, mode) {
 }
 
 async function openLibraryManager(page){const panel=page.getByRole('dialog',{name:'资料库管理',exact:true});if(!await panel.isVisible())await page.getByRole('link',{name:'资料库管理',exact:true}).click()}
-async function openInspectorEditor(page){const summary=page.locator('.lc-side-details .detail-editing>summary');await summary.waitFor();const open=await summary.evaluate(e=>e.parentElement.open);if(!open)await summary.click();await page.locator('.host-editor').waitFor()}
+async function closeLibrary(page){await openLibraryManager(page);await page.getByTestId('library-close').click();const confirmSwitch=page.getByRole('button',{name:'保留草稿并继续切库',exact:true});if(await confirmSwitch.waitFor({timeout:2000}).then(()=>true,()=>false))await confirmSwitch.click()}
+async function openInspectorEditor(page){await page.locator('.lc-side-details .host-editor').waitFor()}
 
 async function clearGalleryFilters(page){await page.getByRole('button',{name:'更多功能菜单',exact:true}).click();await page.getByRole('menuitem',{name:'清除所有筛选',exact:true}).click()}
