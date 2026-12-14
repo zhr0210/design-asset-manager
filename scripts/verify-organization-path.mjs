@@ -1,3 +1,4 @@
+import {verifyBackground} from './verify-background-path.mjs'
 import {verifyTranscription} from './verify-transcription-path.mjs'
 import fs from 'node:fs/promises'
 import {createHash} from 'node:crypto'
@@ -6,7 +7,7 @@ import {once} from 'node:events'
 import {join} from 'node:path'
 import sharp from 'sharp'
 
-export async function verifyOrganization({transcription=false,desktop,web,home,library,restartWorkspace,begin,proof,record,
+export async function verifyOrganization({transcription=false,background=false,desktop,web,home,library,restartWorkspace,begin,proof,record,
   visible,hidden,button,region,link,textbox,role,exact,digest,requireThat}){
   const model=transcription?'fixture-print':'fixture-tags'
   const images=[]
@@ -32,6 +33,7 @@ export async function verifyOrganization({transcription=false,desktop,web,home,l
       const {width,height}=await sharp(bytes,{limitInputPixels:4096**2}).metadata()
       const [r,g,b]=await sharp(bytes).resize(1,1).removeAlpha().raw().toBuffer()
       requireThat(width<2048&&height<1536&&width*3===height*4&&r<80&&g>100&&b>130,'Unexpected image')
+      if(background)requireThat(Math.abs(r-19)<=4,'A historical or paused image was sent')
       images.push({width,height,sha256:createHash('sha256').update(bytes).digest('hex')})
       const tags=['蓝绿色','窗景','秋叶','几何']
       const data=transcription?{caption:'蓝绿色平面海报',tags:['蓝绿色'],prompt:'Flat turquoise poster',ocrText:'JULV'}:{tags}
@@ -174,6 +176,14 @@ export async function verifyOrganization({transcription=false,desktop,web,home,l
     await hidden(button(form,'取消修改'))
     await link(web,'返回素材工作区').click()
     requireThat(!images.length&&!badRequest,'Unexpected preapproval request')
+    if(background){
+      const managed=await verifyBackground({desktop,web,home,library,restartWorkspace,begin,proof,record,
+        visible,hidden,button,region,link,textbox,role,exact,digest,requireThat,model,images,count,inspectService:()=>!badRequest})
+      requireThat(managed.length===3&&managed.includes(original)&&await digest(source)===original,'Pre-existing source changed')
+      requireThat(!badRequest&&images.length===1,'Unexpected call count after reopening')
+      record('three intact originals and one controlled tag preview',{original,images})
+      return
+    }
     if(transcription){
       await verifyTranscription({desktop,web,restartWorkspace,begin,proof,record,visible,hidden,button,region,link,textbox,role,
         exact,requireThat,inspect,details,close,count,images})

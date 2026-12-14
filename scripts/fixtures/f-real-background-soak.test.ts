@@ -98,7 +98,8 @@ try {
   assert.ok((await ocrRuntime.current())?.qualification, 'Actual OCR image qualification required')
   const scope = { libraryIdentity: host.inspect().identity!, generation: host.inspect().generation! }
   const current = await host.readBackgroundExecution(scope)
-  const review = await background.prepareExecution('main', { ...scope, enabled: true, capabilities: { tags: false, caption: true, ocr: true },
+  const activePlan = await host.readBackgroundAnalysis(scope)
+  const review = await background.prepareExecution('main', { ...scope, sessionToken: activePlan.sessionToken, expectedPlanRevision: activePlan.policy.revision, enabled: true, capabilities: { tags: false, caption: true, ocr: true },
     backendId: MANAGED_VISION_ID, model: runtime.status().model!, dailyCallLimit: 1, expectedRevision: current.policy.revision })
   await background.confirmExecution('main', review.receipt)
   await background.suspendAndDrain()
@@ -138,7 +139,8 @@ try {
     assert.ok(captions.length > 0)
     outputs.push({ assetId, caption: captions.at(-1), ocr: text })
   }
-  const pause = await background.prepareExecution('main', { ...scope, enabled: false, capabilities: { tags: false, caption: true, ocr: true },
+  const pausePlan = await host.readBackgroundAnalysis(scope)
+  const pause = await background.prepareExecution('main', { ...scope, sessionToken: pausePlan.sessionToken, expectedPlanRevision: pausePlan.policy.revision, enabled: false, capabilities: { tags: false, caption: true, ocr: true },
     backendId: MANAGED_VISION_ID, model: runtime.status().model!, dailyCallLimit: 1, expectedRevision: snapshot.policy.revision })
   await background.confirmExecution('main', pause.receipt)
   await runtime.drain()

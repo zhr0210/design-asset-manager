@@ -198,3 +198,93 @@ await test('offline model status cannot masquerade as unconfigured or authorize 
   await page.getByRole('region',{name:'本地 OCR 环境'}).getByText(/尚未就绪/).waitFor()
   assert.deepEqual((await state()).modelActions,[])
 }))
+
+type OpenSettingsDraft = { page:Page; plan: ReturnType<Page['getByRole']> }
+const openBackground=(exercise:(ctx:OpenSettingsDraft)=>Promise<void>)=>mount(async page=>{
+  const {button,link,change}=controls(page)
+  await change({unavailable:false})
+  await page.evaluate(()=>{
+    const w=window as any
+    const policy={enabled:false,revision:0,dailyCallLimit:24,rules:[]}
+    const view={sessionToken:'t',policy:{enabled:false,revision:0,capabilities:{tags:true,caption:true,ocr:true}},
+      execution:{policy,budgetUsed:0,items:[]},canConfigure:true,resourceReasons:[],availableMemoryMiB:null,intents:[],counts:[]}
+    w.damClient.visualAi={backends:async()=>({ok:true,value:[{id:'here',name:'合成服务',defaultModel:'given',location:'local'}]})}
+    w.damClient.backgroundAnalysis={
+      read:async()=>({ok:true,value:structuredClone(view)}),
+      prepareExecution:async()=>({ok:true,value:{receipt:'one',notice:'标签 · 本机 · 已选模型与处理范围。'.repeat(6)}}),
+      discard:async()=>({ok:true}),confirmExecution:async()=>({ok:false,error:'模型已变化，请再次核对。'}),
+      prepare:async()=>({ok:true,value:{receipt:'two',notice:'只收集计划，处理范围不变。'}})
+    }
+  })
+  await button('AI 与模型').click()
+  await link('后台分析与资源').click()
+  const plan=page.getByRole('region',{name:'后台基础分析计划'})
+  await plan.getByRole('button',{name:'核对持续执行规则'}).waitFor()
+  await exercise({page,plan})
+})
+const editAutomatic=async ({page,plan}:OpenSettingsDraft)=>{
+  await plan.getByRole('checkbox',{name:'自动分析新入库素材'}).check()
+  await plan.getByRole('checkbox',{name:'标签',exact:true}).check()
+  await plan.getByRole('combobox',{name:'后台模型服务'}).selectOption('here')
+  await page.getByRole('textbox',{name:'后台模型名称'}).fill('my-chosen-model')
+}
+await test('background rule review is reachable, fully readable and safe to cancel from the keyboard',()=>openBackground(async ctx=>{
+  const {page,plan}=ctx
+  const {button}=controls(page)
+  await editAutomatic(ctx)
+  const trigger=button('核对持续执行规则')
+  for(const [width,height] of [[1280,832],[720,620],[560,600]]){
+    await page.setViewportSize({width,height})
+    await trigger.press('Enter')
+    const confirm=plan.getByRole('region',{name:'确认后台持续执行'})
+    await confirm.waitFor()
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+    assert.ok(await confirm.evaluate(el=>{
+      const r=el.getBoundingClientRect()
+      if(r.top<0||r.bottom>innerHeight||r.left<0||r.right>innerWidth)return false
+      for(const y of [r.top+6,r.top+r.height/2,r.bottom-6]){
+        const top=document.elementFromPoint(r.left+20,y)
+        if(!top||!el.contains(top))return false
+      }
+      return true
+    }),width+'px: disclosure and controls must not sit beneath the other settings bars')
+    assert.equal(await button('保存偏好').count(),0,'The path preference control belongs to the library page')
+    assert.ok(await confirm.getByRole('button',{name:'取消',exact:true}).evaluate(el=>el===document.activeElement))
+    await page.keyboard.press('Tab')
+    assert.ok(await button('确认保存持续规则').evaluate(el=>el===document.activeElement))
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Enter')
+    await confirm.waitFor({state:'hidden'})
+    assert.ok(await trigger.evaluate(el=>el===document.activeElement))
+  }
+  await trigger.press('Enter')
+  await button('确认保存持续规则').click()
+  await plan.getByRole('alert').waitFor()
+  assert.ok(await trigger.evaluate(el=>el===document.activeElement))
+  assert.equal(await plan.getByRole('textbox',{name:'后台模型名称'}).inputValue(),'my-chosen-model')
+}))
+
+await test('pending rule options and a collection decision cannot be lost on settings navigation or back',()=>openBackground(async ctx=>{
+  const {page,plan}=ctx
+  const {link,button}=controls(page)
+  await editAutomatic(ctx)
+  const leave=page.getByRole('dialog',{name:/未保存/})
+  await link('返回素材工作区').click()
+  await leave.waitFor()
+  await page.keyboard.press('Escape')
+  await leave.waitFor({state:'hidden'})
+  assert.equal(await plan.getByRole('textbox',{name:'后台模型名称'}).inputValue(),'my-chosen-model')
+  await link('连接与账号').click()
+  await leave.getByRole('button',{name:/放弃/}).click()
+  await link('后台分析与资源').click()
+  await plan.getByRole('checkbox',{name:'收集新素材分析计划'}).check()
+  await button('保存新素材计划设置').click()
+  const review=plan.getByRole('region',{name:'确认后台计划设置'})
+  await review.waitFor()
+  await page.goBack()
+  await leave.waitFor()
+  await page.keyboard.press('Escape')
+  await leave.waitFor({state:'hidden'})
+  assert.ok(await review.isVisible())
+  assert.ok(await plan.getByRole('checkbox',{name:'收集新素材分析计划'}).isChecked())
+}))

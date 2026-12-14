@@ -1,3 +1,14 @@
+import type {BackgroundExecutionRule,BackgroundExecutionSnapshot} from '../../shared/contracts/background-analysis.contract'
+
+export function reservedCalls(rule:BackgroundExecutionRule) {
+ return rule.location==='external' ? 2 : 0
+}
+
+export function withinDailyBudget(rule:BackgroundExecutionRule,snapshot:BackgroundExecutionSnapshot) {
+ const units=reservedCalls(rule)
+ return !units || snapshot.budgetUsed+units<=snapshot.policy.dailyCallLimit
+}
+
 export type Signal<T>={kind:'known';value:T;sampledAt:number}|{kind:'unknown'}
 export interface BackgroundTelemetry {memory:Signal<{free:number;total:number}>;battery:Signal<boolean>;lowPower:Signal<boolean>;thermal:Signal<'nominal'|'fair'|'serious'|'critical'>;idle:Signal<'active'|'idle'|'locked'>;visible:Signal<boolean>;gpuFree:Signal<number>}
 /** A trusted adapter must supply qualification. B01 production supplies null, never a backend URL. */

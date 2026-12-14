@@ -19,8 +19,8 @@ import { verifyTidal } from '../../../scripts/verify-tidal-path.mjs'
 const run = promisify(execFile)
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
 const mode = process.argv[2]
-if (process.argv.length !== 3 || !['doctor', 'intake', 'search', 'focus', 'caption', 'all', 'tidal', 'tidal-web', 'motion', 'vector', 'organization', 'transcription'].includes(mode)) {
-  console.error('Usage: verify.mjs doctor|intake|search|focus|caption|all|tidal|tidal-web|motion|vector|organization|transcription')
+if (process.argv.length !== 3 || !['doctor', 'intake', 'search', 'focus', 'caption', 'all', 'tidal', 'tidal-web', 'motion', 'vector', 'organization', 'transcription', 'background'].includes(mode)) {
+  console.error('Usage: verify.mjs doctor|intake|search|focus|caption|all|tidal|tidal-web|motion|vector|organization|transcription|background')
   process.exit(2)
 }
 if (process.platform !== 'darwin' || process.env.PWDEBUG || process.env.DEBUG) {
@@ -62,6 +62,7 @@ const surface = page => page === desktop ? 'desktop' : 'browser'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const digest = async path => hash(await fs.readFile(path))
 const transcriptionFile=join(repo,'scripts','verify-transcription-path.mjs')
+const backgroundFile=join(repo,'scripts','verify-background-path.mjs')
 const organizationFile=join(repo,'scripts','verify-organization-path.mjs')
 const vectorFiles=['verify-vector-path.mjs','test-support/vector-editor.mjs','test-support/vector-fixtures.mjs'].map(name=>join(repo,'scripts',name))
 const vectorInputs=async()=>Promise.all(vectorFiles.map(digest))
@@ -122,6 +123,7 @@ async function build() {
   ]
   const git = async args => (await run('git', args, { cwd: repo })).stdout
   report.verifier = await digest(fileURLToPath(import.meta.url))
+  report.background = await digest(backgroundFile)
   report.organization = await digest(organizationFile)
   report.transcription = await digest(transcriptionFile)
   report.vector = await vectorInputs()
@@ -660,7 +662,7 @@ function failure(error) {
   const message = String(error.message).split('\n')[0]
   const reason = error.name === 'TimeoutError' ? 'Playwright timeout' :
     error.code ? String(error.code) : /^[a-zA-Z][a-zA-Z0-9 .,()+-]{1,130}$/.test(message) ? message : 'Check failed'
-  const frame = String(error.stack).match(/verify(?:-(?:tidal|motion|vector|organization|transcription)-path)?\.mjs:\d+:\d+/)?.[0]
+  const frame = String(error.stack).match(/verify(?:-(?:tidal|motion|vector|organization|transcription|background)-path)?\.mjs:\d+:\d+/)?.[0]
   return { step, reason, frame }
 }
 
@@ -690,8 +692,8 @@ try {
   await build()
   await launch()
   await doctor()
-  if (mode === 'organization'||mode === 'transcription') {
-    await verifyOrganization({ transcription:mode==='transcription', desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
+  if (mode === 'organization'||mode === 'transcription'||mode === 'background') {
+    await verifyOrganization({ background:mode==='background', transcription:mode==='transcription', desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
       link, textbox, role, exact, digest, requireThat })
   } else if (mode === 'vector') {
     await verifyVectorPath({ desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
@@ -717,6 +719,7 @@ try {
   await inspectHost()
   requireThat(report.verifier === await digest(fileURLToPath(import.meta.url)), 'Helper changed during verification')
   requireThat(report.transcription === await digest(transcriptionFile), 'Transcription helper changed during verification')
+  requireThat(report.background === await digest(backgroundFile), 'Background helper changed during verification')
   requireThat(report.organization === await digest(organizationFile), 'Organization helper changed during verification')
   requireThat(report.vector.join() === (await vectorInputs()).join(), 'Vector helper changed during verification')
   requireThat(report.motion === await digest(motionFile), 'Movie helper changed during verification')

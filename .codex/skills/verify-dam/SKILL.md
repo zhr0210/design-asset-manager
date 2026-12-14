@@ -9,6 +9,8 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 
 `all` 只验证地图中的四条现有路径。用 [tidal 与 tidal-web](features/tidal.md) 单独验证同名海报、工作集、笔记冲突与闭库备份恢复。[标签确认、修正与动态文件夹](features/organization.md)单独运行 `organization`，使用本轮生成的回环服务。[跨端文字修订和撤销](features/transcription.md)用 `transcription` 核对旧视觉答复。[视频帧与重开](features/motion.md)用独立命令 `motion`。[标志描摹与 SVG 交付](features/vector.md)用 `vector`。重构时保留“找对图、能返回、保存可读回、相邻素材未改”等结果。若设计已批准变更入口或文案，先记录旧步骤在哪里失效，再按新入口更新操作与证据并复跑。未验证的新入口不算通过。不要为匹配脚本恢复旧布局，也不要把手动刷新当成自动同步。
 
+[后台分析与暂停](features/background.md)用 `background` 核对本机回环服务收到的预览、库内标签以及完整重启后的执行规则。
+
 ## Launch
 
 - 使用包含原生源码的完整 Git 检出、macOS 图形会话、Xcode 命令行工具、Node.js 和 npm。需要本机已按锁文件准备好的 Electron、Playwright、sharp 和原生依赖。可用 `npm ci` 准备干净检出，注意它会重建 `node_modules` 并运行安装脚本，已有可用依赖时不要重装。浏览器优先用已安装的 Playwright Chromium，否则用 `/Applications/Google Chrome.app`。缺依赖时报告缺口，助手不负责安装或下载。
@@ -57,6 +59,7 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 ./.codex/skills/verify-dam/verify.mjs motion
 ./.codex/skills/verify-dam/verify.mjs vector
 ./.codex/skills/verify-dam/verify.mjs organization
+./.codex/skills/verify-dam/verify.mjs background
 ./.codex/skills/verify-dam/verify.mjs transcription
 ./.codex/skills/verify-dam/verify.mjs caption
 ./.codex/skills/verify-dam/verify.mjs all

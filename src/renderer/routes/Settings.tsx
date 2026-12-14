@@ -147,7 +147,7 @@ export default function Settings() {
       {!nested && section === 'advanced' && <section><Notice>维护操作会先检查目标与范围。配置外部模型服务不会授权上传素材。</Notice><Link className="ui-button ui-button-secondary" to={appPath('about')}>帮助与当前构建</Link><Link className="ui-button ui-button-secondary" to={appPath('ai-diagnostics')}>查看现行诊断</Link><BrowserEntryPanel /></section>}
       {nested && <div className="settings-feature-content"><Outlet /></div>}
     </main></div>
-    <footer className="preferences-savebar">
+    {!nested && section === 'library' && <footer className="preferences-savebar">
       <span role="status">{saving ? '正在保存…' : choosing ? '正在选择文件夹…'
         : readState === 'failed' ? '暂时无法核实已保存的路径偏好' : !ready ? '正在读取路径偏好…'
         : dirty ? '有尚未保存的偏好更改' : '路径偏好已同步'}</span>
@@ -156,6 +156,6 @@ export default function Settings() {
         {dirty && <Button disabled={busy} onClick={cancel}>取消修改</Button>}
         <Button type="submit" form="workspace-preferences" variant="primary" disabled={!ready || !dirty || busy || conflicting}><Save />{saving ? '保存中…' : '保存偏好'}</Button>
       </div>
-    </footer>
+    </footer>}
   </div>
 }

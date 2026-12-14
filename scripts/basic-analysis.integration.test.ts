@@ -129,7 +129,7 @@ async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provid
   const before = await f.host.readBackgroundAnalysis(f.scope);
   await f.host.configureBackgroundExecution({ ...f.scope, sessionToken: before.sessionToken, expectedRevision: 0, expectedPlanRevision: before.policy.revision, allowUpgrade: false, policy: { enabled: true, dailyCallLimit: 24, rules: await Promise.all(BASIC_CAPABILITIES.map(c => basic.resolveRule(c))) } });
   const background = createBackgroundAnalysisController({ host: f.host, admission, basic, visuals: legacy, holdOcr: () => ocr.holdForMaintenance(), telemetry: () => ({ memory: { kind: "unknown" }, battery: { kind: "unknown" }, lowPower: { kind: "unknown" }, thermal: { kind: "unknown" }, idle: { kind: "unknown" }, visible: { kind: "unknown" }, gpuFree: { kind: "unknown" } }) });
-  return { basic, background, errors, ocrCalls: () => ocrCalls, close: async () => { await background.suspendAndDrain(); background.invalidate(); await basic.suspendAndDrain(); await tags.suspendAndDrain(); await ocr.suspendAndDrain(); admission.invalidate(); } };
+  return { basic, background, settings, errors, ocrCalls: () => ocrCalls, close: async () => { await background.suspendAndDrain(); background.invalidate(); await basic.suspendAndDrain(); await tags.suspendAndDrain(); await ocr.suspendAndDrain(); admission.invalidate(); } };
 }
 const response = (value: unknown) => ({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) } }] });
 await test('production caption and tag Host checks allow one definite uncommitted local OOM recovery and persist one effect each',async()=>{
@@ -253,7 +253,7 @@ await test("production dispatch honors pause, preserves other capabilities on fa
     await c.background.tick();
     const failed = partial.items.find(i => i.capability === "caption")!;
     failCaption = false;
-    await c.background.recover("main", { ...f.scope, sessionToken: initial.sessionToken, intentId: failed.intentId, attemptId: failed.attemptId, action: "rerun" });
+    await c.background.recover("main", { ...f.scope, sessionToken: initial.sessionToken, intentId: failed.intentId, attemptId: failed.attemptId, expectedRevision:partial.policy.revision, expectedPlanRevision:initial.policy.revision, action: "rerun" });
     await c.background.tick();
     const final = await f.host.readBackgroundExecution(f.scope);
     assert.ok(final.items.every(i => i.state === "succeeded"), JSON.stringify(await f.host.readBasicAttempts({ ...f.scope, assetId: id })));
@@ -309,7 +309,7 @@ await test("v14 backup migration, late caption fencing, failed newer request and
     });
     try {
       assertLibraryDataSchema(db);
-      assert.equal(db.pragma("foreign_key_check").length, 0);
+      assert.deepEqual(db.pragma("foreign_key_check"), []);
     } finally {
       db.close();
     }
@@ -660,6 +660,8 @@ await test("explicit background rerun retains the original unknown audit after t
       sessionToken: f.session.sessionToken,
       intentId: c.intentId,
       attemptId: c.attemptId,
+      expectedRevision: c.policyRevision,
+      expectedPlanRevision: (await f.host.readBackgroundAnalysis(f.scope)).policy.revision,
       action: "rerun",
     });
     const next = (await f.host.claimBackgroundExecution({
@@ -729,7 +731,7 @@ await test("v14 OCR receipts reconcile without inference, preserve corrections, 
     try {
       assert.equal(db.prepare("SELECT count(*) FROM basic_analysis_evidence").pluck().get(), 3);
       assert.equal(db.prepare("SELECT count(*) FROM asset_ocr_evidence").pluck().get(), 2);
-      assert.equal(db.pragma("foreign_key_check").length, 0);
+      assert.deepEqual(db.pragma("foreign_key_check"), []);
     } finally { db.close(); }
   } finally { await f.close(); }
 });
@@ -781,3 +783,171 @@ await test("v14 user tag confirmation and rejection remain valid across rerun an
     assert.deepEqual((await f.host.readTagExecution(scope)).current!.pendingTags, []);
   } finally { await f.close(); }
 });
+
+await test('an unavailable service cannot prevent pausing an existing rule or rewrite its saved binding',async()=>{
+  const f=await fixture()
+  const c=await productionDispatch(f,{invokeOnce:async()=>{throw Error('unexpected execution')}})
+  try{
+    const original=(await f.host.readBackgroundExecution(f.scope)).policy
+    c.settings.aiBackends=[]
+    const review=await c.background.prepareExecution('main',{...f.scope,enabled:false,
+      sessionToken:f.session.sessionToken,expectedPlanRevision:(await f.host.readBackgroundAnalysis(f.scope)).policy.revision,expectedRevision:original.revision,dailyCallLimit:original.dailyCallLimit,backendId:'a-different-service',model:'changed',
+      capabilities:{tags:true,caption:true,ocr:true}})
+    assert.match(review.notice,/暂停/)
+    const result=await c.background.confirmExecution('main',review.receipt)
+    assert.equal(result.execution?.policy.enabled,false)
+    assert.deepEqual(result.execution?.policy.rules,original.rules)
+    assert.equal(result.dispatchAvailable,false)
+    const id=await f.add()
+    assert.deepEqual((await f.host.readBackgroundAnalysis({...f.scope,assetId:id})).intents,[])
+  }finally{await c.close();await f.close()}
+})
+
+await test('revision of the service during review requires a fresh authorization before the rule is stored',async()=>{
+  const f=await fixture()
+  const c=await productionDispatch(f,{invokeOnce:async()=>{throw Error('unexpected execution')}})
+  try{
+    const original=(await f.host.readBackgroundExecution(f.scope)).policy
+    const review=await c.background.prepareExecution('client:workspace',{...f.scope,enabled:true,
+      sessionToken:f.session.sessionToken,expectedPlanRevision:(await f.host.readBackgroundAnalysis(f.scope)).policy.revision,expectedRevision:original.revision,dailyCallLimit:8,backendId:'generated-test',model:'test-model',
+      capabilities:{tags:true,caption:false,ocr:false}})
+    c.settings.aiBackends=[]
+    await assert.rejects(c.background.confirmExecution('client:workspace',review.receipt),/BASIC_MODEL|BACKGROUND_.*CHANGED/)
+    assert.deepEqual((await f.host.readBackgroundExecution(f.scope)).policy,original)
+  }finally{await c.close();await f.close()}
+})
+
+await test('turning off every item cannot leave an apparently enabled but empty background plan',async()=>{
+  const f=await fixture()
+  const c=await productionDispatch(f,{invokeOnce:async()=>{throw Error('unexpected execution')}})
+  try{
+    const original=(await f.host.readBackgroundExecution(f.scope)).policy
+    await assert.rejects(c.background.prepareExecution('main',{...f.scope,enabled:true,
+      sessionToken:f.session.sessionToken,expectedPlanRevision:(await f.host.readBackgroundAnalysis(f.scope)).policy.revision,expectedRevision:original.revision,dailyCallLimit:8,capabilities:{tags:false,caption:false,ocr:false}}),/BACKGROUND_(INPUT_INVALID|EMPTY)/)
+    assert.deepEqual((await f.host.readBackgroundExecution(f.scope)).policy,original)
+  }finally{await c.close();await f.close()}
+})
+
+await test('an enabled visual rule requires the exact service and model even with configured task defaults',async()=>{
+  const f=await fixture()
+  const c=await productionDispatch(f,{invokeOnce:async()=>{throw Error('unexpected execution')}})
+  try{
+    const original=(await f.host.readBackgroundExecution(f.scope)).policy
+    const input={...f.scope,enabled:true,sessionToken:f.session.sessionToken,expectedPlanRevision:(await f.host.readBackgroundAnalysis(f.scope)).policy.revision,expectedRevision:original.revision,dailyCallLimit:8,capabilities:{tags:true,caption:false,ocr:false}}
+    for(const selection of [{},{backendId:'generated-test'},{model:'test-model'},{model:'test-model',backendId:''}]){
+      await assert.rejects(c.background.prepareExecution('main',{...input,...selection}),/BACKGROUND_INPUT_INVALID|BASIC_MODEL/)
+    }
+    const review=await c.background.prepareExecution('main',{...input,backendId:'generated-test',model:'test-model'})
+    c.settings.aiBackends![0].baseUrl='http://127.0.0.1:2/v1'
+    await assert.rejects(c.background.confirmExecution('main',review.receipt),/BASIC_MODEL_CHANGED/)
+    await assert.rejects(c.background.confirmExecution('main',review.receipt),/EXPIRED/)
+    assert.deepEqual((await f.host.readBackgroundExecution(f.scope)).policy,original)
+  }finally{await c.close();await f.close()}
+})
+
+await test('saving explicit per-item rules does not require idle resources and the collection switch cannot reactivate them silently',async()=>{
+  const f=await fixture()
+  const c=await productionDispatch(f,{invokeOnce:async()=>{throw Error('unexpected execution')}},{resourceReadiness:()=>({ready:false,reason:'受控等待'})})
+  try{
+    const original=(await f.host.readBackgroundExecution(f.scope)).policy
+    const review=await c.background.prepareExecution('main',{...f.scope,enabled:true,sessionToken:f.session.sessionToken,expectedPlanRevision:(await f.host.readBackgroundAnalysis(f.scope)).policy.revision,expectedRevision:original.revision,
+      dailyCallLimit:8,backendId:'generated-test',model:'test-model',capabilities:{tags:true,caption:false,ocr:false}})
+    const saved=await c.background.confirmExecution('main',review.receipt)
+    assert.equal(saved.dispatchAvailable,false)
+    assert.deepEqual(saved.execution?.policy.rules.filter(r=>r.enabled).map(r=>r.capability),['tags'])
+    const id=await f.add()
+    assert.deepEqual((await f.host.readBackgroundAnalysis({...f.scope,assetId:id})).intents.map(i=>i.capability),['tags'])
+    const pause=await c.background.prepare('main',{...f.scope,enabled:false,
+      sessionToken:saved.sessionToken,expectedRevision:saved.policy.revision,capabilities:{tags:true,caption:true,ocr:true}})
+    await c.background.confirm('main',pause.receipt)
+    const latest=await c.background.read('main',f.scope)
+    const resume=await c.background.prepare('main',{...f.scope,enabled:true,
+      sessionToken:latest.sessionToken,expectedRevision:latest.policy.revision,capabilities:{tags:true,caption:true,ocr:true}})
+    assert.match(resume.notice,/持续.*标签|标签.*持续/)
+    assert.doesNotMatch(resume.notice,/不启动模型/)
+  }finally{await c.close();await f.close()}
+})
+
+await test('reviewing execution cannot silently adopt a plan paused elsewhere or a reopened session',async()=>{
+  const f=await fixture()
+  const c=await productionDispatch(f,{invokeOnce:async()=>{throw Error('unexpected execution')}})
+  try{
+    const seen=await c.background.read('main',f.scope)
+    const proposal={...f.scope,sessionToken:seen.sessionToken,expectedRevision:seen.execution!.policy.revision,
+      expectedPlanRevision:seen.policy.revision,enabled:true,dailyCallLimit:10,backendId:'generated-test',model:'test-model',
+      capabilities:{tags:true,caption:false,ocr:false}}
+    await f.host.configureBackgroundAnalysis({...f.scope,sessionToken:seen.sessionToken,
+      expectedRevision:seen.policy.revision,enabled:false,capabilities:seen.policy.capabilities,
+      expectedSchemaVersion:seen.schemaVersion,allowUpgrade:false})
+    const legacy=structuredClone(proposal)
+    Reflect.deleteProperty(legacy,'sessionToken')
+    Reflect.deleteProperty(legacy,'expectedPlanRevision')
+    await assert.rejects(c.background.prepareExecution('main',legacy),/BACKGROUND_(CONFLICT|INPUT_INVALID|SCOPE_EXPIRED)/)
+    await assert.rejects(c.background.prepareExecution('main',proposal),/BACKGROUND_CONFLICT/)
+    const paused=await c.background.read('main',f.scope)
+    assert.equal(paused.policy.enabled,false)
+    assert.equal(paused.dispatchAvailable,false)
+    assert.equal(paused.capabilityReadiness?.some(r=>r.ready),false)
+    await f.host.close();await f.host.reopen()
+    await assert.rejects(c.background.prepareExecution('main',{...proposal,expectedPlanRevision:paused.policy.revision}),/SCOPE_EXPIRED/)
+    await assert.rejects(c.background.prepare('main',{...f.scope,sessionToken:seen.sessionToken,
+      enabled:true,expectedRevision:paused.policy.revision,capabilities:seen.policy.capabilities}),/SCOPE_EXPIRED/)
+    assert.equal((await f.host.readBackgroundAnalysis(f.scope)).policy.enabled,false)
+  }finally{await c.close();await f.close()}
+})
+
+await test('a reviewed rerun cannot queue a failed intent under replacement rules or a paused plan',async()=>{
+  const f=await fixture()
+  const c=await productionDispatch(f,{invokeOnce:async()=>{throw Error('unexpected execution')}})
+  try{
+    const seen=await c.background.read('main',f.scope)
+    await f.add()
+    const claim=await f.host.claimBackgroundExecution({...f.scope,sessionToken:seen.sessionToken,capability:'tags'})
+    assert.ok(claim)
+    await f.host.finishBackgroundExecution(claim,'failed')
+    const request={...f.scope,sessionToken:seen.sessionToken,intentId:claim.intentId,attemptId:claim.attemptId,
+      expectedRevision:seen.execution!.policy.revision,expectedPlanRevision:seen.policy.revision,action:'rerun' as const}
+    const replacement=structuredClone(seen.execution!.policy.rules)
+    replacement.find(r=>r.capability==='tags')!.model='newly-selected'
+    await f.host.configureBackgroundExecution({...f.scope,sessionToken:seen.sessionToken,allowUpgrade:false,
+      expectedRevision:request.expectedRevision,expectedPlanRevision:request.expectedPlanRevision,
+      policy:{enabled:true,dailyCallLimit:6,rules:replacement}})
+    await assert.rejects(f.host.recoverBackgroundExecution(request),/BACKGROUND_CONFLICT/)
+    const after=await c.background.read('main',f.scope)
+    assert.equal(after.execution!.items[0].state,'failed')
+    await f.host.configureBackgroundAnalysis({...f.scope,sessionToken:seen.sessionToken,enabled:false,capabilities:seen.policy.capabilities,
+      expectedRevision:after.policy.revision,expectedSchemaVersion:after.schemaVersion,allowUpgrade:false})
+    await assert.rejects(f.host.recoverBackgroundExecution({...request,expectedRevision:after.execution!.policy.revision,
+      expectedPlanRevision:after.policy.revision}),/BACKGROUND_CONFLICT/)
+    const paused=await c.background.read('main',f.scope)
+    await assert.rejects(c.background.recover('main',{...request,expectedRevision:paused.execution!.policy.revision,
+      expectedPlanRevision:paused.policy.revision}),/BACKGROUND_CONFLICT/)
+    assert.equal((await f.host.readBackgroundExecution(f.scope)).items[0].state,'failed')
+  }finally{await c.close();await f.close()}
+})
+
+await test('a paused rule and an external rule below the per-attempt reserve never advertise dispatch',async()=>{
+  const f=await fixture()
+  const c=await productionDispatch(f,{invokeOnce:async()=>{throw Error('unexpected execution')}})
+  try{
+    const seen=await c.background.read('main',f.scope)
+    const backend=c.settings.aiBackends![0]
+    backend.processingLocation='external-service'
+    const tag=await c.basic.resolveRule('tags',backend.id,'test-model')
+    const rules=seen.execution!.policy.rules.map(rule=>rule.capability==='tags'?tag:{...rule,enabled:false})
+    await f.host.configureBackgroundExecution({...f.scope,sessionToken:seen.sessionToken,
+      expectedRevision:seen.execution!.policy.revision,expectedPlanRevision:seen.policy.revision,allowUpgrade:false,
+      policy:{enabled:true,dailyCallLimit:1,rules}})
+    const limited=await c.background.read('main',f.scope)
+    assert.equal(limited.dispatchAvailable,false)
+    assert.match(limited.capabilityReadiness!.find(r=>r.capability==='tags')!.reason,/额度|上限|预留/)
+    const pause=await c.background.prepareExecution('main',{...f.scope,sessionToken:limited.sessionToken,
+      expectedRevision:limited.execution!.policy.revision,expectedPlanRevision:limited.policy.revision,enabled:false,
+      dailyCallLimit:40,capabilities:{tags:false,caption:false,ocr:false}})
+    const paused=await c.background.confirmExecution('main',pause.receipt)
+    assert.equal(paused.execution!.policy.dailyCallLimit,1)
+    assert.equal(paused.dispatchAvailable,false)
+    assert.equal(paused.capabilityReadiness!.some(r=>r.ready),false)
+    assert.match(paused.capabilityReadiness!.find(r=>r.capability==='tags')!.reason,/暂停/)
+  }finally{await c.close();await f.close()}
+})

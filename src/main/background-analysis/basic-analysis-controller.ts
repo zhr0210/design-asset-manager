@@ -153,29 +153,29 @@ export function createBasicAnalysisController(d: {
         recipe: capability === "tags" ? "independent-tags-v1" : "caption-v1",
       };
     },
+    async verifyBinding(rule: BackgroundExecutionRule) {
+      const current = await api.resolveRule(rule.capability, rule.backendId, rule.model);
+      if (
+        current.backendId !== rule.backendId ||
+        current.model !== rule.model ||
+        current.bindingSha256 !== rule.bindingSha256 ||
+        current.location !== rule.location ||
+        current.recipe !== rule.recipe
+      )
+        throw Error("BASIC_MODEL_CHANGED");
+    },
     async readiness(rule: BackgroundExecutionRule) {
       try {
-        const current = await api.resolveRule(
-          rule.capability,
-          rule.backendId,
-          rule.model,
-        );
-        if (
-          current.bindingSha256 !== rule.bindingSha256 ||
-          current.location !== rule.location ||
-          current.recipe !== rule.recipe
-        )
-          return {
-            ready: false,
-            reason: "模型或配置已变化，请重新核对持续规则。",
-          };
+        await api.verifyBinding(rule);
         if (rule.capability === "ocr" && d.ocr.backgroundAvailability().busy)
           return {
             ready: false,
             reason: "文字识别正在使用，等待当前工作结束。",
           };
         return resourceReadiness(rule);
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message === "BASIC_MODEL_CHANGED")
+          return { ready: false, reason: "模型或配置已变化，请重新核对持续规则。" };
         return {
           ready: false,
           reason:
@@ -653,17 +653,7 @@ export function createBasicAnalysisController(d: {
     }
   }
   async function requireRule(rule: BackgroundExecutionRule) {
-    const current = await api.resolveRule(
-      rule.capability,
-      rule.backendId,
-      rule.model,
-    );
-    if (
-      current.bindingSha256 !== rule.bindingSha256 ||
-      current.location !== rule.location ||
-      current.recipe !== rule.recipe
-    )
-      throw Error("BASIC_MODEL_CHANGED");
+    await api.verifyBinding(rule);
     if (rule.capability === "ocr" && d.ocr.backgroundAvailability().busy)
       throw Error("OCR_BUSY");
   }

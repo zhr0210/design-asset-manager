@@ -13,6 +13,7 @@ import type {
 import type { VisualAdmission } from "../visual-ai/visual-admission";
 import {
   evaluateBackgroundReadiness,
+  withinDailyBudget,
   type BackgroundTelemetry,
 } from "./background-resource-policy";
 import type {
@@ -25,6 +26,14 @@ import {
   basicMessage,
   type createBasicAnalysisController,
 } from "./basic-analysis-controller";
+
+const capabilityNames = { tags: "标签", caption: "短描述", ocr: "OCR" };
+
+function describeRule(rule: BackgroundExecutionRule) {
+  const where = rule.location === "external" ? "外部服务" : "本机";
+  return `${capabilityNames[rule.capability]} · ${where} · ${rule.backendId} / ${rule.model}`;
+}
+
 export function createBackgroundAnalysisController(deps: {
   host: ActiveLibraryHost;
   admission: VisualAdmission;
@@ -86,22 +95,23 @@ export function createBackgroundAnalysisController(deps: {
       const rule = execution.policy.rules.find(
         (r) => r.capability === capability,
       );
-      capabilityReadiness.push({
-        capability,
-        ...(rule?.enabled && deps.basic
-          ? await deps.basic.readiness(rule)
-          : { ready: false, reason: "尚未建立该能力的持续执行规则。" }),
-      });
+      let status: { ready: boolean; reason: string };
+      if (!rule?.enabled || !deps.basic)
+        status = { ready: false, reason: "尚未建立该能力的持续执行规则。" };
+      else if (!execution.policy.enabled || !s.policy.enabled || !s.policy.capabilities[capability])
+        status = { ready: false, reason: "当前计划或执行规则已暂停。" };
+      else if (!withinDailyBudget(rule, execution))
+        status = { ready: false, reason: "每项需预留 2 次外部调用，今日剩余额度不足。" };
+      else
+        status = await deps.basic.readiness(rule);
+      capabilityReadiness.push({ capability, ...status });
     }
     const status = deps.admission.resourceStatus();
     return {
       ...s,
       execution,
       capabilityReadiness,
-      dispatchAvailable:
-        !!deps.basic &&
-        execution.policy.enabled &&
-        capabilityReadiness.some((r) => r.ready),
+      dispatchAvailable: capabilityReadiness.some(r => r.ready),
       canConfigure: isWorkspaceOwner(owner),
       resourceReasons: [...(status.reason ? [status.reason] : [])],
       availableMemoryMiB: resource.availableMemoryMiB,
@@ -120,6 +130,10 @@ export function createBackgroundAnalysisController(deps: {
   const tick = () => {
     if (work) return work;
     if (suspended || !deps.basic) return Promise.resolve();
+    if (active.size) {
+      enqueue();
+      return Promise.resolve();
+    }
     const current = deps.host.inspect();
     if (current.state !== "ready" || !current.identity || !current.generation) {
       enqueue();
@@ -143,9 +157,8 @@ export function createBackgroundAnalysisController(deps: {
           rule = snapshot.policy.rules.find((r) => r.capability === cap);
         if (
           !rule?.enabled ||
-          !(await deps.basic!.readiness(rule)).ready ||
-          (rule.location === "external" &&
-            snapshot.budgetUsed + 2 > snapshot.policy.dailyCallLimit)
+          !withinDailyBudget(rule, snapshot) ||
+          !(await deps.basic!.readiness(rule)).ready
         )
           continue;
         abort.signal.throwIfAborted();
@@ -194,18 +207,19 @@ export function createBackgroundAnalysisController(deps: {
     async prepareExecution(owner: string, input: BackgroundExecutionPrepare) {
       if (
         !isWorkspaceOwner(owner) ||
-        !deps.basic ||
         !input ||
         Object.keys(input).some(
           (k) =>
             ![
               "libraryIdentity",
               "generation",
+              "sessionToken",
               "enabled",
               "capabilities",
               "backendId",
               "model",
               "dailyCallLimit",
+              "expectedPlanRevision",
               "expectedRevision",
             ].includes(k),
         ) ||
@@ -223,22 +237,30 @@ export function createBackgroundAnalysisController(deps: {
       const token = stamp(owner),
         s = await deps.host.readBackgroundAnalysis(input),
         existing = await deps.host.readBackgroundExecution(input);
-      if (existing.policy.revision !== input.expectedRevision)
+      if (input.sessionToken !== s.sessionToken)
+        throw Error("BACKGROUND_SCOPE_EXPIRED");
+      if (existing.policy.revision !== input.expectedRevision || s.policy.revision !== input.expectedPlanRevision)
         throw Error("BACKGROUND_CONFLICT");
-      const rules: BackgroundExecutionRule[] = [],
-        notices: string[] = [];
-      for (const capability of BASIC_CAPABILITIES) {
+      if (!input.enabled && !existing.policy.enabled)
+        throw Error("BACKGROUND_CONFLICT");
+      if (input.enabled && !BASIC_CAPABILITIES.some(c => input.capabilities[c]))
+        throw Error("BACKGROUND_INPUT_INVALID");
+      if (input.enabled && (input.capabilities.tags || input.capabilities.caption) &&
+          (typeof input.backendId !== "string" || !input.backendId.trim() ||
+           typeof input.model !== "string" || !input.model.trim()))
+        throw Error("BACKGROUND_INPUT_INVALID");
+      const rules: BackgroundExecutionRule[] = input.enabled ? [] : existing.policy.rules;
+      const dailyCallLimit = input.enabled ? input.dailyCallLimit : existing.policy.dailyCallLimit;
+      for (const capability of input.enabled ? BASIC_CAPABILITIES : []) {
         const enabled = input.capabilities[capability];
         if (enabled) {
+          if (!deps.basic) throw Error("BASIC_MODEL_UNAVAILABLE");
           const rule = await deps.basic.resolveRule(
             capability,
             input.backendId,
             input.model,
           );
           rules.push(rule);
-          notices.push(
-            `${capability === "tags" ? "标签" : capability === "caption" ? "短描述" : "OCR"}：${rule.model} · ${rule.location === "external" ? "外部服务" : "本机"}`,
-          );
         } else
           rules.push({
             capability,
@@ -267,11 +289,11 @@ export function createBackgroundAnalysisController(deps: {
           generation: input.generation,
           sessionToken: s.sessionToken,
           expectedRevision: input.expectedRevision,
-          expectedPlanRevision: s.policy.revision,
+          expectedPlanRevision: input.expectedPlanRevision,
           allowUpgrade: true,
           policy: {
             enabled: input.enabled,
-            dailyCallLimit: input.dailyCallLimit,
+            dailyCallLimit,
             rules,
           },
         },
@@ -283,9 +305,11 @@ export function createBackgroundAnalysisController(deps: {
           (s.schemaVersion < 14 ? "将备份并升级至 v14；旧版不能打开。\n" : "") +
           (input.enabled
             ? "仅处理启用后新入库的适用素材以及此前明确保存的计划。规则在重开库后继续生效，每次执行仍复核新会话、模型与资源。不会整库回填或生成反推提示词。\n" +
-              notices.join("\n") +
-              `\n云端每天最多预留 ${input.dailyCallLimit} 次物理调用（每个逻辑请求保守预留2次）。可能产生账号用量或费用；取消无法保证远端未计算。`
-            : "暂停新派发并取消当前自有执行；已保存结果与不确定记录保留。"),
+              rules.filter(r => r.enabled).map(describeRule).join("\n") +
+              (rules.some(r => r.enabled && r.location === "external")
+                ? `\n将发送受控预览到外部服务。每天最多预留 ${dailyCallLimit} 次调用，每项预留 2 次。可能计费，取消后远端仍可能完成计算。`
+                : "\n所选能力只在本机处理。")
+            : "暂停收集新计划与派发任务，并取消本次正在执行的后台任务。保留原有服务、模型、调用上限、结果和待核对记录。"),
       };
     },
     async confirmExecution(owner: string, receipt: string) {
@@ -309,6 +333,12 @@ export function createBackgroundAnalysisController(deps: {
           ocrRelease = deps.holdOcr();
           release = deps.admission.hold();
           await deps.visuals.suspendAndDrain();
+        }
+        if (p.input.policy.enabled) {
+          if (!deps.basic) throw Error("BASIC_MODEL_UNAVAILABLE");
+          for (const rule of p.input.policy.rules)
+            if (rule.enabled) await deps.basic.verifyBinding(rule);
+          await fence(owner, token, p.input, p.input.sessionToken);
         }
         abort.signal.throwIfAborted();
         await deps.host.configureBackgroundExecution(p.input, abort.signal);
@@ -347,6 +377,7 @@ export function createBackgroundAnalysisController(deps: {
               "intentId",
               "attemptId",
               "action",
+              ...(input.action === "rerun" ? ["expectedRevision", "expectedPlanRevision"] : []),
             ].includes(k),
         )
       )
@@ -368,6 +399,7 @@ export function createBackgroundAnalysisController(deps: {
             ![
               "libraryIdentity",
               "generation",
+              "sessionToken",
               "enabled",
               "capabilities",
               "expectedRevision",
@@ -388,10 +420,16 @@ export function createBackgroundAnalysisController(deps: {
       )
         throw Error("BACKGROUND_INPUT_INVALID");
       const token = stamp(owner),
-        s = await deps.host.readBackgroundAnalysis(input);
+        s = await deps.host.readBackgroundAnalysis(input),
+        execution = await deps.host.readBackgroundExecution(input);
       await fence(owner, token, input, s.sessionToken);
+      if (input.sessionToken !== s.sessionToken)
+        throw Error("BACKGROUND_SCOPE_EXPIRED");
       if (input.expectedRevision !== s.policy.revision)
         throw Error("BACKGROUND_CONFLICT");
+      const applicable = execution.policy.enabled && input.enabled
+        ? execution.policy.rules.filter(r => r.enabled && input.capabilities[r.capability])
+        : [];
       for (const [id, p] of plans)
         if (p.owner === owner || p.expires < now()) plans.delete(id);
       if (plans.size >= 4) throw Error("BACKGROUND_BUSY");
@@ -413,7 +451,14 @@ export function createBackgroundAnalysisController(deps: {
           (s.schemaVersion < 12
             ? "将备份数据库、暂停当前视觉任务并启用 v12；旧版本不能打开。OCR 忙时需先完成该任务。 "
             : "") +
-          "只为启用后新入库素材保存标签、描述、OCR 计划，不回填历史库、不启动模型或发送素材；该设置本身不执行模型；后台 OCR 另需本次开库许可与资源资格。",
+          (input.enabled ? "只为新入库的素材收集计划，不补扫历史库。" : "停止为新入库的素材收集计划。") +
+          (applicable.length
+            ? "已授权的持续规则可继续处理相应计划，包括此前暂停的计划。" +
+              applicable.map(describeRule).join("、") +
+              (applicable.some(r => r.location === "external")
+                ? `。会发送受控预览到外部服务，可能计费。每日调用上限 ${execution.policy.dailyCallLimit} 次。`
+                : "。")
+            : "此设置不授予模型执行权限。"),
       };
     },
     async confirm(owner: string, receipt: string) {
@@ -509,6 +554,8 @@ export function backgroundMessage(error: unknown) {
   const code = error instanceof Error ? error.message : "";
   if (code === "OCR_BUSY")
     return "OCR 正在准备或运行，请完成后再启用计划存储。";
+  if (code === "BACKGROUND_SCOPE_EXPIRED")
+    return "会话或核对已失效，请重新读取计划后操作。";
   if (code === "BACKGROUND_CONFLICT")
     return "计划状态已变化，请重新读取后操作。";
   if (code === "TAG_INTENT_BACKUP_UNSUPPORTED")
