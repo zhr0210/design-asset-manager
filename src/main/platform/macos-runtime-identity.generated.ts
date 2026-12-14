@@ -2,9 +2,9 @@
 export const MACOS_RUNTIME_IDENTITY = {
   "platform": "darwin",
   "arch": "arm64",
-  "sourceDigest": "f1005ab7eb79977b1fcfef30891caf45c3881d4c63b1d3d133e0e3d1c6293fcf",
+  "sourceDigest": "a96b1907007662c47bdd4f68ac552b41a38e3ea1171a11a5d3ecc99c7909e7f5",
   "files": {
-    "owned-memory": "9bb55b15c5afbd70b583e6d91478ec0d6ae69dcb90cce7d4e891ee3b8f2eb4de",
-    "video": "c468e9296208a1b9e344896213bf03c8f24364d3c35cad39766c18d9a24f9b7e"
+    "owned-memory": "6cbb489b8abf68b4667dbad3a866ae95f928b806a5278957708fa891e93d0bf6",
+    "video": "e35607f83ccfb340294003ddd1821a300f8cc25b813fe4d24b01b37f37017c1c"
   }
 } as const

@@ -2,7 +2,7 @@
 
 ## #37 分支验证（2026-12-14）
 
-[唤醒和后台等待](../checkpoints/issue-37-20261213/README.md#device-wake)已通过受控系统事件、真实临时库与 macOS 双端重开核对。后台不在内存恢复观察期或本机推理占用时新领任务。物理睡眠、真实双模型和 Windows 仍待验。
+[唤醒和后台等待](../checkpoints/issue-37-20261213/README.md#device-wake)已通过受控系统事件、真实临时库与 macOS 双端重开核对。后台不在内存恢复观察期或本机推理占用时新领任务。[受控进程对照](../checkpoints/issue-37-20261213/README.md#residency-comparison)含 Inkscape 处理合成 PNG 共存。保持单项重型执行，不推荐双模型共驻。物理睡眠、真实双模型和 Windows 仍待验。
 
 macOS 隔离工作台已分别从桌面和本机浏览器走通同名海报、笔记竞争、工作集定位与返回、误删恢复、闭库备份及独立副本读回。浏览器下载比对原件字节。空配置的提前加载与浏览器图标 404 已在本次分支复现并修复，详见 [DAM-P003](../agents/DEVELOPMENT-PROBLEMS.md#dam-p003)。各次候选与未验平台见[实施检查点](../checkpoints/issue-37-20261213/README.md)。这些工程结果不授予发布或真实模型资格。
 

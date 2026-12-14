@@ -24,5 +24,8 @@ export async function readOwnedMacProcessMemory(launch: OwnedWindowsLaunch, dire
   const data = JSON.parse(stdout)
   if (data.pid !== launch.pid || !Number.isSafeInteger(data.created) || data.created < launch.startedAfter - 1 || data.created > launch.startedBefore ||
       !Number.isSafeInteger(data.current) || data.current <= 0 || !Number.isSafeInteger(data.peak) || data.peak < data.current) throw Error('LOCAL_RESOURCE_OBSERVATION_INVALID')
-  return {rssBytes: data.current, peakRamBytes: data.peak, helperPeak: 0}
+  const {diskReadBytes, pageIns}: {diskReadBytes: number; pageIns: number} = data
+  if (!Number.isSafeInteger(diskReadBytes) || diskReadBytes < 0 || !Number.isSafeInteger(pageIns) || pageIns < 0)
+    throw Error('LOCAL_RESOURCE_OBSERVATION_INVALID')
+  return {rssBytes: data.current, peakRamBytes: data.peak, helperPeak: 0, diskReadBytes, pageIns}
 }

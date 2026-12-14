@@ -398,6 +398,8 @@
     "test-library-examples": "node scripts/run-ts-test.mjs scripts/library-example-search.test.ts",
     "test-query-file-grants": "node scripts/run-ts-test.mjs scripts/query-file-grants.test.ts",
     "test-library-space-migration": "node scripts/run-ts-test.mjs scripts/library-space-migration.test.ts",
+    "test-local-residency": "node scripts/run-ts-test.mjs scripts/local-residency.test.ts",
+    "measure-local-residency": "node scripts/run-ts-test.mjs scripts/measure-local-residency.ts",
     "test-retrieval-residency": "node scripts/run-electron-node-test.mjs scripts/retrieval-residency.test.ts",
     "test-retrieval-space-migration": "node scripts/run-electron-node-test.mjs scripts/retrieval-space-migration.test.ts",
     "test-retrieval-search-continuity": "node scripts/run-electron-node-test.mjs scripts/retrieval-search-continuity.test.ts",
