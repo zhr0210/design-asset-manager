@@ -20,6 +20,36 @@ export async function verifyAssistant({
   const entry = page => button(page, '打开本机助手')
   const attach = page => button(page, '附到本机助手')
   const focusBack = locator => locator.evaluate(el => el === document.activeElement)
+  const reviewModel = async (page, opener) => {
+    await button(opener, '模型设置').click()
+    const card = role(page, 'region', '本机助手模型')
+    await visible(card)
+    const quant = role(card, 'combobox', '核对量化版本')
+    await visible(quant)
+    requireThat((await quant.locator('option').count()) === 21, 'Assistant quantization list changed')
+    await quant.selectOption('UD-IQ2_S')
+    const content = await card.innerText()
+    requireThat(
+      content.includes('Splash 1.7.6') && content.includes('未启用') && content.includes('空间待测'),
+      'Unexpected activation',
+    )
+    await proof(page, 'assistant-configuration')
+    await card.locator('summary').first().click()
+    const details = await card.innerText()
+    requireThat(
+      details.includes('PLE IQ4_NL') &&
+        details.includes('unsloth/Qwen4-35B-A3B-GGUF') &&
+        details.includes('mmproj-BF16.gguf') &&
+        details.includes('DFlash2') &&
+        details.includes('b3564a9210e118b22a3062d741ab28a8e1038f6a94ae9b8e0ae3217cb368f8c4'),
+      'Wrong component identity',
+    )
+    requireThat(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Model details overrun the panel')
+    await proof(page, 'assistant-components')
+    await role(page, 'link', '返回素材工作区').click()
+    await visible(entry(page))
+    await entry(page).click()
+  }
   const idle = async (page, entryName) => {
     const overlap = await page.evaluate(name => {
       const control =
@@ -148,6 +178,10 @@ export async function verifyAssistant({
     'Browser lost input on the settings round trip',
   )
   await proof(web, 'assistant-after-settings')
+  begin('assistant · model settings on each client keep this question and attachment order')
+  await reviewModel(web, web)
+  await gated(web, ['ember', 'tidal-july'])
+  requireThat((await question(web).inputValue()) === '请核对两幅图的主色。', 'Web model settings lost input')
   await button(web, '移除图 1').click()
   await hidden(images(web).nth(1))
   await gated(web, ['tidal-july'])
@@ -165,6 +199,12 @@ export async function verifyAssistant({
   await entry(desktop).click()
   await gated(windowPage, ['tidal-july', 'ember'])
   requireThat((await question(windowPage).inputValue()) === '这两张图的明暗关系如何？', 'Desktop input lost')
+  await reviewModel(desktop, windowPage)
+  await gated(windowPage, ['tidal-july', 'ember'])
+  requireThat(
+    (await question(windowPage).inputValue()) === '这两张图的明暗关系如何？',
+    'Desktop model settings lost input',
+  )
   await button(windowPage, '收起助手').click()
   await desktop.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '打开本机助手')
   await button(desktop, '取消选择').click()

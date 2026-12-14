@@ -4,6 +4,8 @@ import type { WorkspaceTransport } from './workspace-transport'
 export function assistantClient(transport: WorkspaceTransport): AssistantApi {
   return {
     open: input => transport.invoke('assistant:open', input),
+    models: () => transport.invoke('assistant:models'),
+    check: input => transport.invoke('assistant:check',input),
     status: () => transport.invoke('assistant:status'),
     read: () => transport.invoke('assistant:read'),
     act: input => transport.invoke('assistant:act', input),

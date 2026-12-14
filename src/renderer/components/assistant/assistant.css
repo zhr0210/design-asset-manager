@@ -207,3 +207,29 @@
     overflow: auto;
   }
 }
+
+.assistant-catalog {
+  display: grid;
+  gap: 8px;
+  line-height: 1.5;
+}
+.assistant-catalog .ui-actions {
+  margin: 4px 0;
+}
+.assistant-catalog summary {
+  width: fit-content;
+  min-height: 28px;
+  cursor: pointer;
+  font-weight: 570;
+}
+.assistant-catalog details {
+  min-width: 0;
+}
+.assistant-catalog li {
+  margin: 12px 0;
+}
+.assistant-catalog code {
+  color: var(--ui-muted);
+  white-space: normal;
+  user-select: text;
+}

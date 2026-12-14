@@ -50,6 +50,7 @@ import {randomUUID} from 'node:crypto'
 import {screen,nativeTheme,clipboard,nativeImage} from 'electron'
 import {createNativeClipboardImageReader} from './work-mode/native-clipboard-image'
 import {createAssistantWindow} from './assistant/assistant-window'
+import {createAssistantModels} from './assistant/assistant-models'
 import {createAssistantWorkspace} from './assistant/assistant-workspace'
 import {createWorkWindowController} from './work-mode/work-window-controller'
 import {createMacVideoRuntime} from './work-mode/macos-video-runtime'
@@ -713,13 +714,20 @@ function setupIpcHandlers() {
     })
   }
   if (!appStorage || !activeLibraryHost || !legacyRuntime || !visualAdmission) throw new Error('Main application state is unavailable.')
+  const assistantModels=createAssistantModels({
+    device:()=>({platform:process.platform,arch:process.arch,version:process.getSystemVersion(),
+      processor:os.cpus()[0]?.model??'',memory:os.totalmem(),devices:visualAdmission!.resourceStatus().devices}),
+    select:()=>selectRuntimePath('核对本机助手文件（只读，不安装或运行）',true)
+  })
   const workspaceAssistant = assistant = createAssistantWorkspace({
-    host:activeLibraryHost, admission:visualAdmission, platform:process.platform, runtime:()=>undefined,
+    host:activeLibraryHost, admission:visualAdmission, platform:process.platform, models:assistantModels, runtime:assistantModels.runtime,
     createWindow:options=>createAssistantWindow({...options,entryUrl:trustedRendererEntryUrl,preloadPath:join(__dirname,'../preload/assistant-window.cjs')}),
     publish:(owner,channel,payload)=>workspaceTransitions.afterApply(owner+':'+channel,
       ()=>publishToWorkspace(owner,channel,payload)),
     focusWorkspace:()=>{if(mainWindow&&!mainWindow.isDestroyed()){mainWindow.show();mainWindow.focus()}}
   })
+  registerWorkspaceCommand('assistant:models',()=>assistantModels.catalog())
+  registerWorkspaceCommand('assistant:check',(context,input)=>assistantModels.check(draftOwner(context),input))
   registerWorkspaceCommand('assistant:status',()=>workspaceAssistant.status())
   registerWorkspaceCommand('assistant:open',(context,input)=>workspaceAssistant.open(draftOwner(context),input,isBrowserContext(context)))
   registerWorkspaceCommand('assistant:read',context=>workspaceAssistant.read(draftOwner(context)))

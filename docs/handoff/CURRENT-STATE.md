@@ -2,7 +2,7 @@
 
 ## #37 分支验证（2026-12-14）
 
-[本机助手](../checkpoints/issue-37-20261213/README.md#local-assistant)已核对桌面独立窗、网页面板、附件与问题隔离和缺组件时阻止发送。排队、分析、停止与撤权的结果来自临时构建内的受控响应。本机没有通过图文验证的 Qwen4 组合，不提供云端或其他模型回退。
+[本机助手](../checkpoints/issue-37-20261213/README.md#local-assistant)已核对桌面独立窗、网页面板、附件与问题隔离和缺组件时阻止发送。排队、分析、停止与撤权的结果来自临时构建内的受控响应。设置可[核对本地组件](../checkpoints/issue-37-20261213/README.md#assistant-platforms)。本机低于官方 Splash 的芯片要求，Windows 待验。没有通过图文验证的 Qwen4 组合，不提供云端或其他模型回退。
 
 [唤醒和后台等待](../checkpoints/issue-37-20261213/README.md#device-wake)已通过受控系统事件、真实临时库与 macOS 双端重开核对。后台不在内存恢复观察期或本机推理占用时新领任务。[受控进程对照](../checkpoints/issue-37-20261213/README.md#residency-comparison)含 Inkscape 处理合成 PNG 共存。保持单项重型执行，不推荐双模型共驻。物理睡眠、真实双模型和 Windows 仍待验。
 

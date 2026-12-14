@@ -41,7 +41,7 @@ async function connect(page: Page, ready: boolean) {
         window.addEventListener('qa:navigate', listener)
         return () => window.removeEventListener('qa:navigate', listener)
       },
-    } satisfies Omit<AssistantApi, 'status'>
+    } satisfies Pick<AssistantApi,'read'|'act'|'open'|'onChanged'|'onNavigate'>
   })
   page.setDefaultTimeout(4200)
   await page.setViewportSize({ width: 900, height: 720 })

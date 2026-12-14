@@ -7,6 +7,7 @@ interface Options extends Omit<
   Parameters<typeof createAssistantSessions>[0],
   'changed' | 'navigate' | 'windowAction'
 > {
+  models?: ReturnType<typeof import('./assistant-models').createAssistantModels>
   createWindow(options: { onHide(): void; onClosed(): void }): AssistantWindow
   publish(owner: string, channel: string, value: unknown): void
   focusWorkspace(): void
@@ -73,6 +74,17 @@ export function createAssistantWorkspace(options: Options) {
   }
   return {
     ...sessions,
+    release(owner: string) {
+      options.models?.release(owner)
+      sessions.release(owner)
+    },
+    async suspendAndDrain() {
+      await Promise.all([options.models?.suspendAndDrain(), sessions.suspendAndDrain()])
+    },
+    resume() {
+      options.models?.resume()
+      sessions.resume()
+    },
     open,
     ownerOfWindow,
     trusted: (context: MainInvokeContext) =>

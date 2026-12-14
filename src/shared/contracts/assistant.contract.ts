@@ -98,6 +98,8 @@ export interface AssistantSuggestion extends AssistantTarget {
   ticket: string
 }
 export interface AssistantApi extends AssistantPanelApi {
+  models(): Promise<import('./assistant-models.contract').AssistantCatalog>
+  check(input:import('./assistant-models.contract').AssistantCheck): Promise<import('./assistant-models.contract').AssistantCheckResult>
   open(input: AssistantOpen): Promise<{ surface: 'window' | 'inline'; snapshot: AssistantSnapshot }>
   status(): Promise<AssistantCapability>
   onNavigate(listener: (intent: AssistantNavigation) => void): () => void
