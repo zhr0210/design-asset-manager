@@ -1,5 +1,14 @@
 import type {BackgroundExecutionRule,BackgroundExecutionSnapshot} from '../../shared/contracts/background-analysis.contract'
 
+import type { VisualAdmission } from '../visual-ai/visual-admission'
+
+export function backgroundResourceWait(status: ReturnType<VisualAdmission['resourceStatus']>) {
+ if (status.reason) return status.reason
+ if (status.pressure) return '内存压力尚未解除，等待余量持续稳定。'
+ if (status.work.active || status.work.ocrRequests) return '本机检索或推理正在执行，结束后继续。'
+ return null
+}
+
 export function reservedCalls(rule:BackgroundExecutionRule) {
  return rule.location==='external' ? 2 : 0
 }

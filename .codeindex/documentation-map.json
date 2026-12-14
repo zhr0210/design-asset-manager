@@ -199,6 +199,8 @@
         "scripts/measure-analysis-fields.mjs",
         "src/main/strict-json.ts",
         "scripts/model-json-content.test.ts",
+        "scripts/ai-resource-policy.test.ts",
+        "scripts/ai-device-resume.test.ts",
         "scripts/background-analysis-ui.test.mjs",
         "scripts/basic-analysis.integration.test.ts",
         "scripts/basic-analysis-controller.test.ts",

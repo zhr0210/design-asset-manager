@@ -7,6 +7,7 @@ type Permit = { release(): void };
 export type AiWorkPriority = "foreground" | "background";
 export type { AiResourcePolicy } from '../../shared/contracts/local-ai-resources.contract'
 export interface ResidencyPermit extends Permit {
+  beginObservation(): () => boolean;
   observe(bytes: number, peakBytes?: number): void;
   observeGpu(deviceId: string, bytes: number): void;
   setPhase(phase: ResidentPhase): void;
@@ -77,7 +78,7 @@ export function createLocalAiResourceGovernor(deps: {
       interactionBusy = true;
       idleSince = null;
     } else if (activity === "idle" && interactionBusy) {
-      idleSince ??= clock.now();
+      if (idleSince === null || clock.now() < idleSince) idleSince = clock.now();
       if (clock.now() - idleSince >= 10000) {
         interactionBusy = false;
         idleSince = null;
@@ -98,13 +99,13 @@ export function createLocalAiResourceGovernor(deps: {
               : 8,
     };
   };
-  let lastMemoryValid = false;
+  let lastMemoryValid = false, deviceSuspended = false, observationGeneration = 0;
   const sample = () => {
     sampleActivity();
     let m: { free: number; total: number }
     try { m = memory() } catch { m = { free: 0, total: 0 } }
     const valid =
-        Number.isSafeInteger(m.free) &&
+        !deviceSuspended && Number.isSafeInteger(m.free) &&
         Number.isSafeInteger(m.total) &&
         m.free >= 0 &&
         m.total > 0 &&
@@ -120,7 +121,7 @@ export function createLocalAiResourceGovernor(deps: {
     } else if (pressure) {
       if (m.free < reserve + 2 * 1024 ** 3) recoverySince = null;
       else {
-        recoverySince ??= clock.now();
+        if (recoverySince === null || clock.now() < recoverySince) recoverySince = clock.now();
         if (clock.now() - recoverySince >= 10000) {
           pressure = false;
           recoverySince = null;
@@ -143,9 +144,17 @@ export function createLocalAiResourceGovernor(deps: {
       const valid = Number.isSafeInteger(device.totalBytes) && device.totalBytes! > 0 &&
         Number.isSafeInteger(device.freeBytes) && device.freeBytes! >= 0 && device.freeBytes! <= device.totalBytes!
       const age = device.sampledAt === null ? Infinity : clock.now() - device.sampledAt
-      const state = device.state === 'unknown' || !valid || age < 0 ? 'unknown' : age >= 5000 ? 'stale' : 'known'
+      const state = deviceSuspended || !valid || !Number.isFinite(age) || age < 0 ||
+        (device.topology !== 'dedicated' && device.topology !== 'shared') ? 'unknown'
+        : device.state === 'stale' ? 'stale'
+        : device.state !== 'known' ? 'unknown' : age >= 5000 ? 'stale' : 'known'
       return { ...device, state: state as AiDeviceResourceSample['state'] }
     })
+  }
+  const freshObservation=(at:number|null)=>{
+    if(at===null)return false
+    const age=clock.now()-at
+    return age>=0&&age<5000
   }
   const gpuPoolFits = (cost: Record<string, number>) => {
     const devices = sampleDevices()
@@ -158,7 +167,7 @@ export function createLocalAiResourceGovernor(deps: {
       if (!device || device.state !== 'known' || device.topology !== 'dedicated') return false
       const reserve = Math.max(512 * 1024 ** 2, Math.ceil(device.totalBytes! * policy.reserveFraction))
       const unobserved = [...residents.values()].reduce((sum, r) => {
-        const sample = r.gpuObserved[id], observed = sample && clock.now() - sample.sampledAt < 5000 ? sample.bytes : 0
+        const sample = r.gpuObserved[id], observed = sample && freshObservation(sample.sampledAt) ? sample.bytes : 0
         return sum + Math.max(0, (r.gpuBytes[id] ?? 0) - observed)
       }, 0)
       if (device.freeBytes! < reserve + unobserved + bytes) return false
@@ -171,7 +180,7 @@ export function createLocalAiResourceGovernor(deps: {
     // A selection forecast only: it never frees a permit. Actual acquisitions use
     // the ordinary pool after the owned process has confirmed its exit.
     if (afterReleasingOwner && (!replacement || replacement.unconfirmed ||
-      replacement.sampledAt === null || clock.now() - replacement.sampledAt >= 5000)) return false;
+      !freshObservation(replacement.sampledAt))) return false;
     const held = residentBytes() + material + computation - (replacement?.bytes ?? 0);
     if (!m.valid) return false;
     const reserve = m.reserve;
@@ -184,7 +193,7 @@ export function createLocalAiResourceGovernor(deps: {
           (owner === afterReleasingOwner ? 0 : Math.max(
             0,
             r.bytes -
-              (r.sampledAt !== null && clock.now() - r.sampledAt < 5000
+              (freshObservation(r.sampledAt)
                 ? r.observed
                 : 0),
           )),
@@ -207,7 +216,8 @@ export function createLocalAiResourceGovernor(deps: {
   const waitReason = (kind: Kind, bytes: number, compute = 0, priority: AiWorkPriority = 'foreground'): AdmissionWaitReason | null => {
     const heavy = inference(kind, compute)
     if (heavy && exitUnconfirmed()) return 'exit-unconfirmed'
-    if (heavy && active && (heavy !== 'ocr' || priority === 'background')) return 'inference'
+    if (heavy && active && (heavy !== 'ocr' || priority === 'background' || active === 'ocr')) return 'inference'
+    if (heavy && priority === 'background' && ocrRequests) return 'inference'
     if (!poolFits(bytes + compute)) return lastMemoryValid ? 'memory' : 'memory-unknown'
     if (heavy && priority === 'background' && pressure) return 'pressure'
     if (material + bytes > p.maxLocalBytes) return 'capacity'
@@ -229,7 +239,8 @@ export function createLocalAiResourceGovernor(deps: {
     computation += compute;
     const workload = inference(kind, compute)
     if (workload === 'ocr') ocrRequests++
-    else if (workload) active = workload
+    const ownsSlot = workload && (workload !== 'ocr' || priority === 'background')
+    if (ownsSlot) active = workload
     if (kind === "prepare") preparing++;
     else {
       requests++;
@@ -245,7 +256,7 @@ export function createLocalAiResourceGovernor(deps: {
         material -= bytes;
         computation -= compute;
         if (workload === 'ocr') ocrRequests--
-        else if (workload) active = null
+        if (ownsSlot) active = null
         if (kind === "prepare") preparing--;
         else {
           requests--;
@@ -356,6 +367,19 @@ export function createLocalAiResourceGovernor(deps: {
   }
 
   return {
+    resourceSampled: pump,
+    invalidateDeviceObservations(suspended = false){
+      observationGeneration++
+      deviceSuspended = suspended
+      pressure=true
+      recoverySince=null
+      idleSince=null
+      for(const r of residents.values()){
+        r.sampledAt=null
+        r.gpuObserved={}
+      }
+      pump()
+    },
     configureResources(next: AiResourcePolicy, change?: {
       expected: AiResourcePolicy
       persist(value: AiResourcePolicy): void
@@ -448,6 +472,10 @@ export function createLocalAiResourceGovernor(deps: {
       residents.set(owner, r);
       let released = false;
       return {
+        beginObservation() {
+          const generation = observationGeneration, started = clock.now()
+          return () => !released && !deviceSuspended && generation === observationGeneration && freshObservation(started)
+        },
         observe(value, peak = value) {
           if (
             released ||

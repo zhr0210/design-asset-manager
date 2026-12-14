@@ -101,11 +101,11 @@ async function fixture(upgrade = true) {
 
 // Simulated inference only; dispatch, input validation, transactions and recovery
 // below are the actual production controllers and SQLite Host.
-async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provider: VisionProvider, options: { resourceReadiness?: (rule: any) => {ready:boolean;reason:string} | undefined } = {}) {
+async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provider: VisionProvider, options: { admission?: ReturnType<typeof createVisualAdmission>; resourceReadiness?: (rule: any) => {ready:boolean;reason:string} | undefined } = {}) {
   const settings = createNewInstallAppSettingsDefaults();
   settings.aiBackends = [{ id: "generated-test", name: "Generated test service", type: "openai-compatible", enabled: true, processingLocation: 'local-service', baseUrl: "http://127.0.0.1:1/v1", defaultModel: "test-model", timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: false, modelManagement: false } }];
   settings.aiTaskModels = { tags: { backendId: "generated-test", model: "test-model" }, analyze: { backendId: "generated-test", model: "test-model" } };
-  const admission = createVisualAdmission({ memory: () => ({ free: 16 * 1024 ** 3, total: 32 * 1024 ** 3 }) });
+  const admission = options.admission ?? createVisualAdmission({ memory: () => ({ free: 16 * 1024 ** 3, total: 32 * 1024 ** 3 }) });
   const legacy = { suspendAndDrain: async () => {}, resume() {} };
   const changed = () => { throw Error("controlled notification loss"); };
   let ocrCalls = 0;
@@ -128,7 +128,7 @@ async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provid
   basic.runBackground = async (claim, signal) => { try { await runBackground(claim, signal); } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); throw error; } };
   const before = await f.host.readBackgroundAnalysis(f.scope);
   await f.host.configureBackgroundExecution({ ...f.scope, sessionToken: before.sessionToken, expectedRevision: 0, expectedPlanRevision: before.policy.revision, allowUpgrade: false, policy: { enabled: true, dailyCallLimit: 24, rules: await Promise.all(BASIC_CAPABILITIES.map(c => basic.resolveRule(c))) } });
-  const background = createBackgroundAnalysisController({ host: f.host, admission, basic, visuals: legacy, holdOcr: () => ocr.holdForMaintenance(), telemetry: () => ({ memory: { kind: "unknown" }, battery: { kind: "unknown" }, lowPower: { kind: "unknown" }, thermal: { kind: "unknown" }, idle: { kind: "unknown" }, visible: { kind: "unknown" }, gpuFree: { kind: "unknown" } }) });
+  const background = createBackgroundAnalysisController({ host: f.host, admission, basic, visuals: legacy, holdOcr: () => ocr.holdForMaintenance() });
   return { basic, background, settings, errors, ocrCalls: () => ocrCalls, close: async () => { await background.suspendAndDrain(); background.invalidate(); await basic.suspendAndDrain(); await tags.suspendAndDrain(); await ocr.suspendAndDrain(); admission.invalidate(); } };
 }
 const response = (value: unknown) => ({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) } }] });
@@ -949,5 +949,46 @@ await test('a paused rule and an external rule below the per-attempt reserve nev
     assert.equal(paused.dispatchAvailable,false)
     assert.equal(paused.capabilityReadiness!.some(r=>r.ready),false)
     assert.match(paused.capabilityReadiness!.find(r=>r.capability==='tags')!.reason,/暂停/)
+  }finally{await c.close();await f.close()}
+})
+
+await test('recovering memory and a foreground encoder do not consume a background claim or imply readiness',async()=>{
+  let time=Date.now(),free=16,calls=0
+  const admission=createVisualAdmission({
+    clock:{now:()=>time,scheduleTimeout:()=>()=>{}},memory:()=>({free:free*1024**3,total:32*1024**3})
+  })
+  const f=await fixture()
+  const c=await productionDispatch(f,{invokeOnce:async input=>{
+    calls++
+    return response(input.systemPrompt.includes('{"tags"') ? {tags:['色块']} : {caption:'合成色块'})
+  }},{admission})
+  try{
+    const id=await f.add()
+    free=2
+    await c.background.tick()
+    free=16
+    const waiting=await c.background.read('main',f.scope)
+    assert.equal(waiting.dispatchAvailable,false)
+    assert.ok(waiting.capabilityReadiness!.every(s=>!s.ready&&/压力|余量/.test(s.reason)))
+    assert.equal(waiting.availableMemoryMiB,16*1024)
+    for(let i=0;i<3;i++)await c.background.tick()
+    assert.equal((await f.host.readBackgroundExecution(f.scope)).items.length,0)
+    assert.equal(calls+c.ocrCalls(),0)
+    time+=10000
+    const permit=await admission.reserveLocalWork('retrieval',64,new AbortController().signal)
+    try{
+      const status=await c.background.read('main',f.scope)
+      assert.equal(status.dispatchAvailable,false)
+      assert.ok(status.capabilityReadiness!.every(s=>!s.ready&&/检索|推理/.test(s.reason)))
+      await c.background.tick()
+      assert.equal((await f.host.readBackgroundExecution(f.scope)).items.length,0)
+    }finally{permit.release()}
+    for(let i=0;i<4;i++)await c.background.tick()
+    const resumed=await f.host.readBackgroundExecution({...f.scope,assetId:id})
+    assert.equal(resumed.items.length,3)
+    assert.ok(resumed.items.every(item=>item.state==='succeeded'&&item.attemptEpoch===1),
+        JSON.stringify([c.errors,resumed.items.map(item=>[item.capability,item.state,item.attemptEpoch]),calls,c.ocrCalls()]))
+    assert.equal(calls,2)
+    assert.equal(c.ocrCalls(),1)
   }finally{await c.close();await f.close()}
 })

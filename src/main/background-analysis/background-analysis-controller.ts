@@ -12,9 +12,8 @@ import type {
 } from "../../shared/contracts/background-analysis.contract";
 import type { VisualAdmission } from "../visual-ai/visual-admission";
 import {
-  evaluateBackgroundReadiness,
+  backgroundResourceWait,
   withinDailyBudget,
-  type BackgroundTelemetry,
 } from "./background-resource-policy";
 import type {
   BackgroundExecutionPrepare,
@@ -37,7 +36,6 @@ function describeRule(rule: BackgroundExecutionRule) {
 export function createBackgroundAnalysisController(deps: {
   host: ActiveLibraryHost;
   admission: VisualAdmission;
-  telemetry(): BackgroundTelemetry;
   visuals: { suspendAndDrain(): Promise<void>; resume(): void };
   holdOcr(): () => void;
   basic?: ReturnType<typeof createBasicAnalysisController>;
@@ -84,12 +82,7 @@ export function createBackgroundAnalysisController(deps: {
     s: BackgroundSnapshot,
     scope: BackgroundScope,
   ): Promise<BackgroundView> => {
-    const resource = evaluateBackgroundReadiness(
-        deps.telemetry(),
-        null,
-        performance.now(),
-      ),
-      execution = await deps.host.readBackgroundExecution(scope),
+    const execution = await deps.host.readBackgroundExecution(scope),
       capabilityReadiness = [];
     for (const capability of BASIC_CAPABILITIES) {
       const rule = execution.policy.rules.find(
@@ -107,14 +100,17 @@ export function createBackgroundAnalysisController(deps: {
       capabilityReadiness.push({ capability, ...status });
     }
     const status = deps.admission.resourceStatus();
+    const waiting = backgroundResourceWait(status);
     return {
       ...s,
       execution,
       capabilityReadiness,
       dispatchAvailable: capabilityReadiness.some(r => r.ready),
       canConfigure: isWorkspaceOwner(owner),
-      resourceReasons: [...(status.reason ? [status.reason] : [])],
-      availableMemoryMiB: resource.availableMemoryMiB,
+      resourceReasons: waiting ? [waiting] : [],
+      availableMemoryMiB: status.sample.kind === "known"
+        ? Math.floor(status.sample.freeRamBytes / 1048576)
+        : null,
     };
   };
   const enqueue = (ms = 2000) => {
@@ -151,7 +147,7 @@ export function createBackgroundAnalysisController(deps: {
       const session = await deps.host.readVisualSession(scope),
         snapshot = await deps.host.readBackgroundExecution(scope);
       if (version !== epoch || !snapshot.policy.enabled) return;
-      if (deps.admission.resourceStatus().reason) return;
+      if (backgroundResourceWait(deps.admission.resourceStatus())) return;
       for (let n = 0; n < 3; n++) {
         const cap = BASIC_CAPABILITIES[round++ % 3],
           rule = snapshot.policy.rules.find((r) => r.capability === cap);

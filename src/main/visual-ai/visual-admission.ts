@@ -281,6 +281,11 @@ export function createVisualAdmission(
 
   return {
     configureResources: governor.configureResources,
+    resourceSampled: governor.resourceSampled,
+    invalidateDeviceObservations(suspended = false) {
+      clearPreparedCache()
+      governor.invalidateDeviceObservations(suspended)
+    },
     reserveLocalWork(kind: 'index' | 'retrieval' | 'media', bytes: number, signal: AbortSignal, priority: AiWorkPriority = 'foreground') {
       if (!['index','retrieval','media'].includes(kind) || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > p.maxLocalBytes)
         return Promise.reject(Error('AI_LOCAL_WORK_BUDGET'))
@@ -314,8 +319,8 @@ export function createVisualAdmission(
       return canAccept() && !governor.exitUnconfirmed() && governor.poolFits(residentBytes + workBytes, afterReleasingOwner) &&
         (!includeExecutionSlots || governor.canExecuteVision());
     },
-    canAdmitOcr(bytes: number) {
-      return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= p.maxLocalBytes && canAccept() && governor.fits("ocr", bytes);
+    canAdmitOcr(bytes: number, priority: AiWorkPriority = 'foreground') {
+      return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= p.maxLocalBytes && canAccept() && governor.fits("ocr", bytes, 0, priority);
     },
     reserveManagedProbe(signal: AbortSignal) {
       return acquire(

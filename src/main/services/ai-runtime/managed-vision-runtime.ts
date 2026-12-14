@@ -425,10 +425,12 @@ export function createManagedVisionRuntime(d: {
       let observingNative = false;
       const observeNative = async () => {
         if (!launched || !c.native || !owned.pid || child !== owned || observingNative) return;
+        const current = resident?.beginObservation()
+        if (!current) return
         observingNative = true;
         try {
         const value = await (process.platform === 'darwin' ? readOwnedMacProcessMemory : readOwnedWindowsProcessMemory)({ pid: owned.pid, ...launched.launch });
-        if (child !== owned || !resident) return;
+        if (child !== owned || !resident || !current()) return;
         measurement = { rssBytes: value.rssBytes, peakRamBytes: value.peakRamBytes, device: c.native.plan.mode,
           dtype: 'GGUF ' + c.gguf!.languageQuantization, threads };
         resident.observe(value.rssBytes, value.peakRamBytes);

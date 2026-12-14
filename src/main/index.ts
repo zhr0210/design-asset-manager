@@ -31,7 +31,7 @@ import {createTagRecoveryController} from './independent-tags/tag-recovery-contr
 import {createTagBatchController} from './independent-tags/tag-batch-controller'
 import {createTagDecisionController} from './independent-tags/tag-decision-controller'
 import {createVisualAdmission,type VisualAdmission} from './visual-ai/visual-admission'
-import {createLocalAiDeviceSampler} from './local-ai-resources/device-sampler'
+import {bindDevicePower,createLocalAiDeviceSampler} from './local-ai-resources/device-sampler'
 import {createTagExecutionController} from './independent-tags/tag-execution-controller'
 import {createOcrController} from './ocr/ocr-controller'
 import { createTagIntentController } from './independent-tags/tag-intent-controller'
@@ -404,8 +404,12 @@ app.whenReady().then(async () => {
       ...(!requestedProfile ? [join(os.homedir(), 'DesignAssetManager', 'settings.json')] : [])
     ])
     appStorage = createAppStorage(join(app.getPath('userData'), 'app-state'))
-    if(!syntheticE2e)aiDeviceSampler=createLocalAiDeviceSampler()
+    if(!syntheticE2e){
+      aiDeviceSampler=createLocalAiDeviceSampler()
+      await aiDeviceSampler.refresh()
+    }
     visualAdmission = createVisualAdmission({memory:()=>aiDeviceSampler?.memory()??{free:os.freemem(),total:os.totalmem()},devices:()=>aiDeviceSampler?.read()??[],activity:()=>{const idle=powerMonitor.getSystemIdleState(5);return idle==='idle'?'idle':idle==='active'||idle==='locked'?'active':'unknown'}})
+    const unbindDevicePower=bindDevicePower(powerMonitor,aiDeviceSampler,visualAdmission)
     const videoRuntime=process.platform==='darwin'?createMacVideoRuntime({admission:visualAdmission}):createWindowsVideoRuntime({directory:join(__dirname,'windows-video'),admission:visualAdmission})
     const libraryPlatform = {videoRuntime,admission: visualAdmission,retrievalRuntime:()=>retrievalRuntime, backupBundleDirectory: app.isPackaged
       ? join(process.resourcesPath, 'windows-backup-runtime', 'win32-x64')
@@ -448,6 +452,7 @@ app.whenReady().then(async () => {
       screen.off('display-removed',recoverDisplays)
       screen.off('display-metrics-changed',recoverDisplays)
       powerMonitor.off('resume',recoverDisplays)
+      unbindDevicePower()
     })
     assetCard = createAssetCardController({
       host: activeLibraryHost,
@@ -899,7 +904,7 @@ function setupIpcHandlers() {
     resourceReadiness:rule=>rule.backendId===MANAGED_VISION_ID?managedVision?.backgroundReadiness():undefined,
     upgrade:async(input,signal)=>{if((await activeLibraryHost!.readAssetContext([])).schemaVersion>=14)return;const releaseOcr=ocr!.holdForMaintenance(),release=visualAdmission!.hold();try{await backgroundOcr?.suspendAndDrain();await Promise.all([tagBatches!.suspendAndDrain(),tagExecution!.suspendAndDrain(),visualAi!.suspendAndDrain()]);await activeLibraryHost!.enableBasicAnalysis(input,signal)}finally{tagBatches!.resume();tagExecution!.resume();visualAi!.resume();ocr!.resume();releaseOcr();release()}},
     changed:scope=>{void assetCard?.refresh();void workWindows?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope);publishWorkspaceEvent(OCR_CHANGED,scope);void tagRecovery?.flush(scope)}})
-  backgroundAnalysis=createBackgroundAnalysisController({basic:basicAnalysis,flush:scope=>tagRecovery!.flush(scope),host:activeLibraryHost,admission:visualAdmission,telemetry:()=>sampleBackgroundTelemetry(Boolean(mainWindow&&!mainWindow.isDestroyed()&&mainWindow.isVisible())),holdOcr:()=>ocr!.holdForMaintenance(),visuals:{suspendAndDrain:async()=>{tagRecovery?.invalidate();await backgroundOcr?.suspendAndDrain();await Promise.all([basicAnalysis!.suspendAndDrain(),tagBatches!.suspendAndDrain(),tagExecution!.suspendAndDrain(),visualAi!.suspendAndDrain()])},resume:()=>{basicAnalysis!.resume();ocr!.resume();tagBatches!.resume();tagExecution!.resume();visualAi!.resume()}}})
+  backgroundAnalysis=createBackgroundAnalysisController({basic:basicAnalysis,flush:scope=>tagRecovery!.flush(scope),host:activeLibraryHost,admission:visualAdmission,holdOcr:()=>ocr!.holdForMaintenance(),visuals:{suspendAndDrain:async()=>{tagRecovery?.invalidate();await backgroundOcr?.suspendAndDrain();await Promise.all([basicAnalysis!.suspendAndDrain(),tagBatches!.suspendAndDrain(),tagExecution!.suspendAndDrain(),visualAi!.suspendAndDrain()])},resume:()=>{basicAnalysis!.resume();ocr!.resume();tagBatches!.resume();tagExecution!.resume();visualAi!.resume()}}})
   registerMainIpcComposition({
     aiAcceptance,aiConnections,openAuthUrl:url=>shell.openExternal(url),
     settingsService,

@@ -1,3 +1,4 @@
+import { backgroundResourceWait } from "./background-resource-policy";
 import { randomUUID } from "node:crypto";
 import type { ActiveLibraryHost } from "../../shared/contracts/active-library.contract";
 import type {
@@ -470,11 +471,13 @@ export function createBasicAnalysisController(d: {
     return j;
   }
   function resourceReadiness(rule: BackgroundExecutionRule) {
+    const reason = backgroundResourceWait(d.admission.resourceStatus());
+    if (reason) return { ready: false, reason };
     const owned = d.resourceReadiness?.(rule);
     if (owned) return owned;
     const b = rule.capability === "ocr" ? undefined : backend(rule.backendId);
     const ready = rule.capability === "ocr"
-      ? d.admission.canAdmitOcr(OCR_HOST_RESERVE_BYTES)
+      ? d.admission.canAdmitOcr(OCR_HOST_RESERVE_BYTES, "background")
       : d.admission.canAdmitVision({
           workerBytes: b?.transport === "pi" ? VISUAL_ADMISSION_PROFILE.piWorkerBytes : 0,
           computeBytes: b?.runtimeFingerprint ? 1024 ** 3 : 0,

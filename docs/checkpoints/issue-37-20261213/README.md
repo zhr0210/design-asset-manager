@@ -401,3 +401,13 @@ analysis-target-red 在正式 Library 路由复现检查器停在 A、勾选 B �
 
 - 按[发布说明](https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf/blob/main/README.md)使用根目录非思考模板。依据[官方制品清单](https://modelscope.cn/api/v1/models/OpenBMB/MiniCPM-V-4.7-1B-gguf/repo/files?Revision=master&Recursive=true)，固定主权重提交 `09e8653c42269381b9c5a3921dac6ec72585e230` 的 Q4_K_M 或 F16，匹配投影 `1a59d59ef7feb3a642a0133d495fd7b0480c6a3d` 的 `mmproj-model-f16.gguf`，文件名、长度与摘要见 `scripts/test-support/analysis-gguf.ts`。[运行器参数](https://github.com/ggml-org/llama.cpp/blob/d81235049384534c167caea52b85a694f6103d14/tools/server/README.md)对应受管 b11429。制品说明与参数核对不能证明该构建实际支持这对权重。
 - 尚无真实模型执行、独立留出集、对照组人审、文字实际找回、峰值与设备实测。保留现有绑定，不启用联合处理或新的自动任务。
+
+<a id="device-wake"></a>
+
+## #46、#55　系统恢复与后台等待
+
+2026-12-14，macOS arm64。修复前，系统唤醒未清除驻留进程占用观测，时钟回拨会继续抵扣未知占用。内存刚从低位回升时后台面板还会显示可执行；先启动后台 OCR 也不能阻止另一项本机编码。分别见隔离记录 `sample55-red`、`wake55-red`、`power55-red`、`claim55-red`。
+
+- 设备余量、驻留观测与准备缓存一起失效，等待请求不丢失。前后两次唤醒间旧回调、等待时取消、切库暂停、时钟回拨、采样超时和旧实例重复退出均有回归。模拟系统事件，不曾让整台机器休眠。真实临时 SQLite 库在压力恢复期与前台编码中均未创建后台尝试，之后标签、描述、文字识别各成功一次。最初测试把时钟设在 1970 年，Host 正确拒绝过期标签请求，改为从本轮时刻推进。
+- `sweep55` 25 组命令通过，测试框架计数 194 项通过、两项 Windows 专项未跑。包含 typecheck、基础分析、后台任务和 OCR、设备采样、共用预算、模型包、图文查找及前台独立 OCR。两个设备测试文件另过严格类型检查。
+- 正式构建 `dam-c7ebde4eb97c4165` 的 `doctor-2lmO6g`、`background-JkzF4y`、`organization-TYQnH1` 各 5、14、24 份证据核对通过，正常退出、停止 Host 和浏览器并清理临时库。复看网页只启用标签、重启后桌面显示已暂停且第 1 次保存、网页重开的动态分类。仅使用合成图和本机固定答复，未验证真实模型与物理睡眠。

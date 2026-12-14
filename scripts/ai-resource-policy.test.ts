@@ -236,3 +236,102 @@ await test('telemetry failure suspends expensive work and queue cancellation is 
   await assert.rejects(queued, /ADMISSION_CANCELLED/)
   assert.equal(admission.resourceStatus().waiting, 0)
 })
+
+await test('wake and wall-clock reversal invalidate observation credit without releasing the resident or its peak',()=>{
+  for(const reason of ['wake','time-change']){
+    const timer=clock()
+    let free=30*GiB
+    const admission=createVisualAdmission({clock:timer,memory:()=>({free,total:32*GiB})})
+    const signal=new AbortController().signal
+    const resident=admission.reserveResident('retrieval-runtime',8*GiB,signal)
+    resident.observe(7*GiB,7.5*GiB)
+    free=6*GiB
+    assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{}}),true)
+    if(reason==='wake')admission.invalidateDeviceObservations()
+    else timer.advance(-1)
+    assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{}}),false)
+    assert.equal(admission.canAdmitVision({residentBytes:7*GiB},false,'retrieval-runtime'),false)
+    assert.equal(admission.resourceStatus().residentBytes,8*GiB)
+    resident.observe(7*GiB)
+    assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{}}),true)
+    resident.release()
+    const after=admission.resourceStatus()
+    assert.equal(after.residentBytes,0)
+    assert.equal(after.work.recentReleases[0].peakBytes,7.5*GiB)
+    assert.ok(after.work.recentReleases[0].heldMs>=0)
+  }
+})
+
+await test('wake clears per-device observation credit, queued cancellation and delayed close still belong to the original owner',async()=>{
+  const timer=clock()
+  let free=8*GiB
+  const admission=createVisualAdmission({clock:timer,memory:()=>({free:24*GiB,total:32*GiB}),
+    devices:()=>[{id:'gpu',name:'discrete',topology:'dedicated',source:'nvidia-smi',state:'known',sampledAt:timer.now(),totalBytes:8*GiB,freeBytes:free}]})
+  const signal=new AbortController().signal
+  const cost={ramBytes:GiB,gpuBytes:{gpu:4*GiB}}
+  const owner=admission.reserveModel('managed-vision:old',cost,signal)
+  owner.observeGpu('gpu',4*GiB)
+  free=5*GiB
+  assert.equal(admission.canAdmitModel(cost),true)
+  admission.invalidateDeviceObservations()
+  assert.equal(admission.canAdmitModel(cost),false)
+  owner.markUnconfirmed()
+  const controller=new AbortController()
+  const queued=admission.reserveLocalWork('retrieval',1024,controller.signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason,'exit-unconfirmed')
+  controller.abort()
+  await assert.rejects(queued,/CANCELLED/)
+  owner.release()
+  const current=admission.reserveModel('managed-vision:old',cost,signal)
+  owner.release()
+  assert.equal(admission.resourceStatus().residentBytes,GiB)
+  current.release()
+  assert.equal(admission.inspect().waiting,0)
+})
+
+await test('an admitted background OCR job cannot overlap a new encoder or a second background OCR job',async()=>{
+  const admission=createVisualAdmission({memory:()=>({free:24*GiB,total:32*GiB})})
+  const signal=new AbortController().signal
+  const first=await admission.reserveOcr(100,signal,'background')
+  const later=admission.reserveOcr(200,signal,'background')
+  const next=admission.reserveLocalWork('retrieval',300,signal)
+  const waiting=admission.resourceStatus()
+  first.release()
+  const foreground=await next
+  const during=admission.resourceStatus()
+  foreground.release()
+  const last=await later
+  last.release()
+  assert.equal(waiting.waiting,2)
+  assert.equal(during.work.active,'retrieval')
+  assert.equal(during.work.ocrRequests,0)
+  assert.equal(during.waiting,1)
+})
+
+await test('stale, unknown, future and invalid per-card samples cannot support an allocation',()=>{
+  for (const [state,sampledAt] of [['stale',0],['unknown',0],['known',NaN],['known',Infinity],['known',1]] as const) {
+    const admission=createVisualAdmission({clock:clock(),memory:()=>({free:24*GiB,total:32*GiB}),
+      devices:()=>[{id:'gpu',name:'discrete',topology:'dedicated',source:'nvidia-smi',state,sampledAt,totalBytes:8*GiB,freeBytes:7*GiB}]})
+    assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{gpu:2*GiB}}),false)
+  }
+})
+await test('memory responses started before wake or ownership transfer may not credit a replacement',()=>{
+  const timer=clock(),signal=new AbortController().signal
+  let free=24*GiB
+  const admission=createVisualAdmission({clock:timer,memory:()=>({free,total:32*GiB})})
+  const first=admission.reserveResident('retrieval-runtime',8*GiB,signal)
+  const before=first.beginObservation()
+  admission.invalidateDeviceObservations()
+  assert.equal(before(),false)
+  const again=first.beginObservation()
+  assert.equal(again(),true)
+  timer.advance(5000)
+  assert.equal(again(),false)
+  const old=first.beginObservation()
+  first.release()
+  const second=admission.reserveResident('retrieval-runtime',8*GiB,signal)
+  free=6*GiB
+  assert.equal(old(),false)
+  assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{}}),false)
+  second.release()
+})

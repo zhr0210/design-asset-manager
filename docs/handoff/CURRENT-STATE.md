@@ -2,6 +2,8 @@
 
 ## #37 分支验证（2026-12-14）
 
+[唤醒和后台等待](../checkpoints/issue-37-20261213/README.md#device-wake)已通过受控系统事件、真实临时库与 macOS 双端重开核对。后台不在内存恢复观察期或本机推理占用时新领任务。物理睡眠、真实双模型和 Windows 仍待验。
+
 macOS 隔离工作台已分别从桌面和本机浏览器走通同名海报、笔记竞争、工作集定位与返回、误删恢复、闭库备份及独立副本读回。浏览器下载比对原件字节。空配置的提前加载与浏览器图标 404 已在本次分支复现并修复，详见 [DAM-P003](../agents/DEVELOPMENT-PROBLEMS.md#dam-p003)。各次候选与未验平台见[实施检查点](../checkpoints/issue-37-20261213/README.md)。这些工程结果不授予发布或真实模型资格。
 
 [无模型查找与分页](../checkpoints/issue-37-20261213/README.md#search-continuity)已验证桌面和本机浏览器保留文字命中与勾选。运行期失效、断连、翻页和迟到排序由受控测试覆盖。[先出文字对照](../checkpoints/issue-37-20261213/README.md#search-delivery)仅测了隔离 Chromium 与合成延迟，正式工作台仍采用整页返回和既有倒数排名融合。[检索对照条件](../checkpoints/issue-37-20261213/search-protocol.md)尚未取得真实双模型及人工留出对照。[隔离评估](../checkpoints/issue-37-20261213/README.md#retrieval-encoders)的受控进程、文件和缓存检查已通过。本机没有获准的模型包，EmbeddingGemma 2 未实测或启用。

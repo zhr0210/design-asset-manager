@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import os from 'node:os'
 import { performance } from 'node:perf_hooks'
 import Database from 'better-sqlite3'
 import { createManagedVisionRuntime, MANAGED_VISION_ID } from '../../src/main/services/ai-runtime/managed-vision-runtime'
@@ -74,10 +73,6 @@ const basic = createBasicAnalysisController({ host, settings: () => settings, pr
   resourceReadiness: rule => rule.backendId === MANAGED_VISION_ID ? runtime.backgroundReadiness() : undefined,
   upgrade: async () => { throw Error('F_SOAK_REQUIRES_ALREADY_UPGRADED_LIBRARY') }, changed() {} })
 const background = createBackgroundAnalysisController({ host, admission, basic,
-  // No telemetry value grants model qualification/admission. Unknown platform
-  // signals stay unknown; actual admission samples OS RAM and device resources.
-  telemetry: () => ({ memory: { kind: 'known', value: { free: os.freemem(), total: os.totalmem() }, sampledAt: performance.now() },
-    battery: { kind: 'unknown' }, lowPower: { kind: 'unknown' }, thermal: { kind: 'unknown' }, idle: { kind: 'unknown' }, visible: { kind: 'unknown' }, gpuFree: { kind: 'unknown' } }),
   holdOcr: () => ocr.holdForMaintenance(),
   visuals: { suspendAndDrain: async () => { await Promise.all([basic.suspendAndDrain(), tags.suspendAndDrain(), visual.suspendAndDrain()]) },
     resume: () => { basic.resume(); tags.resume(); visual.resume(); ocr.resume() } } })
