@@ -6,7 +6,10 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { chromium, type Browser, type Page, type Route } from 'playwright'
 
+import {textFirstTrial} from './text-first'
+
 export interface LibraryFixture {
+  compareDelivery?:boolean
   assets?: {id:string;title:string;file_name:string;thumbnail_path:string;width:number;height:number;ai_caption:string;ai_caption_is_user_edited?:number;file_type:string}[]
   withSettings?:boolean
   withFocusMedia?:boolean
@@ -190,6 +193,7 @@ export async function withLibraryRoute(exercise: (page: Page) => Promise<void>, 
   const { createServer } = await import(pathToFileURL(path.join(path.dirname(vitePackage), 'dist/node/index.js')).href)
   const server = await createServer({
     configFile: false,
+    plugins:fixture.compareDelivery?[textFirstTrial()]:[],
     root: tempRoot,
     cacheDir: path.join(tempRoot, 'vite-cache'),
     logLevel: 'error',

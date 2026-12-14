@@ -23,7 +23,8 @@ async function setup(page:Page,behavior:'fallback'|'delayed'|'error'|'hybrid'){
       const mode=test.behavior
       if(mode==='error')throw Error('RETRIEVAL_QUERY_BUSY')
       if(mode==='delayed')await new Promise(resolve=>{test.release=resolve})
-      const fallback=mode==='fallback'
+      if(test.revoked)response.coverage.spaces=[{spaceId:response.coverage.spaceId,runnerAvailable:false}]
+      const fallback=mode==='fallback'||test.textOnly
       response.matches=response.matches.slice(input.cursor?1:0,input.cursor?2:1).map((match:any)=>({
         ...match,explanation:{lane:fallback?'lexical':'hybrid',evidence:[
           {kind:'title',match:'exact',label:'标题：'+match.asset.title},
@@ -214,4 +215,59 @@ await test('selection made while a replacement is computing pins the visible pag
   await button('加载更多搜索结果').click()
   await selected.waitFor()
   assert.ok(await selected.isChecked())
+}))
+
+for(const gesture of ['checkbox-down','key-down','inspect-down','fallback-return','transient-text'] as const){
+  await test('a response during '+gesture+' cannot change the artwork under the pending action',()=>run(async page=>{
+    const fallback=gesture==='fallback-return'
+    const {button,status,set,waitHeld,release,settle}=await setup(page,fallback?'fallback':'hybrid')
+    await set('delayed')
+    await page.evaluate(textOnly=>Object.assign((window as any).searchTest,{reverse:true,textOnly}),gesture==='transient-text')
+    await button('重新查询').click()
+    await waitHeld()
+    const selected=page.getByRole('checkbox',{name:'选择 Blue poster'})
+    const inspect=gesture==='inspect-down'
+    const target=inspect?button('查看 Blue poster'):selected
+    if(fallback)await selected.check()
+    else if(gesture==='key-down'){
+      await target.focus()
+      await page.keyboard.down('Space')
+    }else{
+      const box=await target.boundingBox()
+      assert.ok(box)
+      await page.mouse.move(box.x+box.width/2,box.y+box.height/2)
+      await page.mouse.down()
+    }
+    await release()
+    await settle()
+    assert.equal(await button('查看 Blue poster').count(),1,'the original target must remain under the pointer or keyboard until activation')
+    if(gesture==='key-down')await page.keyboard.up('Space')
+    else if(!fallback)await page.mouse.up()
+    if(!inspect)assert.ok(await selected.isChecked())
+    else await page.waitForFunction(()=>(window as any).__libraryQA.store.getState().selectedAsset?.id==='fixture-blue')
+    assert.match(await status.innerText(),/重新查询可更新排序/)
+    if(fallback)assert.match(await status.innerText(),/仅按文字/)
+    if(gesture==='transient-text'){
+      assert.match(await status.innerText(),/仍显示上次图文结果/)
+      await page.evaluate(()=>{(window as any).searchTest.textOnly=false})
+    }
+    await set('hybrid')
+    await button('重新查询').click()
+    await button('查看 Red cover').waitFor()
+  }))
+}
+
+await test('pinning cannot keep semantic results on screen after a model is withdrawn',()=>run(async page=>{
+  const {button,status,set,waitHeld,release,settle}=await setup(page,'hybrid')
+  await set('delayed')
+  await page.evaluate(()=>{Object.assign((window as any).searchTest,{reverse:true,textOnly:true,revoked:true})})
+  await button('重新查询').click()
+  await waitHeld()
+  await page.getByRole('checkbox',{name:'选择 Blue poster'}).check()
+  await release()
+  await settle()
+  assert.equal(await button('查看 Blue poster').count(),0)
+  await button('查看 Red cover').waitFor()
+  assert.match(await status.innerText(),/仅按文字/)
+  assert.doesNotMatch(await status.innerText(),/仍显示上次图文结果/)
 }))

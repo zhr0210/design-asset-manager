@@ -119,3 +119,9 @@ asset actions remain unavailable. Recovery keeps the original Host state and nev
 user storage. The Main authority barrier restores connection/generated-plan admission only
 when shutdown is idle, even if opening failed; each service retains its UNKNOWN/resource
 resume guard. Formal regression: library-startup-navigation.e2e.test.mjs.
+
+## 查找结果与操作目标
+
+`useHostAssetSearch` 在同一查找首次派发前记录操作序号。`LibraryCanvas` 在指针和激活键按下时通知，检查、专注、勾选和清除选择也通知。此后同一条件的重查返回，若操作序号已变且原页有效，则保留原请求和翻页游标，并提示可再查。当前库、会话、空间、例图与智能筛选的失效处理优先。新条件立即停止显示原页。
+
+正式入口一次接收整页。`npm run test-library-search-continuity` 验证交互和重连。`npm run test-library-text-first` 和 `npm run measure-search-delivery` 只在隔离的合成路由中比较先显示文字命中的方案。该路由在编译时检查派发点，仅在未绑定智能筛选的全新混合查询中并行读取文字。命中仍用正式卡片，翻页跟随实际被接受的请求。实验不能授予模型资格或用于推断真实引擎耗时。

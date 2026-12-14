@@ -18,7 +18,7 @@ Host拥有文字/颜色派生索引、分页快照及持久canonical向量；派
 - **用一句话描述想找的画面。** 画面含义、图文混合和以图搜索经 `retrieval.query`。再查[模型与索引空间](../../src/main/retrieval-workspace/README.md)和[准备范围](../../src/renderer/components/library/canvas/RetrievalSearchControls.tsx)。准备向量需要明确选择范围，查询本身不授权重建或切换空间。
 - **在当前结果里找相似的几张图。** 通过「探索相似」查看首批图片之间的关系。核对范围与门槛见[相似推荐与分组](../../src/main/retrieval-workspace/README.md#相似推荐与分组)。当前保留原排序。
 
-普通文字输入在图文模型缺失或运行中不可用时，会按原条件给出文字结果。续页维持原方式，显式重查可再试模型。纯例图与绑定空间的智能筛选单独处理。命中依据、部分覆盖和中断条件见[图文查询](../../src/main/retrieval-workspace/README.md#图文查找中断与命中依据)。
+普通文字输入在图文模型缺失或运行中不可用时，会按原条件给出文字结果。续页维持原方式，显式重查可再试模型。纯例图与绑定空间的智能筛选单独处理。工作台等待整页结果。已开始操作时的顺序保护和受控分次显示实验见[结果交互](../../src/renderer/components/library/canvas/README.md#查找结果与操作目标)。命中依据、部分覆盖和中断条件见[图文查询](../../src/main/retrieval-workspace/README.md#图文查找中断与命中依据)。
 
 排查另一端的结果时，已有行刷新保留分页快照，[重新查询](../../src/renderer/routes/Library.tsx)才重新确定成员与排序。区分通知到达、手动刷新后可见和关库重开后可读。
 

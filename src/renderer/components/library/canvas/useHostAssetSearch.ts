@@ -180,10 +180,14 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
           reportFailure(Error(request.smartFilter?'RETRIEVAL_SMART_FILTER_UNAVAILABLE':'RETRIEVAL_NOT_QUALIFIED'),request)
           return
         }
-        if(beforeInteraction!==interacted.current&&accepted.current&&acceptedKey===key&&
-          'coverage' in page&&coverage&&page.mode===lane&&
-          (lane==='lexical-only'||page.coverage.spaceId===coverage.spaceId&&page.coverage.servingGeneration===coverage.servingGeneration)){
+        const textFallback=lane!=='lexical-only'&&'mode' in page&&page.mode==='lexical-only'
+        const sameOrderSource=lane==='lexical-only'||('coverage' in page&&coverage?.spaceId&&
+          (page.mode===lane||textFallback)&&page.coverage.spaceId===coverage.spaceId&&
+          page.coverage.servingGeneration===coverage.servingGeneration&&page.coverage.indexed>0&&
+          !page.coverage.spaces?.some(space=>space.spaceId===coverage.spaceId&&!space.runnerAvailable))
+        if(beforeInteraction!==interacted.current&&accepted.current&&acceptedKey===key&&sameOrderSource){
           current.current=accepted.current
+          if(textFallback)setNotice('本次重查只能按文字查找，仍显示上次图文结果。')
           setHasUpdates(true)
           return
         }
