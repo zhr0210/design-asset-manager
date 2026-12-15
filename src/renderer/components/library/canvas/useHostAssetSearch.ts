@@ -8,6 +8,15 @@ import type { ActiveLibraryHostProjection } from '../../../../shared/contracts/a
 import type {AssetSemanticSearchRequest,AssetSemanticSearchPage,RetrievalCoverage} from '../../../../shared/contracts/retrieval-workspace.contract'
 export interface SearchOptions extends AssetSearchScope {smartFilter?:{id:string;revision:number;name:string};mode:'lexical'|'semantic'|'hybrid';includePending?:boolean;sort?:AssetSearchRequest['sort'];example?:{assetId?:string;revision?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
 
+function textSearchDelay(previous:string,query:string){
+  if(!query.trim())return 0
+  const before=Array.from(previous),after=Array.from(query)
+  let start=0,end=0
+  while(start<after.length&&after[start]===before[start])start++
+  while(end<after.length-start&&end<before.length-start&&after.at(-1-end)===before.at(-1-end))end++
+  return after.length-start-end>1?0:70
+}
+
 function imageResponseUnavailable(request:AssetSearchRequest|AssetSemanticSearchRequest,page:AssetSearchPage|AssetSemanticSearchPage){
   return 'mode' in request&&request.mode==='image'&&(!('mode' in page)||page.mode!=='image'||!canSearchByImage(page.coverage))
 }
@@ -163,6 +172,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||options.mode!=='lexical'&&query.trim()?{...lexical,
       mode:options.example?'image':options.mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
     const beforeInteraction=interacted.current
+    const delay='mode' in request ? 180 : textSearchDelay(current.current?.query??'',query)
     current.current=request
     pendingFirstPage.current=true
     if(!connected.current){setBusy(false);setError('连接已中断，正在等待重新核对资料库。');return}
@@ -201,7 +211,6 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       },e=>{if(seq===epoch.current&&canceled.current!==seq)reportFailure(e,request)})
         .finally(()=>{if(seq===epoch.current){pendingFirstPage.current=false;setBusy(false);if(canceled.current===seq)setCancelNotice(cancelMessage())}})
     }
-    const delay='mode' in request ? 180 : query.trim() ? 70 : 0
     const timer=setTimeout(run,delay)
     pendingSearch.current=run
     queryTimer.current=timer
