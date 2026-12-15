@@ -51,8 +51,23 @@ test('selected routes keep related open problems, common lessons and one cross-m
   assert.ok(search.lessons.some(entry => entry.group === 'common'))
   assert.ok(!search.problems.some(entry => entry.id === 'DAM-P002'))
   const packaging = selectDevelopmentFeedback(entries, ['release-packaging'])
-  assert.deepEqual(packaging.problems, [])
+  for (const item of packaging.problems) assert.deepEqual(item.matchedRoutes, ['release-packaging'])
   assert.deepEqual(packaging.lessons.map(entry => entry.id), ['DAM-L001'])
+})
+
+test('an open first-launch issue reaches both owners once and leaves both after verification', t => {
+  const root = fixture(t)
+  const file = path.join(root, 'docs/agents/DEVELOPMENT-PROBLEMS.md')
+  const owners = ['release-packaging', 'desktop-shell']
+  for (const status of ['open', 'resolved']) {
+    fs.writeFileSync(file, problem('DAM-P019', owners.join(', '), status) + problem('DAM-P020', 'asset-discovery'))
+    const entries = loadDevelopmentFeedback(root, knownRoutes)
+    for (const routes of [[owners[0]], [owners[1]], owners]) {
+      const { problems } = selectDevelopmentFeedback(entries, routes)
+      assert.deepEqual(problems.map(item => [item.id, item.matchedRoutes]),
+        status === 'open' ? [['DAM-P019', routes]] : [])
+    }
+  }
 })
 
 test('a local update changes the next read and a resolved problem leaves the active set', t => {

@@ -40,5 +40,20 @@ try{
  await page.evaluate(()=>document.querySelector('button').click());await page.getByRole('button',{name:'下一张',exact:true}).waitFor()
  const mainBefore=await viewport.getAttribute('data-zoom');await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,80);assert.equal(await viewport.getAttribute('data-zoom'),mainBefore)
  await page.keyboard.down('Shift');await page.mouse.wheel(0,80);await page.keyboard.up('Shift');await page.waitForFunction(v=>document.querySelector('.canvas-viewport').dataset.zoom!==v,mainBefore)
- console.log('PASS production shelf Space closes without switching/button activation; editable Space retained; Shift-only zoom in shelf/main; stripped header/left filmstrip below notes, square main image/rounded shadow thumbnails; deferred notebook read preserves mounted canvas. Chromium component test only.')
+ await page.evaluate(()=>{
+   window.fixture.delayRead()
+   window.fixture.mounts=0
+   new MutationObserver(records=>{
+     for(const record of records)for(const node of record.addedNodes){
+       if(node instanceof Element&&(node.matches('.canvas-viewport')||node.querySelector('.canvas-viewport')))window.fixture.mounts++
+     }
+   }).observe(document.querySelector('.focus-stage'),{childList:true,subtree:true})
+ })
+ await page.getByRole('button',{name:'切换到 First',exact:true}).click()
+ await page.getByText('正在读取笔记…',{exact:true}).waitFor()
+ assert.equal(await page.evaluate(()=>window.fixture.mounts),0,'main focus must not flash a temporary editable canvas before the notebook arrives')
+ await page.evaluate(()=>window.fixture.release())
+ await viewport.waitFor()
+ assert.equal(await page.evaluate(()=>window.fixture.mounts),1,'the main canvas should mount once per switch')
+ console.log('PASS shelf and main keyboard, zoom, geometry and delayed notebook transitions')
 }finally{await browser.close();await fs.rm(root,{recursive:true,force:true})}

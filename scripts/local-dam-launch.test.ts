@@ -51,7 +51,7 @@ function mainLaunchHarness(initial: Entry, openBrowser: () => Promise<void>, ser
     repeat: (entry: Entry) => secondInstance({}, entry === 'browser' ? ['--dam-browser'] : []) }
 }
 
-async function mainStartup(failAt: 'storage' | 'server' | 'browser') {
+async function mainStartup(failAt: 'storage' | 'server' | 'browser' | null) {
   const effects: string[] = [], notices: { title: string; message: string }[] = [], logs: unknown[][] = [], quitApproved: boolean[] = []
   const handlers = new Map<string, (event?: { preventDefault(): void }, argv?: string[]) => void>()
   const failure = Error('DO_NOT_REPORT_SYNTHETIC_STARTUP_DETAIL')
@@ -70,7 +70,7 @@ async function mainStartup(failAt: 'storage' | 'server' | 'browser') {
     aiDeviceSampler: undefined, visualAdmission: undefined, managedModels: undefined, retrievalModels: undefined,
     retrievalRuntime: undefined, queryFileGrants: undefined,
     createLocalAiDeviceSampler: () => ({
-      refresh: async () => {},
+      refresh: () => sample,
       read: () => [],
       memory: () => ({ free: 8 * 1024 ** 3, total: 16 * 1024 ** 3 }),
       stop: async () => { effects.push('stop-device-sampler') }
@@ -126,7 +126,13 @@ async function mainStartup(failAt: 'storage' | 'server' | 'browser') {
     ShutdownCoordinator
   })
   vm.runInContext(launchComposition + '\n' + startupComposition, context)
-  await readyCallback()
+  let finish!: () => void
+  const sample = new Promise<void>(resolve => { finish = resolve })
+  const startup = readyCallback()
+  await new Promise<void>(resolve => setImmediate(resolve))
+  effects.push('first-sample')
+  finish()
+  await startup
   await new Promise<void>(resolve => setImmediate(resolve))
   return { effects, notices, logs, quitApproved, handlers, state: vm.runInContext('shutdownCoordinator.state', context),
     get browserAttempts() { return browserAttempts }, get desktopCreations() { return desktopCreations } }
@@ -292,6 +298,12 @@ await test('Main startup failure reports fixed safe guidance, approves cleanup e
     assert.equal(result.handlers.has('activate'), false)
     assert.doesNotMatch(JSON.stringify([result.notices, result.logs]), /DO_NOT_REPORT_SYNTHETIC_STARTUP_DETAIL/)
   }
+})
+
+await test('a pending hardware sample does not delay opening the workspace', async () => {
+  const result = await mainStartup(null)
+  assert.equal(result.desktopCreations, 1)
+  assert.ok(result.effects.indexOf('create-desktop') < result.effects.indexOf('first-sample'))
 })
 
 await test('Main cold Browser presentation failure keeps activation and repeated launch recovery available', async () => {

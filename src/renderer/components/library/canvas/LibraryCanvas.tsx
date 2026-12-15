@@ -53,12 +53,12 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const location=history[cursor],destination=location.destination
  const [density,setDensity]=useState(initial?.density??330),[anchor,setAnchor]=useState<GridAnchor|null>(null)
  const [order,setOrder]=useState(saved?.order??[]),[quick,setQuick]=useState(initial?.quick??[]),[category,setCategory]=useState(initial?.category??'全部素材')
+ const inFolders=destination==='folders'&&!location.palettes
+ const folderId=inFolders?location.folder:undefined,aiFolderId=inFolders?location.ai:undefined
+ const untagged=quick.includes('untagged'),unclassified=quick.includes('unclassified'),mediaType=mediaByCategory[category]
  useEffect(()=>{
-   p.searchFolder?.({
-     ...(destination==='folders'&&!location.palettes?{folderId:location.folder,aiFolderId:location.ai}:{}),
-     untagged:quick.includes('untagged'),unclassified:quick.includes('unclassified'),mediaType:mediaByCategory[category]
-   })
- },[p.scope,destination,location.folder,location.ai,location.palettes,p.searchFolder,quick,category])
+   p.searchFolder?.({folderId,aiFolderId,untagged,unclassified,mediaType})
+ },[p.scope,p.searchFolder,folderId,aiFolderId,untagged,unclassified,mediaType])
  const [trash,setTrash]=useState<ActiveLibraryTrashEntryProjection[]>([]),[trashStatus,setTrashStatus]=useState(''),[notice,setNotice]=useState(''),[manage,setManage]=useState(false),[folderQuery,setFolderQuery]=useState('')
  const clickTimer=useRef<ReturnType<typeof setTimeout>|null>(null),pendingSelection=useRef<Asset|null>(null),latestAssets=useRef(p.assets),currentScope=useRef(p.scope),trashEpoch=useRef(0),alive=useRef(true),searchInput=useRef<HTMLInputElement>(null)
  const galleryRef=useRef<HTMLDivElement>(null)
@@ -88,10 +88,12 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const aiFolders=aiDirectory.folders,currentAi=aiFolders.find(f=>f.id===location.ai)
  const missing=p.authority.state!=='ready',assetPage=destination==='all'||destination==='folders'&&Boolean(currentFolder||location.ai)&&!palettePage,hasSide=!missing&&assetPage&&Boolean(p.selected)
  const closeManager=useRef<HTMLButtonElement>(null)
- useEffect(()=>{
+ const restoreOrigin=useRef<Element|null>(null)
+ React.useLayoutEffect(()=>{
    if(missing||document.querySelector('dialog[open]'))return
    if(manage)closeManager.current?.focus()
    else searchInput.current?.focus()
+   restoreOrigin.current=document.activeElement
  },[p.scope,missing,manage])
  const tagNames=p.tagQueries.map(q=>q.replace(/^tag:/,''))
  const toggleTag=(name:string)=>{p.smart?.detach();const q=`tag:${name}`;p.tagQueries.includes(q)?p.removeTag(q):p.addTag(q)}
@@ -149,6 +151,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    if(next.destination!=='work'&&!locate)p.pick(null)
    setReview(false);setAnchor(null);setNotice('');setFolderQuery('')
    const saved=next.bookmark
+   restoreOrigin.current=document.activeElement
    setRestoring(saved??null)
    if(saved&&p.browse){
      setQuick(saved.quick);setCategory(saved.category);setOrder(saved.order)
@@ -201,7 +204,8 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
          grid.scrollTop+=slot.getBoundingClientRect().top-grid.getBoundingClientRect().top-saved.offset
        }else grid.scrollTop=saved.scrollTop
      }
-     if(trigger&&!document.querySelector('dialog[open]'))trigger.focus({preventScroll:true})
+     const focusUnchanged=document.activeElement===restoreOrigin.current||document.activeElement===document.body
+     if(trigger&&focusUnchanged&&!document.querySelector('dialog[open]'))trigger.focus({preventScroll:true})
      setRestoring(null)
    })
    return()=>cancelAnimationFrame(frame)

@@ -8,7 +8,11 @@ export interface NotebookAdapter{setTransient?:(pending:boolean)=>void;load:()=>
 export function FocusView({asset,items,change,close,details,video,overlay,notebook,media,blocked,autoSave=false,shelfPresentation=false}:{blocked?:string;shelfPresentation?:boolean;autoSave?:boolean;asset:GalleryAsset;items:GalleryAsset[];change:(id:string)=>void;close:()=>void;details:React.ReactNode;video:React.ReactNode;overlay?:React.ReactNode;notebook:NotebookAdapter;media?:(onLoad:(image:HTMLImageElement)=>void)=>React.ReactNode}){
  const composing=useRef(false)
  const dialog=useRef<HTMLDialogElement>(null),canvas=useRef<CanvasCommands>(null)
- const [loading,setLoading]=useState(Boolean(notebook.ensure)),[loadError,setLoadError]=useState(''),[retry,setRetry]=useState(0),[saving,setSaving]=useState(false),[confirmUpgrade,setConfirmUpgrade]=useState(false),[conflict,setConflict]=useState(false)
+ const [retry,setRetry]=useState(0),[saving,setSaving]=useState(false),[confirmUpgrade,setConfirmUpgrade]=useState(false),[conflict,setConflict]=useState(false)
+ const read=React.useMemo(()=>({id:asset.id,kind:asset.kind,notebook,retry}),[asset.id,asset.kind,notebook,retry])
+ const [settled,setSettled]=useState<{read:typeof read;error:string}|null>(null)
+ const loading=read.kind!=='video'&&Boolean(read.notebook.ensure)&&settled?.read!==read
+ const loadError=settled?.read===read?settled.error:''
  const mounted=useRef(true),booksRef=useRef<Notebook>(notebook.load()),reconcilingRef=useRef(false)
  const [reconciling,setReconciling]=useState(false),[autoBlocked,setAutoBlocked]=useState(false)
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
@@ -20,7 +24,21 @@ export function FocusView({asset,items,change,close,details,video,overlay,notebo
  },[])
  useEffect(()=>{dialog.current?.querySelector(`[data-focus-id="${asset.id}"]`)?.scrollIntoView({block:'nearest',inline:'center'})},[asset.id])
 
- useEffect(()=>{let cancelled=false;setConfirmUpgrade(false);setConflict(false);setLoadError('');setDirty(notebook.dirty(asset.id));if(asset.kind==='video'||!notebook.ensure){setLoading(false);return}setLoading(true);notebook.ensure(asset.id).then(next=>{if(!cancelled){booksRef.current=next;setBooks(next);setDirty(notebook.dirty(asset.id));setLoading(false);if(notebook.needsReview?.(asset.id)){setConflict(true);setAutoBlocked(true);setStatus('上次笔记保存未确认，请先核对。')}}}).catch(()=>{if(!cancelled){setLoading(false);setLoadError('笔记读取失败，未覆盖任何已有内容。')}});return()=>{cancelled=true}},[asset.id,asset.kind,notebook,retry])
+ useEffect(()=>{
+   const {id,kind,notebook}=read
+   setConfirmUpgrade(false);setConflict(false);setDirty(notebook.dirty(id))
+   if(kind==='video'||!notebook.ensure)return
+   let cancelled=false
+   notebook.ensure(id).then(next=>{
+     if(cancelled)return
+     booksRef.current=next;setBooks(next);setDirty(notebook.dirty(id))
+     setSettled({read,error:''})
+     if(notebook.needsReview?.(id)){setConflict(true);setAutoBlocked(true);setStatus('上次笔记保存未确认，请先核对。')}
+   }).catch(()=>{
+     if(!cancelled)setSettled({read,error:'笔记读取失败，未覆盖任何已有内容。'})
+   })
+   return()=>{cancelled=true}
+ },[read])
  const navigate=async(id:string)=>{if((!blocked&&confirmUpgrade)||reconcilingRef.current)return;if(saving){setStatus('正在保存，请稍候。');return}if(canvas.current&&!canvas.current.canLeave()){setStatus('请先保存或取消当前标注，并结束绘制。');return}if(autoSave&&notebook.dirty(asset.id)){await save();if(notebook.dirty(asset.id))return}setStatus('');change(id)}
  const requestClose=()=>{if(reconcilingRef.current)return;if(!blocked&&confirmUpgrade){setConfirmUpgrade(false);return}if(saving){setStatus('正在保存，请稍候。');return}if(canvas.current&&!canvas.current.canLeave()){setStatus('请先保存或取消当前标注，并结束绘制。');return}if(autoSave&&notebook.dirty(asset.id)){void save().then(()=>{if(!notebook.dirty(asset.id))close()});return}close()}
  const index=items.findIndex(a=>a.id===asset.id),step=(n:number)=>{const target=items[index+n];if(target)navigate(target.id)}

@@ -199,6 +199,32 @@ await test('narrow, dark and forced-color settings retain keyboard navigation an
   },route)
 })
 
+await test('a late result after settings cannot take Enter away from the focused mode button',()=>withLibraryRoute(async page=>{
+  const {button,settings,back}=controls(page)
+  await button('查看 Blue poster').waitFor()
+  await settings()
+  await page.evaluate(()=>{
+    const w=window as any
+    const search=w.damClient.searchAssetsPage
+    w.damClient.searchAssetsPage=async (input:any)=>{
+      if(input.retainSnapshot!==false) await new Promise(resolve=>{w.releasePage=resolve})
+      return search(input)
+    }
+  })
+  await back()
+  await page.waitForFunction(()=>Boolean((window as any).releasePage))
+  await button('全部').focus()
+  await page.keyboard.press('Tab')
+  const folder=button('文件夹')
+  assert.ok(await folder.evaluate(el=>el===document.activeElement))
+  await page.evaluate(()=>(window as any).releasePage())
+  await button('查看 Blue poster').waitFor()
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'文件夹')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button',{name:'文件夹',exact:true,pressed:true}).waitFor()
+},route))
+
 await test('settings describe the visible mode rail and distinguish checking from previewing',()=>withLibraryRoute(async page=>{
   const {button,settings,back}=controls(page)
   await settings()

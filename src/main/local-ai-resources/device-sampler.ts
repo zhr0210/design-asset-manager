@@ -211,6 +211,9 @@ export function bindDevicePower(
   admission: Pick<VisualAdmission, 'invalidateDeviceObservations' | 'resourceSampled'>,
 ) {
   let epoch = 0
+  void sampler?.refresh().then(() => {
+    if (epoch === 0) admission.resourceSampled()
+  })
   const suspend = () => {
     epoch++
     sampler?.suspend()

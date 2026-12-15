@@ -417,10 +417,7 @@ app.whenReady().then(async () => {
       ...(!requestedProfile ? [join(os.homedir(), 'DesignAssetManager', 'settings.json')] : [])
     ])
     appStorage = createAppStorage(join(app.getPath('userData'), 'app-state'))
-    if(!syntheticE2e){
-      aiDeviceSampler=createLocalAiDeviceSampler()
-      await aiDeviceSampler.refresh()
-    }
+    if(!syntheticE2e)aiDeviceSampler=createLocalAiDeviceSampler()
     const memory = syntheticE2e?.controlledResources
       ? () => ({free:8*1024**3,total:16*1024**3})
       : () => aiDeviceSampler?.memory()??{free:os.freemem(),total:os.totalmem()}
@@ -912,7 +909,7 @@ function setupIpcHandlers() {
     onSaved: scope => {
     publishWorkspaceEvent('image-tools:saved', scope)
   } })
-  aiConnections=createAiConnectionService({hostIdentity:createAiHostIdentityStore(join(app.getPath('userData'),'ai-host-identity.v1.json')),managed:managedVision?{owns:id=>id===MANAGED_VISION_ID,prepare:signal=>managedVision!.prepare(signal),invokeOnce:input=>managedVision!.invokeOnce(input),recoverLocal:(error,input)=>managedVision!.recoverLocal(error,input),finishLocalRecovery:(error,outcome)=>managedVision!.finishLocalRecovery(error,outcome)}:undefined,reserveProbe:signal=>visualAdmission!.reservePiProbe(signal),settings:settingsService,vault:createCredentialVault({file:join(app.getPath('userData'),'ai-credentials.v1.json'),protection:syntheticE2e?createSyntheticSecretProtection(app.getPath('userData')):{available:()=>safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'),encrypt:value=>safeStorage.encryptString(value),decrypt:value=>safeStorage.decryptString(value)}}),runtime:createPiRuntimeHost({authorizeRequest:syntheticE2e?(request=>{if(!syntheticFixtures)throw Error('SYNTHETIC_EXECUTION_DENIED');syntheticFixtures.authorizePi(request)}):undefined,root:app.isPackaged?join(process.resourcesPath,'pi-runtime'):join(path.dirname(fileURLToPath(import.meta.url)),'../../pi-runtime')}),changed:()=>{visualAi?.invalidate();tagExecution?.invalidate();tagBatches?.invalidate();tagRecovery?.invalidate();basicAnalysis?.invalidate()}})
+  aiConnections=createAiConnectionService({hostIdentity:createAiHostIdentityStore(join(app.getPath('userData'),'ai-host-identity.v1.json')),managed:managedVision?{owns:id=>id===MANAGED_VISION_ID,prepare:signal=>managedVision!.prepare(signal),invokeOnce:input=>managedVision!.invokeOnce(input),recoverLocal:(error,input)=>managedVision!.recoverLocal(error,input),finishLocalRecovery:(error,outcome)=>managedVision!.finishLocalRecovery(error,outcome)}:undefined,reserveProbe:signal=>visualAdmission!.reservePiProbe(signal),settings:settingsService,vault:createCredentialVault({file:join(app.getPath('userData'),'ai-credentials.v1.json'),protection:syntheticE2e?createSyntheticSecretProtection(app.getPath('userData')):{available:()=>safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'),encrypt:value=>safeStorage.encryptString(value),decrypt:value=>safeStorage.decryptString(value)}}),runtime:createPiRuntimeHost({packaged:app.isPackaged,authorizeRequest:syntheticE2e?(request=>{if(!syntheticFixtures)throw Error('SYNTHETIC_EXECUTION_DENIED');syntheticFixtures.authorizePi(request)}):undefined,root:app.isPackaged?join(process.resourcesPath,'pi-runtime'):join(path.dirname(fileURLToPath(import.meta.url)),'../../pi-runtime')}),changed:()=>{visualAi?.invalidate();tagExecution?.invalidate();tagBatches?.invalidate();tagRecovery?.invalidate();basicAnalysis?.invalidate()}})
   managedVision?.recheck()
   aiAcceptance=createAcceptanceService({directory:join(app.getPath('userData'),'ai-acceptance'),settings:settingsService,connections:aiConnections,admission:visualAdmission,isSynthetic:Boolean(syntheticE2e)})
   visualAi = createVisualAiController({provider:aiConnections.provider, host: activeLibraryHost, admission:visualAdmission, settings: () => settingsService.getSettings(), onChanged: scope => {

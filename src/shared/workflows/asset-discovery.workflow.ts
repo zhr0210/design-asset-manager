@@ -77,6 +77,8 @@ interface LexicalField {
   priority: number
 }
 
+type PreparedField = LexicalField & { normalized: string }
+
 interface RankedEvidence {
   evidence: AssetDiscoveryEvidence
   rank: number
@@ -167,7 +169,7 @@ function createRankedMatch<T extends AssetDiscoveryAssetLike>(
   const fields = createLexicalFields(asset, tagScope,scopes)
   const termEvidence = terms.map((term) => (
     fields
-      .filter((field) => normalizeText(field.value).includes(term))
+      .filter((field) => field.normalized.includes(term))
       .map((field) => rankEvidence(field, term, query))
       .sort((left, right) => right.rank - left.rank)
   ))
@@ -177,7 +179,7 @@ function createRankedMatch<T extends AssetDiscoveryAssetLike>(
   const allEvidence = [
     ...termEvidence.flat(),
     ...fields
-      .filter((field) => normalizeText(field.value).includes(query))
+      .filter((field) => field.normalized.includes(query))
       .map((field) => rankEvidence(field, query, query))
   ].sort((left, right) => right.rank - left.rank)
 
@@ -187,7 +189,7 @@ function createRankedMatch<T extends AssetDiscoveryAssetLike>(
     .sort((a,b)=>Number(exactIdentity(b))-Number(exactIdentity(a))).slice(0,3)
   const coverageRank = termEvidence.reduce((sum, items) => sum + items[0].rank, 0)
   const phraseRank = fields.reduce((best, field) => {
-    const normalized = normalizeText(field.value)
+    const normalized = field.normalized
     if (!normalized.includes(query)) return best
     return Math.max(best, rankEvidence(field, query, query).rank)
   }, 0)
@@ -208,7 +210,7 @@ function createRankedMatch<T extends AssetDiscoveryAssetLike>(
 function createLexicalFields(
   asset: AssetDiscoveryAssetLike,
   tagScope: 'confirmed-only' | 'includes-pending',scopes?:readonly AssetSearchField[]
-): LexicalField[] {
+): PreparedField[] {
   const fields: LexicalField[] = [
     { scope:'name',kind: 'title', label: '标题', value: asset.title || '', priority: 500 },
     { scope:'name',kind: 'filename', label: '文件名', value: asset.fileName || '', priority: 450 },
@@ -235,12 +237,18 @@ function createLexicalFields(
   if (tagScope === 'includes-pending') for (const tag of currentTagSuggestions(asset)?.pendingTags ?? []) fields.push({scope:'ai-tags',kind:'ai-tag',label:'AI 建议标签',value:tag,priority:320})
   if (!asset.aiCaptionIsUserEdited&&(!asset.aiCaption||!asset.aiCaptionSource)&&asset.visualAi?.caption&&asset.visualAi.caption!==asset.aiCaption) fields.push({scope:'description',kind:'description',label:'AI 画面描述',value:asset.visualAi.caption,priority:240})
   for (const alias of asset.tagAliases ?? []) fields.push({ scope:'tags',kind: 'tag', label: '标签别名', value: alias, priority: 390 })
-  return fields.filter((field) => normalizeText(field.value)&&(!scopes||scopes.includes(field.scope)))
+  const selected = []
+  for (const field of fields) {
+    if (!field.value || (scopes && !scopes.includes(field.scope))) continue
+    const normalized = normalizeText(field.value)
+    if (normalized) selected.push(Object.assign(field,{normalized}))
+  }
+  return selected
 }
 
 /** Shared semantic field policy for Host indexing and renderer explanations. */
 export function assetDiscoverySearchText(asset: AssetDiscoveryAssetLike, scope: 'confirmed-only' | 'includes-pending'): string {
-  return createLexicalFields(asset, scope).map(field => normalizeText(field.value)).join('\n')
+  return createLexicalFields(asset, scope).map(field => field.normalized).join('\n')
 }
 type SearchConditions = Omit<AssetDiscoveryRequest<AssetDiscoveryAssetLike>, 'assets'>
 
@@ -277,10 +285,9 @@ export function createDiscoveryScorer(request:SearchConditions,omit?:RankOmissio
     if(!query)return 0
     if(!terms.length)return null
     const fields=createLexicalFields(asset,request.tagScope??'confirmed-only',request.fields)
-      .map(field=>({priority:field.priority,value:normalizeText(field.value)}))
     const bestRank=(term:string)=>{
       let best=0
-      for(const field of fields)if(field.value.includes(term))best=Math.max(best,fieldRank(field.priority,field.value,term,omit))
+      for(const field of fields)if(field.normalized.includes(term))best=Math.max(best,fieldRank(field.priority,field.normalized,term,omit))
       return best
     }
     let score=0
@@ -309,8 +316,8 @@ export function refreshAssetDiscoveryMatch<T extends AssetDiscoveryAssetLike>(pr
    evidence:[...(lexical?.explanation?.evidence??[]),...retained]}}
 }
 
-function rankEvidence(field: LexicalField, matchedTerm: string, fullQuery: string): RankedEvidence {
-  const normalized = normalizeText(field.value)
+function rankEvidence(field: PreparedField, matchedTerm: string, fullQuery: string): RankedEvidence {
+  const normalized = field.normalized
   const match: AssetDiscoveryEvidenceMatch = normalized === fullQuery
     ? 'exact'
     : normalized.includes(fullQuery)

@@ -153,6 +153,33 @@
 
 2026-12-15，#37 的 #69、#73。受控双端回归在网页提交期间捕获桌面覆盖率读取报错。Host 维护临时关闭业务准入，仍有定时请求到达。只将覆盖率读取按生命周期顺序安排，核对原打开实例后仍走持锁读取。[真实临时库回归](../../scripts/creative-notes.test.ts)验证升级后仍有两份原件、先关库时拒绝旧读。[助手双端复跑](../checkpoints/issue-37-20261213/final-review.md)无此报错。
 
+### DAM-P018 — 返回画布后迟到的检索夺走键盘焦点
+
+- Routes: asset-workspace, desktop-shell
+- Group: frontend
+- Status: resolved
+- Check: 从设置回到资料库，立即按 Tab 移到文件夹。检索返回时键盘焦点应留在用户刚选的位置，回车进入该模式。
+
+2026-12-15，#37 的 #72。在导航实测中复现，再以[延迟返回](../../scripts/library-settings-return.test.ts)固定操作顺序。恢复原卡片前会重新核对当前焦点。安装副本 `dam-62e4c5e658d16ce3` 的十轮双端导航和返回均通过。
+
+### DAM-P019 — 新安装目录的首次启动超过三秒
+
+- Routes: release-packaging, desktop-shell
+- Group: integration
+- Status: open
+- Check: 在参考机分别从全新安装目录、原目录空配置和原配置启动。保留进程启动到打开按钮可用的全程计时，分辨系统装载、主进程、首屏与试点击等待。
+
+2026-12-15，#37 的 #72。首屏不再等待设备采样或入场位移，安装包去掉 Pi 开发文件。M2 Max 上同目录空配置二十次均低于三秒。未签名安装件 `dam-62e4c5e658d16ce3` 从 DMG 逐份复制后二十次有四次超标，最长 5,417 毫秒。另测首份安装与十九个快速克隆，二十次均超标。十九个克隆副本在 Node 首次输出启动标记前已耗时 2,352 至 3,346 毫秒。未确认具体系统原因，见[分段测量](../checkpoints/issue-37-20261213/performance.md)。
+
+### DAM-P020 — 空查询与笔记读取先后变化造成错误界面
+
+- Routes: asset-discovery, asset-workspace, work-mode
+- Group: frontend
+- Status: resolved
+- Check: 完全相同的清单晚到不应报告内容变化，同数量替换必须提示。专注切图并延迟笔记读取，当前图片就绪前不得挂载可编辑画布。
+
+2026-12-15，#37 的 #42、#72。空词查询提前完成后，首次全量清单晚到被误判为资料变化。[清单回归](../../scripts/library-search-continuity.test.ts)覆盖相同清单和换图。随后网页双击切图暴露一次临时画布挂载，[延迟笔记回归](../../scripts/work-shelf-focus-interaction.test.mjs)复现后将就绪状态绑定当前读取。安装副本 `dam-62e4c5e658d16ce3` 的双端常规流程、专注与检索专项均通过。
+
 ## 已解决项的保留方式
 
 resolved 条目保留原因、修复候选、原失败和复验链接，路由不默认把它列成待处理问题。提炼经验时引用该 id 与证据，不复制一份问题状态；归档/不计划也要保留决定来源。不要用路由输出的建议自动执行历史任务。

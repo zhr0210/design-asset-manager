@@ -223,12 +223,18 @@ async function launch(restart=false) {
   app = await _electron.launch({
     executablePath: binary, args: [...(packaged ? [] : ['.']), '--dam-profile=' + profile], cwd: candidate, env, timeout: 30000,
   })
+  const connected = performance.now()
   host = app.process()
   exited = once(host, 'exit')
   desktop = await app.firstWindow({ timeout: 15000 })
+  const windowReady = performance.now()
   await button(desktop, '打开已有素材库').waitFor({ timeout: 15000 })
+  const shown = performance.now()
   await button(desktop,'打开已有素材库').click({trial:true})
-  record('desktop launch to actionable open button',{restart, elapsedMs: Math.round(performance.now()-started)})
+  const actionable = performance.now()
+  record('desktop launch to actionable open button',{restart, elapsedMs: Math.round(actionable-started),
+    connectMs:Math.round(connected-started), windowMs:Math.round(windowReady-connected),
+    visibleMs:Math.round(shown-windowReady), trialMs:Math.round(actionable-shown)})
   report.electron = await app.evaluate(() => process.versions.electron)
   receipt = await inspectHost()
   observe(desktop)
@@ -663,13 +669,30 @@ async function verifyRail(page, ready) {
     await page.keyboard.press('Tab')
     const target = button(rail, name)
     requireThat(await target.evaluate(el => document.activeElement === el), 'Incorrect navigation tab order')
+    const timing = await target.evaluateHandle(el => {
+      const sample = {}
+      el.addEventListener('keydown', event => {
+        if (event.key !== 'Enter') return
+        const start = performance.now()
+        const observer = new MutationObserver(() => {
+          if (el.getAttribute('aria-pressed') !== 'true') return
+          observer.disconnect()
+          sample.pressedMs = performance.now() - start
+          requestAnimationFrame(() => requestAnimationFrame(() => { sample.framesMs = performance.now() - start }))
+        })
+        observer.observe(el, { attributes: true, attributeFilter: ['aria-pressed'] })
+      }, { once: true })
+      return sample
+    })
     const start = performance.now()
     await page.keyboard.press('Enter')
     await visible(rail.getByRole('button', { name, exact: true, pressed: true }))
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    record('mode switch from Enter through two frames', {
-      client: surface(page), ready, name, elapsedMs: Math.round(performance.now() - start)
-    })
+    const elapsedMs = Math.round(performance.now() - start)
+    const sample = await timing.jsonValue()
+    await timing.dispose()
+    requireThat(Number.isFinite(sample.framesMs), 'Mode switch did not complete two frames')
+    record('mode switch from Enter through two frames', { client: surface(page), ready, name, elapsedMs, ...sample })
   }
   await proof(page, ready ? 'work-mode' : 'empty-work-mode')
   await button(rail, '全部').press('Enter')

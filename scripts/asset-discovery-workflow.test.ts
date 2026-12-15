@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import {
-  projectAssetDiscovery
+  createDiscoveryScorer, projectAssetDiscovery
 } from '../src/shared/workflows/asset-discovery.workflow'
+
+const spelling = { id:'spelling', title:'  ＤＡＭ   海报 ', tagAliases:['春 季'], aiOcrText:'ＤＡＭ   海报' }
+for (const fields of [['name'],['tags'],['ocr'],undefined] as const) {
+  for (const query of ['dam 海报','春 季','海报 春','  ','!!!','不存在']) {
+    const request={fields,query}
+    assert.equal(createDiscoveryScorer(request)(spelling)!==null,
+      projectAssetDiscovery({...request,assets:[spelling]}).matches.length===1)
+  }
+}
+assert.equal(projectAssetDiscovery({assets:[spelling],query:'dam 海报'}).matches[0]?.explanation?.evidence[0].label,'标题：ＤＡＭ 海报')
 
 const filenameMatch = projectAssetDiscovery({
   assets: [

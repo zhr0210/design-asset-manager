@@ -201,7 +201,8 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       },e=>{if(seq===epoch.current&&canceled.current!==seq)reportFailure(e,request)})
         .finally(()=>{if(seq===epoch.current){pendingFirstPage.current=false;setBusy(false);if(canceled.current===seq)setCancelNotice(cancelMessage())}})
     }
-    const timer=setTimeout(run,180)
+    const delay='mode' in request ? 180 : query.trim() ? 70 : 0
+    const timer=setTimeout(run,delay)
     pendingSearch.current=run
     queryTimer.current=timer
     return()=>{clearTimeout(timer);if(pendingSearch.current===run)pendingSearch.current=null;if(queryTimer.current===timer)queryTimer.current=null;const active=current.current
@@ -255,7 +256,13 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       setSimilarity(page=>page && page.search===request && page.assets.every(a=>refreshed.has(a.id))
         ?{...page,assets:page.assets.map(a=>refreshed.get(a.id)!.asset)}:null)
       setMatches(old=>old.flatMap(match=>requested.has(match.asset.id)?refreshed.get(match.asset.id)??[]:match))
-      setHasUpdates(true)
+      // The inventory may finish after a fast empty query. Only a complete,
+      // identical inventory can confirm every member without rerunning search.
+      const sameInventory=!('mode' in request)&&!request.query.trim()&&!request.smartFilter&&
+        !request.folderId&&!request.unclassified&&!request.color&&!cursor&&total<=request.limit&&
+        refreshed.size===total&&sourceChange.length===total&&sourceChange.every((asset,i)=>
+          asset.id===ids[i]&&refreshed.get(asset.id)?.asset.revision===asset.revision)
+      if(!sameInventory)setHasUpdates(true)
     })().catch(error=>{
       if(!stillCurrent())return
       if(request.smartFilter||reference)reportFailure(error,request)

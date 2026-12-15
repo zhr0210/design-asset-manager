@@ -105,7 +105,14 @@ await test('Host applies each quick condition before paging, even if the only ma
       }
       assert.equal((await f.host.searchAssetPage({...base,...condition,folderId})).total,0)
     }
-    const first=await f.host.searchAssetPage({...base,limit:1,mediaType:'image'})
+    const parse=JSON.parse
+    let projections=0
+    JSON.parse=(value,reviver)=>{
+      if(typeof value==='string'&&value.includes('"thumbnailRef"')&&value.includes('"tagAliases"'))projections++
+      return parse(value,reviver)
+    }
+    const first=await f.host.searchAssetPage({...base,limit:1,mediaType:'image'}).finally(()=>{JSON.parse=parse})
+    assert.ok(projections<=1,`one thumbnail should not decode ${projections} full search documents`)
     assert.equal(first.total,80)
     assert.ok(first.nextCursor)
     await assert.rejects(f.host.searchAssetPage({...base,limit:1,mediaType:'video',cursor:first.nextCursor!}))

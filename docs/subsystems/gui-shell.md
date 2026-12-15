@@ -55,6 +55,8 @@ flowchart LR
 
 ### 页面与外壳生命周期
 
+进入素材库时，[页面容器](../../src/renderer/components/ui/WorkspaceMotion.tsx)首帧就显示在最终位置，打开库的按钮无需等待整页淡入或位移结束。设置页面保留原过渡，系统开启减少动态效果时跳过入场动画。
+
 `App`默认进入`/library`，`/settings/*`的AI、标签、仪表盘、旧库与关于页面嵌入Settings；旧地址通过导航workflow的别名兼容，不能据旧route存在恢复退休模块。精确入口和用户行为见[应用页面导航](../design/INTERACTIONS.md#workspace-应用页面导航)。路由字符串是实现定位，不是正式验收中直接跳转的替代。
 
 `AppShellContent`对Library和Settings隐藏外壳的旧WorkspaceRail，页面各自呈现对应导航；外壳仍挂载认证、文件选择、恢复、连接和退出/切库覆盖层。`WorkspaceEntrance`在整个设置子树使用稳定`/settings`键，不能改为每个子路由重建并卸载草稿拥有者。Settings的嵌套`Outlet`换页时保留外层路径表单。技术入口见App/AppShell/Settings，具体可见分类/搜索范围以交互规格为准。

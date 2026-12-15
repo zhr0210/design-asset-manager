@@ -10,6 +10,12 @@ Host拥有文字/颜色派生索引、分页快照及持久canonical向量；派
 
 ## 正式入口与运行链
 
+[画布查询](../../src/renderer/components/library/canvas/useHostAssetSearch.ts)在输入法完成组词后更新查询。连续输入文字时合并 70 毫秒内的变更，空词切换快速筛选不等打字，图文请求保留 180 毫秒的合并窗口。回车只提交尚未发出的当前请求。更改页面位置但没有改变检索条件时，画布不重复同步文件夹和快捷筛选。
+
+Host 在[排序快照](../../src/main/asset-search/README.md)中记录命中顺序和素材版本。简单筛选在 SQLite 内计算成员，复杂条件仍要逐批检查。翻页时从当前库取回可展示的素材，不能直接用索引里的历史内容显示。
+
+首屏查询可能早于素材清单完成。空词文字查询若一页已包含全库，已刷新成员和清单的数量、顺序与版本逐一吻合，保留准确计数。分页、图文、智能筛选、人工文件夹、未分类和颜色筛选不靠这次比对推断总数。成员变化后继续标注上次查询的总数，等用户主动重查。
+
 旧库按名称能找到、按描述找不到时，先辨明库类型和“描述”的含义。[旧 DAM 只读找回](library-lifecycle.md#legacy)的[搜索实现](../../src/main/legacy-readonly-workspace/legacy-readonly-workspace.ts)只匹配标题、文件名和标签。较早的受管库可以按已保存的描述原文查文字，也可以描述画面做语义查询。前者不需要向量。仅凭无结果不能决定升级或重建。
 
 在受管库核对活动库和文件夹、标签、颜色等筛选，再沿 [useHostAssetSearch](../../src/renderer/components/library/canvas/useHostAssetSearch.ts) 核对共享 Client 的调用。

@@ -16,13 +16,18 @@ const fileSha=async(file:string,size:number,signal?:AbortSignal)=>{
  return hash.digest('hex')
 }
 export class PiProcessUnconfirmedError extends Error{constructor(readonly released:Promise<void>){super('AI_PROCESS_EXIT_UNCONFIRMED')}}
-export function createPiRuntimeHost(input:{root:string;releaseSha256?:string;closeMs?:number;spawn?:typeof spawn;authorizeRequest?(request:unknown):void}){
+export function createPiRuntimeHost(input:{root:string;packaged?:boolean;releaseSha256?:string;closeMs?:number;spawn?:typeof spawn;authorizeRequest?(request:unknown):void}){
  const unknown=new Set<Promise<void>>();let running=0
  const verify=async(signal?:AbortSignal)=>{
   const started=performance.now();let filesRead=0,bytesRead=0
   signal?.throwIfAborted()
   const releaseFile=path.join(input.root,'release.json'),bytes=await fs.readFile(releaseFile);if(sha(bytes)!==(input.releaseSha256??PI_RUNTIME_RELEASE_SHA256))throw Error('PI_RUNTIME_CHANGED')
   const release=JSON.parse(bytes.toString());if(release.platform!==process.platform||release.arch!==process.arch||release.piVersion!=='0.99.1')throw Error('PI_RUNTIME_PLATFORM_UNAVAILABLE')
+  if(input.packaged){
+   for(const name of Object.keys(release.files)){
+    if(name.startsWith('node_modules/')&&/\.(?:[mc]?ts|map)$/.test(name))delete release.files[name]
+   }
+  }
   const root=await fs.realpath(input.root)
   const actualFiles=new Set<string>(),actualLinks=new Set<string>()
   const walk=async(directory:string):Promise<void>=>{signal?.throwIfAborted();for(const item of await fs.readdir(directory,{withFileTypes:true})){

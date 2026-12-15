@@ -304,6 +304,25 @@ await test('removing and restoring the only hit invalidates the count without a 
   await status.getByText('已显示 1/1').waitFor()
 }))
 
+await test('a late complete inventory keeps the exact count until membership changes',()=>run(async page=>{
+  const status=page.getByRole('region',{name:'检索状态'})
+  await status.getByText('已显示 2/2').waitFor({timeout:4000})
+  const refresh=(replace:boolean)=>page.evaluate(async replace=>{
+    const {store,qa}=(window as any).__libraryQA
+    if(replace)qa.rows[1]={...qa.rows[1],id:'replacement',title:'New cover'}
+    await store.getState().loadAssets()
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    return qa.searches.length
+  },replace)
+  const queries=await refresh(false)
+  assert.match(await status.innerText(),/已显示 2\/2/)
+  assert.doesNotMatch(await status.innerText(),/内容已更新/)
+  assert.equal(await refresh(true),queries)
+  await status.getByText(/内容已更新/).waitFor({timeout:4000})
+  assert.equal(await page.getByRole('article').count(),1)
+  assert.match(await status.innerText(),/当前显示 1 份/)
+}))
+
 await test('a late empty inventory keeps the first import action until a real member arrives',()=>withLibraryRoute(async page=>{
   const status=page.getByRole('region',{name:'检索状态'})
   const empty=page.getByRole('region',{name:'素材库为空'})

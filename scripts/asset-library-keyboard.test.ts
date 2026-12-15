@@ -2,9 +2,13 @@ import assert from 'node:assert/strict'
 import { withLibraryRoute } from './test-support/library-route'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { WorkspaceEntrance } from '../src/renderer/components/ui/WorkspaceMotion'
 import AssetWaterfallGrid from '../src/renderer/components/library/AssetWaterfallGrid'
 import type { Asset } from '../src/renderer/stores/asset.store'
 import type { AssetDiscoveryMatch } from '../src/shared/workflows/asset-discovery.workflow'
+
+const home=renderToStaticMarkup(React.createElement(WorkspaceEntrance,{route:'/library',children:React.createElement('button',null,'打开已有素材库')}))
+assert.doesNotMatch(home,/opacity:\s*0|translate[XY]\(/,'the first open button must start visible at its final position')
 
 function createSyntheticAsset(id: string, overrides: Partial<Asset> = {}): Asset {
   return {
@@ -235,7 +239,12 @@ async function runRealLibraryBrowserTests() {
 
     const searches=()=>page.evaluate(()=> (window as any).__libraryQA.qa.searches)
     assert.equal((await searches()).at(-1).tagScope,'confirmed-only')
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000))
     await page.getByRole('button',{name:'未标签',exact:true}).click()
+    await page.getByRole('button',{name:'未标签',exact:true,pressed:true}).waitFor()
+    for(let frame=0;frame<5 && !(await searches()).at(-1).untagged;frame++) await page.clock.runFor(16)
+    assert.ok((await searches()).at(-1).untagged,'explicit filters must not wait for the typing debounce')
+    await page.clock.resume()
     await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).untagged)
     await page.getByRole('button',{name:'未标签',exact:true}).click()
     await page.waitForFunction(()=>!(window as any).__libraryQA.qa.searches.at(-1).untagged)

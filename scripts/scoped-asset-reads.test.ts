@@ -43,7 +43,69 @@ try {
       relation({ id: `tag:scale:${i}`, asset_id: id })
     }
   })()
-  if(process.env.DAM_MEASURE_SCOPED_SEARCH==='1'){
+  if(process.env.DAM_MEASURE_SEARCH_ROUTE==='1'){
+    const {withLibraryRoute}=await import('./test-support/library-route')
+    const scope={libraryIdentity:host.inspect().identity!,generation:host.inspect().generation!}
+    await host.rebuildSearchIndex()
+    await withLibraryRoute(async page=>{
+      await page.getByRole('button',{name:'查看 Blue poster'}).waitFor()
+      const calls:{query:string;ms:number;total:number}[]=[]
+      await page.exposeFunction('scaleSearch',async(request:Parameters<typeof host.searchAssetPage>[0])=>{
+        const start=performance.now()
+        const result=await host.searchAssetPage({...request,...scope})
+        calls.push({query:request.query,ms:Math.round(performance.now()-start),total:result.total})
+        return result
+      })
+      await page.evaluate(()=>{
+        const w=window as any
+        w.damClient.searchAssetsPage=w.scaleSearch
+        w.damClient.mediaUrl=()=>'https://fixture.invalid/blue.svg'
+      })
+      const input=page.getByRole('textbox',{name:'搜索素材'})
+      for(let i=0;i<16;i++){
+        for(const wide of [false,true]){
+          const submit=(i%4<2)===wide
+          const query=wide?'Generated alias':'Synthetic '+(9999-i)
+          const title=wide?'Synthetic 0':query
+          const ready=await input.evaluateHandle((el,title)=>{
+            const timing={input:0,ready:0}
+            el.addEventListener('input',()=>{
+              timing.input=window.performance.now()
+              const check=()=>{
+                const button=document.querySelector<HTMLButtonElement>(`button[aria-label="查看 ${title}"]`)
+                if(button&&!button.disabled){
+                  const r=button.getBoundingClientRect()
+                  if(button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))){
+                    timing.ready=window.performance.now()
+                    return
+                  }
+                }
+                if(window.performance.now()-timing.input<3000)requestAnimationFrame(check)
+              }
+              requestAnimationFrame(check)
+            },{once:true})
+            return timing
+          },title)
+          const before=calls.length
+          const start=performance.now()
+          await input.fill(query)
+          if(submit)await input.press('Enter')
+          const target=page.getByRole('button',{name:'查看 '+title,exact:true})
+          await target.click({trial:true,timeout:3000})
+          const elapsedMs=Math.round(performance.now()-start)
+          const timing=await ready.jsonValue()
+          await ready.dispose()
+          assert.ok(timing.input>0&&timing.ready>timing.input)
+          const readyMs=Math.round(timing.ready-timing.input)
+          assert.equal(calls.length,before+1)
+          const result=calls[before]
+          assert.equal(result.query,query)
+          assert.equal(result.total,wide?10001:1)
+          console.log(JSON.stringify({operation:'route',submit,readyMs,elapsedMs,...result}))
+        }
+      }
+    })
+  }else if(process.env.DAM_MEASURE_SCOPED_SEARCH==='1'){
     const scope={libraryIdentity:host.inspect().identity!,generation:host.inspect().generation!}
     const buildStart=performance.now()
     await host.rebuildSearchIndex()
@@ -59,20 +121,51 @@ try {
       {query:'missing-word',total:0}
     ]
     const samples=Number(process.env.DAM_SEARCH_SAMPLES||5)
+    const leases:Array<()=>Promise<void>>=[]
+    const remember=(request:Parameters<typeof host.searchAssetPage>[0],page:Awaited<ReturnType<typeof host.searchAssetPage>>)=>{
+      const cursor=page.nextCursor
+      if(!cursor)return
+      const ids=new Set(page.matches.map(m=>m.asset.id))
+      leases.push(async()=>{
+        const next=await host.searchAssetPage({...request,cursor})
+        assert.equal(next.matches.length,80)
+        assert.ok(next.matches.every(m=>!ids.has(m.asset.id)))
+      })
+    }
     for(const {total,...options} of cases){
       const times:number[]=[]
       for(let i=0;i<samples;i++){
         const start=performance.now()
         // Materialize the normal sorted result on every run. Only three iterations
         // per case lease a cursor. Later samples discard it to stay within the 16 live leases.
-        const page=await host.searchAssetPage({...scope,...options,sort:'relevance',tagScope:'confirmed-only',limit:80,retainSnapshot:i<3})
+        const request={...scope,...options,sort:'relevance' as const,tagScope:'confirmed-only' as const,limit:80,retainSnapshot:i<3}
+        const page=await host.searchAssetPage(request)
         times.push(duration(start))
+        remember(request,page)
         assert.equal(page.total,total,JSON.stringify(options))
         assert.equal(page.matches.length,Math.min(total,80))
       }
       const ordered=times.slice().sort((a,b)=>a-b)
       console.log(JSON.stringify({options,total,times,p95:ordered[Math.ceil(samples*.95)-1]}))
     }
+    const wide={...scope,query:'',tagScope:'confirmed-only' as const,limit:80}
+    for(let i=leases.length;i<16;i++)remember(wide,await host.searchAssetPage(wide))
+    assert.equal(leases.length,16)
+    await assert.rejects(host.searchAssetPage(wide),{code:'library-operation-failed'})
+    for(const query of ['', 'Generated alias']){
+      const durations:number[]=[]
+      for(let i=0;i<samples;i++){
+        const start=performance.now()
+        const page=await host.searchAssetPage({...wide,query,retainSnapshot:false})
+        durations.push(duration(start))
+        assert.equal(page.total,10001)
+        assert.equal(page.matches.length,80)
+        assert.equal(page.nextCursor,null)
+      }
+      console.log(JSON.stringify({operation:'with-16-leases',query,durations}))
+    }
+    for(const readNext of leases)await readNext()
+    await assert.rejects(host.searchAssetPage(wide),{code:'library-operation-failed'})
   }
   const selected = ['asset:scale:9999', seed.id, 'asset:missing']
   const startAll = performance.now(); const all = readAssets(db); const allMs = performance.now() - startAll

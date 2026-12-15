@@ -133,6 +133,23 @@ test('stale pressure, clock rollback and adapter throws stay unavailable until a
   await broken.stop()
 })
 
+test('local work queued before the first device observation wakes without a timer tick', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { bindDevicePower } = await import('../src/main/local-ai-resources/device-sampler')
+  const f = fixture()
+  const sample = f.sampler.refresh()
+  const detach = bindDevicePower(new EventEmitter(), f.sampler, f.admission)
+  const waiting = f.admission.reserveLocalWork('index', 1024, new AbortController().signal)
+  assert.equal(f.admission.inspect().waiting, 1)
+  f.pending.shift()!.resolve(memory(16))
+  await sample
+  assert.equal(f.admission.inspect().waiting, 0)
+  const permit = await waiting
+  permit.release()
+  detach()
+  await f.sampler.stop()
+})
+
 test('repeated system wake never resumes a library hold, resurrects cancellation, or reuses a pending sample', async () => {
   const { EventEmitter } = await import('node:events')
   const { bindDevicePower } = await import('../src/main/local-ai-resources/device-sampler')
