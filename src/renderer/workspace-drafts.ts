@@ -43,7 +43,7 @@ const archive = (draft: WorkspaceDraftInput | WorkspaceDraftRemoveInput) => {
 try {
   const saved = typeof window === 'undefined' ? null : window.sessionStorage.getItem(archiveStorage)
   if (saved && saved.length < 4 * 1024 * 1024) for (const draft of JSON.parse(saved)) {
-    if (draft && typeof draft.libraryIdentity === 'string' && typeof draft.generation === 'string' && typeof draft.entityId === 'string' && ['description','prompt','notebook','ocr','work-set','work-media','smart-filter','asset-usage'].includes(draft.kind) && 'value' in draft) archived.set(keyOf(draft), draft)
+    if (draft && typeof draft.libraryIdentity === 'string' && typeof draft.generation === 'string' && typeof draft.entityId === 'string' && ['description','prompt','notebook','ocr','work-set','work-media','smart-filter','asset-usage','creative-prompt','creative-idea'].includes(draft.kind) && 'value' in draft) archived.set(keyOf(draft), draft)
   }
 } catch { /* Invalid tab storage cannot authorize any operation. */ }
 export function archivedWorkspaceDrafts(): WorkspaceDraftInput[] { return [...archived.values()].map(draft => structuredClone(draft)) }
@@ -72,7 +72,13 @@ export function removeWorkspaceDraft(scope: WorkspaceDraftScope): void {
 }
 export function rememberRecoveredDraft(record: WorkspaceDraftRecord): void {
   local.set(keyOf(record), { ...record, ...nextWorkspaceDraftOrder() }); loaded.add(keyOf(record)); restored.set(keyOf(record), record); navigation = record
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('workspace-recovered-draft'))
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('workspace-recovered-draft', { detail: keyOf(record) }))
+}
+export function onWorkspaceDraftRecovered(scope: WorkspaceDraftScope, recover: () => void) {
+  const key = keyOf(scope)
+  const receive = (event: Event) => { if ((event as CustomEvent<string>).detail === key) recover() }
+  window.addEventListener('workspace-recovered-draft', receive)
+  return () => window.removeEventListener('workspace-recovered-draft', receive)
 }
 export function takeRecoveredNavigation(libraryIdentity: string): WorkspaceDraftRecord | undefined {
   if (navigation?.libraryIdentity !== libraryIdentity) return

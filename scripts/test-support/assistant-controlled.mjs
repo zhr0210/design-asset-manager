@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import sharp from 'sharp'
@@ -30,7 +30,8 @@ export function controlledAssistant(compose, options) {
           order.push(r > b ? '暖色' : '冷色')
         }
         log({ event: 'started', order })
-        await delay(450, undefined, { signal })
+        const gate = join(app.getPath('userData'), 'assistant-load-gate')
+        while (existsSync(gate)) await delay(25, undefined, { signal })
         loaded()
         await delta('合成对照，图一为' + order[0])
         if (question.startsWith('停在这里')) {

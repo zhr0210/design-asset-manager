@@ -3,6 +3,8 @@ import TagDecisionControls from '../../asset/TagDecisionControls'
 import {currentTagSuggestions} from '../../../../shared/workflows/ai-folders.workflow'
 import {projectAssetDetailDisplay} from '../../../../shared/workflows/asset-display.workflow'
 import {AssetUsagePanel} from './AssetUsagePanel'
+import {CreativeNotes} from '../../assistant/CreativeNotes'
+import type {AssistantSuggestion} from '../../../../shared/contracts/assistant.contract'
 import {DedicatedOcrPanel} from './DedicatedOcrPanel'
 import type {OrganizationScope,MeasuredPreviewColors} from '../../../../shared/contracts/library-organization.contract'
 import type {OrganizationIntent} from './OrganizationModal'
@@ -14,7 +16,7 @@ import {createVisualAnalysisSnapshot} from '../../../../shared/workflows/visual-
 import {ColorMenu, type ColorEvent} from '../../gallery/ColorTools'
 import {workspaceMutationErrorMessage} from '../../../../shared/client/workspace-connection-error'
 /** The approved inspector presentation. Editing/AI execution remain supplied by the host route. */
-export function LibraryDetails({findColor,ocrAssetIds,analysis,tools,asset,close,preview,editor,focus=false,addWork,organize,libraryScope,memberPalette,ocrPanel}:{findColor?:(hex:string)=>void;memberPalette?:MeasuredPreviewColors;ocrPanel?:React.ReactNode;ocrAssetIds?:string[];analysis?:React.ReactNode;tools?:React.ReactNode;asset:Asset;close?:()=>void;preview?:()=>void;editor?:React.ReactNode;focus?:boolean;addWork?:()=>void;organize?:(intent:OrganizationIntent)=>void;libraryScope?:OrganizationScope}) {
+export function LibraryDetails({findColor,ocrAssetIds,analysis,tools,asset,close,preview,editor,focus=false,addWork,organize,libraryScope,memberPalette,ocrPanel,creativeSuggestion,onCreativeSuggestionHandled}:{findColor?:(hex:string)=>void;memberPalette?:MeasuredPreviewColors;ocrPanel?:React.ReactNode;ocrAssetIds?:string[];analysis?:React.ReactNode;tools?:React.ReactNode;asset:Asset;close?:()=>void;preview?:()=>void;editor?:React.ReactNode;focus?:boolean;addWork?:()=>void;organize?:(intent:OrganizationIntent)=>void;libraryScope?:OrganizationScope;creativeSuggestion?:AssistantSuggestion;onCreativeSuggestionHandled?:()=>void}) {
  const display=projectAssetDetailDisplay(asset)
  const tagSummary=currentTagSuggestions(asset),tagEvidenceId=asset.tagAnalysis===undefined?asset.visualAi?.evidenceId:asset.tagAnalysis?.originalVisualEvidenceId
  const [prompt,setPrompt]=useState(false),[status,setStatus]=useState(''),[color,setColor]=useState<{value:string;x:number;y:number;source:string}|null>(null)
@@ -72,6 +74,9 @@ export function LibraryDetails({findColor,ocrAssetIds,analysis,tools,asset,close
    <section className="detail-section"><h3><Sparkles size={15}/>素材理解</h3><p>{asset.aiCaption||'尚未生成画面描述'}</p><div className="tags">{asset.tags.map(t=><span className="detail-tag" key={t}>{t}</span>)}</div></section></>}
    {asset.visualAi&&<section className="detail-section ai-understanding"><small className="subtle ai-provenance">{asset.visualAi.model} · {new Date(asset.visualAi.createdAt).toLocaleString()} · 受控预览分析</small>{asset.visualAi.caption!==asset.aiCaption&&<div><h3>AI 画面描述</h3><p>{asset.visualAi.caption}</p></div>}</section>}
    <section className="ai-suggestions">{Boolean(tagSummary?.pendingTags.length)&&<div className="ai-suggestion-list"><small className="subtle">AI 建议 · {tagSummary?.model}{asset.tagAnalysis?.createdAt&&<> · {new Date(asset.tagAnalysis.createdAt).toLocaleString()} · 受控预览</>}</small>{asset.tagAnalysis&&libraryScope?<TagDecisionControls scope={{...libraryScope,assetId:asset.id}} summary={asset.tagAnalysis}/>:<div className="tags">{tagSummary!.pendingTags.map(tag=><button className="detail-tag" key={tag} disabled={confirming||!libraryScope} aria-label={`确认 AI 标签 ${tag}`} onClick={()=>void confirm(tag)}><Sparkles size={12}/>{tag}</button>)}</div>}</div>}</section>
+   {libraryScope&&asset.revision&&asset.fileType?.toLowerCase()!=='mp4'&&<CreativeNotes
+     scope={libraryScope} assetId={asset.id} revision={asset.revision}
+     suggestion={creativeSuggestion} onSuggestionHandled={onCreativeSuggestionHandled} readOnly={focus}/>}
    {analysis&&<details className="detail-section inspector-ai-tools"><summary>AI 分析与提示词反推</summary>{analysis}</details>}
    <section className="detail-section"><h3>提示词反推</h3><p className="subtle">提供创作方向，不等同于原始提示词。</p>{prompt&&asset.aiPrompt?<><textarea aria-label="反推提示词" readOnly value={asset.aiPrompt}/><button onClick={()=>void copy(asset.aiPrompt)}><Copy size={14}/>复制提示词</button></>:<button className="wide" disabled={!asset.aiPrompt} onClick={()=>setPrompt(true)}><Sparkles size={14}/>{asset.aiPrompt?'展开反推提示词':'尚无反推结果'}</button>}</section>
    {ocrPanel??(libraryScope?<DedicatedOcrPanel key={asset.id} asset={asset} scope={{...libraryScope,assetId:asset.id}} assetIds={ocrAssetIds}/>:asset.aiOcrText&&<section className="detail-section"><h3>画面文字</h3><p>{asset.aiOcrText}</p></section>)}

@@ -207,8 +207,8 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
       })
       if (mounted.current !== run) return
       if (result?.success === false) {
-        if (!['smart-filter-conflict', 'smart-filter-paused', 'smart-filter-upgrade-required',
-          'library-generation-conflict', 'library-identity-conflict'].includes(result.code)) {
+        if (!['smart-filter-conflict', 'smart-filter-paused', 'smart-filter-upgrade-required', 'library-upgrade-space-required',
+          'library-upgrade-backup-unavailable', 'library-generation-conflict', 'library-identity-conflict'].includes(result.code)) {
           setError('保存回执尚未确认，请先核对原请求。')
           return
         }

@@ -166,7 +166,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     current.current=request
     pendingFirstPage.current=true
     if(!connected.current){setBusy(false);setError('连接已中断，正在等待重新核对资料库。');return}
-    setBusy(true);setError('');setHasUpdates(false)
+    setBusy(true);setError('')
     const run=()=>{
       if(pendingSearch.current!==run)return
       clearTimeout(timer)
@@ -191,7 +191,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
           setHasUpdates(true)
           return
         }
-        accepted.current=request;setAcceptedKey(key);setResultVersion(value=>value+1)
+        accepted.current=request;setHasUpdates(false);setAcceptedKey(key);setResultVersion(value=>value+1)
         const results=page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation}))
         setMatches(results)
         setSimilarity('mode' in request && 'coverage' in page && page.mode!=='lexical-only' && page.similarityPageId && page.coverage.spaceId
@@ -228,7 +228,10 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
         if(!filter||filter.revision!==request.smartFilter.revision)throw Error('smart-filter-conflict')
         if(filter.problem||!filter.criteria)throw Error('smart-filter-paused')
       }
-      if(!ids.length){setHasUpdates(true);return}
+      if(!ids.length){
+        if(sourceChange.length || total) setHasUpdates(true)
+        return
+      }
       const fresh=new Map<string,Asset>()
       for(let start=0;start<ids.length;start+=100){
         const rows=await requireWorkspaceClient().readSearchAssets({libraryIdentity:request.libraryIdentity,generation:request.generation,ids:ids.slice(start,start+100)})

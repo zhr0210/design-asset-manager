@@ -1,3 +1,4 @@
+import { whileWorkspaceReady } from '../../../workspace-background-reads'
 import React,{useCallback,useEffect,useRef,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {RetrievalSpaces} from './RetrievalSpaces'
@@ -24,23 +25,45 @@ export default function RetrievalSearchControls(p:{observeCoverage:(coverage:Ret
     if(!state.connected)cancelPicker()
   }),[cancelPicker])
   const readSequence=useRef(0)
+  const polling=useRef(false)
+  const refreshTimer=useRef<ReturnType<typeof setTimeout>>()
   const [readFailed,setReadFailed]=useState(false)
+  const recheckScope=useRef(false)
   const read=useCallback(async()=>{
+    if(!polling.current)return
+    clearTimeout(refreshTimer.current)
     const sequence=++readSequence.current
+    if(recheckScope.current){
+      const projection=await requireWorkspaceClient().library.inspect().catch(()=>null)
+      if(sequence!==readSequence.current)return
+      if(projection?.state!=='ready'||projection.identity!==p.scope.libraryIdentity||projection.generation!==p.scope.generation){
+        setReadFailed(true)
+        setCoverage(null)
+        setConfirm('')
+        return
+      }
+      recheckScope.current=false
+    }
     const value=await client.coverage(p.scope).catch(()=>null)
     if(active.current&&sequence===readSequence.current){
       setCoverage(value)
       setReadFailed(!value)
       if(!value)setConfirm('')
-      if(value)current.current.observeCoverage(value)
+      if(value){
+        current.current.observeCoverage(value)
+        refreshTimer.current=setTimeout(read,3000)
+      }
     }
   },[key,client])
   useEffect(()=>{
     active.current=true
-    const refresh=()=>void read()
-    refresh()
-    const timer=setInterval(refresh,3000)
-    return()=>{active.current=false;readSequence.current++;clearInterval(timer)}
+    const stop=whileWorkspaceReady(resuming=>{
+      if(resuming)recheckScope.current=true
+      polling.current=true
+      void read()
+      return()=>{polling.current=false;readSequence.current++;clearTimeout(refreshTimer.current)}
+    })
+    return()=>{active.current=false;stop()}
   },[read,p.assets])
   useEffect(()=>{
     if(!file)return
@@ -57,7 +80,15 @@ export default function RetrievalSearchControls(p:{observeCoverage:(coverage:Ret
     setBusy(true);setError('')
     try{
       const value=await action()
-      if(active.current){readSequence.current++;setReadFailed(false);setCoverage(value);setConfirm('');current.current.observeCoverage(value)}
+      if(active.current&&polling.current&&JSON.stringify(current.current.scope)===key){
+        readSequence.current++
+        setReadFailed(false)
+        setCoverage(value)
+        setConfirm('')
+        current.current.observeCoverage(value)
+        clearTimeout(refreshTimer.current)
+        refreshTimer.current=setTimeout(read,3000)
+      }
     }catch(e){if(active.current){setError(controlError(e));setConfirm('');void read()}}
     finally{if(active.current)setBusy(false)}
   }

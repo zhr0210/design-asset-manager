@@ -1,3 +1,4 @@
+import type {CreativeApproval, CreativeSave} from '../../shared/contracts/creative-notes.contract'
 import { randomUUID } from 'node:crypto'
 import { PiProcessUnconfirmedError } from '../ai-gateway/pi-runtime-host'
 import {
@@ -16,6 +17,7 @@ import {
 import type { VisualAdmission } from '../visual-ai/visual-admission'
 import {
   bindImages,
+  boundPreview,
   checkImages,
   requireSameSession,
   type BoundImage,
@@ -281,7 +283,7 @@ export function createAssistantSessions(options: Options) {
         ...ref,
         field: tool.field,
         text: tool.text,
-        origin: assistantModel + ' · Unsloth ' + s.runtime.quant + ' · ' + s.runtime.engine,
+        origin: '发送时的图 ' + tool.index + ' · ' + assistantModel + ' · Unsloth ' + s.runtime.quant + ' · ' + s.runtime.engine + (s.runtime.controlled?' · 受控演练':''),
         ticket: randomUUID(),
       }
       s.review = { suggestion, image }
@@ -341,12 +343,46 @@ export function createAssistantSessions(options: Options) {
         publish(s)
       } else {
         await verify(s, a.version)
+        if(a.kind==='suggest'){
+          for(const image of s.images)await boundPreview(host,s.binding,image)
+          requireActive(s)
+          if(a.version!==v.version)throw Error(unavailable)
+        }
         if (a.kind === 'send') send(s, a.question)
         else if (a.kind === 'suggest' || a.kind === 'locate') navigate(s, a)
       }
     }
     requireActive(s)
     return read(owner)!
+  }
+  async function authorizeReview(owner:string,input:CreativeSave):Promise<CreativeApproval>{
+    const s=sessions.get(owner),review=s?.review,runtime=s?.runtime,reply=s?.snapshot.reply
+    if(!s||!review||!reply||!runtime?.tools||input.mode!=='review')throw Error(unavailable)
+    const {suggestion,image}=review,{libraryIdentity,generation,sessionToken}=s.binding
+    const current=()=>active(s)&&s.review===review&&s.snapshot.reply===reply&&s.snapshot.phase==='complete'&&
+      s.images.includes(image)&&locked(s)&&runtime.tools
+    if(!current()||input.ticket!==suggestion.ticket||input.field!==suggestion.field||input.assetId!==suggestion.assetId||
+      input.assetRevision!==suggestion.revision||input.libraryIdentity!==libraryIdentity||input.generation!==generation||
+      input.sessionToken!==sessionToken)throw Error(unavailable)
+    const images=reply.order.map(ref=>{
+      const i=s.images.find(x=>same(x.attachment,ref))
+      if(!i||!i.attachment.thumbnail)throw Error(unavailable)
+      return i
+    })
+    const index=images.indexOf(image)+1
+    if(index<1)throw Error(unavailable)
+    await checkImages(host,s.binding,images)
+    for(const i of images){
+      if(!current())throw Error(unavailable)
+      await boundPreview(host,s.binding,i)
+    }
+    if(!current())throw Error(unavailable)
+    const {quant,engine,fingerprint,controlled}=runtime
+    return {
+     target:{libraryIdentity,generation,assetId:suggestion.assetId,assetRevision:suggestion.revision,field:suggestion.field},
+     ticket:suggestion.ticket,origin:{index,quant,engine,fingerprint,controlled},suggestedText:suggestion.text,current,
+     sources:images.map(i=>({...target(i.attachment),preview:i.previewGeneration}))
+    }
   }
   async function recheck() {
     await Promise.all(
@@ -393,6 +429,7 @@ export function createAssistantSessions(options: Options) {
   return {
     open: (owner: string, value: unknown) => track(open(owner, value)),
     act: (owner: string, value: unknown) => track(act(owner, value)),
+    authorizeReview:(owner:string,input:CreativeSave)=>track(authorizeReview(owner,input)),
     recheck: () => track(recheck()),
     read,
     status,

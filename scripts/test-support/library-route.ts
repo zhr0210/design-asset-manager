@@ -80,7 +80,7 @@ const settings = {
   onSettingsChanged: listen('settings'), onNavigate: listen('navigate'),
   onDraftsChanged: listen('drafts'),
   drafts: {list:async()=>[],put:async(d:any)=>{smart.drafts.push(d);return {}},remove:async()=>{}},
-  transitions:${Boolean(fixture.withSmartFilters)}?{ready:async()=>{},pending:async()=>null,onState:()=>()=>{},onFlush:()=>()=>{},onReview:()=>()=>{}}:undefined,
+  transitions:${Boolean(fixture.withSmartFilters)}?{ready:async()=>{},pending:async()=>null,onState:listen('transition'),onFlush:listen('flush'),acknowledge:async()=>{},onReview:()=>()=>{}}:undefined,
   onReconcile: () => () => {},
   library: {
     ...(${Boolean(fixture.withSettings)}?{trashList:async()=>[{id:'discarded-'+(++qa.trashReads),revision:1}]}:{}),

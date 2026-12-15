@@ -409,3 +409,29 @@ await withLibraryRoute(async page=>{
   assert.equal(await searchStatus.getByRole('alert').count(),0)
   await page.getByRole('article').getByText('Red cover',{exact:true}).waitFor()
 },{withSmartFilters:true})
+
+for(const refusal of [
+  {code:'library-upgrade-space-required',error:'升级空间不足，请释放空间。'},
+  {code:'library-upgrade-backup-unavailable',error:'当前存储环境不支持备份，筛选尚未写入。'}
+]) await withLibraryRoute(async page=>{
+  page.setDefaultTimeout(3800)
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('查看 Blue poster').waitFor()
+  await page.evaluate(refusal=>{
+    const w=window as any
+    w.__libraryQA.smart.filters.schemaVersion=1
+    w.damClient.library.saveSmartFilter=async()=>({success:false,...refusal})
+  },refusal)
+  await button('智能筛选').click()
+  await button('保存当前搜索').click()
+  const dialog=page.getByRole('dialog',{name:'智能筛选'})
+  const name=dialog.getByRole('textbox',{name:'筛选名称'})
+  await name.fill('纸张')
+  await dialog.getByRole('checkbox').check()
+  await button('保存智能筛选').click()
+  await dialog.getByRole('alert').waitFor()
+  assert.equal(await dialog.getByRole('alert').innerText(),refusal.error)
+  assert.equal(await name.inputValue(),'纸张')
+  assert.ok(await name.isEditable())
+  assert.equal(await button('核对保存结果').count(),0)
+},{withSmartFilters:true})

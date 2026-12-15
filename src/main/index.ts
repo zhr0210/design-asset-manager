@@ -964,6 +964,11 @@ function setupIpcHandlers() {
       host: activeLibraryHost,
       onAuthorityWillChange: libraryQuiescence.onAuthorityWillChange,
       onAuthorityDidChange: async () => { await libraryQuiescence.onAuthorityDidChange(); publishWorkspaceEvent('workspace:changed', activeLibraryHost?.inspect()) },
+      authorizeCreative:request=>{
+        const context=clientRequestScope.getStore()
+        if(!context||!isTrustedWorkspace(context))throw Error('UNTRUSTED_SENDER')
+        return workspaceAssistant.authorizeReview(draftOwner(context),request)
+      },
       onWorkSetFieldsRetired: identity => workWindows!.retireWorkSetDrafts(identity),
       onAssetsChanged: () => { void assetCard?.refresh();void workWindows?.refresh(); publishWorkspaceEvent('workspace:changed', activeLibraryHost?.inspect()) },
       isTrustedSender: isTrustedWorkspace

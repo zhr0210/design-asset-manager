@@ -16,6 +16,8 @@ runWhileHeld包住完整异步动作，失锁/代际/角色不符拒绝；author
 
 维护在Host生命周期队列上拒绝已有business hold，关闭普通及协调准入，allSettled排空在途快照，再进入实际runWhileHeld lease。版本相关备份、增长上限、事务/schema校验和领域hook顺序由写入拥有者保持；lease未完成或pragma恢复失败隔离Host，提交后的不确定ACK仍是已提交。只释放自身准入门，不释放其他持有者。
 
+首次确认保存助手推演时，Host 在进入写事务前复核原件，在同一事务内启用 v21、复核版本并写入推演与回执。图文覆盖率是定期读取的快照。请求先记住打开实例，再按生命周期队列顺序等待维护结束，最后通过常规准入和持锁检查读取。等待期间若关库或切库，原请求失效。该等待不占用维护需要排空的在途名额，也不适用于写入或重试。见[升级与关库交错回归](../../../scripts/creative-notes.test.ts)。
+
 ## 平台与保留接口
 
 Windows本地NTFS/原生备份与macOS卷资格各有适配器。源码inspection上限、备份上限、实测规模是不同事实，具体数字和版本查当前实现与报告。LIBRARY-START保留planner/tracer局部接口，不把它当正式Host缺失；未来旧库formalization不由只读找回自动交付。

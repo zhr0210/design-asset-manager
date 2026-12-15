@@ -11,6 +11,7 @@ export async function createBrowserTransport(): Promise<WorkspaceTransport> {
   const listeners = new Map<string, Set<(...args: any[]) => void>>()
   const reconcilers = new Set<() => Promise<void>>()
   let connected = false, reconciling = true, sequence = 0
+  let frozen = false, pendingReconcile = false, missedThaw = false
   let invocationSequence = 0
   const emit = (name: string, payload: unknown) => {
     for (const listener of listeners.get(name) ?? []) listener(undefined, payload)
@@ -23,6 +24,13 @@ export async function createBrowserTransport(): Promise<WorkspaceTransport> {
   })
   events.onmessage = event => {
     const { name, payload } = JSON.parse(event.data)
+    if (name === 'workspace:flush' && payload?.freeze || name === 'workspace:transition-state' && payload?.frozen) {
+      frozen = true
+      if (reconciling) { ++sequence; pendingReconcile = true }
+    } else if (name === 'workspace:transition-state' && payload?.frozen === false) {
+      frozen = missedThaw = false
+      if (pendingReconcile) void reconcile()
+    }
     emit(name, payload)
   }
   async function invoke(command: string, ...args: unknown[]) {
@@ -57,18 +65,27 @@ export async function createBrowserTransport(): Promise<WorkspaceTransport> {
   const reconcile = async () => {
     const version = ++sequence
     connected = false; reconciling = true; emit('workspace:connection',{connected:false,reconciling:true})
+    if (frozen) { pendingReconcile = true; return }
+    pendingReconcile = false
     try {
       const snapshots = await Promise.all(['library:inspect','settings:load','legacy-readonly:inspect','ai-connection:active-logins'].map(command => invoke(command)))
+      if (version !== sequence) return
       if(snapshots.some(value => value?.success === false || value?.ok === false)) throw Error('WORKSPACE_RECONCILIATION_FAILED')
       await Promise.all([...reconcilers].map(listener=>listener()))
       if (version !== sequence) return
       reconciling = false; connected = true
+      if (missedThaw) { missedThaw = false; emit('workspace:transition-state',{frozen:false}) }
       emit('workspace:connection',{connected:true,reconciling:false})
       for (const name of ['settings:changed','legacy-readonly:changed','drafts:changed']) emit(name,null)
     } catch { if(version===sequence){connected=false;reconciling=false;emit('workspace:connection',{connected:false,reconciling:false})} }
   }
   events.addEventListener('connected', () => { void reconcile() })
-  events.onerror = () => { ++sequence; connected = false; reconciling = false; emit('workspace:connection', { connected: false, reconciling:false }) }
+  events.onerror = () => {
+    ++sequence
+    missedThaw ||= frozen
+    frozen = pendingReconcile = connected = reconciling = false
+    emit('workspace:connection', { connected: false, reconciling:false })
+  }
   return {
     invoke,
     onReconcile(listener) { reconcilers.add(listener); return () => { reconcilers.delete(listener) } },

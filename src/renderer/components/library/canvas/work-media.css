@@ -45,3 +45,4 @@
   .work-media-dialog ol {padding-inline-start:16px}
   .work-media-dialog .work-frame-list {padding:0}
 }
+.work-media-dialog input[type="url"]::placeholder { color:var(--muted, currentColor); opacity:1 }

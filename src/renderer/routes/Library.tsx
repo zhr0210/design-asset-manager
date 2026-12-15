@@ -23,6 +23,7 @@ import AssetCardPanel from '../components/asset/AssetCardPanel'
 import { useLibraryViewStore, flushLibraryDrafts } from '../stores/library-view.store'
 import { projectAssetLibraryCardDisplay } from '../../shared/workflows/asset-display.workflow'
 import type { AssetCardChangedEvent } from '../../shared/contracts/asset-card.contract'
+import type { AssistantSuggestion } from '../../shared/contracts/assistant.contract'
 import { useAssetStore, mapSearchAsset, type Asset } from '../stores/asset.store'
 import { useSettingsStore } from '../stores/settings.store'
 import {readCanvasSession} from '../components/library/canvas/canvas-session'
@@ -233,7 +234,9 @@ export default function Library() {
   const [workSetIntent,setWorkSetIntent]=useState<WorkSetIntent|null>(null)
   const [referenceSet,setReferenceSet]=useState<string|null>(null)
   const [recoveredMediaAsset,setRecoveredMediaAsset]=useState<string|null>(null)
-  useEffect(()=>{setReferencedAssets([])},[scope])
+  const [creativeSuggestion,setCreativeSuggestion]=useState<AssistantSuggestion>()
+  useEffect(()=>{setReferencedAssets([]);setCreativeSuggestion(undefined)},[scope])
+  useEffect(()=>{if(!selectedAsset||(creativeSuggestion&&creativeSuggestion.assetId!==selectedAsset.id))setCreativeSuggestion(undefined)},[selectedAsset?.id])
   useEffect(()=>{let live=true
     if(libraryProjection.state!=='ready')return
     const current={libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!},known=new Set(assets.map(a=>a.id))
@@ -278,6 +281,7 @@ export default function Library() {
         if(recovered.kind==='description')view.acceptDrafts(asset.id,{descriptionDraft:{value:String(recovered.value),baseCaption:String(recovered.base)}})
         if(recovered.kind==='prompt')view.acceptDrafts(asset.id,{promptDraft:String(recovered.value)})
         setSelectedAsset(asset)
+        if(recovered.kind==='creative-prompt'||recovered.kind==='creative-idea'){setQuickLookAsset(null);view.setMode('library');revealAsset()}
         if(recovered.kind==='notebook')openQuick(asset)
       })().catch(()=>{if(live)setLibraryError('草稿对应的素材暂不可读；草稿仍保留在本机，请重试。')})
     }
@@ -375,7 +379,7 @@ export default function Library() {
     onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>:undefined
   const workspaceTools=selectedAsset&&aiScope?<ImageToolsPanel key={`tools:${scope}:${selectedAsset.id}`} revision={selectedAsset.revision} fileType={selectedAsset.fileType} scope={{...aiScope,assetId:selectedAsset.id}}/>:undefined
   const legacyDetails=selectedAsset?<AssetInspectorDrawer onSearchTag={searchTag} key={`${scope}:${selectedAsset.id}`} selectedAsset={selectedAsset} setSelectedAsset={setSelectedAsset} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited} generateAiSuggestions={generateAiSuggestions} deleteAsset={deleteAsset} activeLibraryMode embedded workspaceTools={workspaceTools} onPreview={()=>openQuick(selectedAsset)} retainTriggerFocus/>:null
-  const details=selectedAsset?<LibraryDetails findColor={findColor} ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} preview={()=>openQuick(selectedAsset)} editor={legacyDetails} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} deleteAsset={deleteAsset}/></>} addWork={()=>setWorkSetIntent({kind:'add',assetIds:[selectedAsset.id]})}/>:null
+  const details=selectedAsset?<LibraryDetails findColor={findColor} ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} creativeSuggestion={creativeSuggestion?.assetId===selectedAsset.id?creativeSuggestion:undefined} onCreativeSuggestionHandled={()=>setCreativeSuggestion(undefined)} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} preview={()=>openQuick(selectedAsset)} editor={legacyDetails} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} deleteAsset={deleteAsset}/></>} addWork={()=>setWorkSetIntent({kind:'add',assetIds:[selectedAsset.id]})}/>:null
   const notebook=useMemo(()=>libraryNotebookSession({libraryIdentity:libraryProjection.identity||'',generation:libraryProjection.generation||''},()=> getWorkspaceClient()?.library),[scope,libraryProjection.identity,libraryProjection.generation])
 
 
@@ -390,10 +394,11 @@ export default function Library() {
     aiPanel={aiScope&&<VisualAiPanel scope={aiScope} assetIds={[focusAsset.id]} target={focusAsset} promptDraft={view.prompts[focusAsset.id]??''} onUsePrompt={value=>view.setPrompt(focusAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>}
     onConfigureAi={()=>navigate(appPath('ai-console'))} error={cardError}/>:<p className="lc-empty">请先导入或选择一个素材。</p>
   return <>
-    <LibraryCanvas assistantInspect={asset=>{
+    <LibraryCanvas assistantInspect={(asset,intent)=>{
       setQuickLookAsset(null)
       setReferencedAssets(old=>[...old.filter(a=>a.id!==asset.id),asset])
       setSelectedAsset(asset)
+      if(intent.suggestion)setCreativeSuggestion(intent.suggestion)
       view.setMode('library')
       revealAsset()
     }} resume={resume} holdOrder={hostedSearch.holdOrder} locationNotice={locationError&&<div role="alert" className="gallery-notice">
@@ -404,7 +409,7 @@ export default function Library() {
       suggestedColor={suggestedColor} dismissColor={()=>setSuggestedColor(undefined)}
       smart={{open:smartOpen,close:()=>setSmartOpen(false),detach:detachSmart,coverage:hostedSearch.coverage,
         changed:id=>{if(searchOptions.smartFilter?.id===id)hostedSearch.reload()}}}
-      browse={{resultVersion:hostedSearch.resultVersion,site:filterSite,options:searchOptions,pauseExternalExample,ready:hostedSearch.ready,canceled:Boolean(hostedSearch.cancelNotice),error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
+      browse={{hasUpdates:hostedSearch.hasUpdates,resultVersion:hostedSearch.resultVersion,site:filterSite,options:searchOptions,pauseExternalExample,ready:hostedSearch.ready,canceled:Boolean(hostedSearch.cancelNotice),error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
         restore:saved=>{
           useAssetStore.setState({searchQuery:saved.query,filterSite:saved.site,filterTag:'',activeTagSearchQueries:saved.tags})
           setSearchOptions(saved.options)
@@ -418,7 +423,9 @@ export default function Library() {
         <details><summary>文字索引维护</summary><p>索引由当前素材与有效分析重建，不删除素材、人工内容或保存结果。</p><button disabled={hostedSearch.busy} onClick={()=>void hostedSearch.rebuild()}>重建文字索引</button></details>
       </section>}
       searchStatus={libraryProjection.state==='ready'&&<section aria-label="检索状态" className="gallery-notice library-search-status">
-        <span role="status">{hostedSearch.busy?'正在查询…':hostedSearch.ready?`已显示 ${hostedSearch.matches.length}/${hostedSearch.total}`:'等待查询结果'}</span>
+        <span role="status">{hostedSearch.busy?'正在查询…':!hostedSearch.ready?'等待查询结果':
+          hostedSearch.hasUpdates?`当前显示 ${hostedSearch.matches.length} 份，上次查询共 ${hostedSearch.total} 份`:
+          `已显示 ${hostedSearch.matches.length}/${hostedSearch.total}`}</span>
         {(example?.grant||example?.assetId)&&<span className="example-source">
           {example.grant?'外部例图 · 仅本次':('库内例图 · '+(exampleTitle||'当前库中的图片'))} · {exampleRange}
           {exampleLimits.length>0?' · '+exampleLimits.join('、'):''}{searchQuery.trim()?' · 已保留搜索词，不用于相似度排序':''}

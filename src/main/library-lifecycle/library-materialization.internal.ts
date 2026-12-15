@@ -1,3 +1,4 @@
+import {applyCreativeSchema} from './creative-notes.schema'
 import {applyTranscriptionSchema} from '../ocr/transcription.schema'
 import {applyVectorLibrarySchema} from './vector-library.schema'
 import {applyAssetUsageSchema} from './asset-usage.schema'
@@ -232,7 +233,8 @@ export function assertLibraryDataSchema(database: Database.Database): void {
     })
     initializeLibraryDataSchema(expected)
     const version = database.pragma('user_version', { simple: true })
-    if(version===20)expected.transaction(()=>applyTranscriptionSchema(expected))()
+    if(version===21)expected.transaction(()=>applyCreativeSchema(expected))()
+    else if(version===20)expected.transaction(()=>applyTranscriptionSchema(expected))()
     else if(version===19)expected.transaction(()=>applyVectorLibrarySchema(expected))()
     else if(version===18)applyAssetUsageSchema(expected)
     else if(version===17)applySmartFilterSchema(expected)

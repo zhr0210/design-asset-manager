@@ -76,6 +76,7 @@ await test(
     }
     const errors = []
     const diagnostics = []
+    let listenerWarnings = 0
     const trace = text =>
       diagnostics.push(
         step +
@@ -154,7 +155,10 @@ await test(
         cwd: candidate,
         env: { ...env, NODE_ENV: 'test', DAM_ACTIVE_LIBRARY_SYNTHETIC_E2E: JSON.stringify(config) },
       })
-      app.process().stderr.on('data', chunk => trace(String(chunk)))
+      app.process().stderr.on('data', chunk => {
+        if (String(chunk).includes('MaxListenersExceededWarning')) listenerWarnings++
+        trace(String(chunk))
+      })
       const processExit = once(app.process(), 'exit')
       assert.ok(
         (
@@ -211,8 +215,11 @@ await test(
         assert.equal(await panel(page).getByRole('listitem').count(), 2)
       }
       begin('Run first stream and queue the other owner, then stop')
+      const loadGate = join(profile, 'assistant-load-gate')
+      await fs.writeFile(loadGate, 'hold')
       await send(floating, '停在这里，核对两张图片')
       await shown(panel(floating).getByText(/正在加载/))
+      await fs.rm(loadGate, { force: true })
       await shown(panel(floating).getByText(/图一为暖色/))
       await send(web, '对比冷暖')
       await shown(panel(web).getByText(/已排队/))
@@ -235,6 +242,68 @@ await test(
       await shown(btn(web, '关闭素材详情'))
       await btn(web, '关闭素材详情').click()
       await btn(web, '取消选择').click()
+      begin('Save reviewed creative prompt in browser, read back in desktop, and resolve concurrent conflict')
+      await btn(web, '打开本机助手').click()
+      await btn(web, '送到检查器核对').click()
+      await hidden(panel(web))
+      const webReview = role(web, 'region', '推演提示词')
+      const webInput = role(webReview, 'textbox', '推演提示词草稿')
+      await shown(webInput)
+      assert.equal(await webInput.inputValue(), '暖色的错层几何封面')
+      assert.match(await webReview.innerText(), /图 2/)
+      assert.match(await webReview.innerText(), /Qwen4-35B-A3B/)
+      assert.match(await webReview.innerText(), /受控演练/)
+      const webConsent = webReview.getByRole('checkbox', { name: /备份.*v21/ })
+      assert.equal(await webConsent.isChecked(), false)
+      assert.equal(await btn(web, '确认保存推演提示词').isDisabled(), true)
+      await webInput.fill('浏览器端确认的暖色封面')
+      await webConsent.check()
+      await btn(web, '确认保存推演提示词').click()
+      await hidden(webInput)
+      assert.match(await webReview.innerText(), /浏览器端确认的暖色封面/)
+      assert.match(await webReview.innerText(), /人工修订/)
+      await btn(desktop, '查看 coral').click()
+      const desktopReview = role(desktop, 'region', '推演提示词')
+      await desktopReview.locator('summary').click()
+      await shown(desktopReview.getByText('浏览器端确认的暖色封面', { exact: true }))
+      assert.match(await desktopReview.innerText(), /人工修订/)
+      const desktopIdea = role(desktop, 'region', '修改建议')
+      await desktopIdea.locator('summary').click()
+      await shown(desktopIdea.getByText(/当前.*未保存/s))
+      await btn(desktop, '修订推演提示词').click()
+      const desktopInput = role(desktopReview, 'textbox', '推演提示词草稿')
+      await desktopInput.fill('桌面端冲突后保留的封面')
+      begin('Reopen focus without acquiring the inspector draft')
+      for (let pass = 0; pass < 3; pass++) {
+        await btn(desktop, '专注查看').click()
+        const focus = role(desktop, 'dialog', '专注模式')
+        const field = role(focus, 'region', '推演提示词')
+        await field.locator('summary').click()
+        await shown(field.getByText('浏览器端确认的暖色封面', { exact: true }))
+        assert.equal(await field.getByRole('textbox').count(), 0)
+        assert.doesNotMatch(await field.innerText(), /桌面端冲突后保留的封面/)
+        await btn(focus, '关闭专注模式').click()
+        await hidden(focus)
+        assert.equal(await desktopInput.inputValue(), '桌面端冲突后保留的封面')
+      }
+      begin('Reconcile two edits after closing focus')
+      await btn(web, '修订推演提示词').click()
+      await webInput.fill('浏览器端先保存的版本')
+      await btn(web, '确认保存推演提示词').click()
+      await hidden(webInput)
+      await shown(webReview.getByText('浏览器端先保存的版本', { exact: true }))
+      await btn(desktop, '确认保存推演提示词').click()
+      await shown(desktopReview.getByText('浏览器端先保存的版本', { exact: true }))
+      assert.equal(await desktopInput.inputValue(), '桌面端冲突后保留的封面')
+      assert.equal(await btn(desktop, '确认保存推演提示词').isDisabled(), true)
+      await btn(desktop, '核对后采用当前版本为基准').click()
+      await btn(desktop, '确认保存推演提示词').click()
+      await hidden(desktopInput)
+      await shown(desktopReview.getByText('桌面端冲突后保留的封面', { exact: true }))
+      await btn(web, '重新读取推演提示词').click()
+      await shown(webReview.getByText('桌面端冲突后保留的封面', { exact: true }))
+      await btn(desktop, '关闭素材详情').click()
+      await btn(web, '关闭素材详情').click()
       begin('Recoverable trash invalidates active and completed answers')
       await send(floating, '停在这里，撤回所选图片')
       await shown(panel(floating).getByText(/图一为暖色/))
@@ -301,6 +370,7 @@ await test(
       await btn(desktop, '保留草稿并退出 DAM').click()
       assert.equal((await processExit)[0], 0)
       app = null
+      assert.equal(listenerWarnings, 0)
     } catch (err) {
       t.diagnostic('First divergence: ' + step)
       for (const d of [...new Set(diagnostics)].slice(-15)) t.diagnostic(d)

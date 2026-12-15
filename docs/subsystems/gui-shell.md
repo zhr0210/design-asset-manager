@@ -79,6 +79,8 @@ AppShell订阅设置、库变化、工具/OCR/AI完成、卡片变化/返回及�
 
 ### Browser断连、校准与未知提交
 
+收到要求冻结的 `workspace:flush` 或冻结状态通知后，网页暂停校准和[后台读取](../../src/renderer/workspace-background-reads.ts)。若在此期间断线，恢复连接后要重新核对快照。错过的解冻通知只在本次校准成功后补发给当前页面。覆盖率轮询恢复前还需确认打开实例，旧库请求不得转移到新库。
+
 BrowserTransport有`connected`、`reconciling`和校准序号。SSE连接/恢复触发`reconcile`：先标不可写，读取库、设置、旧库、账号等快照，再等待已挂载的`onReconcile`处理器完成。AppShell校准会刷新session和设置，检查必要列表/标签错误；只有当前序号全部成功才发布connected。收到连接事件、网络重新可达或一个GET成功均不等于已经恢复业务写资格。
 
 断连/校准期间只允许明确列出的读命令和`workspace:ready`，不队列化/自动重放写入。HTTP已发而回执丢失、授权失效或回执不完整使用`WorkspaceConnectionError`表达不确定性；提示核对保存结果，不断言服务端未写，也不自动重试。Host端的调用序号、角色和重复准入另见[传输模块](../../src/main/local-host/README.md)。

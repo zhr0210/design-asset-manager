@@ -17,6 +17,8 @@ import {readWorkMedia as readSavedWorkMedia,writeWorkMedia as writeSavedWorkMedi
 import type {WorkVideoRuntime} from '../work-mode/windows-video-runtime'
 import {readWorkSets as readSavedWorkSets,writeWorkLayout as writeSavedWorkLayout} from './work-sets'
 import {measurePreviewColors as measureColors} from './measure-preview-colors'
+import {validateCreativeRead} from '../../shared/contracts/creative-notes.contract'
+import {readCreativeNote as inspectCreativeNote,verifyCreativeSources} from './creative-notes'
 import {validateUsageRead} from '../../shared/contracts/asset-usage.contract'
 import {readAssetUsage as inspectUsage,verifyUsageOriginal} from './asset-usage'
 import {validateSmartRead} from '../../shared/contracts/smart-filter.contract'
@@ -442,7 +444,15 @@ export function createActiveLibraryHost(
       throw new ActiveLibraryHostError('library-operation-failed',code)}})
   const assertLibraryScope=(active:Binding,scope:{libraryIdentity:string;generation:string})=>{
     if(scope.libraryIdentity!==active.identity||scope.generation!==active.generation)throw hostError('library-generation-conflict')}
-  const readRetrievalCoverage:ActiveLibraryHost['readRetrievalCoverage']=()=>retrievalRun(active=>retrievalStore(active).coverage())
+  const readRetrievalCoverage:ActiveLibraryHost['readRetrievalCoverage']=async()=>{
+    const requested=binding
+    if(!requested||state.state!=='ready')throw stateError(state.state)
+    if(businessSuspensions.size)throw hostError('library-quiescing')
+    return enqueueLifecycle(async()=>{
+      if(binding!==requested)throw hostError('library-generation-conflict')
+      return retrievalRun(active=>retrievalStore(active).coverage())
+    })
+  }
   const startRetrievalGeneration:ActiveLibraryHost['startRetrievalGeneration']=input=>retrievalRun(active=>{
     const value=parseRetrievalGeneration(input);assertLibraryScope(active,value);return retrievalStore(active).start(value)})
   const pauseRetrievalGeneration:ActiveLibraryHost['pauseRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).pause(id)})
@@ -671,6 +681,7 @@ export function createActiveLibraryHost(
     run,
     quarantine: active => { state = { state: 'recovery-required', identity: active.identity, generation: active.generation } },
     stateError, hostError, smartSpace, executionBinding, ocrBinding, ocrAuthority,
+    verifyCreativeSources:(active,request,proof)=>verifyCreativeSources(active,request,proof,dependencies.resourceAdmission),
     verifyUsageOriginal: (active,request)=>verifyUsageOriginal(active,request,dependencies.resourceAdmission),
     get hooks() { return dependencies.tagIntentTestHooks }
   }, dependencies.schemaMaintenanceStorage)
@@ -808,6 +819,8 @@ export function createActiveLibraryHost(
   const writeWorkSet:ActiveLibraryHost['writeWorkSet']=(input,device,layout)=>schemaMaintenance.writeWorkSet(input,device,layout)
   const writeWorkLayout:ActiveLibraryHost['writeWorkLayout']=(input,device)=>run(active=>writeSavedWorkLayout(active,input,device))
   const readSmartFilters:ActiveLibraryHost['readSmartFilters']=scope=>run(active=>smartCatalog(filterLibrary(active),validateSmartRead(scope)))
+  const readCreativeNote:ActiveLibraryHost['readCreativeNote']=input=>run(active=>inspectCreativeNote(active,validateCreativeRead(input)))
+  const saveCreativeNote=schemaMaintenance.saveCreativeNote
   const readAssetUsage:ActiveLibraryHost['readAssetUsage']=input=>run(active=>
     inspectUsage(active,validateUsageRead(input),dependencies.resourceAdmission))
   const saveAssetUsage=schemaMaintenance.saveAssetUsage
@@ -825,7 +838,7 @@ export function createActiveLibraryHost(
     readBackgroundOcr,configureBackgroundOcr,revokeBackgroundOcr,claimBackgroundOcr,markBackgroundOcrSent:markOcrSent,commitBackgroundOcr,finishBackgroundOcr,
     enableBasicAnalysis,beginBasicRequest:beginBasic,claimBasicAnalysis,markBasicAnalysisSent,commitCaption,finishBasicAnalysis,readCaptions,readBasicAttempts,recoverBasicAnalysis,
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
-    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readAssetUsage,saveAssetUsage,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
+    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readCreativeNote,saveCreativeNote,readAssetUsage,saveAssetUsage,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
     readVectorStatus,readStoredVector,saveVector,
     workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,

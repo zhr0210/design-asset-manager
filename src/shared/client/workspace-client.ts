@@ -5,6 +5,7 @@ import type {WorkMediaScope,WorkMediaWrite,WorkMediaSnapshot,WorkHandoffRequest,
 import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
 import type { WorkspaceDraftApi, WorkspaceDraftInput, WorkspaceDraftScope } from '../contracts/workspace-draft.contract'
 import type { TransitionReview } from '../contracts/workspace-transition.contract'
+import {CREATIVE_READ,CREATIVE_SAVE,type CreativeRead,type CreativeSave,type CreativeSnapshot} from '../contracts/creative-notes.contract'
 import {ASSET_USAGE_READ,ASSET_USAGE_SAVE,type UsageRead,type UsageSave,type UsageSnapshot} from '../contracts/asset-usage.contract'
 import {SMART_FILTER_READ,SMART_FILTER_WRITE,type SmartFilterRead,type SmartFilterWrite,type SmartCatalog} from '../contracts/smart-filter.contract'
 import {AI_FOLDERS_READ,type AiFolderSummary,type PreviewColorRequest,ORGANIZATION_COLORS,ORGANIZATION_READ,ORGANIZATION_WRITE,type OrganizationScope,type OrganizationWrite} from '../contracts/library-organization.contract'
@@ -137,6 +138,11 @@ type SmartFilterResult = {success:true;value:SmartCatalog} | {success:false;erro
 import { assistantClient } from './assistant.client'
 
 export function createWorkspaceClient(transport: WorkspaceTransport) {
+type Connection = { connected: boolean; reconciling?: boolean }
+const connectionListeners = new Set<(state: Connection) => void>()
+const connectionChanged = (_event: ClientEvent, state: Connection) => {
+  for (const listener of [...connectionListeners]) listener(state)
+}
 const legacyClient=createLegacyReadOnlyWorkspaceClient({invoke:(channel,request)=>transport.invoke(channel,request)})
 return Object.freeze({
   assistant: assistantClient(transport),
@@ -210,10 +216,14 @@ return Object.freeze({
     transport.on('workspace:navigate', receive)
     return () => transport.removeListener('workspace:navigate', receive)
   },
-  onConnectionChanged: (listener: (payload: { connected: boolean; reconciling?: boolean }) => void) => {
-    const receive = (_event: ClientEvent, payload: { connected: boolean; reconciling?: boolean }) => listener(payload)
-    transport.on('workspace:connection', receive)
-    return () => transport.removeListener('workspace:connection', receive)
+  onConnectionChanged: (listener: (payload: Connection) => void) => {
+    const receive = (state: Connection) => listener(state)
+    if (!connectionListeners.size) transport.on('workspace:connection', connectionChanged)
+    connectionListeners.add(receive)
+    return () => {
+      if (connectionListeners.delete(receive) && !connectionListeners.size)
+        transport.removeListener('workspace:connection', connectionChanged)
+    }
   },
   vectors: {
     prepare: input => transport.invoke('vectors:prepare',input),
@@ -330,6 +340,8 @@ return Object.freeze({
   },
   library: {
     previewColors:(scope:PreviewColorRequest)=>transport.invoke(ORGANIZATION_COLORS,scope),
+    creativeNote:(scope:CreativeRead):Promise<WorkResult<CreativeSnapshot>>=>transport.invoke(CREATIVE_READ,scope),
+    saveCreativeNote:(input:CreativeSave):Promise<WorkResult<CreativeSnapshot>>=>transport.invoke(CREATIVE_SAVE,input),
     assetUsage:(scope:UsageRead):Promise<WorkResult<UsageSnapshot>>=>transport.invoke(ASSET_USAGE_READ,scope),
     saveAssetUsage:(input:UsageSave):Promise<WorkResult<UsageSnapshot>>=>transport.invoke(ASSET_USAGE_SAVE,input),
     smartFilters:(scope:SmartFilterRead):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_READ,scope),

@@ -194,3 +194,8 @@ html.app-design .workspace-shell[data-native-mac=true] .app-navigation :is(butto
 @media(prefers-reduced-motion:reduce) {
   html.app-design *,html.app-design *::before,html.app-design *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }
 }
+html.app-design .native-card-page .visual-ai-panel {
+  background:var(--surface);
+  padding-inline:12px;
+  border-radius:var(--ui-radius);
+}

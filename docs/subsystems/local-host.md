@@ -65,6 +65,8 @@ macOS AVFoundation与Windows Media Foundation是不同helper/资源绑定；只�
 
 ## 失败、取消与兼容保护
 
+助手推演按素材和字段分别保留[提示词与修改建议草稿](../../src/main/local-host/workspace-drafts.ts)。恢复草稿能找回输入、编辑基准和待核对的请求编号。送审票据只在原会话内有效，恢复后未确认的写入先查回执。需要重新送审时，草稿本身不能授权保存。详见[推演审阅与保存](../../src/main/assistant/README.md#推演审阅与保存)。
+
 失效会话、错误角色/代际、断连/unknown提交、未确认flush与helper退出各拒绝其依赖操作；不得通过统一入口减少原来的权限、幂等、事务或进程收尾保证。分支具体约束在上述拥有者章节。
 
 ## 技术与平台边界

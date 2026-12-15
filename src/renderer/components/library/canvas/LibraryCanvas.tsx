@@ -39,7 +39,7 @@ interface Props{
  holdOrder?:()=>void
  suggestedColor?:{hex:string};dismissColor?:()=>void
  smart?:{open:boolean;close:()=>void;detach:()=>void;changed:(id:string)=>void;coverage:RetrievalCoverage|null}
- browse?:{resultVersion:number;site:string;options:SearchOptions;pauseExternalExample:()=>void;ready:boolean;canceled?:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
+ browse?:{hasUpdates:boolean;resultVersion:number;site:string;options:SearchOptions;pauseExternalExample:()=>void;ready:boolean;canceled?:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
  locationNotice?:React.ReactNode
  revealWorkAsset?:number;workSets?:WorkSetModel;openWorkSet?:(id:string)=>void;editWorkSet?:(intent:WorkSetIntent)=>void;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;openFocus:(a:Asset,orderedIds?:string[])=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:React.ReactNode;work:React.ReactNode;workMode:boolean;showWork:()=>void;showAll:()=>void;register:(id:string,e:HTMLElement|null)=>void}
 function labelTone(asset:Asset){const hex=asset.dominantColor?.replace('#','');if(!hex||!/^([0-9a-f]{6})$/i.test(hex))return undefined;const r=parseInt(hex.slice(0,2),16),g=parseInt(hex.slice(2,4),16),b=parseInt(hex.slice(4,6),16);return (r*299+g*587+b*114)/1000<145?'dark':'light'}
@@ -63,9 +63,25 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const clickTimer=useRef<ReturnType<typeof setTimeout>|null>(null),pendingSelection=useRef<Asset|null>(null),latestAssets=useRef(p.assets),currentScope=useRef(p.scope),trashEpoch=useRef(0),alive=useRef(true),searchInput=useRef<HTMLInputElement>(null)
  const galleryRef=useRef<HTMLDivElement>(null)
  latestAssets.current=p.assets;currentScope.current=p.scope
- useEffect(()=>{alive.current=true;return()=>{alive.current=false;trashEpoch.current++;if(clickTimer.current)clearTimeout(clickTimer.current)}},[])
+ const cancelCardClick=()=>{
+   if(clickTimer.current!==null)clearTimeout(clickTimer.current)
+   clickTimer.current=null
+   pendingSelection.current=null
+ }
+ React.useLayoutEffect(()=>cancelCardClick,[p.selected?.id,p.scope])
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;trashEpoch.current++}},[])
  const inspect=(a:Asset)=>{setAnchor(captureGridAnchor(a.id));p.pick(a)}
- const selectCard=(a:Asset,detail:number)=>{if(clickTimer.current)clearTimeout(clickTimer.current);if(detail===0){inspect(a);return}const scope=p.scope;pendingSelection.current=a;clickTimer.current=setTimeout(()=>{const fresh=latestAssets.current.find(x=>x.id===a.id);pendingSelection.current=null;if(alive.current&&currentScope.current===scope&&fresh)inspect(fresh)},220)}
+ const selectCard=(a:Asset,detail:number)=>{
+   cancelCardClick()
+   if(detail===0||p.selected?.id===a.id){inspect(a);return}
+   const scope=p.scope
+   pendingSelection.current=a
+   clickTimer.current=setTimeout(()=>{
+     const fresh=latestAssets.current.find(x=>x.id===a.id)
+     cancelCardClick()
+     if(alive.current&&currentScope.current===scope&&fresh)inspect(fresh)
+   },220)
+ }
  const folders=p.organization?.snapshot?.folders||[],currentFolder=folders.find(f=>f.id===location.folder),palettePage=currentFolder?.kind==='palette'
  const aiDirectory=useAiFolders(p.authority,
    p.authority.state==='ready'&&destination==='folders'&&!location.folder&&!location.palettes,p.organization?.snapshot)
@@ -127,9 +143,9 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  })
  React.useLayoutEffect(()=>()=>retain.current?.(),[])
  const applyLocation=(next:Location,locate=false)=>{
-   if(clickTimer.current)clearTimeout(clickTimer.current)
-   if(next.destination==='work'&&pendingSelection.current)p.pick(pendingSelection.current)
-   pendingSelection.current=null
+   const pending=pendingSelection.current
+   cancelCardClick()
+   if(next.destination==='work'&&pending)p.pick(pending)
    if(next.destination!=='work'&&!locate)p.pick(null)
    setReview(false);setAnchor(null);setNotice('');setFolderQuery('')
    const saved=next.bookmark
@@ -276,10 +292,12 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
      <div ref={galleryRef} className="library-content lc-gallery-scroll">{currentFolder&&folderChildren.length>0&&<div className="child-folder-list">{renderFolders()}</div>}
       {p.loaded&&p.status==='error'&&<div className="gallery-notice" role="alert">刷新失败，保留已载入素材。<button onClick={()=>void p.retry()}>重试</button></div>}
       {p.loaded&&p.status==='loading'&&<div className="subtle" role="status">正在刷新素材…</div>}
-      {firstLoading?<div className="empty" role="status" aria-label="正在读取素材列表">正在读取素材列表…</div>:firstError?<div className="empty" role="alert" aria-label="素材库加载失败"><p>{p.error||'素材库读取失败'}</p><button onClick={()=>void p.retry()}>重新加载</button></div>:p.loaded&&!p.assets.length&&p.status!=='ready'?<div className="empty" role={p.status==='error'?'alert':'status'}>{p.status==='error'?'暂时无法确认素材列表':'正在更新素材列表…'}<button onClick={()=>void p.retry()}>重新加载</button></div>:!shown.length&&p.browse&&!p.browse.ready?<div className="empty" role="status">{p.browse.canceled?'已停止查找。':p.browse.error?'未能确认查询结果，请核对检索状态。':'正在确认查询结果…'}</div>:!shown.length?<div className="empty" role="region"  aria-label={filtered?'筛选无匹配素材':currentFolder||location.ai?'文件夹为空':'素材库为空'}><Inbox/><h2>{filtered?'没有找到匹配素材':currentFolder||location.ai?'此文件夹暂无素材':'素材库还没有内容'}</h2><p>{filtered?'调整搜索或标签筛选再试一次。':location.ai?'分析标签会在这里动态归类，无需复制或确认标签。':currentFolder?'在全部中选择素材，使用加入文件夹。':'复制导入素材后，参考会出现在这里。'}</p><button onClick={filtered?clear:currentFolder||location.ai?()=>go({destination:'all'}):()=>setManage(true)}>{filtered?'清除搜索与筛选':currentFolder||location.ai?'从全部选择素材':'添加素材'}</button></div>:<AnchoredGrid items={shown.map(m=>m.asset)} tileSize={density} anchor={p.selected?anchor:null} render={a=><article className={`asset-tile lc-card ${p.selected?.id===a.id?'inspected':''} ${p.bulkIds.includes(a.id)?'selected':''}`} data-asset-id={a.id}>
+      {firstLoading?<div className="empty" role="status" aria-label="正在读取素材列表">正在读取素材列表…</div>:firstError?<div className="empty" role="alert" aria-label="素材库加载失败"><p>{p.error||'素材库读取失败'}</p><button onClick={()=>void p.retry()}>重新加载</button></div>:p.loaded&&!p.assets.length&&p.status!=='ready'?<div className="empty" role={p.status==='error'?'alert':'status'}>{p.status==='error'?'暂时无法确认素材列表':'正在更新素材列表…'}<button onClick={()=>void p.retry()}>重新加载</button></div>:!shown.length&&p.browse&&!p.browse.ready?<div className="empty" role="status">{p.browse.canceled?'已停止查找。':p.browse.error?'未能确认查询结果，请核对检索状态。':'正在确认查询结果…'}</div>:!shown.length&&p.browse?.hasUpdates?
+        <div className="empty" role="status">当前列表已无可显示的素材，请重新查询以核对最新结果。</div>
+        :!shown.length?<div className="empty" role="region"  aria-label={filtered?'筛选无匹配素材':currentFolder||location.ai?'文件夹为空':'素材库为空'}><Inbox/><h2>{filtered?'没有找到匹配素材':currentFolder||location.ai?'此文件夹暂无素材':'素材库还没有内容'}</h2><p>{filtered?'调整搜索或标签筛选再试一次。':location.ai?'分析标签会在这里动态归类，无需复制或确认标签。':currentFolder?'在全部中选择素材，使用加入文件夹。':'复制导入素材后，参考会出现在这里。'}</p><button onClick={filtered?clear:currentFolder||location.ai?()=>go({destination:'all'}):()=>setManage(true)}>{filtered?'清除搜索与筛选':currentFolder||location.ai?'从全部选择素材':'添加素材'}</button></div>:<AnchoredGrid items={shown.map(m=>m.asset)} tileSize={density} anchor={p.selected?anchor:null} render={a=><article className={`asset-tile lc-card ${p.selected?.id===a.id?'inspected':''} ${p.bulkIds.includes(a.id)?'selected':''}`} data-asset-id={a.id}>
        <div className="lc-card-body" onPointerDownCapture={p.holdOrder}
          onKeyDownCapture={event=>{if(event.key===' '||event.key==='Enter')p.holdOrder?.()}}>
-         <div className="asset-art"><button id={`asset-card-open-${a.id}`} ref={e=>p.register(a.id,e)} className="asset-open lc-card-open" aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} aria-label={`查看 ${a.title}`} onClick={e=>selectCard(a,e.detail)} onDoubleClick={()=>{if(clickTimer.current)clearTimeout(clickTimer.current);pendingSelection.current=null;inspect(a);p.openFocus(a,shown.map(m=>m.asset.id))}} onKeyDown={e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();e.stopPropagation();p.openFocus(a,shown.map(m=>m.asset.id))}}} onKeyUp={e=>{if(e.code==='Space')e.preventDefault()}}><LibraryMedia asset={a}/></button></div>
+         <div className="asset-art"><button id={`asset-card-open-${a.id}`} ref={e=>p.register(a.id,e)} className="asset-open lc-card-open" aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} aria-label={`查看 ${a.title}`} onClick={e=>selectCard(a,e.detail)} onDoubleClick={()=>{cancelCardClick();inspect(a);p.openFocus(a,shown.map(m=>m.asset.id))}} onKeyDown={e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();e.stopPropagation();p.openFocus(a,shown.map(m=>m.asset.id))}}} onKeyUp={e=>{if(e.code==='Space')e.preventDefault()}}><LibraryMedia asset={a}/></button></div>
          <label className="select-asset"><input id={`asset-card-select-${a.id}`} type="checkbox" aria-checked={p.bulkIds.includes(a.id)} aria-label={`选择 ${a.title}`} aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} checked={p.bulkIds.includes(a.id)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();p.toggleBulk(a.id)}}} onChange={()=>p.toggleBulk(a.id)}/><span><Check size={13}/></span></label>
          {(a.tags.length>0||Boolean(currentTagSuggestions(a)?.pendingTags.length))&&<div className="asset-overlay-tags">{[...new Set([...a.tags,...(currentTagSuggestions(a)?.pendingTags||[])])].slice(0,3).map(t=><button key={t} data-tone={labelTone(a)} className={`glass ${tagNames.includes(t)?'active':''}`} aria-pressed={tagNames.includes(t)} title={a.tags.includes(t)?'已确认标签':'AI 建议标签，尚未确认'} aria-label={`按标签筛选 ${t}`} onClick={()=>toggleTag(t)}><span>{!a.tags.includes(t)&&<Sparkles size={10}/>}{t}</span></button>)}</div>}
          <span className="asset-format"><ImageIcon size={12}/>{a.fileType.toUpperCase()}</span>

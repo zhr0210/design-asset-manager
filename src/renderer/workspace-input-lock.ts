@@ -32,3 +32,5 @@ export function freezeWorkspaceInput(frozen: boolean): void {
   observer.observe(document.body, { childList: true })
   releaseFreeze = () => { observer.disconnect(); for (const release of releases.values()) release() }
 }
+
+export const workspaceFrozen = () => Boolean(releaseFreeze)

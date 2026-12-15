@@ -271,3 +271,57 @@ await test('pinning cannot keep semantic results on screen after a model is with
   assert.match(await status.innerText(),/仅按文字/)
   assert.doesNotMatch(await status.innerText(),/仍显示上次图文结果/)
 }))
+
+await test('removing and restoring the only hit invalidates the count without a new query',()=>run(async page=>{
+  page.setDefaultTimeout(4000)
+  const status=page.getByRole('region',{name:'检索状态'})
+  const search=page.getByRole('textbox',{name:'搜索素材'})
+  await search.fill('Blue')
+  await search.press('Enter')
+  await status.getByText('已显示 1/1').waitFor()
+  const change=(restore:boolean)=>page.evaluate(restore=>{
+    const w=window as any
+    const {qa,store}=w.__libraryQA
+    if(restore)qa.rows.push(w.removed)
+    else w.removed=qa.rows.splice(qa.rows.findIndex((row:any)=>row.id==='fixture-blue'),1)[0]
+    store.setState((s:any)=>({assets:[...s.assets]}))
+    return qa.searches.length
+  },restore)
+  const reload=page.getByRole('button',{name:'重新查询',exact:true})
+  const count=await change(false)
+  await status.getByText(/内容已更新/).waitFor()
+  assert.equal(await page.getByRole('article').count(),0)
+  assert.doesNotMatch(await page.locator('body').innerText(),/已显示 0\/1|没有找到匹配素材/)
+  assert.match(await status.innerText(),/当前显示 0 份/)
+  assert.equal(await page.evaluate(()=>(window as any).__libraryQA.qa.searches.length),count)
+  await reload.click()
+  await status.getByText('已显示 0/0').waitFor()
+  await page.getByText('没有找到匹配素材').waitFor()
+  await change(true)
+  await status.getByText(/内容已更新/).waitFor()
+  assert.doesNotMatch(await page.locator('body').innerText(),/已显示 0\/0|没有找到匹配素材/)
+  await reload.click()
+  await status.getByText('已显示 1/1').waitFor()
+}))
+
+await test('a late empty inventory keeps the first import action until a real member arrives',()=>withLibraryRoute(async page=>{
+  const status=page.getByRole('region',{name:'检索状态'})
+  const empty=page.getByRole('region',{name:'素材库为空'})
+  await status.getByText('已显示 0/0').waitFor({timeout:4000})
+  const refresh=()=>page.evaluate(async()=>{
+    await (window as any).__libraryQA.store.getState().loadAssets()
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+  })
+  await refresh()
+  assert.equal(await empty.getByRole('button',{name:'添加素材'}).isVisible(),true)
+  assert.doesNotMatch(await status.innerText(),/内容已更新/)
+  await page.evaluate(()=>{
+    ;(window as any).__libraryQA.qa.rows.push({id:'arrival',title:'New poster',file_name:'poster.png',file_type:'png',
+      thumbnail_path:'https://fixture.invalid/blue.svg',width:400,height:600,ai_caption:'',tags:[]})
+  })
+  await refresh()
+  await status.getByText(/内容已更新/).waitFor({timeout:4000})
+  assert.equal(await empty.count(),0)
+  await page.getByRole('button',{name:'重新查询',exact:true}).click()
+  await status.getByText('已显示 1/1').waitFor({timeout:4000})
+},{assets:[],withSmartFilters:true}))

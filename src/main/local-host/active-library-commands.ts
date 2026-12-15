@@ -1,3 +1,4 @@
+import {CREATIVE_READ,CREATIVE_SAVE,validateCreativeRead,validateCreativeSave,type CreativeApproval,type CreativeSave} from '../../shared/contracts/creative-notes.contract'
 import {ASSET_USAGE_READ,ASSET_USAGE_SAVE,validateUsageRead,validateUsageSave} from '../../shared/contracts/asset-usage.contract'
 import {SMART_FILTER_READ,SMART_FILTER_WRITE,validateSmartRead,validateSmartWrite} from '../../shared/contracts/smart-filter.contract'
 import {AI_FOLDERS_READ,ORGANIZATION_COLORS,validateColorRequest,ORGANIZATION_READ,ORGANIZATION_WRITE,validateOrganizationScope,validateOrganizationWrite} from '../../shared/contracts/library-organization.contract'
@@ -46,6 +47,7 @@ export interface ActiveLibraryCommandDependencies {
   onAuthorityWillChange?(): void | Promise<void>
   onAuthorityDidChange?(): void | Promise<void>
   onAssetsChanged?(): void
+  authorizeCreative?(request:CreativeSave):Promise<CreativeApproval>
   onWorkSetFieldsRetired?(libraryIdentity:string):Promise<void>
 }
 
@@ -66,7 +68,7 @@ export function createActiveLibraryCommands(
     handlers.set(channel, handler)
   }
   const changedChannels = new Set([
-    CHANNEL_LIBRARY_ADD_DISPATCH, ORGANIZATION_WRITE, SMART_FILTER_WRITE, ASSET_USAGE_SAVE, NOTEBOOK_SAVE,
+    CHANNEL_LIBRARY_ADD_DISPATCH, ORGANIZATION_WRITE, SMART_FILTER_WRITE, CREATIVE_SAVE, ASSET_USAGE_SAVE, NOTEBOOK_SAVE,
     'library-recovery:run', CHANNEL_LIBRARY_TRASH_DISPATCH, 'tag:create', 'tag:update', 'asset-tag:add',
     'asset-tag:remove', 'asset-tag:batch-add', 'asset-tag:batch-remove', 'asset-tag:replace',
     'assets:update-caption', 'assets:reset-caption-edited',
@@ -94,6 +96,25 @@ export function createActiveLibraryCommands(
       return { success: false, error: 'The Active Library operation failed.', code: 'LIBRARY_OPERATION_FAILED' }
     }
   }
+  handle(CREATIVE_READ,input=>invoke(async()=>{
+    const scope=validateCreativeRead(input)
+    const result=await dependencies.host.readCreativeNote(scope)
+    if(result.receipt)await dependencies.onWorkSetFieldsRetired?.(scope.libraryIdentity)
+    return result
+  }))
+  handle(CREATIVE_SAVE,input=>invoke(async()=>{
+    const request=validateCreativeSave(input)
+    let approval:CreativeApproval|undefined
+    if(request.mode==='review'){
+      try{
+        approval=await dependencies.authorizeCreative?.(request)
+        if(!approval)throw Error()
+      }catch{ throw new ActiveLibraryHostError('creative-revoked','助手会话、模型或图片已变化，请核对后重新送审。') }
+    }
+    const result=await dependencies.host.saveCreativeNote(request,approval)
+    if(request.allowUpgrade)await dependencies.onWorkSetFieldsRetired?.(request.libraryIdentity)
+    return result
+  }))
   handle(ASSET_USAGE_READ,input=>invoke(async()=>{
     const scope=validateUsageRead(input)
     const result=await dependencies.host.readAssetUsage(scope)

@@ -2,6 +2,9 @@ import {checkCorrection,correctOcr as persistCorrection} from '../ocr/ocr-storag
 import {applyTranscriptionSchema} from '../ocr/transcription.schema'
 import {isKnownLibrarySchemaVersion} from './library-schema-version'
 import {applyVectorLibrarySchema} from './vector-library.schema'
+import {applyCreativeSchema} from './creative-notes.schema'
+import {checkCreativeSave,persistCreativeNote,revokedReview} from './creative-notes'
+import {validateCreativeSave,type CreativeSave,type CreativeApproval} from '../../shared/contracts/creative-notes.contract'
 import {applyAssetUsageSchema} from './asset-usage.schema'
 import {checkUsageSave,persistAssetUsage} from './asset-usage'
 import {validateUsageSave,type UsageSave} from '../../shared/contracts/asset-usage.contract'
@@ -66,6 +69,7 @@ interface HostMaintenanceAccess<B extends MaintenanceBinding> {
   stateError(state: ActiveLibraryHostState): ActiveLibraryHostError
   hostError(code: ActiveLibraryHostErrorCode): ActiveLibraryHostError
   smartSpace?(active:B):string|null
+  verifyCreativeSources?(active:B,request:CreativeSave,proof?:CreativeApproval):Promise<void>
   verifyUsageOriginal?(active:B,request:UsageSave):Promise<void>
   executionBinding(active: B): TagExecutionBinding
   ocrBinding(active: B): B & { ocrAuthority: BackgroundOcrAuthority }
@@ -258,6 +262,41 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
     })
   }
 
+  const saveCreativeNote:ActiveLibraryHost['saveCreativeNote']=async(input,proof)=>{
+    const request=validateCreativeSave(input)
+    const check=(active:B)=>{
+      if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+      return checkCreativeSave(active,request,proof)
+    }
+    const verify=async(active:B)=>{
+      if(!check(active).entry)return
+      if(!access.verifyCreativeSources)return revokedReview()
+      await access.verifyCreativeSources(active,request,proof)
+    }
+    const write=async(active:B)=>{
+      await verify(active)
+      if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+      return active.database.transaction(()=>persistCreativeNote(active,request,proof))()
+    }
+    const needsUpgrade=await access.run(active=>Number(active.database.pragma('user_version',{simple:true}))<21)
+    if(!needsUpgrade)return access.run(write)
+    return maintain(null,async(active,prepareBackup)=>{
+      const version=check(active).view.schemaVersion
+      if(version>=21)return write(active)
+      const backup=await prepareBackup(()=>{check(active)})
+      return commit(active,backup,()=>{
+        check(active)
+        applyCreativeSchema(active.database)
+        if(version<10)seedTagCurrent(access.executionBinding(active))
+        access.hooks?.afterDdl?.()
+        assertLibraryDataSchema(active.database)
+        const saved=persistCreativeNote(active,request,proof,version)
+        access.hooks?.beforeCommit?.()
+        return saved
+      },false,()=>verify(active))
+    })
+  }
+
   const saveAssetUsage:ActiveLibraryHost['saveAssetUsage']=async input=>{
     const request=validateUsageSave(input)
     const verify=async(active:B)=>{
@@ -308,7 +347,21 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
       check()
       const version=Number(active.database.pragma('user_version',{simple:true}))
       if(version>=17)return active.database.transaction(()=>persistSmartFilter(bind(active),request))()
-      const backup=await prepareBackup(check)
+      const backup=await prepareBackup(check).catch(error=>{
+        if (!(error instanceof Error)) throw error
+        switch (error.message) {
+          case 'TAG_INTENT_SPACE_REQUIRED':
+          case 'BACKUP_SPACE_REQUIRED':
+            throw new ActiveLibraryHostError('library-upgrade-space-required','素材库所在磁盘的备份和升级空间不足。请释放空间后重新保存，筛选尚未写入。')
+          case 'TAG_INTENT_SPACE_UNKNOWN':
+          case 'BACKUP_SPACE_UNKNOWN':
+            throw new ActiveLibraryHostError('library-upgrade-backup-unavailable','无法确认升级所需的磁盘空间。请检查素材库所在磁盘后重试，筛选尚未写入。')
+          case 'TAG_INTENT_BACKUP_UNSUPPORTED':
+            throw new ActiveLibraryHostError('library-upgrade-backup-unavailable','当前存储环境不支持升级前的数据库备份。请先将完整备份恢复到支持升级的位置，筛选尚未写入。')
+          default:
+            throw error
+        }
+      })
       return commit(active,backup,()=>{
         check()
         applySmartFilterSchema(active.database)
@@ -422,5 +475,5 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
   const saveTagIntent: ActiveLibraryHost['saveTagIntent'] = (input, signal) => persistTagIntents([input], active => existingTagIntent(active, input), active => insertTagIntent(active, input), signal)
   const saveTagBatch: ActiveLibraryHost['saveTagBatch'] = (input, signal) => persistTagIntents(tagBatchInputs(input), active => existingTagBatch(active, input), active => insertTagBatch(active, input), signal)
 
-  return { correctOcr,enableVectorIntake,saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
+  return { correctOcr,enableVectorIntake,saveCreativeNote,saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
 }

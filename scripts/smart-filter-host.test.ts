@@ -5,6 +5,7 @@ import os from 'node:os'
 import Database from 'better-sqlite3'
 import sharp from 'sharp'
 import {createActiveLibraryCommands, workspaceRetrievalQuery} from '../src/main/local-host/active-library-commands'
+import {ActiveLibraryHostError} from '../src/shared/contracts/active-library.contract'
 import {SMART_FILTER_READ, SMART_FILTER_WRITE} from '../src/shared/contracts/smart-filter.contract'
 import {createActiveLibraryHost} from '../src/main/library-lifecycle'
 import {createProductionActiveLibraryHostDependencies} from '../src/main/library-lifecycle/production-active-library-dependencies'
@@ -16,10 +17,11 @@ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-smart-f
 const library=path.join(root,'Library'),backups=path.join(root,'Backup')
 let selected=library,source=''
 const admission=createVisualAdmission({memory:()=>({free:16*1024**3,total:24*1024**3})})
-const host=createActiveLibraryHost(createProductionActiveLibraryHostDependencies({
+const hooks:{availableBytes?:()=>Promise<bigint>}={}
+const host=createActiveLibraryHost({...createProductionActiveLibraryHostDependencies({
   selectLibraryDirectory:async()=>({kind:'selected',directory:selected}),
   selectLocalFiles:async()=>({kind:'selected',files:[{filePath:source}]})
-},{admission}))
+},{admission}),tagIntentTestHooks:hooks})
 try{
   await fs.mkdir(backups)
   const create=await host.prepareCreate()
@@ -50,6 +52,33 @@ try{
     retired.push(identity)
     if(retired.length===1)throw Error('simulated archive interruption')
   }})
+  hooks.availableBytes=async()=>0n
+  const denied=await commands.invoke(SMART_FILTER_WRITE,pending)
+  assert.equal(denied.success,false)
+  assert.equal(denied.code,'library-upgrade-space-required')
+  assert.match(denied.error,/空间不足.*释放/)
+  assert.equal((await host.readSmartFilters({...scope,requestId:pending.requestId})).receipt,undefined)
+  assert.equal((await host.readSmartFilters(scope)).schemaVersion,1)
+  assert.deepEqual(retired,[])
+  for (const [reason,code,message] of [
+    ['TAG_INTENT_BACKUP_UNSUPPORTED','library-upgrade-backup-unavailable',/不支持.*备份/],
+    ['TAG_INTENT_SPACE_UNKNOWN','library-upgrade-backup-unavailable',/无法确认.*空间/],
+    ['BACKUP_SPACE_UNKNOWN','library-upgrade-backup-unavailable',/无法确认.*空间/],
+    ['BACKUP_SPACE_REQUIRED','library-upgrade-space-required',/空间不足.*释放/]
+  ] as const) {
+    hooks.availableBytes=async()=>{
+      if (reason.startsWith('TAG_INTENT_')) throw new ActiveLibraryHostError('library-operation-failed',reason)
+      throw Error(reason)
+    }
+    const refusal=await commands.invoke(SMART_FILTER_WRITE,pending)
+    assert.equal(refusal.code,code,reason)
+    assert.match(refusal.error,message)
+    const current=await host.readSmartFilters({...scope,requestId:pending.requestId})
+    assert.equal(current.receipt,undefined)
+    assert.equal(current.schemaVersion,1)
+    assert.deepEqual(retired,[])
+  }
+  delete hooks.availableBytes
   const result=await commands.invoke(SMART_FILTER_WRITE,pending)
   assert.deepEqual(retired,[scope.libraryIdentity])
   assert.equal(result.code,'LIBRARY_OPERATION_FAILED')
