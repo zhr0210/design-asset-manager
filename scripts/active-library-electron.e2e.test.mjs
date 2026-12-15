@@ -178,12 +178,9 @@ try {
   await page.waitForFunction(() => Array.from(document.querySelectorAll('.lc-card img')).every((image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))
   await page.screenshot({ path: path.join(evidenceDirectory, 'active-library-ready.png'), fullPage: true, animations: 'disabled' })
   milestones.push('copied-promoted-and-previewed-three-formats')
-  if((process.env.DAM_E2E_NOTEBOOKS==='1'||process.env.DAM_E2E_ORGANIZATION==='1'||process.env.DAM_E2E_WORKSETS==='1')){
+  if((process.env.DAM_E2E_NOTEBOOKS==='1'||process.env.DAM_E2E_ORGANIZATION==='1')){
     const result=await page.evaluate(async()=>{const authority=await window.damClient.library.inspect(),assets=await window.damClient.listAssets();const scope={libraryIdentity:authority.identity,generation:authority.generation,assetId:assets[0].id};const read=await window.damClient.library.notebookRead(scope);return window.damClient.library.notebookSave({...scope,sessionToken:read.value.sessionToken,sourceRef:read.value.sourceRef,expectedRevision:0,allowUpgrade:true,book:{pages:[{id:'compatibility-note',name:'Compatibility',elements:[]}],active:'compatibility-note'}})});
     assert.equal(result.success,true);milestones.push('notebook-v5-enabled-before-ai-download-and-recovery')
-    if(process.env.DAM_E2E_WORKSETS==='1'){
-      const result=await page.evaluate(async()=>{const a=await window.damClient.library.inspect(),scope={libraryIdentity:a.identity,generation:a.generation},c=await window.damClient.workSets.read(scope);return window.damClient.workSets.write({...scope,sessionToken:c.value.sessionToken,allowUpgrade:true,command:{kind:'create',value:{name:'Compatibility work set',assetIds:[],columns:2}}})});assert.equal(result.success,true);milestones.push('workset-v16-enabled-before-ai-download-and-recovery')
-    }
 
     if(process.env.DAM_E2E_ORGANIZATION==='1'){
       const result=await page.evaluate(async()=>{const a=await window.damClient.library.inspect();const scope={libraryIdentity:a.identity,generation:a.generation};const read=await window.damClient.library.organizationRead(scope);return window.damClient.library.organizationWrite({...scope,sessionToken:read.value.sessionToken,expectedRevision:read.value.revision,allowUpgrade:true,command:{kind:'create',name:'Compatibility folder',folderKind:'assets',parentId:null}})});assert.equal(result.success,true);milestones.push('organization-v6-enabled-before-ai-download-and-recovery')
@@ -227,18 +224,18 @@ try {
   const cardTrigger = firstCard.locator('button[id^="asset-card-open-"]')
   await cardTrigger.focus()
   await page.keyboard.press('Space')
-  const quickLook = page.getByRole('dialog', { name: '专注模式' })
-  await quickLook.waitFor()
-  await page.screenshot({ path: path.join(evidenceDirectory, 'workspace-quick-look.png'), animations: 'disabled' })
-  await page.keyboard.press('Escape')
-  await quickLook.waitFor({ state: 'detached' })
+  const cardDetails = page.getByRole('region', { name: '素材详细分析' })
+  await cardDetails.waitFor()
+  await page.screenshot({ path: path.join(evidenceDirectory, 'workspace-inspector.png'), animations: 'disabled' })
+  await cardDetails.getByRole('button',{name:'关闭素材详情'}).press('Escape')
+  await cardDetails.waitFor({ state: 'detached' })
   assert.equal(await cardTrigger.evaluate(el => el === document.activeElement), true)
   await page.keyboard.press('Meta+f')
   assert.equal(await typingSearch.evaluate(el => el === document.activeElement), true)
   await cardTrigger.dblclick()
-  await quickLook.waitFor()
-  await page.keyboard.press('Escape')
-  await quickLook.waitFor({ state: 'detached' })
+  await cardDetails.waitFor()
+  await cardDetails.getByRole('button',{name:'关闭素材详情'}).press('Escape')
+  await cardDetails.waitFor({ state: 'detached' })
   await firstCard.locator('button[id^="asset-card-open-"]').click()
   await openInspectorEditor(page)
   await page.getByRole('region',{name:'素材详细分析'}).waitFor()
@@ -371,16 +368,11 @@ try {
   assert.equal(await page.locator('.image-tools-panel').count(), 1, 'Image tools belong inside the inspector scroll surface.')
   assert.equal(await page.locator('.inspector-ai-tools').count(), 1)
   assert.equal(await page.getByText('可以编辑标签和描述。AI 功能暂未启用。', { exact: true }).count(), 0)
-  // Mode transitions use the current rail and focus overlay.
-  await selectCurrentMode(page, '专注查看')
-  await page.locator('[data-view-mode="focus"][data-mode-phase="idle"]').waitFor()
-  await assertImagesLoaded(page.locator('.canvas-image-frame img'))
-  await page.screenshot({ path: path.join(evidenceDirectory, 'production-focus.png'), animations: 'disabled' })
   await selectCurrentMode(page, '悬浮卡片')
-  await page.locator('[data-view-mode="card"][data-mode-phase="idle"]').waitFor()
+  await page.locator('[role="region"][aria-label="单素材卡片"]').waitFor()
   await page.getByRole('button', { name: '编辑描述', exact: true }).click()
   await page.getByRole('textbox', { name: '素材描述', exact: true }).fill('Unsaved across mode and route')
-  await selectCurrentMode(page, '专注查看')
+  assert.ok(await page.getByRole('button',{name:'关闭卡片',exact:true}).isDisabled(), 'Protect the unsaved card description')
   await selectCurrentMode(page, '悬浮卡片')
   await page.getByRole('textbox', { name: '素材描述', exact: true }).waitFor()
   assert.equal(await page.getByRole('textbox', { name: '素材描述', exact: true }).inputValue(), 'Unsaved across mode and route')
@@ -395,7 +387,7 @@ try {
   await page.getByRole('textbox', { name: '提示词草稿', exact: true }).fill('Other asset inline prompt')
   await page.getByRole('button', { name: '编辑描述', exact: true }).click()
   await page.getByRole('textbox', { name: '素材描述', exact: true }).fill('Other asset inline description')
-  await selectCurrentMode(page, '专注查看')
+  assert.ok(await page.getByRole('button',{name:'关闭卡片',exact:true}).isDisabled())
   await selectCurrentMode(page, '资料库')
   await firstCard.locator('button[id^="asset-card-open-"]').click()
   await openInspectorEditor(page)
@@ -439,22 +431,22 @@ try {
   await cardWindow.locator('.asset-card-description').getByRole('button', { name: '取消', exact: true }).click()
   await cardWindow.getByRole('textbox', { name: '提示词草稿', exact: true }).fill('Second asset native draft')
   const nativeClosed = cardWindow.waitForEvent('close')
-  await cardWindow.getByRole('button', { name: '返回专注查看', exact: true }).click()
+  await cardWindow.getByRole('button', { name: '返回素材详情', exact: true }).click()
   await nativeClosed
-  await page.locator('[data-view-mode="focus"][data-mode-phase="idle"]').waitFor()
+  await page.getByRole('region',{name:'素材详细分析'}).waitFor()
   await selectCurrentMode(page, '资料库')
   await firstCard.locator('button[id^="asset-card-open-"]').click()
   await openInspectorEditor(page)
   await page.getByRole('region',{name:'素材详细分析'}).waitFor()
   await selectCurrentMode(page, '悬浮卡片')
-  await page.locator('[data-view-mode="card"][data-mode-phase="idle"]').waitFor()
+  await page.locator('[role="region"][aria-label="单素材卡片"]').waitFor()
   assert.equal(await page.getByRole('textbox', { name: '提示词草稿', exact: true }).inputValue(), 'Synthetic native draft')
   await page.evaluate(async id => window.damClient.updateAssetCaption(id, 'New committed metadata'), firstAssetId)
-  await selectCurrentMode(page, '专注查看')
+  await selectCurrentMode(page, '详情')
   await page.evaluate(() => { window.location.hash = '#/settings' })
   await page.getByRole('heading', { name: '设置', exact: true }).waitFor()
   await page.evaluate(() => { window.location.hash = '#/library' })
-  await page.locator('[data-view-mode="focus"][data-mode-phase="idle"]').waitFor()
+  await page.getByRole('region',{name:'素材详细分析'}).waitFor()
   await selectCurrentMode(page, '悬浮卡片')
   await page.getByRole('button', { name: '编辑描述', exact: true }).click()
   assert.equal(await page.getByRole('textbox', { name: '素材描述', exact: true }).inputValue(), 'New committed metadata')
@@ -529,7 +521,7 @@ try {
   await page.evaluate(() => { window.location.hash = '#/library' })
   await page.locator(`[data-asset-id="${firstAssetId}"] button[id^="asset-card-open-"]`).click()
   await selectCurrentMode(page, '悬浮卡片')
-  await page.locator('[data-view-mode="card"][data-mode-phase="idle"]').waitFor()
+  await page.locator('[role="region"][aria-label="单素材卡片"]').waitFor()
   const visionWindowPromise = electronApp.waitForEvent('window')
   await page.getByRole('button', { name: '在桌面悬浮', exact: true }).click()
   const visionWindow = await visionWindowPromise
@@ -615,7 +607,7 @@ try {
   milestones.push('native-original-resolution-free-crop-pointer-keyboard-and-save')
 
   await visionWindow.close()
-  await page.locator('[data-view-mode="focus"][data-mode-phase="idle"]').waitFor()
+  await page.getByRole('region',{name:'素材详细分析'}).waitFor()
   milestones.push('native-visual-ai-consent-http-evidence-tag-refresh-and-prompt-append')
 
   // Material-download scenarios retired; preceding library, AI and variant flows remain.
@@ -638,7 +630,7 @@ assert.deepEqual(sourceHashesAfter, sourceHashesBefore, 'Copy Into Library must 
 const databasePath = path.join(libraryDirectory, '.dam', 'library.sqlite')
 const databaseSummary = execFileSync('/usr/bin/sqlite3', [databasePath, "SELECT (SELECT COUNT(*) FROM assets),(SELECT COUNT(*) FROM asset_lifecycle WHERE lifecycle_state='active'),(SELECT COUNT(*) FROM asset_lifecycle WHERE lifecycle_state='trash'),(SELECT COUNT(*) FROM tags),(SELECT COUNT(*) FROM asset_tags WHERE status='confirmed');"], { encoding: 'utf8' }).trim()
 assert.equal(databaseSummary, '5|5|0|3|2')
-assert.equal(execFileSync('/usr/bin/sqlite3', [databasePath, 'PRAGMA user_version; SELECT COUNT(*) FROM visual_ai_evidence; '], { encoding: 'utf8' }).trim(), `${process.env.DAM_E2E_WORKSETS==='1'?16:process.env.DAM_E2E_ORGANIZATION==='1'?6:process.env.DAM_E2E_NOTEBOOKS==='1'?5:4}\n1`)
+assert.equal(execFileSync('/usr/bin/sqlite3', [databasePath, 'PRAGMA user_version; SELECT COUNT(*) FROM visual_ai_evidence; '], { encoding: 'utf8' }).trim(), `${process.env.DAM_E2E_ORGANIZATION==='1'?6:process.env.DAM_E2E_NOTEBOOKS==='1'?5:4}\n1`)
 const tagMetadataSummary = execFileSync('/usr/bin/sqlite3', [databasePath, "SELECT a.alias,p.name FROM tags t JOIN tag_aliases a ON a.tag_id=t.id JOIN tags p ON p.id=t.parent_id WHERE t.name='manual-blue';"], { encoding: 'utf8' }).trim()
 assert.equal(tagMetadataSummary, 'Ocean Blue|Colors')
 milestones.push('sqlite-and-source-hash-postconditions')
@@ -730,19 +722,16 @@ async function waitForAsync(check) {
 async function selectCurrentMode(page, mode) {
  await page.getByTestId('formal-library-canvas').waitFor()
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
- const focus=page.getByRole('dialog',{name:'专注模式',exact:true})
- if(await focus.count())await focus.getByRole('button',{name:'关闭专注模式',exact:true}).click()
  const nav=page.getByRole('navigation',{name:'工作区导航'})
- if(mode==='悬浮卡片'){await nav.getByRole('button',{name:'工作模式',exact:true}).click();if(await page.locator('.legacy-work-card').getAttribute('open')===null)await page.locator('.legacy-work-card>summary').click();await page.getByRole('button',{name:'打开文件夹 桌面参考',exact:true}).click();return}
+ const close=page.getByRole('button',{name:'关闭卡片',exact:true})
+ if(mode==='悬浮卡片'){
+   if(await close.isVisible())return
+   if(!await page.locator('.lc-side-details').isVisible())await page.locator('.lc-card-open').first().click()
+   await page.getByRole('button',{name:'打开单素材卡片',exact:true}).click()
+   return
+ }
  if(mode==='资料库'){await nav.getByRole('button',{name:'全部',exact:true}).click();return}
- let title=''
- const cardTitle=page.locator('.asset-card-chrome > span')
- if(await cardTitle.count())title=await cardTitle.first().innerText()
- if(await page.locator('.native-reference-content').count())await nav.getByRole('button',{name:'全部',exact:true}).click()
- const selected=page.locator('.lc-card.inspected .lc-card-open')
- const trigger=title?page.getByRole('button',{name:`查看 ${title}`,exact:true}):await selected.count()?selected:page.locator('.lc-card-open').first()
- await trigger.click();await page.getByRole('region',{name:'素材详细分析'}).waitFor()
- await trigger.focus();await page.keyboard.press('Space')
+ if(await close.isVisible() && await close.isEnabled())await close.click()
 }
 
 async function openLibraryManager(page){const panel=page.getByRole('dialog',{name:'资料库管理',exact:true});if(!await panel.isVisible())await page.getByRole('link',{name:'资料库管理',exact:true}).click()}

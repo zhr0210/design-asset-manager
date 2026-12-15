@@ -46,7 +46,11 @@ try {
     if (draft && typeof draft.libraryIdentity === 'string' && typeof draft.generation === 'string' && typeof draft.entityId === 'string' && ['description','prompt','notebook','ocr','work-set','work-media','smart-filter','asset-usage','creative-prompt','creative-idea'].includes(draft.kind) && 'value' in draft) archived.set(keyOf(draft), draft)
   }
 } catch { /* Invalid tab storage cannot authorize any operation. */ }
-export function archivedWorkspaceDrafts(): WorkspaceDraftInput[] { return [...archived.values()].map(draft => structuredClone(draft)) }
+export function archivedWorkspaceDrafts(): WorkspaceDraftInput[] {
+  return [...archived.values()]
+    .filter(draft => draft.kind !== 'work-set' && draft.kind !== 'work-media')
+    .map(draft => structuredClone(draft))
+}
 export function forgetArchivedWorkspaceDraft(scope: WorkspaceDraftScope): void { archived.delete(keyOf(scope)); persistArchive(); announce() }
 export function workspaceDraftStatus(): 'pending' | 'failed' | 'saved' | 'none' {
   if (failed.size) return 'failed'

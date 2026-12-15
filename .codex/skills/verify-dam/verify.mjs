@@ -29,8 +29,8 @@ const packaged = flags[0] === '--installed'
 const [, application, expectedDigest] = flags
 const tidal = mode === 'tidal' || mode === 'tidal-web'
 if ((idle && !tidal) || (packaged ? flags.length !== 3 || !/^\/.*\.app$/.test(application) ||
-    !/^[a-f0-9]{64}$/.test(expectedDigest) : flags.length > 0) || !['doctor', 'navigation', 'reconnect', 'intake', 'search', 'focus', 'caption', 'all', 'tidal', 'tidal-web', 'assistant', 'motion', 'vector', 'organization', 'transcription', 'background'].includes(mode)) {
-  console.error('Usage: verify.mjs doctor|navigation|reconnect|intake|search|focus|caption|all|tidal|tidal-web|assistant|motion|vector|organization|transcription|background [--installed /absolute/DAM.app ASAR_SHA256] [--idle-20m]')
+    !/^[a-f0-9]{64}$/.test(expectedDigest) : flags.length > 0) || !['doctor', 'navigation', 'reconnect', 'intake', 'search', 'notes', 'caption', 'all', 'tidal', 'tidal-web', 'assistant', 'motion', 'vector', 'organization', 'transcription', 'background'].includes(mode)) {
+  console.error('Usage: verify.mjs doctor|navigation|reconnect|intake|search|notes|caption|all|tidal|tidal-web|assistant|motion|vector|organization|transcription|background [--installed /absolute/DAM.app ASAR_SHA256] [--idle-20m]')
   process.exit(2)
 }
 if (process.platform !== 'darwin' || process.env.PWDEBUG || process.env.DEBUG) {
@@ -515,7 +515,7 @@ async function search() {
   }
 }
 
-async function focusProof(page, dialog, label, file) {
+async function notebookProof(page, dialog, label, file) {
   const title = file.split('.')[0]
   const image = await picture(dialog, title)
   const bounds = () => image.evaluate(img => {
@@ -538,26 +538,25 @@ async function focusProof(page, dialog, label, file) {
   requireThat(expected.every((value, i) => Math.abs(observed[i] - value) <= 8), 'Wrong image in focus')
 }
 
-async function focus() {
+async function notes() {
   for (const page of [desktop, web]) {
-    const dialog = role(page, 'dialog', '专注模式')
-    const card = button(page, '查看 tidal-june')
-    for (const route of ['details', 'double-click', 'space']) {
-      begin(surface(page) + ' · focus via ' + route)
-      await proof(page, route + '-before')
-      if (route === 'details') {
-        await card.click()
-        await button(region(page, '素材详细分析'), '专注查看').click()
-      } else if (route === 'double-click') await card.dblclick()
+    const dialog = role(page, 'dialog', '图片笔记')
+    for (const [route, name, file] of [['click','tidal-june','tidal-june.png'], ['double-click','tidal-july','tidal-july.jpg'], ['space','tidal-june','tidal-june.png']]) {
+      begin(surface(page) + ' · open inspector via ' + route)
+      const card = button(page, '查看 ' + name)
+      if (route === 'click') await card.click()
+      else if (route === 'double-click') await card.dblclick()
       else await card.press('Space')
+      await visible(region(page, '素材详细分析'))
+      requireThat(await page.getByRole('button', {name:/工作模式|工作集|专注/}).count() === 0, 'Retired action')
+      await button(page, '图片笔记').click()
       await visible(dialog)
-      await focusProof(page, dialog, route + '-june', 'tidal-june.png')
-      await button(dialog, '切换到 tidal-july').click()
-      await focusProof(page, dialog, route + '-july', 'tidal-july.jpg')
-      if (route === 'double-click') await button(dialog, '关闭专注模式').click()
+      await notebookProof(page, dialog, route + '-notebook', file)
+      requireThat(await dialog.getByRole('button',{name:/上一张|下一张/}).count() === 0,'Notebook switched assets')
+      if (route === 'double-click') await button(dialog, '关闭图片笔记').click()
       else await page.keyboard.press('Escape')
       await hidden(dialog)
-      if (await button(page, '关闭素材详情').isVisible()) await button(page, '关闭素材详情').click()
+      await button(page, '关闭素材详情').click()
       await cards(page, titles)
       await proof(page, route + '-returned')
     }
@@ -665,7 +664,7 @@ async function verifyRail(page, ready) {
   await link(page, '返回素材工作区').click()
   const rail = role(page, 'navigation', '工作区导航')
   await button(rail, '全部').focus()
-  for (const name of ['文件夹', '工作模式']) {
+  for (const name of ['文件夹', '回收站']) {
     await page.keyboard.press('Tab')
     const target = button(rail, name)
     requireThat(await target.evaluate(el => document.activeElement === el), 'Incorrect navigation tab order')
@@ -694,7 +693,7 @@ async function verifyRail(page, ready) {
     requireThat(Number.isFinite(sample.framesMs), 'Mode switch did not complete two frames')
     record('mode switch from Enter through two frames', { client: surface(page), ready, name, elapsedMs, ...sample })
   }
-  await proof(page, ready ? 'work-mode' : 'empty-work-mode')
+  await proof(page, ready ? 'trash' : 'empty-trash')
   await button(rail, '全部').press('Enter')
   if (ready) await visible(button(page, '查看 tidal-june'))
 }
@@ -885,7 +884,7 @@ try {
   } else if (mode !== 'doctor') {
     await intake()
     if (selected('search')) await search()
-    if (selected('focus')) await focus()
+    if (selected('notes')) await notes()
     if (selected('caption')) await edit()
     if(mode==='assistant')await verifyAssistant({desktop,web,app,observe,begin,proof,record,visible,hidden,button,textbox,role,requireThat,reopen})
     else await reopen()

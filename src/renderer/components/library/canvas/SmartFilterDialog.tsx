@@ -104,7 +104,7 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
     }
     clear()
     changed(receipt.id)
-    setNotice(proposal.kind === 'delete' ? '已删除筛选，素材和工作集保持不变。'
+    setNotice(proposal.kind === 'delete' ? '已删除筛选，素材保持不变。'
       : now?.revision === receipt.revision ? '已保存「' + now.name + '」'
       : '此请求已保存。之后内容又有变化，请核对当前列表。')
     return true
@@ -272,7 +272,7 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
         </li>)}</ul>
     </>}
     {catalog && draft && <form onSubmit={e => { e.preventDefault(); void submit() }}>
-      {draft.kind === 'delete' ? <p>删除「{draft.name}」的筛选条件？素材、文件夹和工作集都会保留。</p> :
+      {draft.kind === 'delete' ? <p>删除「{draft.name}」的筛选条件？素材和文件夹都会保留。</p> :
         <fieldset disabled={waiting || working}>
           <label>筛选名称<input autoFocus value={draft.name} maxLength={80} required
             onChange={e => edit({ ...draft, name: e.target.value })}/></label>

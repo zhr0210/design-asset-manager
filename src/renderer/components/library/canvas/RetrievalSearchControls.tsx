@@ -118,7 +118,7 @@ export default function RetrievalSearchControls(p:{observeCoverage:(coverage:Ret
     const asset=p.selectedAsset
     if(!asset)return
     if(asset.fileType?.toLowerCase()==='mp4'){
-      setError('当前以图检索支持图片。MP4 可用文字搜索找回，视频与参考帧在工作模式使用。')
+      setError('当前以图检索支持图片。MP4 可用文字搜索找回，在素材详情中播放。')
       return
     }
     if(!asset.revision){setError('无法确认这张图片的版本，请重新选择。');return}

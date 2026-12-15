@@ -133,7 +133,7 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
     if (!copyPlan) return
     if(copyPlan.items.some(item=>item.eligibility.kind==='eligible'&&item.detectedFormat==='mp4')){
       const scope={libraryIdentity:copyPlan.activeLibrary.identity,generation:copyPlan.activeLibrary.generation}
-      const media=getWorkspaceClient()!.workSets,current=await media.mediaStatus(scope)
+      const media=getWorkspaceClient()!.videoImport,current=await media.mediaStatus(scope)
       if(!current.success)throw Error(current.error)
       if(current.value.schemaVersion<15){const enabled=await media.mediaEnable({...scope,sessionToken:current.value.sessionToken,expectedSchemaVersion:current.value.schemaVersion,allowUpgrade:true});if(!enabled.success)throw Error(enabled.error)}
     }
@@ -184,7 +184,7 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
       </>} />
       {api?.archive&&<details className="mx-6 mb-4">
         <summary>完整备份与恢复</summary>
-        <p>先关闭素材库，再选择备份位置。完整备份保留原件、预览、人工编辑、工作集和已有持久向量。数据库升级副本不能代替完整备份。</p>
+        <p>先关闭素材库，再选择备份位置。完整备份保留原件、预览、人工编辑、历史引用和已有持久向量。数据库升级副本不能代替完整备份。</p>
         <p>恢复时依次选择备份文件夹、新副本的存放位置。生成独立文件夹后，使用“打开已有素材库”核对。文字和向量索引可重建，设备设置需另行恢复。</p>
         <div className="ui-actions">
           {projection.state==='closed'&&<Button disabled={busy!==null} onClick={()=>void archiveLibrary('backup')}>备份上次素材库</Button>}

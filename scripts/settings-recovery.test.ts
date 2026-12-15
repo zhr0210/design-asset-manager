@@ -55,7 +55,7 @@ const mount = (exercise:(page:Page)=>Promise<void>)=>withLibraryRoute(async page
   })
   await page.getByRole('link',{name:'打开设置'}).click()
   await exercise(page)
-},{withSettings:true,withSmartFilters:true,withWorkSets:true})
+},{withSettings:true,withSmartFilters:true})
 
 const controls=(page:Page)=>({
   button:(name:string)=>page.getByRole('button',{name,exact:true}),

@@ -59,7 +59,7 @@ await test('fresh unopened home exposes real AI/menu navigation and explains una
   await page.getByRole('menuitem',{name:'打开资料库与导入',exact:true}).click()
   await openAi(page)
   await page.getByRole('link',{name:'返回素材工作区',exact:true}).click()
-  for(const name of ['文件夹','工作模式','回收站','全部']){
+  for(const name of ['文件夹','回收站','全部']){
    await page.getByRole('button',{name,exact:true}).click()
    assert.equal(await page.getByRole('button',{name,exact:true}).getAttribute('aria-pressed'),'true')
    assert.match(await page.getByRole('region',{name:'资料库管理',exact:true}).innerText(),new RegExp(name))

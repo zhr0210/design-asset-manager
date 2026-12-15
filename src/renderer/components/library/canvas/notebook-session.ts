@@ -1,7 +1,7 @@
 import {validateNotebook} from '../../../../shared/contracts/asset-notebook.contract'
 import {WorkspaceConnectionError} from '../../../../shared/client/workspace-connection-error'
 import { holdWorkspaceDraft, removeWorkspaceDraft, recoveredWorkspaceDraft, suspendRecoveredWorkspaceDraft } from '../../../workspace-drafts'
-import type {NotebookAdapter} from '../../gallery/FocusView'
+import type {NotebookAdapter} from '../../gallery/NotebookDialog'
 import type {Notebook} from '../../gallery/focus-notes'
 import type {NotebookSnapshot,NotebookScope,NotebookSaveRequest} from '../../../../shared/contracts/asset-notebook.contract'
 interface Result<T>{success:boolean;value?:T;code?:string;error?:string}

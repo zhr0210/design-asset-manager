@@ -1,5 +1,4 @@
 import AboutPage from './routes/AboutPage'
-import WorkSetWindow from './routes/WorkSetWindow'
 import React from 'react'
 import { createHashRouter, createRoutesFromElements, RouterProvider, Route, Navigate } from 'react-router-dom'
 import AppShell from './components/layout/AppShell'
@@ -33,7 +32,6 @@ const routeElements: Record<AppRouteId, React.ReactElement> = {
 
 const router = createHashRouter(createRoutesFromElements(
   <>
-    <Route path="/work-window" element={<WorkSetWindow />} />
     <Route path="/asset-card" element={<AssetCardWindow />} />
     <Route path="/" element={<AppShell />}>
       <Route index element={<Navigate to={APP_DEFAULT_ROUTE.path} replace />} />

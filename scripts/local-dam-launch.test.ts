@@ -106,7 +106,7 @@ async function mainStartup(failAt: 'storage' | 'server' | 'browser' | null) {
     createWorkspaceDrafts: () => ({ flush: async () => { effects.push('flush-drafts') } }),
     nativeShelfCandidate: false, clipboard: {},
     createWorkMemberTools: () => ({}), createNativeClipboardImageReader: () => async () => null,
-    createWorkWindowController: () => ({}), createAssetCardController: () => ({}),
+    createAssetCardController: () => ({}),
     createLegacyReadOnlyRuntime: () => ({ drain: async () => { effects.push('drain-legacy') }, registerProtocols: () => { effects.push('register-legacy-preview') } }),
     setupIpcHandlers: () => { effects.push('register-ipc') },
     createLocalDamServer: async () => {

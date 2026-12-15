@@ -90,13 +90,13 @@ GOVERNANCE范围内的本地问题/分组经验已由context路由消费，规�
 - 下一动作：限定公开素材和可恢复副本补独立下载路径，不借模型下载替代。
 
 <a id="work"></a>
-### WORK · 工作集、视频、参考帧与文件交付
+### WORK · 视频与历史工作集数据
 
-- 分支：`codex/macos-migration`。状态：**Mac适用范围已验；原生差额另列**。
-- 已验范围：官方实片取帧210.123→210.500、来源备注、同包重开；175新副本Preview实际文档与SHA同源。
-- 剩余条件：全部交付格式/取消/系统接收声明矩阵；工作集草稿冲突差额。
+- 状态为保留视频收录和检查器播放。按 [0495](../adr/0495-retire-focus-and-work-sets.md) 移除内置工作集、参考帧编辑与集合交付。
+- 历史验证只适用于删减前的候选。
+- 兼容边界为保留历史表、备份、设备布局和草稿文件。
 - 证据：[AF-MACOS-20261010.md](../history/task-consolidation-20261011/handoff/AF-MACOS-20261010.md)；[adf175-final-t23-readback-protection.json](../checkpoints/af-macos-20261010/adf175-final-t23-readback-protection.json)。
-- 下一动作：复用现有工作集/实片证据，剩余Native条件到NATIVE，不新造重复窗口。
+- 单素材卡片继续由主应用提供。历史工作集入口不再复验。
 
 <a id="native"></a>
 ### NATIVE · 原生窗口、跨应用、外屏与平台联合
@@ -144,13 +144,13 @@ GOVERNANCE范围内的本地问题/分组经验已由context路由消费，规�
 - 下一动作：30分钟含空闲且只有3种图片内容；下一批先冻结规模/多样性/阈值。
 
 <a id="assistant"></a>
-### ASSISTANT · 受控设计助手提议工作集
+### ASSISTANT · 受控设计助手
 
 - 分支：`后续批次，未创建新分支`。状态：**完整闭环未取得证据；NOT_ASSESSED**。
-- 已验范围：C检索/D工作集提供基础。
-- 剩余条件：需求→条件→检索→证据解释→工作集提议→用户确认、安全窄工具与失败原子性。
+- 仅在现行检索、解释和素材审阅能力范围内核对。
+- 工作集提议随工作集退役。
 - 证据：DP08历史规格；PRODUCT-FOUNDATION。
-- 下一动作：另定首个设计参考任务，不以手动工作集代替助手，也不推断完全无代码。
+- 模型资格须按独立任务验证。
 
 <a id="mobile"></a>
 ### MOBILE · 移动收集、云推理与多端同步
@@ -189,13 +189,12 @@ GOVERNANCE范围内的本地问题/分组经验已由context路由消费，规�
 - 下一动作：另定发行权限/费用/平台范围；构建成功不等于可发行。
 
 <a id="window-ext"></a>
-### WINDOW-EXT · 工作浮窗完整交互扩展
+### WINDOW-EXT · 悬浮图片集合插件
 
-- 分支：`当前工作副本，B主线/A参考`。状态：**2026-10-12用户选择B深度开发、A保留参考；实施中/PARTIAL；云上传分享CANCELLED**。
-- 已验范围：现有局部副本/拖出成果按各构建保留。
-- 剩余条件：通用暂存、文字/链接、文件承诺、监视/系统入口/PDF等新增用户结果。
+- 状态为延期。先完成[插件系统](../subsystems/plugin-system.md)，再单独开发悬浮图片集合插件。
+- 此前 A/B 原生窗口及操作方案只保留历史证据。
 - 证据：[DROPOVER-FEATURE-CATALOG-20261009.json](../history/handoff-snapshots/macos-20261009-20261010/DROPOVER-FEATURE-CATALOG-20261009.json)；DEFERRED原U10。
-- 下一动作：按用户确认的B计划完成同窗展开、自动吸附、直接交接、独立专注与自动保存。先完成macOS，A保留参考；逐功能覆盖、运行与平台差额保留。当前执行入口见[TASK](../../TASK.md)，原始研究见[Dropover报告](../../artifacts/reverse-engineering/dropover-5.2.0/REPORT.md)。
+- 不自动沿用旧版窗口权限或迁移旧库。见 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md)。
 
 <a id="design-apply"></a>
 ### DESIGN-APPLY · 将已批准设计系统应用到实际产品

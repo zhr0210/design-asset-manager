@@ -1,7 +1,7 @@
 import { getWorkspaceClient } from '../workspace-client'
 import { create } from 'zustand'
 import {clearCanvasSession} from '../components/library/canvas/canvas-session'
-import type { LibraryViewMode } from '../components/library/WorkspaceModes'
+export type LibraryViewMode = 'library' | 'card'
 import type { AssetDescriptionDraft, AssetCardDraftRequest, AssetCardResult } from '../../shared/contracts/asset-card.contract'
 import { completeDescriptionDraft } from '../../shared/workflows/asset-description-draft.workflow'
 import { holdWorkspaceDraft, removeWorkspaceDraft } from '../workspace-drafts'

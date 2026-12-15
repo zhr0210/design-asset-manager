@@ -9,6 +9,7 @@ import type { WorkspaceDraftInput, WorkspaceDraftRecord, WorkspaceDraftScope, Wo
 
 interface Stored extends WorkspaceDraftScope { value: unknown; base: unknown; writerId?: string; sequence?: number; id: string; owner: string; revision: number; updatedAt: number; clientKind: WorkspaceDraftRecord['clientKind'] }
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(value)
+const retired = (kind:string) => kind === 'work-set' || kind === 'work-media'
 const kinds = ['description', 'prompt', 'notebook', 'ocr', 'work-set','work-media','smart-filter','asset-usage','creative-prompt','creative-idea']
 const entity=(scope:WorkspaceDraftScope)=>scope.kind==='work-media'?typeof scope.entityId==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,1023}$/.test(scope.entityId):id(scope.entityId)
 
@@ -32,7 +33,7 @@ export function createWorkspaceDrafts(input: { directory: string; current(): { i
     return task
   }
   const validateScope = (scope: WorkspaceDraftScope) => {
-    if (!scope || !id(scope.libraryIdentity) || !id(scope.generation) || !entity(scope) || !kinds.includes(scope.kind)) throw Error('INVALID_DRAFT')
+    if (!scope || retired(scope.kind) || !id(scope.libraryIdentity) || !id(scope.generation) || !entity(scope) || !kinds.includes(scope.kind)) throw Error('INVALID_DRAFT')
     const current = input.current()
     if (scope.libraryIdentity !== current.identity || scope.generation !== current.generation) throw Error('DRAFT_SCOPE_EXPIRED')
   }
@@ -169,7 +170,7 @@ export function createWorkspaceDrafts(input: { directory: string; current(): { i
         })
       })
     },
-    list(owner: string) { return serial(() => [...records.values()].filter(record => record.libraryIdentity === input.current().identity).map(record => project(owner, record))) },
+    list(owner: string) { return serial(() => [...records.values()].filter(record => !retired(record.kind) && record.libraryIdentity === input.current().identity).map(record => project(owner, record))) },
     recover(owner: string, request: WorkspaceDraftRecoverInput) {
       return serial(() => {
         const fingerprint = JSON.stringify(['recover', request])

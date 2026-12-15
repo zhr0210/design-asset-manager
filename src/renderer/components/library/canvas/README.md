@@ -12,8 +12,7 @@ The Library keeps the explanation for an accepted page separate from progress an
 Each renderer keeps up to 32 navigation steps within the current library session.
 Returning replays the query and conditions, refetches the previous depth, and restores
 the focused item and relative scroll offset or explains a move to a neighbor.
-External example grants are omitted and must be selected again. Selection order is
-separate from saved work set order. The review dialog includes hidden selections.
+External example grants are omitted and must be selected again. Selection order is local to the current library session. The review dialog includes hidden selections.
 
 Notebook saves keep the base revision, submitted book and current draft separately.
 An unknown result must be checked against the same source before a new save. A matching
@@ -62,21 +61,21 @@ four destinations, real folder membership, state handling and menu callbacks. It
 geometry/materials, BottomDock, FolderCard and AnchoredGrid rather than a second visual design.
 
 `LibraryDetails` presents preview → measured preview colors/ratios → format → understanding → prompt/OCR →
-work actions/tools. Source metadata, tag management and caption editing are always expanded immediately below the palette; AI execution tools retain their own action disclosure.
-`LibraryFocus` adapts real assets to the shared FocusView/FocusCanvas. `LibraryMedia` accepts only
+asset tools. Source metadata, tag management and caption editing are always expanded immediately below the palette; AI execution tools retain their own action disclosure.
+The inspector opens the single-asset notebook through AssetNotes and NotebookDialog. LibraryMedia accepts only
 Main-issued dam-preview URLs; no file/remote/data URI fallback. A 1:1 view means preview pixels.
 
 Notebook saves now use the held Active Library v5 database with per-asset optimistic revisions,
 preview-reference checks and binding-session revocation. First save explicitly confirms the schema upgrade;
-reads never upgrade. Drafts survive focus/route changes, save failures and conflict reconciliation; changing
+reads never upgrade. Drafts survive route changes, save failures and conflict reconciliation; changing
 libraries clears the session only after unsaved-content disclosure. Saved notes survive restart and Trash.
 No notebook data is written into Originals or prototype localStorage. See ADR 0487 and
 `docs/product/ASSET-NOTEBOOKS-20260917.md` for the contract and limits.
 Ordinary and palette folders now use the v6 organization schema through `useLibraryOrganization`.
 `OrganizationModal` sends atomic validated commands, discloses first-write upgrades and retains failed input.
 Membership is reference-only; remove/delete-folder never deletes an asset. Measured preview colors can be
-collected from inspector/focus context menus. Built-in AI summaries and tag folders derive from current evidence through `ai-folders.workflow`; custom rules remain pending; multi-workset native windows now use the v7 controller and sandbox preload;
-the existing native single-card implementation is available via Work Mode → Desktop Reference.
+collected from inspector context menus. Built-in AI folders derive from current evidence.
+Open a single-asset card from the inspector. Desktop can float that card in its own window.
 See `docs/product/LIBRARY-ORGANIZATION-20260919.md` and ADR 0488.
 
 
@@ -86,12 +85,10 @@ Initial loading, empty library, no match, initial failure and failed refresh rem
 identity/generation and existing epoch checks remain authority boundaries, not design tokens.
 
 Verification: `test-library-canvas-state`, `test-asset-library-keyboard`, `test-library-canvas-electron`,
-`check-gallery-parity.mjs`, `check-focus-notes-prototype.mjs`; visual tracers do not replace real IPC tests.
+and node scripts/check-gallery-parity.mjs --current-only. Geometry checks are separate from real IPC tests.
 Current evidence, limitations and screenshots: `docs/design/GALLERY-PARITY-20260915.md`.
 
-Work sets are composed by `useWorkSets` and `WorkSetModal`. Saved reference cards open native windows, and
-work-window locate/add events are buffered across routing through `work-set-navigation.store`.
-`docs/product/WORK-SETS-20260920.md` records exact persistence, ownership and platform limits.
+ADR 0495 retires focus browsing, work sets, collection windows and their navigation events.
 
 AI result/search integration: `docs/product/AI-DISCOVERY-20260920.md`. Optional `visualAi` comes from
 Main, through existing listAssets/Preload mapping; suggestions never enter `asset.tags` until confirmed.
@@ -122,6 +119,6 @@ resume guard. Formal regression: library-startup-navigation.e2e.test.mjs.
 
 ## 查找结果与操作目标
 
-`useHostAssetSearch` 在同一查找首次派发前记录操作序号。`LibraryCanvas` 在指针和激活键按下时通知，检查、专注、勾选和清除选择也通知。此后同一条件的重查返回，若操作序号已变且原页有效，则保留原请求和翻页游标，并提示可再查。当前库、会话、空间、例图与智能筛选的失效处理优先。新条件立即停止显示原页。
+`useHostAssetSearch` 在同一查找首次派发前记录操作序号。`LibraryCanvas` 在指针和激活键按下时通知，检查、勾选和清除选择也通知。此后同一条件的重查返回，若操作序号已变且原页有效，则保留原请求和翻页游标，并提示可再查。当前库、会话、空间、例图与智能筛选的失效处理优先。新条件立即停止显示原页。
 
 正式入口一次接收整页。`npm run test-library-search-continuity` 验证交互和重连。`npm run test-library-text-first` 和 `npm run measure-search-delivery` 只在隔离的合成路由中比较先显示文字命中的方案。该路由在编译时检查派发点，仅在未绑定智能筛选的全新混合查询中并行读取文字。命中仍用正式卡片，翻页跟随实际被接受的请求。实验不能授予模型资格或用于推断真实引擎耗时。

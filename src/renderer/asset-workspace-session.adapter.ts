@@ -1,6 +1,5 @@
 import { createAssetWorkspaceSession } from './asset-workspace-session.internal'
 import { getWorkspaceClient } from './workspace-client'
-import {useWorkSetNavigation} from './stores/work-set-navigation.store'
 import { mapSearchAsset, useAssetStore } from './stores/asset.store'
 import { useLibraryViewStore } from './stores/library-view.store'
 import { hasTransientWorkspaceEdits } from './workspace-edit-guards'
@@ -45,7 +44,6 @@ export function createElectronAssetWorkspaceSession(navigate: (destination: 'lib
       clearNotes: clearLibraryNotebookSession, clearOcr: clearOcrDrafts,
       confirmDiscard: () => window.confirm('当前有未保存的图片笔记或 OCR 修订。仍要关闭或切换素材库并放弃这些草稿吗？')
     },
-    locate: request => useWorkSetNavigation.getState().receive(request),
     navigate
   })
 }

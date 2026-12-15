@@ -3,9 +3,7 @@ import type { AssetCardChangedEvent, AssetCardDraftRequest, AssetCardReturnEvent
 import type { Asset } from './stores/asset.store'
 
 type Scope = { libraryIdentity: string; generation: string }
-export type WindowLocation = Scope & {setId:string;assetId?:string}
 export type WorkspaceEvent =
-  | { kind:'work-locate'; context:WindowLocation }
   | { kind: 'tool-saved' | 'ocr-changed'; scope: Scope }
   | { kind: 'visual-ai-changed'; scope: Scope & { assetId: string } }
   | { kind: 'card-drafts' | 'card-metadata'; context: AssetCardChangedEvent }
@@ -27,7 +25,7 @@ interface WorkspaceAdapters {
     setScope(scope: string | null): void
     acceptDrafts(assetId: string, patch: Pick<AssetCardDraftRequest, 'promptDraft' | 'descriptionDraft'>): void
     setDesktopAsset(assetId: string | null): void
-    setMode(mode: 'focus'): void
+    setMode(mode: 'library'): void
   }
   assets: {
     reset(): void
@@ -45,7 +43,6 @@ interface WorkspaceAdapters {
     clearNotes(): void
     clearOcr(): void
   }
-  locate(request:WindowLocation & {asset?:Asset}): void
   navigate(destination: 'library' | 'ai-console'): void
 }
 
@@ -114,7 +111,7 @@ export function createAssetWorkspaceSession(adapters: WorkspaceAdapters) {
       reset: { kind: 'revoked', revision: ++resetRevision } })
     adapters.assets.reset()
   }
-  const returnFromWindow = async (event: Extract<WorkspaceEvent,{kind:'card-return'|'work-locate'}>) => {
+  const returnFromWindow = async (event: Extract<WorkspaceEvent,{kind:'card-return'}>) => {
     const {libraryIdentity,generation,assetId}=event.context
     const request=++windowRequest, epoch=lifetime, app=appLifetime, sequence=inspectionSequence
     const current=()=>request===windowRequest && epoch===lifetime && app===appLifetime && sequence===inspectionSequence
@@ -127,33 +124,28 @@ export function createAssetWorkspaceSession(adapters: WorkspaceAdapters) {
     try{if(assetId)asset=await adapters.assets.find(assetId,scope)}catch{asset=undefined}
     if(!current())return
     adoptScope(scopeKey(scope))
-    const card=event.kind==='card-return'
-    if(card){
-      adapters.view.acceptDrafts(event.context.assetId,event.context)
-      adapters.view.setDesktopAsset(null)
-    }
+    adapters.view.acceptDrafts(event.context.assetId,event.context)
+    adapters.view.setDesktopAsset(null)
     if(navigation!==origin||originalSelection!==adapters.assets.selectedId())return
     if(adapters.navigationBlocked?.()){
       publish({...snapshot,locationError:'请先完成或取消当前编辑，再重新定位。卡片输入已保留。'})
       return
     }
     if(assetId && asset?.id!==assetId){
-      publish({...snapshot,locationError:card
-        ?'卡片对应的素材暂不可用。已保留输入，请核对素材后重新定位。'
-        :'工作集素材暂不可用，请核对后重新定位。'})
+      publish({...snapshot,locationError:'卡片对应的素材暂不可用。已保留输入，请核对素材后重新定位。'})
     }else{
       if(snapshot.locationError)publish({...snapshot,locationError:undefined})
-      if(card && asset){
-        adapters.view.setMode('focus')
+      if(asset){
+        adapters.view.setMode('library')
         adapters.assets.select(asset)
         publish({...snapshot,cardPreview:asset})
-      }else if(!card)adapters.locate({...event.context,asset})
+      }
     }
-    adapters.navigate(card && event.context.configureAi ? 'ai-console' : 'library')
+    adapters.navigate(event.context.configureAi ? 'ai-console' : 'library')
   }
 
   const receive = async (event: WorkspaceEvent) => {
-    if(event.kind==='card-return'||event.kind==='work-locate')return returnFromWindow(event)
+    if(event.kind==='card-return')return returnFromWindow(event)
     const scope = 'scope' in event ? event.scope : event.context
     if (adapters.view.getScope() !== scopeKey(scope)) return
     switch (event.kind) {

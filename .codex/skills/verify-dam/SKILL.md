@@ -1,19 +1,19 @@
 ---
 name: verify-dam
-description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览器。在需要复现建库收录、文字搜索、专注查看、描述保存、同名跨端选图、工作集交付、备份恢复和重开读回，或为这些路径留回归证据时使用。"
+description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览器。在需要复现建库收录、文字搜索、图片笔记、描述保存、同名跨端选图、比较、备份恢复和重开读回，或为这些路径留回归证据时使用。"
 ---
 
 # 验证 DAM
 
 从仓库根目录操作。先读[功能地图](features/README.md)，按用户结果选命令。每次调用都在空配置中独立构建、启动、检查、操作和退出。不会接管已开的 DAM、Chrome 或资料库。
 
-`all` 只验证地图中的四条现有路径。用 [tidal 与 tidal-web](features/tidal.md) 单独验证同名海报、工作集、笔记冲突与闭库备份恢复。[标签确认、修正与动态文件夹](features/organization.md)单独运行 `organization`，使用本轮生成的回环服务。[跨端文字修订和撤销](features/transcription.md)用 `transcription` 核对旧视觉答复。[视频帧与重开](features/motion.md)用独立命令 `motion`。[标志描摹与 SVG 交付](features/vector.md)用 `vector`。重构时保留“找对图、能返回、保存可读回、相邻素材未改”等结果。若设计已批准变更入口或文案，先记录旧步骤在哪里失效，再按新入口更新操作与证据并复跑。未验证的新入口不算通过。不要为匹配脚本恢复旧布局，也不要把手动刷新当成自动同步。
+`all` 只验证地图中的四条现有路径。用 [tidal 与 tidal-web](features/tidal.md) 单独验证同名海报、比较、笔记冲突与闭库备份恢复。[标签确认、修正与动态文件夹](features/organization.md)单独运行 `organization`，使用本轮生成的回环服务。[跨端文字修订和撤销](features/transcription.md)用 `transcription` 核对旧视觉答复。[视频播放与重开](features/motion.md)用独立命令 `motion`。[标志描摹与 SVG 交付](features/vector.md)用 `vector`。重构时保留“找对图、能返回、保存可读回、相邻素材未改”等结果。若设计已批准变更入口或文案，先记录旧步骤在哪里失效，再按新入口更新操作与证据并复跑。未验证的新入口不算通过。不要为匹配脚本恢复旧布局，也不要把手动刷新当成自动同步。
 
 [后台分析与暂停](features/background.md)用 `background` 核对本机回环服务收到的预览、库内标签以及完整重启后的执行规则。
 
 [本机助手](features/assistant.md)用 `assistant` 独立复验桌面浮窗、网页面板及缺少已验证模型时的阻止行为。
 
-用 `navigation` 核对两端设置里的键盘说明、切换模式、回收与恢复后的查询计数。用 `reconnect` 分别核对浏览器离线提交和退出后重启 Host。两项都要单独运行，范围见[功能地图](features/README.md)。
+用 `navigation` 核对两端设置里的键盘说明、切换导航、回收与恢复后的查询计数。用 `reconnect` 分别核对浏览器离线提交和退出后重启 Host。两项都要单独运行，范围见[功能地图](features/README.md)。
 
 ## Launch
 
@@ -69,7 +69,7 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 ./.codex/skills/verify-dam/verify.mjs doctor
 ./.codex/skills/verify-dam/verify.mjs intake
 ./.codex/skills/verify-dam/verify.mjs search
-./.codex/skills/verify-dam/verify.mjs focus
+./.codex/skills/verify-dam/verify.mjs notes
 ./.codex/skills/verify-dam/verify.mjs motion
 ./.codex/skills/verify-dam/verify.mjs vector
 ./.codex/skills/verify-dam/verify.mjs organization

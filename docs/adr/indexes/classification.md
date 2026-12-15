@@ -6,11 +6,11 @@
 
 | Class | Count | Share |
 | --- | ---: | ---: |
-| Core | 89 | 18.02% |
-| Supporting | 201 | 40.69% |
-| Spec-candidate | 195 | 39.47% |
+| Core | 89 | 17.98% |
+| Supporting | 202 | 40.81% |
+| Spec-candidate | 195 | 39.39% |
 | Historical | 9 | 1.82% |
-| Total | 494 | 100% |
+| Total | 495 | 100% |
 
 ### Core ADRs
 

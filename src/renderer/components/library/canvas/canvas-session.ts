@@ -17,7 +17,7 @@ export interface CanvasBookmark {
   at: number
 }
 export interface CanvasLocation {
-  destination:'all'|'folders'|'work'|'trash'
+  destination:'all'|'folders'|'trash'
   folder?:string
   ai?:string
   palettes?:boolean

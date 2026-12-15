@@ -416,10 +416,9 @@ await withLibraryRoute(async (page) => {
   check(await openBtn.evaluate(el => el === document.activeElement), 'Closing inspector must restore focus to card open button')
 
   await page.keyboard.press('Space')
-  const focusDialog = page.getByRole('dialog', { name: '专注模式' })
-  await focusDialog.waitFor()
-  await page.keyboard.press('Escape')
-  await focusDialog.waitFor({ state: 'detached' })
+  await inspectorClose.waitFor()
+  await inspectorClose.click()
+  await inspectorClose.waitFor({ state: 'detached' })
   check(await openBtn.evaluate(el => el === document.activeElement), 'Closing focus mode must restore focus to card open button')
 
   // 4. Pointer hover & selection interaction + selected state clarity.

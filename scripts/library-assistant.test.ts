@@ -121,7 +121,7 @@ await withLibraryRoute(
     await input.press('Control+Shift+Period')
     assert.equal(await panel.isVisible(), false)
   },
-  { withSettings: true, withSmartFilters: true, withWorkSets: true },
+  { withSettings: true, withSmartFilters: true },
 )
 
 await withLibraryRoute(async page => {

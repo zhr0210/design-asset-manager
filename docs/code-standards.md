@@ -64,7 +64,7 @@
 | 工程保证 | 适用场景 | 审查动作 | 证据入口 |
 | --- | --- | --- | --- |
 | 取消/超时/Promise结束不等于物理退出、远端停止或零费用 | Worker、子进程、网络任务与资源账本 | 阻塞退出或延迟ACK，确认UNKNOWN保持相应占用/隔离；实际退出后才释放，旧launch迟到事件不能释放新实例；换库/撤权后旧任务不能提交。测试启动的进程、计时器、监听器和异步刷新在测试结束前停止并等待，不杀身份不明进程 | [资源执行](../src/main/local-ai-resources/resource-governor.ts)、[DAM-L004](../LESSONS.md#dam-l004)、[库排空测试](../scripts/library-quiescence.test.ts) |
-| 并发和时序保证可被确定性反证 | 共享状态、锁/队列、读改写、超时、预算/阈值和竞态修复 | 用可控屏障/延迟制造保存未完成、回执迟到、事件乱序、同时修改与取消/退出；检查让对方继续前状态已发布、不可变快照不共享可变对象。检查等待的回调/接收者是否也需当前锁或队列，避免持有它等待对方。断言用户结果与资源/权限终态，不只等待固定毫秒；测试阈值留余量且覆盖两侧，不能只加timeout或碰运气重跑 | [自动保存实现/测试](../src/main/work-mode/shelf-autosave.ts)、[自动保存回归](../scripts/shelf-autosave.test.ts)、[交付取消回归](../scripts/work-handoff-cancellation.test.ts) |
+| 并发和时序保证可被确定性反证 | 共享状态、锁/队列、读改写、超时、预算/阈值和竞态修复 | 用可控屏障/延迟制造保存未完成、回执迟到、事件乱序、同时修改与取消/退出；检查让对方继续前状态已发布、不可变快照不共享可变对象。检查等待的回调/接收者是否也需当前锁或队列，避免持有它等待对方。断言用户结果与资源/权限终态，不只等待固定毫秒；测试阈值留余量且覆盖两侧，不能只加timeout或碰运气重跑 | [升级并发读回归](../scripts/creative-notes.test.ts)、[交付取消回归](../scripts/work-handoff-cancellation.test.ts) |
 | 平台与能力资格分别成立 | macOS/Windows、Browser/Desktop、Runtime/模型或ABI分支 | 检查实际OS/架构/运行包与消费者；不互拷依赖或用未知设备冒充资格。局部不支持只影响对应能力，资源准入不恢复业务授权；缺工具/平台留未验 | [执行Runtime](subsystems/ai-runtime.md)、[平台发行](subsystems/platform-release.md) |
 
 <a id="ui-verification"></a>

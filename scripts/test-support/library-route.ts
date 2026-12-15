@@ -13,7 +13,6 @@ export interface LibraryFixture {
   assets?: {id:string;title:string;file_name:string;thumbnail_path:string;width:number;height:number;ai_caption:string;ai_caption_is_user_edited?:number;file_type:string}[]
   withSettings?:boolean
   withFocusMedia?:boolean
-  withWorkSets?:boolean
   withSmartFilters?:boolean
   media?(route:Route): Promise<void>
 }
@@ -102,11 +101,6 @@ const settings = {
     },
     organizationRead: async()=>({success:true,value:{folders:[],revision:0,sessionToken:'fixture-session',requiresUpgrade:false}}),
     inspect: () => qa.inspect(), close: async () => { qa.projection={state:'closed',identity:null,generation:null};return {success:true} }, notebookRead: async () => ({success:true,value:{book:{pages:[],active:null},revision:0,sessionToken:'qa-session',sourceRef:'preview:qa',requiresUpgrade:false}}) },
-  workSets:${Boolean(fixture.withWorkSets)}?{
-    onChanged:listen('workSets'),onLocate:listen('locate'),
-    read:async()=>({success:true,value:{sets:[],sessionToken:'test-session',requiresUpgrade:false}}),
-    write:async(request:unknown)=>{qa.calls.push(request);return {success:true,value:{sets:[],sessionToken:'test-session',requiresUpgrade:false}}}
-  }:undefined,
   retrieval:${Boolean(fixture.withSmartFilters)}?{
     coverage:async()=>({state:'ready',spaceId:'a'.repeat(64),selectedSpaceId:'a'.repeat(64),indexed:rows.length,total:rows.length,indexGeneration:'g1',error:null,jobs:[]}),
     selectFile:async()=>({grant:'query-file:11111111-1111-4111-8111-111111111111',name:'external-ref.png',bytes:1024,expiresAt:Date.now()+60_000,inputSha256:'b'.repeat(64)}),

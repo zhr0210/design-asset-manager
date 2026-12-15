@@ -28,9 +28,6 @@ const LIBRARY_CONSUMER_IMPORTS: Record<string, Record<string, string>> = {
   'src/main/independent-tags/tag-execution-controller.ts': {
     'src/main/library-lifecycle/library-schema-version.ts': 'isKnownLibrarySchemaVersion'
   },
-  'src/main/work-mode/work-member-tools.ts': {
-    'src/main/library-lifecycle/measure-preview-colors.ts': 'measurePreviewColors'
-  }
 }
 
 /** Development-only adapter. Read source text, never import application modules. */

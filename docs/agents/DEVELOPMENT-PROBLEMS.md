@@ -180,7 +180,16 @@
 - Status: resolved
 - Check: 完全相同的清单晚到不应报告内容变化，同数量替换必须提示。专注切图并延迟笔记读取，当前图片就绪前不得挂载可编辑画布。
 
-2026-12-15，#37 的 #42、#72。空词查询提前完成后，首次全量清单晚到被误判为资料变化。[清单回归](../../scripts/library-search-continuity.test.ts)覆盖相同清单和换图。随后网页双击切图暴露一次临时画布挂载，[延迟笔记回归](../../scripts/work-shelf-focus-interaction.test.mjs)复现后将就绪状态绑定当前读取。安装副本 `dam-62e4c5e658d16ce3` 的双端常规流程、专注与检索专项均通过。
+2026-12-15，#37 的 #42、#72。空词查询提前完成后，首次全量清单晚到被误判为资料变化。[清单回归](../../scripts/library-search-continuity.test.ts)覆盖相同清单和换图。随后网页双击切图暴露一次临时画布挂载，旧版延迟笔记回归（该测试随专注模式退役）复现后将就绪状态绑定当前读取。安装副本 `dam-62e4c5e658d16ce3` 的双端常规流程、专注与检索专项均通过。
+
+### DAM-P021 — 单素材卡片从设置返回时被检查器替换
+
+- Routes: asset-workspace, desktop-shell
+- Group: frontend
+- Status: resolved
+- Check: 编辑单素材卡片中的描述，进入设置后返回。等检索和焦点恢复，确认仍可编辑原卡片且输入完整。
+
+2026-12-15，移除工作模式后，恢复同一素材时再次触发选取，把卡片强制切回详情。[设置往返回归](../../scripts/library-settings-return.test.ts)先复现后通过。恢复时仅在目标不同的情况下重新选取。[活动库回归](../../scripts/active-library-electron.e2e.test.mjs)验证了原生卡片、编辑保护和返回。
 
 ## 已解决项的保留方式
 

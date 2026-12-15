@@ -1,4 +1,3 @@
-/* Included workspaces only. Native Work Window renderers do not opt into this scope. */
 html.app-design {
   --ui-canvas: var(--canvas);
   --ui-surface: var(--surface);
@@ -107,7 +106,7 @@ html.app-design .visual-ai-panel button { background:var(--surface); color:var(-
 html.app-design .visual-ai-panel .ui-button-primary { background:var(--accent); color:var(--on-accent); }
 html.app-design .ui-button-row { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
 html.app-design .gallery-design .select-asset input:checked+span { background:var(--selection-fill); color:var(--selection-ink); }
-html.app-design .gallery-design.minimal-prototype:not(.native-work-surface) {
+html.app-design .gallery-design.minimal-prototype {
   --accent:var(--ui-accent); --on-accent:var(--ui-accent-text); --accent-soft:var(--ui-accent-soft);
   --ink:var(--ui-text); --muted:var(--ui-muted); --surface:var(--ui-surface); --surface-soft:var(--ui-surface-muted);
 }
@@ -189,7 +188,6 @@ html.app-design .workspace-shell[data-native-mac=true] .app-navigation :is(butto
   html.app-design .gallery-design :is(.glass,.floating-navigation button,.library-manager,.tag-suggestions,.organization-modal,.ui-sheet,.ui-card,.library-manager .ui-button) { backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
   html.app-design .gallery-design :is(.floating-navigation button,.library-manager,.tag-suggestions,.organization-modal,.gallery-notice,.ui-sheet,.ui-card) { background:var(--surface); }
   html.app-design .gallery-design .library-manager .ui-button:not(.ui-button-primary) { background:var(--surface); }
-  html.app-design .gallery-design .focus-mode::backdrop { backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
 }
 @media(prefers-reduced-motion:reduce) {
   html.app-design *,html.app-design *::before,html.app-design *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }

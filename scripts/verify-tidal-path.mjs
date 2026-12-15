@@ -1,97 +1,6 @@
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import yauzl from 'yauzl'
-import {createHash} from 'node:crypto'
-import {execFile} from 'node:child_process'
-import {promisify} from 'node:util'
-
-async function openInEditor(home,input,label,expected,record) {
-  const binary=process.env.DAM_VERIFY_INKSCAPE
-  if(!binary)return
-  if(!binary.startsWith('/')||!binary.endsWith('/Inkscape.app/Contents/MacOS/inkscape'))
-    throw Error('Expected an absolute Inkscape application executable')
-  const work=await fs.mkdtemp(join(home,'editor-'))
-  const env={HOME:work,USERPROFILE:work,CFFIXED_USER_HOME:work,PATH:'/usr/bin:/bin',TMPDIR:work,
-    XDG_CONFIG_HOME:join(work,'.config'),XDG_CACHE_HOME:join(work,'.cache'),INKSCAPE_PROFILE_DIR:join(work,'profile'),LANG:'en_US.UTF-8'}
-  const run=(...args)=>promisify(execFile)(binary,args,{env,cwd:work,timeout:60000,maxBuffer:65536})
-  const version=(await run('--version')).stdout.match(/^Inkscape [\d.]+/)?.[0]
-  if(!version)throw Error('Unrecognized editor')
-  const pdf=label==='pdf'
-  const file=join(work,'received.'+(pdf?'pdf':'png'))
-  const hash=async path=>createHash('sha256').update(await fs.readFile(path)).digest('hex')
-  const received=await hash(input)
-  await fs.copyFile(input,file)
-  const pages=[]
-  for (const [i,reference] of expected.entries()) {
-    const output=join(work,'opened-'+i+'.png')
-    const {data,info}=await sharp(reference).ensureAlpha().raw().toBuffer({resolveWithObject:true})
-    const {stderr}=await run(file,...(pdf?['--pages='+(i+1)]:[]),'--export-area-page','--export-filename='+output,
-      '--export-width='+info.width,'--export-height='+info.height)
-    const opened=await sharp(output).ensureAlpha().raw().toBuffer()
-    if(!opened.equals(data))throw Error('Editor pixels diverged from delivery')
-    pages.push({page:i+1,width:info.width,height:info.height,rgba:createHash('sha256').update(opened).digest('hex'),
-      diagnostic:!stderr.trim()?'none':stderr.includes("Couldn't parse text in PDF from UTF16")?'pdf-text-warning':'editor-warning'})
-  }
-  if((await hash(file))!==received)throw Error('Editor unexpectedly changed the input')
-  record('T27 · external editor reopened '+label,{version,received,pages})
-}
-
-async function readArchive(file) {
-  const bytes=await fs.readFile(file)
-  return new Promise((resolve,reject)=>{
-    yauzl.fromBuffer(bytes,{lazyEntries:true},(error,zip)=>{
-      if(error)return reject(error)
-      const items=[]
-      zip.on('error',reject)
-      zip.on('end',()=>resolve(items))
-      zip.on('entry',entry=>zip.openReadStream(entry,(error,stream)=>{
-        if(error)return reject(error)
-        const digest=createHash('sha256')
-        stream.on('data',block=>digest.update(block))
-        stream.on('error',reject)
-        stream.on('end',()=>{
-          items.push({name:entry.fileName,sha256:digest.digest('hex')})
-          zip.readEntry()
-        })
-      }))
-      zip.readEntry()
-    })
-  })
-}
-
-// System PDF reader checks page order and pixels independently of the encoder.
-async function checkPages(file,images,home) {
-  const script=`import CoreGraphics
-import Foundation
-import ImageIO
-let files=Array(CommandLine.arguments.dropFirst()).map{URL(fileURLWithPath:$0)}
-guard files.count==4,let book=CGPDFDocument(files[0] as CFURL),book.numberOfPages==3 else{exit(1)}
-let width=768,height=1080
-func render(_ paint:(CGContext)->Void)->Data {
-    let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,
-        space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
-    context.interpolationQuality = .none
-    context.setFillColor(gray:1,alpha:1)
-    context.fill(CGRect(x:0,y:0,width:width,height:height))
-    paint(context)
-    return Data(bytes:context.data!,count:width*height*4)
-}
-for index in 1...3 {
-    guard let page=book.page(at:index),let source=CGImageSourceCreateWithURL(files[index] as CFURL,nil),
-          let original=CGImageSourceCreateImageAtIndex(source,0,nil) else{exit(2)}
-    let bounds=page.getBoxRect(.mediaBox)
-    guard bounds==CGRect(x:0,y:0,width:width,height:height) else{exit(3)}
-    let pageBytes=render{$0.drawPDFPage(page)}
-    let imageBytes=render{$0.draw(original,in:bounds)}
-    if pageBytes != imageBytes {exit(3+Int32(index))}
-}
-print("verified")`
-  const env={HOME:home,TMPDIR:home,CLANG_MODULE_CACHE_PATH:join(home,'pdf-modules'),PATH:'/usr/bin:/bin'}
-  const {stdout}=await promisify(execFile)('/usr/bin/swift',['-e',script,file,...images],{env,timeout:120000})
-  if(stdout.trim()!=='verified')throw Error('PDF page check incomplete')
-}
-
 
 const subjects = [
   ['Tidal', 'JUNE', '潮汐 六月版'],
@@ -100,8 +9,6 @@ const subjects = [
   ['Proof', 'JULY'],
   ['Blank', '']
 ]
-const setName = 'Studio 03'
-const ordered = ['Proof', 'Tidal', 'Blank']
 const filterName = '海报系列'
 const tidalCaptions = subjects.filter(([title, , caption]) => title === 'Tidal' && caption).map(([, , caption]) => caption)
 
@@ -481,108 +388,8 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   await visible(pane(1,'潮汐 七月版'))
   await button(comparison,'候选 3 · Blank').click()
   await visible(pane(1,'Blank'))
-  await button(comparison,'按选择顺序加入工作集').click()
-  await textbox(start, '工作集名称').fill(setName)
-  await button(start, '前移参考 2').click()
-  const upgrade = start.getByRole('checkbox', { name: /升级到 v16/ })
-  if (await upgrade.isVisible()) await upgrade.check()
-  await proof(start, 'order')
-  await button(start, '保存工作集').click()
-  await hidden(textbox(start, '工作集名称'))
-  const openSet = async page => {
-    await button(page, '工作模式').click()
-    await button(page, '打开工作集 ' + setName).click()
-    const items = region(page, '工作参考交付').getByRole('button')
-    await visible(button(page, '交付 Tidal'))
-    requireThat((await items.allTextContents()).join() === ordered.map(s => '交付 ' + s).join(), 'Order changed')
-    await proof(page, 'references')
-  }
-  async function batchCopies(page) {
-    begin('T27 · prepare the restored references and check received files in work-set order')
-    const review=role(page,'dialog','工作集 '+setName)
-    const summary=exact(review,'批量交付')
-    await summary.click()
-    const batch=region(page,'批量交付核对')
-    const rows=role(batch,'list','交付名单').getByRole('listitem')
-    const ids=[3,1,4]
-    await visible(rows.nth(2))
-    requireThat(await rows.count()===3,'Unexpected delivery list size')
-    for(const [i,title] of ordered.entries()) {
-      const contents=await rows.nth(i).innerText()
-      requireThat(contents.includes(title+'.png'),'Unexpected delivery order')
-      requireThat(contents.includes('画布当前未显示')===(i!==1),'Unexpected hidden target')
-    }
-    await exact(rows.nth(1),'来源与使用条件').click()
-    await visible(exact(rows.nth(1),'限内部校对'))
-    await visible(rows.nth(1).getByText(/使用说明对应旧版本/))
-    await exact(rows.nth(1),'来源与使用条件').click()
-    await summary.scrollIntoViewIfNeeded()
-    await proof(page,'delivery-list')
-    const take=async position=>{
-      const event=web.waitForEvent('download')
-      await link(batch,'下载副本 '+position).click()
-      const download=await event
-      const file=await download.path()
-      requireThat(file&&!(await download.failure()),'Browser download was incomplete')
-      return file
-    }
-    const prepare=button(batch,'按名单准备副本')
-    await prepare.click()
-    await visible(batch.getByText('已准备 3/3 份副本 · 回执待核对 0 份',{exact:true}))
-    if(page===web){
-      const received=[]
-      for(const [i,id] of ids.entries()){
-        const file=await take(i+1)
-        const sha256=await digest(file)
-        requireThat(sha256===hashes[id],'Received the wrong original')
-        await openInEditor(home,file,'original-'+(i+1),[source(id)],record)
-        received.push(sha256)
-      }
-      record('T27 · browser received three ordered originals',{received})
-    }else{
-      for(const n of [1,2,3])await visible(button(batch,'打开副本 '+n))
-      requireThat(await batch.getByRole('link').count()===0,'Desktop unexpectedly exposed a download action')
-      record('T27 · desktop prepared three copies without requesting an external application')
-    }
-    await button(batch,'复制已准备清单').scrollIntoViewIfNeeded()
-    await proof(page,'delivery-results')
-    if(page===web)for(const format of ['zip','stitch','pdf']){
-      begin('T27 · verify downloaded '+format)
-      await button(batch,'重新选择交付内容').click()
-      await role(batch,'combobox','批量交付内容').selectOption(format)
-      await prepare.click()
-      const file=await take(1)
-      const sha256=await digest(file)
-      await exact(batch,'核对内容摘要').click()
-      await visible(exact(batch,'SHA-256 · '+sha256))
-      if(format==='zip'){
-        const entries=await readArchive(file)
-        requireThat(entries.length===3&&entries.every((entry,i)=>entry.name===ordered[i]+'.png'&&entry.sha256===hashes[ids[i]]),'ZIP member mismatch')
-        record('T27 · independently unpacked ordered ZIP entries',{sha256,entries})
-      }else if(format==='stitch'){
-        const decoded=await sharp(file).removeAlpha().raw().toBuffer({resolveWithObject:true})
-        requireThat(decoded.info.width===768&&decoded.info.height===3240&&decoded.info.channels===3,'Unexpected composite size')
-        const pixels=768*1080*3
-        for(const [index,id] of ids.entries()){
-          const rgb=await sharp(source(id)).removeAlpha().raw().toBuffer()
-          requireThat(decoded.data.subarray(index*pixels,(index+1)*pixels).equals(rgb),'Composite image mismatch')
-        }
-        await openInEditor(home,file,'stitch',[file],record)
-        record('T27 · decoded vertical PNG matches all three originals in order',{sha256,width:768,height:3240})
-      }else{
-        await checkPages(file,ids.map(source),home)
-        await openInEditor(home,file,'pdf',ids.map(source),record)
-        record('T27 · Core Graphics independently rendered all three PDF pages in order',{sha256,pages:3})
-      }
-      await exact(batch,'核对内容摘要').scrollIntoViewIfNeeded()
-      await proof(page,'received-'+format)
-    }
-    await summary.click()
-  }
-  begin('T01 · read references from the second client')
-  await openSet(other)
-  await button(other, '返回工作模式').click()
-  await button(other, '全部').click()
+  requireThat(await button(comparison,'按选择顺序加入工作集').count()===0,'Retired comparison action')
+  await button(comparison,'退出比较').click()
   begin('T04 · confirm tag and edit a notebook from both clients')
   for (const page of pages) await findJuly(page)
   await button(start,'查看 Tidal').click()
@@ -596,48 +403,49 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   await button(other,'查看 Tidal').click()
   await visible(exact(region(other,'素材详细分析'),'潮汐入选'))
   await button(other,'关闭素材详情').click()
-  const focus = page => role(page,'dialog','专注模式')
+  const notes = page => role(page,'dialog','图片笔记')
   const openNotes = async page => {
     await button(page,'查看 Tidal').press('Space')
-    await visible(button(focus(page),'添加笔记'))
+    await button(page,'图片笔记').click()
+    await visible(button(notes(page),'添加笔记'))
   }
   const saveNotes = async page => {
-    await button(focus(page),'保存笔记').click()
-    await visible(focus(page).getByText(/笔记已保存到当前素材库/))
+    await button(notes(page),'保存笔记').click()
+    await visible(notes(page).getByText(/笔记已保存到当前素材库/))
   }
   const closeNotes = async page => {
-    await button(focus(page),'关闭专注模式').click()
-    await hidden(focus(page))
+    await button(notes(page),'关闭图片笔记').click()
+    await hidden(notes(page))
+    await button(page,'关闭素材详情').click()
   }
   await openNotes(start)
   begin('T24 · inspect the exact original and return to the unmarked preview')
-  await button(focus(start),'查看库内原件').click()
-  await visible(focus(start).getByText(/库内原件.*768 × 1080/))
-  await visible(focus(start).getByText(/^768 x 1080 \(png\)$/i))
-  const originalPhoto = role(focus(start),'img','Tidal · 库内原件')
+  await button(notes(start),'查看库内原件').click()
+  await visible(notes(start).getByText(/库内原件.*768 × 1080/))
+  const originalPhoto = role(notes(start),'img','Tidal · 库内原件')
   requireThat(await originalPhoto.evaluate(img=>img.complete && img.naturalWidth===768 && img.naturalHeight===1080),'Unconfirmed original media')
-  await button(focus(start),'原件像素 1:1').click()
+  await button(notes(start),'原件像素 1:1').click()
   const bounds = await originalPhoto.boundingBox()
   requireThat(bounds && Math.abs(bounds.width-768)<1 && Math.abs(bounds.height-1080)<1,'Unexpected intrinsic size')
-  await button(focus(start),'适应窗口').click()
+  await button(notes(start),'适应窗口').click()
   await proof(start,'focus-original')
-  await button(focus(start),'返回受控预览').click()
-  await visible(button(focus(start),'预览像素 1:1'))
-  await button(focus(start),'添加笔记').click()
-  await textbox(focus(start),'笔记名称').fill('月份在画面下缘')
+  await button(notes(start),'返回受控预览').click()
+  await visible(button(notes(start),'预览像素 1:1'))
+  await button(notes(start),'添加笔记').click()
+  await textbox(notes(start),'笔记名称').fill('月份在画面下缘')
   await saveNotes(start)
   await openNotes(other)
-  await visible(button(focus(other),'切换 月份在画面下缘'))
-  await textbox(focus(other),'笔记名称').fill('核对左下月份')
-  await textbox(focus(start),'笔记名称').fill('核对七月原稿')
+  await visible(button(notes(other),'切换 月份在画面下缘'))
+  await textbox(notes(other),'笔记名称').fill('核对左下月份')
+  await textbox(notes(start),'笔记名称').fill('核对七月原稿')
   await saveNotes(start)
-  await button(focus(other),'保存笔记').click()
-  await visible(button(focus(other),'保留草稿并载入最新笔记'))
+  await button(notes(other),'保存笔记').click()
+  await visible(button(notes(other),'保留草稿并载入最新笔记'))
   await proof(other,'revision-conflict')
-  await button(focus(other),'保留草稿并载入最新笔记').click()
+  await button(notes(other),'保留草稿并载入最新笔记').click()
   const mergedNotes = async page => {
-    await visible(button(focus(page),'切换 核对七月原稿'))
-    await visible(button(focus(page),'切换 核对左下月份（冲突草稿）'))
+    await visible(button(notes(page),'切换 核对七月原稿'))
+    await visible(button(notes(page),'切换 核对左下月份（冲突草稿）'))
   }
   await mergedNotes(other)
   await saveNotes(other)
@@ -647,17 +455,15 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   await mergedNotes(start)
   await proof(start,'conflict-readback')
   await closeNotes(start)
-  begin('T06 · locate an out-of-scope reference and return to the July search')
+  begin('T06 · open folders and return to the July search')
   await button(start,'查看 Tidal').click()
   await visible(region(start,'素材详细分析'))
   await visible(exact(start,'当前未显示 2 份'))
-  await openSet(start)
-  await role(start,'dialog','工作集 '+setName).getByRole('button',{name:'在资料库检查'}).first().click()
-  await visible(role(region(start,'素材详细分析'),'img','Proof'))
-  await proof(start,'located-reference')
+  await button(start,'文件夹').click()
+  await proof(start,'folder-list')
   if(idle){
     const left=performance.now()
-    begin('T06 · leave the located reference untouched for twenty minutes')
+    begin('T06 · leave the folder list untouched for twenty minutes')
     await start.waitForTimeout(1200000)
     record('T06 · actual idle duration',{elapsedMs:Math.round(performance.now()-left)})
   }
@@ -679,9 +485,6 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   await proof(start,'selection-readback')
   await button(selection,'完成').click()
   await button(start,'关闭素材详情').click()
-  await openSet(start)
-  await button(start,'交付 Tidal').click()
-  await visible(region(start,'交付文件'))
   begin('T01 · trash and restore the chosen version')
   await findJuly(other)
   await button(other, '查看 Tidal').click()
@@ -691,11 +494,6 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   await button(other, '回收站').click()
   await visible(button(other, '恢复素材'))
   await proof(other, 'recoverable')
-  await hidden(button(start,'交付 Tidal'))
-  await hidden(button(start,'准备交付副本'))
-  await proof(start,'unavailable-reference')
-  await button(start,'返回工作模式').click()
-  await button(start,'全部').click()
   await button(other, '恢复素材').click()
   await hidden(button(other, '恢复素材'))
   await button(other, '全部').click()
@@ -735,16 +533,12 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   const closedHash = await digest(originalDb)
   await button(start,'打开已有素材库').click()
   await selectDirectory('restore-location',restored)
-  begin('T02 · check restored work set, original receipt and source integrity')
+  begin('T02 · check restored filter, usage, notebook and source integrity')
   for (const page of pages) {
     await count(page, subjects.length)
     requireThat((await textbox(page, '搜索素材').inputValue()) === '', 'Query survived close')
   }
   for (const page of pages) {
-    if (page === other) {
-      begin('T02 · refresh the second client after the first client prepared its deliveries')
-      await requery(page, subjects.length)
-    }
     await openPalette(page,adjusted,'color-restored')
     await button(page,'全部').click()
     await count(page,subjects.length)
@@ -768,77 +562,6 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
     await openNotes(page)
     await mergedNotes(page)
     await closeNotes(page)
-    await openSet(page)
-    await batchCopies(page)
-    await button(page, '交付 Tidal').click()
-    const panel = region(page, '交付文件')
-    requireThat(await role(panel, 'combobox', '交付内容').inputValue() === 'original', 'Wrong output mode')
-    await button(panel, '准备交付副本').click()
-    if (page === web) {
-      const download = page.waitForEvent('download')
-      await link(panel, '下载交付副本').click()
-      const received = await (await download).path()
-      requireThat(received && await digest(received) === hashes[1], 'Incorrect delivered version')
-      record('T01 · browser received exact July bytes', { sha256: hashes[1] })
-    } else {
-      await visible(button(panel, '清理这份交付副本'))
-      record('T01 · desktop copy prepared, external receipt untested')
-    }
-    await proof(page, 'delivery')
-    begin('T28 · check the July mask against the unmodified source on both clients')
-    await role(panel,'combobox','交付内容').selectOption('processed-image')
-    const prepare=button(panel,'准备交付副本')
-    const preview=button(panel,'预览处理结果')
-    const after=role(panel,'img','处理结果预览')
-    requireThat(await prepare.isDisabled(),'The July output was not held for preview')
-    await preview.click()
-    await visible(after)
-    const mark=async(x,y,w,h)=>{
-      for(const [name,value] of [['起点横向',x],['起点纵向',y],['宽度',w],['高度',h]])
-        await role(panel,'spinbutton','标记'+name+'百分比').fill(String(value))
-      await button(panel,'添加标记').press('Enter')
-    }
-    await mark(68,90,30,8)
-    await role(panel,'combobox','标记方式').selectOption('outline')
-    await mark(2,3,60,16)
-    await button(panel,'撤销上一步处理').click()
-    await visible(panel.getByText(/遮挡 1 处 · 框线 0 处/))
-    await button(panel,'添加标记').click()
-    requireThat(await prepare.isDisabled(),'Modified poster kept a valid delivery action')
-    await preview.click()
-    await visible(after)
-    await after.scrollIntoViewIfNeeded()
-    await proof(page,'processed-july-review')
-    await prepare.click()
-    await panel.getByText('核对来源与处理范围',{exact:true}).click()
-    await visible(exact(panel,hashes[1]))
-    if(page===web){
-      const download=web.waitForEvent('download')
-      await link(panel,'下载交付副本').click()
-      const path=await (await download).path()
-      const result=await sharp(path).metadata()
-      requireThat(result.width===768&&result.height===1080&&result.format==='png'&&
-        !result.exif&&!result.iptc&&!result.icc&&!result.xmp&&(result.pages??1)===1,'Unexpected poster output metadata')
-      const received=await sharp(path).ensureAlpha().raw().toBuffer()
-      const before=await sharp(source(1)).ensureAlpha().raw().toBuffer()
-      const point=(x,y)=>[...received.subarray(4*(y*768+x),4*(y*768+x+1))]
-      for(let y=972;y<1059;y++)for(let x=522;x<753;x++)
-        requireThat(point(x,y).join()==='16,16,16,255','PIER 09 masking is incomplete')
-      requireThat(point(15,32).join()==='255,89,52,255','Annotation not delivered')
-      for(let y=950;y<1079;y++){
-        const offset=y*768*4
-        requireThat(received.subarray(offset,offset+450*4).equals(before.subarray(offset,offset+450*4)),'July date or unmarked area affected')
-      }
-      const sha256=await digest(path)
-      await visible(exact(panel,sha256))
-      record('T28 · decoded marked poster',{sha256,source:hashes[1],maskedPixels:231*87})
-    }else{
-      await visible(button(panel,'清理这份交付副本'))
-      record('T28 · desktop generated poster, external receiver not invoked')
-    }
-    await proof(page,'processed-july-receipt')
-    await button(page, '返回工作模式').click()
-    await button(page, '全部').click()
   }
   await findJuly(start)
   await button(start,'查看 Tidal').click()

@@ -38,7 +38,7 @@ registerMainIpcComposition({
   settingsService,
   selectSettingsFolder: async () => ({ canceled: true, path: '' }),
   modelLibraryWorkspace: { getWorkspace: () => modelWorkspace },
-  workWindows: {} as any,
+  videoImportHost: host,
   aiConnections: {} as any,
   aiAcceptance: {} as any,
   activeLibrary: { host, isTrustedSender: () => true },
@@ -54,6 +54,7 @@ for (const channel of ['download:list', 'download:save', 'download:clear', 'down
 for (const channel of ['browser:load-url', 'browser:go-back', 'browser:go-forward', 'browser:reload', 'browser:resize', 'browser:hide', 'browser:show', 'browser:capture-snapshot']) assert.equal(handlers.has(channel), false)
 assert.equal(handlers.has('search:run'), false)
 assert.equal(handlers.has('extractor:scan-current-page'), false)
+assert.deepEqual([...handlers.keys()].filter(channel=>channel.startsWith('work-')).sort(),['work-media:enable','work-media:status'])
 assert.equal(events.size, 0)
 
 function resolvePreloadInvokeChannels(source: string, constants: Map<string, string>): string[] {
@@ -84,7 +85,6 @@ const preloadSources = await Promise.all([
   readFile(path.join(process.cwd(), 'src/shared/client/legacy-readonly-workspace.client.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/preload/index.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/preload/asset-card.ts'), 'utf8'),
-  readFile(path.join(process.cwd(), 'src/preload/work-window.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/shared/client/assistant.client.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/preload/assistant-window.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/preload/model-library-workspace.preload.ts'), 'utf8')

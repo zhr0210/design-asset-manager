@@ -20,7 +20,6 @@
       "src/preload",
       "src/shared",
       "ai-service",
-      "native/shelf-candidates",
       "pi-runtime"
     ],
     "extensions": [
@@ -107,13 +106,6 @@
         "ai-service/**"
       ],
       "readme": "ai-service/README.md"
-    },
-    "native-shelf": {
-      "purpose": "Owned Swift/AppKit presentation, interaction and native handoff for shelf candidates; Host business authority remains separate.",
-      "owns": [
-        "native/shelf-candidates/**"
-      ],
-      "readme": "native/shelf-candidates/README.md"
     },
     "pi-runtime": {
       "purpose": "Sealed private Node/Pi protocol worker; receives frozen actions, owns no Library commits or generic tool authority.",
@@ -295,8 +287,8 @@
           "priority": 6
         },
         {
-          "path": "src/renderer/components/library/canvas/LibraryFocus.tsx",
-          "anchor": "export function LibraryFocus",
+          "path": "src/renderer/components/library/canvas/AssetNotes.tsx",
+          "anchor": "export function AssetNotes",
           "triggers": [
             "focus",
             "preview",
@@ -306,7 +298,7 @@
           ],
           "role": "implementation",
           "reality": "Current Implementation",
-          "reason": "Controlled preview, read-only focus information, ordered filmstrip and keyboard/zoom behavior.",
+          "reason": "Single image notes and video playback in the inspector.",
           "read_mode": "symbol",
           "priority": 2
         },
@@ -4324,7 +4316,7 @@
       ]
     },
     "work-mode": {
-      "summary": "Saved work sets, default Electron windows, macOS B AppKit candidate, native media and file handoff.",
+      "summary": "Retired focus, work sets and collection windows. Preserve existing data and MP4 intake. Floating collections follow the plugin system.",
       "aliases": [
         "work mode",
         "work set",
@@ -4350,62 +4342,43 @@
       "modules": [
         "electron-main",
         "renderer",
-        "shared",
-        "native-shelf"
+        "shared"
       ],
       "states": [
         {
           "reality": "Current Implementation",
-          "summary": "Main selects the native macOS factory only with --dam-work-window-candidate=b; default uses Electron. Host keeps content, membership, revisions and commits.",
+          "summary": "Retired focus, work sets and collection windows. Preserve existing data and MP4 intake. Floating collections follow the plugin system.",
           "evidence": [
-            "src/main/index.ts",
-            "src/main/work-mode/work-window-controller.ts"
+            "src/renderer/components/library/canvas/AssetNotes.tsx",
+            "src/main/ipc/work-media.ipc.ts"
           ]
         }
       ],
       "read_first": [
         {
-          "path": "src/main/work-mode/work-window-controller.ts",
-          "anchor": "createWorkWindowController",
+          "path": "src/main/work-mode/README.md",
+          "role": "readme",
+          "reality": "Current Implementation",
+          "reason": "Current media operations and compatibility boundaries.",
+          "read_mode": "full",
+          "priority": 1
+        },
+        {
+          "path": "src/main/ipc/work-media.ipc.ts",
+          "anchor": "registerWorkMediaIpc",
           "role": "composition",
           "reality": "Current Implementation",
-          "reason": "Current production composition; qualification is recorded separately.",
+          "reason": "Remaining video intake commands.",
           "read_mode": "symbol",
           "priority": 1
         },
         {
-          "path": "src/main/index.ts",
-          "anchor": "nativeShelfCandidate",
-          "role": "composition",
+          "path": "src/main/library-lifecycle/work-sets.ts",
+          "anchor": "readWorkSets",
+          "role": "implementation",
           "reality": "Current Implementation",
-          "reason": "Current production composition; qualification is recorded separately.",
+          "reason": "Existing library format compatibility.",
           "read_mode": "symbol",
-          "priority": 3
-        },
-        {
-          "path": "src/main/work-mode/native-shelf-work-window.ts",
-          "anchor": "createNativeShelfWorkWindow",
-          "role": "adapter",
-          "reality": "Current Implementation",
-          "reason": "Current production composition; qualification is recorded separately.",
-          "read_mode": "symbol",
-          "priority": 2
-        },
-        {
-          "path": "src/main/work-mode/electron-work-window.ts",
-          "anchor": "createElectronWorkWindow",
-          "role": "adapter",
-          "reality": "Current Implementation",
-          "reason": "Current production composition; qualification is recorded separately.",
-          "read_mode": "symbol",
-          "priority": 4
-        },
-        {
-          "path": "src/main/work-mode/README.md",
-          "role": "readme",
-          "reality": "Current Implementation",
-          "reason": "Host/native ownership and private protocol; no physical UI qualification implied.",
-          "read_mode": "full",
           "priority": 1
         }
       ],
@@ -4414,6 +4387,16 @@
         "asset_workspace"
       ],
       "adrs": [
+        {
+          "path": "docs/adr/0495-retire-focus-and-work-sets.md",
+          "triggers": [
+            "工作集",
+            "专注",
+            "悬浮窗",
+            "work set"
+          ],
+          "reason": "Current product retirement and future plugin sequencing."
+        },
         {
           "path": "docs/adr/0489-work-sets-separate-saved-references-from-native-window-authority.md",
           "triggers": [

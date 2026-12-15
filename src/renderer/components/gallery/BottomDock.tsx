@@ -63,7 +63,7 @@ export function BottomDock({assetActions=true,query,setQuery,submitSearch,tags,c
     if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
     const id=Date.now()+Math.random();setGhosts(v=>[...v,{id,tag,x:r.left+r.width/2,y:r.top+r.height/2}]);timers.current.push(setTimeout(()=>setGhosts(v=>v.filter(x=>x.id!==id)),450))
   }
-  const actions=menuItems||[{id:'clear',label:'清除所有筛选',Icon:RotateCcw},{id:'new-set',label:'将所选素材加入工作集',Icon:Plus},{id:'palettes',label:'打开色板文件夹',Icon:Palette},{id:'tags',label:'标签管理',Icon:Tags},{id:'theme',label:'切换明暗外观',Icon:Moon}]
+  const actions=menuItems||[{id:'clear',label:'清除所有筛选',Icon:RotateCcw},{id:'palettes',label:'打开色板文件夹',Icon:Palette},{id:'tags',label:'标签管理',Icon:Tags},{id:'theme',label:'切换明暗外观',Icon:Moon}]
   return <div ref={root} className="bottom-dock" onKeyDown={e=>{
     if(e.key==='Escape'&&(filterOpen||menuOpen||searchOpen)){e.preventDefault();e.stopPropagation();close(true)}
     if(menuOpen&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)&&(e.target as HTMLElement).closest('[role=menu]')){

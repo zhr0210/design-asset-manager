@@ -2,22 +2,17 @@ import { getWorkspaceClient } from '../workspace-client'
 import {appPath} from '../../shared/workflows/app-navigation.workflow'
 import { takeRecoveredNavigation } from '../workspace-drafts'
 import AssetDeleteButton from '../components/asset/AssetDeleteButton'
-import {useWorkSetNavigation} from '../stores/work-set-navigation.store'
-import {useWorkSets} from '../components/library/canvas/useWorkSets'
-import {WorkSetModal,type WorkSetIntent} from '../components/library/canvas/WorkSetModal'
-import {WorkSetReferenceView} from '../components/library/canvas/WorkSetReferenceView'
 import {useLibraryOrganization} from '../components/library/canvas/useLibraryOrganization'
 import {OrganizationModal,type OrganizationIntent} from '../components/library/canvas/OrganizationModal'
 import {libraryNotebookSession} from '../components/library/canvas/notebook-session'
 import {LibraryDetails} from '../components/library/canvas/LibraryDetails'
-import type {Notebook} from '../components/gallery/focus-notes'
 import { LibraryCanvas } from '../components/library/canvas/LibraryCanvas'
-import { LibraryFocus } from '../components/library/canvas/LibraryFocus'
+import { AssetNotes } from '../components/library/canvas/AssetNotes'
 import ImageToolsPanel from '../components/asset/ImageToolsPanel'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import type { LibraryViewMode } from '../components/library/WorkspaceModes'
+import type { LibraryViewMode } from '../stores/library-view.store'
 import VisualAiPanel from '../components/asset/VisualAiPanel'
 import AssetCardPanel from '../components/asset/AssetCardPanel'
 import { useLibraryViewStore, flushLibraryDrafts } from '../stores/library-view.store'
@@ -77,14 +72,7 @@ export default function Library() {
   } = useAssetStore()
 
   const libraryControlsRef=useRef<ActiveLibraryControlActions>(null)
-  const [quickLookAsset, setQuickLookAsset] = useState<Asset | null>(null)
-  const [quickIds,setQuickIds]=useState<string[]>([])
-  const openQuick=(asset:Asset,orderedIds?:string[])=>{
-    const ids=orderedIds??discovery.matches.map(m=>m.asset.id)
-    view.setMode('focus')
-    setQuickIds(ids.includes(asset.id)?ids:[asset.id])
-    setQuickLookAsset(asset)
-  }
+  const [noteAsset,setNoteAsset]=useState<Asset|null>(null)
   useEffect(() => {
     const searchShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'f') return
@@ -109,13 +97,11 @@ export default function Library() {
       const preview=next.cardPreview
       if(preview&&preview!==lastPreview.current){
         setReferencedAssets(rows=>[...rows.filter(row=>row.id!==preview.id),preview])
-        setQuickIds([preview.id])
-        setQuickLookAsset(preview)
+        setNoteAsset(null)
       }
       lastPreview.current=preview
       if (next.reset && next.reset.revision !== resetRevision.current) {
         resetRevision.current = next.reset.revision
-        setQuickLookAsset(null)
         if (next.reset.kind === 'revoked') { setBulkActionType(null); setCardError('') }
       }
     }
@@ -215,7 +201,7 @@ export default function Library() {
     view.setMode(mode)
     setCardError('')
   }
-  const focusAsset = displayAssets.find(asset => asset.id === selectedAsset?.id)
+  const currentAsset = displayAssets.find(asset => asset.id === selectedAsset?.id)
   const batchContext = {
     scope, library: { libraryIdentity:libraryProjection.identity!, generation:libraryProjection.generation! },
     assets: new Map(displayAssets.map(asset => [asset.id,asset])),
@@ -230,21 +216,16 @@ export default function Library() {
   const exampleLimits=[searchFolderScope.untagged&&'未打标签',searchFolderScope.unclassified&&'未分类',
     filterSite&&'已选来源',activeTagSearchQueries.length>0&&'已选标签',searchOptions.color?.hex,
     searchFolderScope.mediaType&&'已选类型'].filter(Boolean)
-  const workSets=useWorkSets(libraryProjection,assets)
-  const [workSetIntent,setWorkSetIntent]=useState<WorkSetIntent|null>(null)
-  const [referenceSet,setReferenceSet]=useState<string|null>(null)
-  const [recoveredMediaAsset,setRecoveredMediaAsset]=useState<string|null>(null)
   const [creativeSuggestion,setCreativeSuggestion]=useState<AssistantSuggestion>()
   useEffect(()=>{setReferencedAssets([]);setCreativeSuggestion(undefined)},[scope])
   useEffect(()=>{if(!selectedAsset||(creativeSuggestion&&creativeSuggestion.assetId!==selectedAsset.id))setCreativeSuggestion(undefined)},[selectedAsset?.id])
   useEffect(()=>{let live=true
     if(libraryProjection.state!=='ready')return
     const current={libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!},known=new Set(assets.map(a=>a.id))
-    const activeSet=referenceSet??(workSetIntent&&'id' in workSetIntent?workSetIntent.id:null)
-    const ids=[...new Set([...bulkSelectedAssetIds,...(selectedAsset?[selectedAsset.id]:[]),...(workSets.catalog?.sets??[]).flatMap(s=>s.id===activeSet?s.assetIds:s.assetIds.slice(0,3)),...(organization.snapshot?.folders??[]).flatMap(f=>f.assetIds.slice(0,3))])].filter(id=>!known.has(id)).slice(0,5000+bulkSelectedAssetIds.length)
-    void(async()=>{const fetched:Asset[]=[];for(let offset=0;offset<ids.length;offset+=100){const rows=await getWorkspaceClient()!.readSearchAssets({...current,ids:ids.slice(offset,offset+100)});if(!live)return;fetched.push(...rows.map(a=>mapSearchAsset(a,current)))}if(live)setReferencedAssets(fetched)})().catch(()=>{if(live)setLibraryError('部分工作集或文件夹素材暂不可读，请刷新重试。')})
+    const ids=[...new Set([...bulkSelectedAssetIds,...(selectedAsset?[selectedAsset.id]:[]),...(organization.snapshot?.folders??[]).flatMap(f=>f.assetIds.slice(0,3))])].filter(id=>!known.has(id)).slice(0,5000+bulkSelectedAssetIds.length)
+    void(async()=>{const fetched:Asset[]=[];for(let offset=0;offset<ids.length;offset+=100){const rows=await getWorkspaceClient()!.readSearchAssets({...current,ids:ids.slice(offset,offset+100)});if(!live)return;fetched.push(...rows.map(a=>mapSearchAsset(a,current)))}if(live)setReferencedAssets(fetched)})().catch(()=>{if(live)setLibraryError('部分引用素材暂不可读，请刷新重试。')})
     return()=>{live=false}
-  },[scope,workSets.catalog,organization.snapshot,referenceSet,workSetIntent,assets,bulkSelectedAssetIds,selectedAsset?.id])
+  },[scope,organization.snapshot,assets,bulkSelectedAssetIds,selectedAsset?.id])
   const searchMembers=useMemo(()=>{
     const snapshot=organization.snapshot
     if(!snapshot)return null
@@ -260,8 +241,6 @@ export default function Library() {
     previousMembers.current={key:membershipKey,members:searchMembers}
     if(prior.key===membershipKey&&prior.members!==null&&prior.members!==searchMembers)hostedSearch.reload()
   },[membershipKey,searchMembers])
-  // Revoke the previous scope before accepting navigation for the current one.
-  useEffect(()=>{setWorkSetIntent(null);setReferenceSet(null)},[scope])
   useEffect(() => {
     let live=true
     const receive = () => {
@@ -269,8 +248,6 @@ export default function Library() {
       const recovered = takeRecoveredNavigation(libraryProjection.identity!)
       if (!recovered) return
       if (recovered.kind === 'smart-filter') { setSmartOpen(true); return }
-      if (recovered.kind === 'work-set') { setWorkSetIntent(recovered.entityId === 'work-set:new' ? { kind: 'new' } : { kind: 'edit', id: recovered.entityId }); return }
-      if(recovered.kind==='work-media'){const value=recovered.value as {setId?:string;assetId?:string};if(typeof value?.setId==='string'&&typeof value.assetId==='string'){setReferenceSet(value.setId);setRecoveredMediaAsset(value.assetId)}else setLibraryError('视频参考草稿缺少身份信息，已保留，请核对。');return}
       const current={libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}
       void(async()=>{
         const local=displayAssets.find(value=>value.id===recovered.entityId)
@@ -281,61 +258,47 @@ export default function Library() {
         if(recovered.kind==='description')view.acceptDrafts(asset.id,{descriptionDraft:{value:String(recovered.value),baseCaption:String(recovered.base)}})
         if(recovered.kind==='prompt')view.acceptDrafts(asset.id,{promptDraft:String(recovered.value)})
         setSelectedAsset(asset)
-        if(recovered.kind==='creative-prompt'||recovered.kind==='creative-idea'){setQuickLookAsset(null);view.setMode('library');revealAsset()}
-        if(recovered.kind==='notebook')openQuick(asset)
+        if(recovered.kind==='creative-prompt'||recovered.kind==='creative-idea'){view.setMode('library');revealAsset()}
+        if(recovered.kind==='notebook'){revealAsset();setNoteAsset(asset)}
       })().catch(()=>{if(live)setLibraryError('草稿对应的素材暂不可读；草稿仍保留在本机，请重试。')})
     }
     window.addEventListener('workspace-recovered-draft', receive); receive()
     return () => {live=false;window.removeEventListener('workspace-recovered-draft', receive)}
   }, [libraryProjection.identity, libraryProjection.generation, hasLoadedAssets])
-  const workNavigation=useWorkSetNavigation(s=>s.request)
   const [reveal,setReveal]=useState<{scope:string;sequence:number}>()
   const revealAsset=()=>setReveal(last=>({scope,sequence:(last?.sequence??0)+1}))
-  useEffect(()=>{
-    if(!workNavigation||libraryProjection.state!=='ready'||!hasLoadedAssets)return
-    useWorkSetNavigation.getState().clear()
-    if(workNavigation.libraryIdentity!==libraryProjection.identity||workNavigation.generation!==libraryProjection.generation)return
-    setQuickLookAsset(null)
-    const {asset,assetId,setId}=workNavigation
-    if(!assetId){setWorkSetIntent({kind:'add',targetId:setId});return}
-    if(!asset||asset.id!==assetId)return
-    setReferencedAssets(old=>[...old.filter(a=>a.id!==asset.id),asset])
-    setSelectedAsset(asset)
-    view.setMode('library')
-    revealAsset()
-  },[workNavigation,libraryProjection.state,libraryProjection.identity,libraryProjection.generation,hasLoadedAssets])
   const [organizationIntent,setOrganizationIntent]=useState<OrganizationIntent|null>(null)
   useEffect(()=>{setOrganizationIntent(null);setBulkActionType(null)},[scope])
   const authorityWillChange = () => setLibraryError('')
   const popout = async () => {
-    if (!focusAsset || openingCard || !libraryProjection.identity || !libraryProjection.generation) return
+    if (!currentAsset || openingCard || !libraryProjection.identity || !libraryProjection.generation) return
     const api = getWorkspaceClient()?.assetCard
     if (!api?.open) { setCardError('当前环境无法打开桌面悬浮窗口。'); return }
     const expectedScope = scope
     setOpeningCard(true); setCardError('')
     const ids = discovery.matches.map(match => match.asset.id)
-    const start = Math.max(0, ids.indexOf(focusAsset.id) - 249)
+    const start = Math.max(0, ids.indexOf(currentAsset.id) - 249)
     try {
       await flushLibraryDrafts()
       if (expectedScope !== useLibraryViewStore.getState().scope) return
-      const result = await api.open({ libraryIdentity: libraryProjection.identity, generation: libraryProjection.generation, assetId: focusAsset.id, assetIds: ids.slice(start, start + 500) })
+      const result = await api.open({ libraryIdentity: libraryProjection.identity, generation: libraryProjection.generation, assetId: currentAsset.id, assetIds: ids.slice(start, start + 500) })
       if (expectedScope === useLibraryViewStore.getState().scope) {
         if (!result?.ok) setCardError('悬浮窗口未能打开，请确认素材库状态后重试。')
-        else useLibraryViewStore.getState().setDesktopAsset(focusAsset.id)
+        else useLibraryViewStore.getState().setDesktopAsset(currentAsset.id)
       }
     } catch { if (expectedScope === useLibraryViewStore.getState().scope) setCardError('悬浮窗口未能打开，请重试。') }
     finally { setOpeningCard(false) }
   }
   const saveDescription = async (caption: string, expected: string) => {
-    if (!focusAsset) return false
+    if (!currentAsset) return false
     const expectedScope = scope
     try {
-      const result = await getWorkspaceClient()?.updateAssetCaption(focusAsset.id, caption, expected)
+      const result = await getWorkspaceClient()?.updateAssetCaption(currentAsset.id, caption, expected)
       if (!result?.success) throw new Error('SAVE_FAILED')
       if (expectedScope !== useLibraryViewStore.getState().scope) return false
       await loadAssets();
       if (expectedScope !== useLibraryViewStore.getState().scope) return false
-      useLibraryViewStore.getState().finishDescription(focusAsset.id, caption, expected)
+      useLibraryViewStore.getState().finishDescription(currentAsset.id, caption, expected)
       setCardError(''); return true
     } catch {
       if (expectedScope === useLibraryViewStore.getState().scope) { setCardError('描述未保存，可能已在其他窗口修改。取消编辑以载入最新内容后重试。'); await loadAssets() }
@@ -350,23 +313,19 @@ export default function Library() {
   }, [session])
   const aiScope = libraryProjection.identity && libraryProjection.generation ? { libraryIdentity: libraryProjection.identity, generation: libraryProjection.generation } : null
   const refreshAi = () => { void Promise.all([loadAssets(), loadTags()]) }
-  const cardPresentation = focusAsset ? {
-    id: focusAsset.id, title: focusAsset.title, previewSrc: projectAssetLibraryCardDisplay(focusAsset).previewSrc,
-    metadata: `${focusAsset.fileType || '图片'} · ${focusAsset.width || '—'} × ${focusAsset.height || '—'}`,
-    tags: focusAsset.tags, caption: focusAsset.aiCaption || ''
+  const cardPresentation = currentAsset ? {
+    id: currentAsset.id, title: currentAsset.title, previewSrc: projectAssetLibraryCardDisplay(currentAsset).previewSrc,
+    metadata: `${currentAsset.fileType || '图片'} · ${currentAsset.width || '—'} × ${currentAsset.height || '—'}`,
+    tags: currentAsset.tags, caption: currentAsset.aiCaption || ''
   } : null
   const stepAsset = (offset: number) => {
-    const index = discovery.matches.findIndex(match => match.asset.id === focusAsset?.id)
+    const index = discovery.matches.findIndex(match => match.asset.id === currentAsset?.id)
     const next = discovery.matches[index + offset]?.asset
     if (next) setSelectedAsset(next)
   }
 
-  useEffect(()=>setQuickLookAsset(null),[scope])
-  useEffect(()=>{if(view.mode==='focus'&&focusAsset&&!quickLookAsset)openQuick(focusAsset)},[view.mode,focusAsset?.id])
-  const closeQuick=()=>{setQuickLookAsset(null);if(view.mode==='focus')view.setMode('library')}
-  const focusedRow=quickLookAsset&&displayAssets.find(a=>a.id===quickLookAsset.id)
-  const focused=focusedRow&&focusedRow.revision===quickLookAsset?.revision?focusedRow:quickLookAsset
-  const focusItems=quickIds.map(id=>focused?.id===id?focused:displayAssets.find(a=>a.id===id)).filter((a):a is Asset=>Boolean(a))
+  useEffect(()=>setNoteAsset(null),[scope])
+  const noteSource=noteAsset&&displayAssets.find(a=>a.id===noteAsset.id)
   const analysisIds=bulkSelectedAssetIds.length?bulkSelectedAssetIds:selectedAsset?[selectedAsset.id]:[]
   const analysisTarget=analysisIds.length===1?batchContext.assets.get(analysisIds[0]):undefined
   const analysis=selectedAsset&&aiScope?<VisualAiPanel
@@ -378,24 +337,23 @@ export default function Library() {
     }:undefined}
     onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>:undefined
   const workspaceTools=selectedAsset&&aiScope?<ImageToolsPanel key={`tools:${scope}:${selectedAsset.id}`} revision={selectedAsset.revision} fileType={selectedAsset.fileType} scope={{...aiScope,assetId:selectedAsset.id}}/>:undefined
-  const legacyDetails=selectedAsset?<AssetInspectorDrawer onSearchTag={searchTag} key={`${scope}:${selectedAsset.id}`} selectedAsset={selectedAsset} setSelectedAsset={setSelectedAsset} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited} generateAiSuggestions={generateAiSuggestions} deleteAsset={deleteAsset} activeLibraryMode embedded workspaceTools={workspaceTools} onPreview={()=>openQuick(selectedAsset)} retainTriggerFocus/>:null
-  const details=selectedAsset?<LibraryDetails findColor={findColor} ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} creativeSuggestion={creativeSuggestion?.assetId===selectedAsset.id?creativeSuggestion:undefined} onCreativeSuggestionHandled={()=>setCreativeSuggestion(undefined)} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} preview={()=>openQuick(selectedAsset)} editor={legacyDetails} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} deleteAsset={deleteAsset}/></>} addWork={()=>setWorkSetIntent({kind:'add',assetIds:[selectedAsset.id]})}/>:null
+  const legacyDetails=selectedAsset?<AssetInspectorDrawer onSearchTag={searchTag} key={`${scope}:${selectedAsset.id}`} selectedAsset={selectedAsset} setSelectedAsset={setSelectedAsset} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited} generateAiSuggestions={generateAiSuggestions} deleteAsset={deleteAsset} activeLibraryMode embedded workspaceTools={workspaceTools} retainTriggerFocus/>:null
   const notebook=useMemo(()=>libraryNotebookSession({libraryIdentity:libraryProjection.identity||'',generation:libraryProjection.generation||''},()=> getWorkspaceClient()?.library),[scope,libraryProjection.identity,libraryProjection.generation])
 
 
 
-  const work=focusAsset&&cardPresentation?view.desktopAssetId===focusAsset.id?<div className="lc-native-card-note"><p>正在桌面悬浮窗口中查看。</p><button onClick={()=>void popout()}>聚焦桌面卡片</button></div>:<AssetCardPanel key={`${scope}:${focusAsset.id}`} asset={cardPresentation}
-    promptDraft={view.prompts[focusAsset.id]??''} onPromptDraft={value=>view.setPrompt(focusAsset.id,value)} onSaveDescription={saveDescription}
-    descriptionDraft={view.descriptions[focusAsset.id]??{value:focusAsset.aiCaption||'',baseCaption:focusAsset.aiCaption||''}} onDescriptionDraft={value=>view.setDescription(focusAsset.id,value)}
-    onClose={()=>changeMode('library')} onFocus={()=>openQuick(focusAsset)} onPopout={openingCard?undefined:()=>{void popout()}}
-    onPrevious={discovery.matches.findIndex(m=>m.asset.id===focusAsset.id)>0?()=>stepAsset(-1):undefined}
-    onNext={discovery.matches.findIndex(m=>m.asset.id===focusAsset.id)<discovery.matches.length-1?()=>stepAsset(1):undefined}
-    toolsPanel={aiScope&&<ImageToolsPanel revision={focusAsset.revision} fileType={focusAsset.fileType} scope={{...aiScope,assetId:focusAsset.id}}/>}
-    aiPanel={aiScope&&<VisualAiPanel scope={aiScope} assetIds={[focusAsset.id]} target={focusAsset} promptDraft={view.prompts[focusAsset.id]??''} onUsePrompt={value=>view.setPrompt(focusAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>}
+  const singleCard=currentAsset&&cardPresentation?view.desktopAssetId===currentAsset.id?<div className="lc-native-card-note"><p>正在桌面悬浮窗口中查看。</p><button onClick={()=>void popout()}>聚焦桌面卡片</button></div>:<AssetCardPanel key={`${scope}:${currentAsset.id}`} asset={cardPresentation}
+    promptDraft={view.prompts[currentAsset.id]??''} onPromptDraft={value=>view.setPrompt(currentAsset.id,value)} onSaveDescription={saveDescription}
+    descriptionDraft={view.descriptions[currentAsset.id]??{value:currentAsset.aiCaption||'',baseCaption:currentAsset.aiCaption||''}} onDescriptionDraft={value=>view.setDescription(currentAsset.id,value)}
+    onClose={()=>changeMode('library')} onPopout={openingCard?undefined:()=>{void popout()}}
+    onPrevious={discovery.matches.findIndex(m=>m.asset.id===currentAsset.id)>0?()=>stepAsset(-1):undefined}
+    onNext={discovery.matches.findIndex(m=>m.asset.id===currentAsset.id)<discovery.matches.length-1?()=>stepAsset(1):undefined}
+    toolsPanel={aiScope&&<ImageToolsPanel revision={currentAsset.revision} fileType={currentAsset.fileType} scope={{...aiScope,assetId:currentAsset.id}}/>}
+    aiPanel={aiScope&&<VisualAiPanel scope={aiScope} assetIds={[currentAsset.id]} target={currentAsset} promptDraft={view.prompts[currentAsset.id]??''} onUsePrompt={value=>view.setPrompt(currentAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>}
     onConfigureAi={()=>navigate(appPath('ai-console'))} error={cardError}/>:<p className="lc-empty">请先导入或选择一个素材。</p>
+  const details=selectedAsset?<LibraryDetails findColor={findColor} ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} creativeSuggestion={creativeSuggestion?.assetId===selectedAsset.id?creativeSuggestion:undefined} onCreativeSuggestionHandled={()=>setCreativeSuggestion(undefined)} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} openNotes={()=>setNoteAsset(selectedAsset)} editor={legacyDetails} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} deleteAsset={deleteAsset}/></>} card={<button className="wide" onClick={()=>changeMode("card")}>打开单素材卡片</button>}/>:null
   return <>
     <LibraryCanvas assistantInspect={(asset,intent)=>{
-      setQuickLookAsset(null)
       setReferencedAssets(old=>[...old.filter(a=>a.id!==asset.id),asset])
       setSelectedAsset(asset)
       if(intent.suggestion)setCreativeSuggestion(intent.suggestion)
@@ -403,13 +361,12 @@ export default function Library() {
       revealAsset()
     }} resume={resume} holdOrder={hostedSearch.holdOrder} locationNotice={locationError&&<div role="alert" className="gallery-notice">
       {locationError}<button onClick={session.dismissLocationError}>关闭定位提示</button>
-    </div>} revealWorkAsset={reveal?.scope===scope?reveal.sequence:undefined} workSets={workSets} openWorkSet={setReferenceSet} editWorkSet={setWorkSetIntent} organization={organization} organize={setOrganizationIntent} addFiles={()=>libraryControlsRef.current?.addFiles()} key={scope} scope={scope} authority={libraryProjection} assets={displayAssets} matches={discovery.matches} tags={tags} selected={selectedAsset}
-      pick={asset=>{if(asset)hostedSearch.holdOrder();setSelectedAsset(asset)}}
-      openFocus={(asset,ids)=>{hostedSearch.holdOrder();openQuick(asset,ids)}}
+    </div>} revealAsset={reveal?.scope===scope?reveal.sequence:undefined} organization={organization} organize={setOrganizationIntent} addFiles={()=>libraryControlsRef.current?.addFiles()} key={scope} scope={scope} authority={libraryProjection} assets={displayAssets} matches={discovery.matches} tags={tags} selected={selectedAsset}
+      pick={asset=>{if(asset)hostedSearch.holdOrder();view.setMode('library');setSelectedAsset(asset)}}
       suggestedColor={suggestedColor} dismissColor={()=>setSuggestedColor(undefined)}
       smart={{open:smartOpen,close:()=>setSmartOpen(false),detach:detachSmart,coverage:hostedSearch.coverage,
         changed:id=>{if(searchOptions.smartFilter?.id===id)hostedSearch.reload()}}}
-      browse={{hasUpdates:hostedSearch.hasUpdates,resultVersion:hostedSearch.resultVersion,site:filterSite,options:searchOptions,pauseExternalExample,ready:hostedSearch.ready,canceled:Boolean(hostedSearch.cancelNotice),error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
+      browse={{hasUpdates:hostedSearch.hasUpdates,resultVersion:hostedSearch.resultVersion,site:filterSite,options:searchOptions,ready:hostedSearch.ready,canceled:Boolean(hostedSearch.cancelNotice),error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
         restore:saved=>{
           useAssetStore.setState({searchQuery:saved.query,filterSite:saved.site,filterTag:'',activeTagSearchQueries:saved.tags})
           setSearchOptions(saved.options)
@@ -455,17 +412,8 @@ export default function Library() {
       bulkIds={bulkSelectedAssetIds} toggleBulk={id=>{hostedSearch.holdOrder();toggleBulkSelectedAssetId(id)}}
       clearBulk={()=>{hostedSearch.holdOrder();clearBulkSelectedAssetIds()}} bulkAction={setBulkActionType} status={assetLoadStatus} error={assetLoadError} loaded={hasLoadedAssets} retry={refreshReadyLibrary}
       controls={<>{libraryError&&<div role="alert" className="lc-notice">{libraryError}<button onClick={()=>void refreshReadyLibrary()}>重新检查</button></div>}<ActiveLibraryControls ref={libraryControlsRef} projection={libraryProjection} onAuthorityWillChange={authorityWillChange} onAuthorityReady={async()=>{await refreshReadyLibrary();hostedSearch.reload()}} onAuthorityChangeComplete={()=>session.refresh('authority-change')} refreshProjection={refreshLibraryState}/></>}
-      details={details} work={work} workMode={view.mode==='card'} showWork={()=>changeMode('card')} showAll={()=>view.setMode('library')} register={registerCardTrigger}/>
-    {focused&&libraryProjection.state==='ready'&&createPortal(<LibraryFocus error={locationError} dismiss={session.dismissLocationError} key={scope} asset={focused} items={focusItems} unavailable={!focusedRow} expectedRevision={focusedRow?.revision} workSets={workSets}
-      selectFrame={setId=>{
-        if(!focused.revision||focused.revision!==focusedRow?.revision)return
-        closeQuick()
-        if(setId){setRecoveredMediaAsset(focused.id);setReferenceSet(setId)}
-        else setWorkSetIntent({kind:'add',assetIds:[focused.id],expectedSources:[{assetId:focused.id,revision:focused.revision}]})
-      }} change={id=>{const a=displayAssets.find(a=>a.id===id);if(a)setQuickLookAsset(a)}} close={closeQuick} notebook={notebook} details={<LibraryDetails findColor={hex=>{closeQuick();findColor(hex)}} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} organize={setOrganizationIntent} key={focused.id} asset={focused} focus editor={<button onClick={()=>{closeQuick();setSelectedAsset(focused)}}>在侧栏编辑与分析</button>}/>}/>,document.body)}
-    {referenceSet&&workSets.catalog&&<WorkSetReferenceView shown={batchContext.shown} key={scope+referenceSet} id={referenceSet} initialMediaAssetId={recoveredMediaAsset} model={workSets} assets={displayAssets} close={()=>{setReferenceSet(null);setRecoveredMediaAsset(null)}} preview={openQuick} locate={asset=>{setSelectedAsset(asset);view.setMode('library');revealAsset()}}/>}
-    {workSetIntent&&!workSets.catalog&&<div className="work-intent-pending" role="status">{workSets.error||'正在读取工作集…'}<button onClick={()=>void workSets.refresh()}>重试</button><button onClick={()=>setWorkSetIntent(null)}>取消</button></div>}
-    {workSetIntent&&workSets.catalog&&<WorkSetModal key={scope+JSON.stringify(workSetIntent)} model={workSets} intent={workSetIntent} assets={displayAssets} close={()=>setWorkSetIntent(null)}/>}
+      details={view.mode==='card'?<div className="single-card" role="region" aria-label="单素材卡片">{singleCard}</div>:details} showAll={()=>view.setMode('library')} register={registerCardTrigger}/>
+    {noteAsset&&libraryProjection.state==='ready'&&createPortal(<AssetNotes notice={locationError} key={scope+noteAsset.id} asset={noteAsset} current={noteSource??undefined} scope={aiScope!} notebook={notebook} close={()=>setNoteAsset(null)}/>,document.body)}
     {organizationIntent&&<OrganizationModal key={'organization:'+scope+JSON.stringify(organizationIntent)} context={batchContext} model={organization} intent={organizationIntent} close={()=>setOrganizationIntent(null)}/>}
     {bulkActionType && libraryProjection.state === 'ready' &&
       <BulkActionModal key={'bulk:'+scope} action={bulkActionType} ids={bulkSelectedAssetIds} context={batchContext}

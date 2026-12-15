@@ -16,12 +16,10 @@ async function startWorkspace() {
     ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><AssistantPanel api={assistantWindowAPI}/></React.StrictMode>)
     return
   }
-  const native = window as Window & { assetCardAPI?: unknown; workWindowAPI?: unknown }
-  if (native.assetCardAPI || native.workWindowAPI) {
-    if (native.assetCardAPI && !native.workWindowAPI) document.documentElement.classList.add('app-design')
-    const { default: NativeSurface } = native.workWindowAPI
-      ? await import('./routes/WorkSetWindow')
-      : await import('./routes/AssetCardWindow')
+  const native = window as Window & { assetCardAPI?: unknown }
+  if (native.assetCardAPI) {
+    document.documentElement.classList.add('app-design')
+    const { default: NativeSurface } = await import('./routes/AssetCardWindow')
     ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><NativeSurface /></React.StrictMode>)
     return
   }

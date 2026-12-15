@@ -54,7 +54,6 @@ function fixture() {
       holdBusinessAdmission: () => business.hold(),
       close: async () => { state.closed++; projection = { state: 'closed', identity: null, generation: null } },
     },
-    workWindows: { drain: async () => {} },
     assetCard: { invalidate() {} },
     tagDecisions: { invalidate() {} },
     tagBatches: {
@@ -95,7 +94,6 @@ function fixture() {
   const module = createLibraryQuiescence({
     current: () => participants,
     isShutdownIdle: () => shutdownIdle,
-    confirmSwitchDraftDiscard: () => {},
   })
   return {
     module, participants, state, visual, business,
@@ -104,27 +102,6 @@ function fixture() {
     canStartVisual: () => state.visualAccepting && visual.held.size === 0,
   }
 }
-
-await test('library work checkpoints settle before business admission is held or model owners drain', async () => {
-  const f = fixture(), work = deferred()
-  f.participants.workWindows = { drain: () => work.promise }
-  const pending = f.module.onAuthorityWillChange()
-  await tick()
-  assert.equal(f.canStartVisual(), false)
-  assert.equal(f.state.inferenceAccepting, false)
-  assert.equal(f.business.held.size, 0)
-  assert.equal(f.state.ownerDrains, 0)
-
-  // The work-window checkpoint must settle before business admission is held.
-  work.resolve()
-  await tick()
-  await pending
-  assert.equal(f.business.held.size, 1)
-  assert.ok(f.state.ownerDrains > 0)
-  assert.equal(f.state.closed, 0)
-  await f.module.onAuthorityDidChange()
-  assert.equal(f.canStartVisual(), true)
-})
 
 await test('an owner rejection remains fail-fast and completion releases its authority cycle', async () => {
   const f = fixture(), slowOwner = deferred(), rejected = new Error('synthetic owner rejection')
@@ -167,14 +144,14 @@ await test('authority completion cannot release the independent exit hold or res
   const f = fixture()
   await f.module.onAuthorityWillChange()
   const exitCheckpoint = deferred()
-  f.participants.workWindows = { drain: () => exitCheckpoint.promise }
+  f.participants.tagExecution!.suspendAndDrain = () => exitCheckpoint.promise
   f.setShutdownIdle(false)
   const exit = f.module.drainForShutdown()
   await tick()
   assert.equal(f.visual.held.size, 2)
   await f.module.onAuthorityDidChange()
   assert.equal(f.visual.held.size, 1)
-  assert.equal(f.business.held.size, 0)
+  assert.equal(f.business.held.size, 1)
   assert.equal(f.canStartVisual(), false)
   assert.equal(f.state.ocrAccepting, false)
   assert.equal(f.state.accountsAccepting, false)
@@ -264,7 +241,7 @@ await test('library changes drain inference while shutdown also stops account wo
 })
 
 await test('partial initialization can shut down and repeated completion never duplicates releases or recovery delivery', async () => {
-  const partial = createLibraryQuiescence({ current: () => ({}), isShutdownIdle: () => false, confirmSwitchDraftDiscard: () => {} })
+  const partial = createLibraryQuiescence({ current: () => ({}), isShutdownIdle: () => false })
   await partial.drainForShutdown()
   await partial.onAuthorityDidChange()
   const f = fixture()
@@ -276,18 +253,6 @@ await test('partial initialization can shut down and repeated completion never d
   assert.equal(f.business.releaseCalls, 1)
   assert.equal(f.state.recoveryFlushes, 1)
   assert.deepEqual(f.state.restores, restores)
-})
-
-await test('a rejected draft-discard confirmation does not acquire holds or stop account admission', async () => {
-  const f = fixture(), cancelled = new Error('WORK_DRAFT_RETAINED')
-  const module = createLibraryQuiescence({ current: () => f.participants, isShutdownIdle: () => true, confirmSwitchDraftDiscard: () => { throw cancelled } })
-  await assert.rejects(module.onAuthorityWillChange(), error => error === cancelled)
-  await module.onAuthorityDidChange()
-  assert.equal(f.visual.held.size, 0)
-  assert.equal(f.business.held.size, 0)
-  assert.equal(f.state.ownerDrains, 0)
-  assert.equal(f.state.inferenceAccepting, true)
-  assert.equal(f.state.accountsAccepting, true)
 })
 
 await test('a release failure propagates and does not silently continue the existing finally sequence', async () => {

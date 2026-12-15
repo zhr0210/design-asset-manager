@@ -9,6 +9,7 @@ import { useAssetStore } from '../../stores/asset.store'
 import { useLibraryViewStore } from '../../stores/library-view.store'
 import { Button, Notice, ReviewSheet } from '../ui/WorkspacePrimitives'
 
+const available = (records:WorkspaceDraftRecord[]) => records.filter(r=>r.kind!=='work-set'&&r.kind!=='work-media')
 const labels = { description: '描述', prompt: '提示词', notebook: '图片笔记', ocr: '文字修订', 'work-set': '工作集','work-media':'视频参考','smart-filter':'智能筛选','asset-usage':'使用说明','creative-prompt':'推演提示词','creative-idea':'修改建议' }
 export default function WorkspaceRecovery() {
   const [records, setRecords] = useState<WorkspaceDraftRecord[]>([])
@@ -29,7 +30,7 @@ export default function WorkspaceRecovery() {
     const read = async () => {
       if (!ready) return
       const request = ++sequence
-      try { const next = await api?.drafts.list(); if (ready && request === sequence) setRecords(next ?? []) }
+      try { const next = await api?.drafts.list(); if (ready && request === sequence) setRecords(available(next ?? [])) }
       catch { if (ready && request === sequence) setError('草稿暂不可读，请重新连接后重试。') }
     }
     const refresh = () => { if (!ready) return; clearTimeout(timer); timer = setTimeout(() => { void read() }, 500) }
@@ -48,7 +49,7 @@ export default function WorkspaceRecovery() {
   const run = async (operation: () => Promise<void>) => {
     if (busy) return
     setBusy(true); setError('')
-    try { await operation(); setRecords(await api!.drafts.list()); return true }
+    try { await operation(); setRecords(available(await api!.drafts.list())); return true }
     catch { setError('未能处理草稿。其他界面可能仍在编辑，或草稿已变化；请关闭原界面后重试。'); return false }
     finally { setBusy(false) }
   }
@@ -85,7 +86,7 @@ export default function WorkspaceRecovery() {
           })}>恢复未送达输入</Button>
           <Button disabled={busy} onClick={() => {setError('');setDiscard({kind:'local',draft})}}>放弃未送达输入</Button>
         </section>)}
-        {records.map(record => <section key={record.id} className="ui-card p-3"><h3>{labels[record.kind]} · {assets.find(asset => asset.id === record.entityId)?.title ?? (record.kind === 'work-set' ? '工作集' : record.kind==='smart-filter'?'查找条件':'素材')}</h3>
+        {records.map(record => <section key={record.id} className="ui-card p-3"><h3>{labels[record.kind]} · {assets.find(asset => asset.id === record.entityId)?.title ?? (record.kind==='smart-filter'?'查找条件':'素材')}</h3>
           <p className="ui-meta">{new Date(record.updatedAt).toLocaleString()} · {record.clientKind === 'browser' ? '浏览器' : record.clientKind === 'desktop' ? '桌面' : '悬浮窗口'}</p>
           {typeof record.value === 'string' && <p className="whitespace-pre-wrap">{record.value.slice(0, 240)}</p>}
           {record.owned && isWorkspaceDraftLoaded(record) ? <p>当前界面正在使用此草稿。</p> : record.activeElsewhere ? <p>另一界面仍在编辑。关闭该界面后可恢复。</p> : <Button disabled={busy} onClick={() => void run(async () => {

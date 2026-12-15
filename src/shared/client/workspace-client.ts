@@ -1,7 +1,6 @@
 import type { VectorApi } from '../contracts/vector-trace.contract'
 import type { AiResourcePolicy } from '../contracts/local-ai-resources.contract'
-import type {WorkScope,WorkSetWrite,WorkResult,WorkWindowControlState,WorkWindowControlInput,WorkWindowControlResult} from '../contracts/work-set.contract'
-import type {WorkMediaScope,WorkMediaWrite,WorkMediaSnapshot,WorkHandoffRequest,WorkHandoffReceipt,WorkImageReview} from '../contracts/work-media.contract'
+import type {WorkScope,WorkResult} from '../contracts/work-set.contract'
 import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
 import type { WorkspaceDraftApi, WorkspaceDraftInput, WorkspaceDraftScope } from '../contracts/workspace-draft.contract'
 import type { TransitionReview } from '../contracts/workspace-transition.contract'
@@ -313,30 +312,9 @@ return Object.freeze({
     }
   },
   ...legacyClient,
-  workSets:{
-    nativeFiles:transport.nativeFiles?{
-      open:(id:string):Promise<WorkResult<WorkHandoffReceipt>>=>transport.invoke('work-files:open-existing',{id}),
-      drag:(id:string):Promise<WorkResult<{message:string}>>=>transport.invoke('work-files:drag',{id})
-    }:undefined,
-    listHandoffs:(scope:WorkMediaScope):Promise<WorkResult<WorkHandoffReceipt[]>>=>transport.invoke('work-files:list',scope),
+  videoImport:{
     mediaStatus:(scope:WorkScope):Promise<WorkResult<{schemaVersion:number;sessionToken:string}>>=>transport.invoke('work-media:status',scope),
     mediaEnable:(input:WorkScope&{sessionToken:string;allowUpgrade:boolean;expectedSchemaVersion:number}):Promise<WorkResult<{schemaVersion:number;sessionToken:string}>>=>transport.invoke('work-media:enable',input),
-    mediaRead:(scope:WorkMediaScope):Promise<WorkResult<WorkMediaSnapshot>>=>transport.invoke('work-media:read',scope),
-    mediaWrite:(input:WorkMediaWrite):Promise<WorkResult<WorkMediaSnapshot>>=>transport.invoke('work-media:write',input),
-    mediaCancel:():Promise<WorkResult<{message:string}>>=>transport.invoke('work-media:cancel',{}),
-    reviewImage:(input:WorkHandoffRequest):Promise<WorkResult<WorkImageReview>>=>transport.invoke('work-files:review-image',input),
-    fileHandoff:(input:WorkHandoffRequest):Promise<WorkResult<WorkHandoffReceipt>>=>transport.invoke('work-files:handoff',input),
-    clearHandoff:(id:string):Promise<WorkResult<{message:string}>>=>transport.invoke('work-files:clear',{id,receiverFinished:true}),
-    read:(scope:WorkScope)=>transport.invoke('work-sets:read',scope),
-    write:(input:WorkSetWrite)=>transport.invoke('work-sets:write',input),
-    windows:(scope:WorkScope):Promise<WorkResult<WorkWindowControlState[]>>=>transport.invoke('work-windows:list',scope),
-    control:(input:WorkWindowControlInput):Promise<WorkResult<WorkWindowControlResult>>=>transport.invoke('work-windows:control',input),
-    open:(input:WorkScope & {id:string;theme?:'light'|'dark'})=>transport.invoke('work-windows:open',input),
-    restore:(scope:WorkScope & {theme?:'light'|'dark'})=>transport.invoke('work-windows:restore',scope),
-    recover:()=>transport.invoke('work-windows:recover'),
-    hideLibrary:()=>transport.invoke('work-windows:hide-main'),
-    onChanged:(listener:()=>void)=>{const receive=()=>listener();transport.on('work-sets:changed',receive);return()=>transport.removeListener('work-sets:changed',receive)},
-    onLocate:(listener:(value:WorkScope & {setId:string;assetId?:string})=>void)=>{const receive=(_event:unknown,value:any)=>listener(value);transport.on('work-sets:locate',receive);return()=>transport.removeListener('work-sets:locate',receive)}
   },
   library: {
     previewColors:(scope:PreviewColorRequest)=>transport.invoke(ORGANIZATION_COLORS,scope),

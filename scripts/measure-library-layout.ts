@@ -32,14 +32,14 @@ html[data-search="top"] .lc-workspace .bottom-dock{top:56px;bottom:auto}
 html[data-search="top"] .lc-workspace .lc-gallery-scroll{margin-top:var(--search-reserve,175px);margin-bottom:0;padding-bottom:24px}
 html[data-search="top"] .lc-workspace .dock-popover{bottom:auto;top:calc(100% + 8px)}
 html[data-rail="overlay"] .lc-workspace .lc-side-details{position:absolute;inset:0 0 0 auto}
-html[data-finish] .gallery-design .dock-search-row,html[data-finish] .gallery-design .focus-header-actions{
+html[data-finish] .gallery-design .dock-search-row,html[data-finish] .gallery-design .notebook-header{
   background:var(--test-bg)!important;backdrop-filter:var(--test-blur)!important}
 html[data-finish] .gallery-design{--test-bg:#f5f5f7;--test-blur:none}
 html[data-finish] .gallery-design.dark{--test-bg:#242427}
 html:is([data-finish="regular"],[data-finish="clear"]) .gallery-design{
   --test-bg:rgba(245,245,247,.88);--test-blur:blur(18px)}
 html:is([data-finish="regular"],[data-finish="clear"]) .gallery-design.dark{--test-bg:rgba(36,36,39,.88)}
-html[data-finish="clear"] .gallery-design .focus-header-actions{
+html[data-finish="clear"] .gallery-design .notebook-header{
   --test-bg:rgba(120,120,128,.22);--test-blur:blur(8px)}
 `
 const frames=async(page:Page,count=2)=>page.evaluate(async n=>{
@@ -151,10 +151,11 @@ async function measureSurfaces(page:Page,records:unknown[],capture:(key:string)=
         frameRuns.push(series(intervals))
       }
       await first.press('Space')
-      const focus=page.getByRole('dialog',{name:'专注模式'})
+      await page.getByRole('button',{name:'图片笔记'}).click()
+      const focus=page.getByRole('dialog',{name:'图片笔记'})
       await focus.waitFor()
       await settle(page)
-      const tools=await focus.locator('.focus-header-actions').evaluate(el=>{
+      const tools=await focus.locator('.notebook-header').evaluate(el=>{
         const s=getComputedStyle(el)
         return {background:s.backgroundColor,filter:s.backdropFilter,height:el.getBoundingClientRect().height}
       })

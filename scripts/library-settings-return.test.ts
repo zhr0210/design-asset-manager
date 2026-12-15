@@ -3,7 +3,7 @@ import {test} from 'node:test'
 import type {Page} from 'playwright'
 import {withLibraryRoute} from './test-support/library-route'
 
-const route={withSettings:true,withSmartFilters:true,withWorkSets:true}
+const route={withSettings:true,withSmartFilters:true}
 const controls=(page:Page)=>{
   page.setDefaultTimeout(4200)
   const link=(name:string)=>page.getByRole('link',{name,exact:true})
@@ -234,12 +234,12 @@ await test('settings describe the visible mode rail and distinguish checking fro
   const hints=await page.locator('.preference-row:visible').allInnerTexts()
   assert.ok(hints.some(row=>/切换查看模式.*左侧.*Tab.*Enter/s.test(row)))
   assert.ok(hints.some(row=>/勾选.*空格/s.test(row)))
-  assert.ok(hints.some(row=>/查看素材.*空格/s.test(row)))
+  assert.ok(hints.some(row=>/打开素材详情.*空格/s.test(row)))
   await back()
   const rail=page.getByRole('navigation',{name:'工作区导航'})
   const destination=(name:string)=>rail.getByRole('button',{name,exact:true})
   await destination('全部').focus()
-  for(const name of ['文件夹','工作模式']){
+  for(const name of ['文件夹','回收站']){
     await page.keyboard.press('Tab')
     assert.ok(await destination(name).evaluate(e=>e===document.activeElement))
     await page.keyboard.press('Enter')
@@ -250,5 +250,24 @@ await test('settings describe the visible mode rail and distinguish checking fro
   await check.press('Space')
   assert.ok(await check.isChecked())
   await button('查看 Blue poster').press('Space')
-  await page.getByRole('dialog',{name:'专注模式'}).waitFor()
+  await button('关闭素材详情').waitFor()
+  assert.ok(!hints.some(row=>/专注|工作模式/.test(row)))
+},route))
+
+await test('return from settings keeps the single card open on its own pending description',async()=>withLibraryRoute(async page=>{
+  const {button,settings,back}=controls(page)
+  await page.locator('.asset-open').first().click()
+  await button('打开单素材卡片').click()
+  const card=page.getByRole('region',{name:'单素材卡片',exact:true})
+  await button('编辑描述').click()
+  const description=card.getByRole('textbox',{name:'素材描述',exact:true})
+  await description.fill('pending single card edit')
+  await settings()
+  await back()
+  await page.locator('.asset-open').first().waitFor()
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await description.inputValue(),'pending single card edit')
+  await card.getByRole('button',{name:'取消',exact:true}).click()
+  await button('关闭卡片').click()
+  await button('打开单素材卡片').waitFor()
 },route))

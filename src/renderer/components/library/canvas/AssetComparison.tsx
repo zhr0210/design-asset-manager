@@ -1,7 +1,6 @@
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {Check, Link2, Minus, Plus, X} from 'lucide-react'
 import type {Asset} from '../../../stores/asset.store'
-import type {WorkSetSource} from '../../../../shared/contracts/work-set.contract'
 import {LibraryMedia} from './LibraryMedia'
 import './asset-comparison.css'
 
@@ -14,12 +13,10 @@ type Props={
   selection:Asset[]
   assets:ReadonlyMap<string,Asset>
   shown:ReadonlySet<string>
-  ready:boolean
   close():void
-  add(sources:WorkSetSource[]):void
 }
 
-export function AssetComparison({selection,assets,shown,ready,close,add}:Props){
+export function AssetComparison({selection,assets,shown,close}:Props){
   const dialog=useRef<HTMLDialogElement>(null)
   const rail=useRef<HTMLOListElement>(null)
   const [slots,setSlots]=useState<[number,number]>([0,1])
@@ -27,7 +24,6 @@ export function AssetComparison({selection,assets,shown,ready,close,add}:Props){
   const [single,setSingle]=useState(false)
   const [linked,setLinked]=useState(true)
   const [views,setViews]=useState<[View,View]>([fit,fit])
-  const [included,setIncluded]=useState(()=>new Set(selection.map(a=>a.id)))
   const drag=useRef<{slot:Slot;start:View;x:number;y:number;width:number;height:number}|null>(null)
   const status=selection.map(a=>{
     const actual=assets.get(a.id)
@@ -36,11 +32,6 @@ export function AssetComparison({selection,assets,shown,ready,close,add}:Props){
     return ''
   })
   const hidden=selection.filter(a=>!shown.has(a.id)).length
-  const review=selection.some((a,i)=>included.has(a.id)&&status[i])
-  const canAdd=ready&&included.size>0&&included.size<=200&&!review
-  const save=()=>{
-    if(canAdd)add(selection.filter(a=>included.has(a.id)).map(a=>({assetId:a.id,revision:a.revision!})))
-  }
   useLayoutEffect(()=>{
     const el=dialog.current!
     const previous=document.activeElement as HTMLElement|null
@@ -56,7 +47,7 @@ export function AssetComparison({selection,assets,shown,ready,close,add}:Props){
     if(!list||!item)return
     const active=document.activeElement
     if(active&&list.contains(active)){
-      item.querySelector<HTMLElement>(active instanceof HTMLInputElement?'input':'button')?.focus({preventScroll:true})
+      item.querySelector<HTMLElement>('button')?.focus({preventScroll:true})
     }
     const bounds=list.getBoundingClientRect(),rect=item.getBoundingClientRect()
     if(rect.left<bounds.left)list.scrollLeft-=bounds.left-rect.left+3
@@ -158,18 +149,8 @@ export function AssetComparison({selection,assets,shown,ready,close,add}:Props){
           {!status[i]&&<LibraryMedia asset={asset}/>}
           <span>{i+1} · {status[i]||caption(asset)}</span>
         </button>
-        <label><input type="checkbox" checked={included.has(asset.id)} aria-label={`加入候选 ${i+1}`}
-          onChange={()=>setIncluded(old=>{
-            const next=new Set(old)
-            if(!next.delete(asset.id))next.add(asset.id)
-            return next
-          })}/>加入{!shown.has(asset.id)&&' · 未显示'}</label>
+        {!shown.has(asset.id)&&<small>当前未显示</small>}
       </li>)}
     </ol>
-    <footer>
-      <span>{review?'有素材已变化或不可用，请取消勾选或退出后重新核对。':
-        included.size>200?'一个工作集最多 200 份，请减少勾选。':!ready?'工作集暂不可用。':`将加入 ${included.size} 份 · 原选区不变`}</span>
-      <button disabled={!canAdd} onClick={save}>按选择顺序加入工作集</button>
-    </footer>
   </dialog>
 }

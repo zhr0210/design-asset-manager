@@ -4,10 +4,10 @@ import { Inbox, Folder, PanelsTopLeft, Trash2, Settings2, Moon, Sun } from 'luci
 import { appPath } from '../../../shared/workflows/app-navigation.workflow'
 import { useUIStore } from '../../stores/ui.store'
 
-type Destination = 'all' | 'folders' | 'work' | 'trash'
+type Destination = 'all' | 'folders' | 'trash'
 const destinations: { id: Destination; name: string; Icon: typeof Inbox }[] = [
   { id:'all', name:'全部', Icon:Inbox }, { id:'folders', name:'文件夹', Icon:Folder },
-  { id:'work', name:'工作模式', Icon:PanelsTopLeft }, { id:'trash', name:'回收站', Icon:Trash2 }
+  { id:'trash', name:'回收站', Icon:Trash2 }
 ]
 export default function WorkspaceRail({ destination, onDestination, onManage }: {
   destination?: Destination; onDestination?(value: Destination): void; onManage?(): void

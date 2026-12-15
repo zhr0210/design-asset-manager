@@ -113,7 +113,7 @@ DESIGN独占视觉规范，CURRENT-STATE独占可用能力与运行身份，TASK
 
 context:route提供有界的源码、契约和反馈导航，不执行文档文字或授权恢复旧队列。迁移先保存身份与逐条去向，保留有效要求、例外及来源；冻结证据不为目录整齐改写。目标与现状不符不能通过降低目标消除；只有循环链接而无正文不算覆盖。旧版本和原报告按[历史索引](docs/history/README.md)/[交接记录](docs/handoff/README.md)追溯。
 
-工作台/设置、工作集悬浮窗与旧库的行为统一归[INTERACTIONS场景索引](docs/design/INTERACTIONS.md#按场景定位)，按表面保留差异，不要求每次全读。DESIGN维护设计标准，[真实验收](docs/agents/ui-ux-acceptance.md#视觉与交互分别验收)维护比对方法/证据/放行条件；每次组件增删改及后端可见反馈变化在最终候选分别核对视觉、交互和适用失败恢复，实际结果仍归报告。
+工作台/设置、图片笔记、单素材卡片与旧库的行为统一归[INTERACTIONS场景索引](docs/design/INTERACTIONS.md#按场景定位)，按表面保留差异，不要求每次全读。DESIGN维护设计标准，[真实验收](docs/agents/ui-ux-acceptance.md#视觉与交互分别验收)维护比对方法/证据/放行条件；每次组件增删改及后端可见反馈变化在最终候选分别核对视觉、交互和适用失败恢复，实际结果仍归报告。
 
 文档审查同时核对内容归属、当前规则与历史的区分、来源及引用是否保全。格式校验只能补充结构检查，不能替代职责审查。
 CONTEXT及ADR按语义问题查阅。新增ADR仅用于难以逆转的取舍，不为每个函数或补测增加一份。
@@ -153,8 +153,7 @@ CONTEXT及ADR按语义问题查阅。新增ADR仅用于难以逆转的取舍，�
 ## 8. 原有开发入口与局部规则
 
 - `node scripts/handoff-preflight.mjs`是离线只读环境盘点，不代表产品可运行。
-- `npm run prototype:work-mode`只打开合成交互原型；[原型交接](docs/design/CORE-EXPERIENCE-PROTOTYPE-20260914.md)。
-- `npm run preview:library-canvas`启动正式应用与隔离生成测试库；[正式接线说明](docs/design/FORMAL-LIBRARY-CANVAS-20260914.md)。这些入口均不能代替普通真实profile验收。
+- `npm run preview:library-canvas` 启动正式应用与隔离生成测试库。见[正式接线说明](docs/design/FORMAL-LIBRARY-CANVAS-20260914.md)。预览不能代替普通真实 profile 验收。
 - Router可用`npm --silent run context:route -- --task "任务描述" --json`；显式模块用`--module asset-lifecycle`。路由给候选路径/检查，不要求全读全跑；修改治理索引后运行`npm run context:check`和`npm run test-agent-context-router`。
 - `.codeindex/tests-map.json`是验证配置集合，不是全部测试清单；新增未跟踪执行源码/命令须显式纳入候选闭包，不将tracked覆盖率当全候选覆盖率。
 - 文档维护按需运行`scripts/check-agent-context.py`、`check-adr-router.py`、`check-forbidden-paths.py`、`check-docs-sync.py`，不为纯文档改动跑全产品测试。

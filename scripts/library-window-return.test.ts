@@ -5,8 +5,8 @@ import {withLibraryRoute} from './test-support/library-route'
 const scope={libraryIdentity:'qa-library',generation:'qa-generation'}
 const sample=(id:string)=>({assetId:id,...scope,configureAi:false,promptDraft:id+' prompt',descriptionDraft:{value:id+' draft',baseCaption:''}})
 const delayed='after-100'
-const event=(id:string,kind:'return'|'locate')=>({kind,context:{...sample(id),setId:'work:A'}})
-const fixture={withWorkSets:true,media:async(route:import('playwright').Route)=>route.fulfill({
+const event=(id:string,kind:'return')=>({kind,context:{...sample(id),}})
+const fixture={media:async(route:import('playwright').Route)=>route.fulfill({
   contentType:'image/svg+xml',body:'<svg width="320" height="180" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="180" fill="#33a"/></svg>'
 })}
 const fallback='fixture-blue'
@@ -47,23 +47,14 @@ const start=async(page:import('playwright').Page)=>{
     if(store.getState().assets.some((a:any)=>a.id===delayed))throw Error('Late asset leaked into page one')
   },{delayed,focusTitle})
 }
-for(const kind of ['return','locate'] as const){
+for(const kind of ['return'] as const){
   await test(kind+' resolves the precise member outside the current page and preserves the selection',async()=>{
     await withLibraryRoute(async page=>{
       await start(page)
       const ctx=event(delayed,kind)
       await page.evaluate(({kind,context})=>(window as any).__libraryQA.qa.listeners[kind](context),ctx)
-      const focus=page.getByRole('dialog',{name:'专注模式'})
-      if(kind==='return'){
-        await focus.waitFor()
-        assert.equal(await focus.locator('.focus-title').textContent(),focusTitle)
-        assert.match(await focus.locator('.focus-header').innerText(),/1\s*\/\s*1/)
-        await focus.getByRole('button',{name:'关闭专注模式'}).click()
         assert.equal(await page.evaluate(id=>(window as any).__libraryQA.view.getState().prompts[id],delayed),delayed+' prompt')
-      }else{
         await page.getByRole('region',{name:'素材详细分析'}).getByRole('img',{name:focusTitle,exact:true}).waitFor()
-        await page.getByRole('button',{name:'后退',exact:true}).click()
-      }
       await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('[aria-label="搜索素材"]')?.value==='Blue')
       assert.ok(await page.getByRole('checkbox',{name:'选择 Blue poster',exact:true}).isChecked())
       const reads=await page.evaluate(()=>(window as any).__libraryQA.qa.references)
@@ -108,20 +99,17 @@ for(const kind of ['return','locate'] as const){
   })
 }
 
-for(const kind of ['return','locate'] as const){
+for(const kind of ['return'] as const){
   await test(kind+' while an older preview is still open shows only the target',async()=>{
     await withLibraryRoute(async page=>{
       await start(page)
       await page.getByRole('button',{name:'查看 Blue poster',exact:true}).press('Space')
-      const focus=page.getByRole('dialog',{name:'专注模式',exact:true})
-      await focus.getByText('Blue poster',{exact:true}).first().waitFor()
+      const focus=page.getByRole('region',{name:'素材详细分析'})
+      await focus.waitFor()
+      await page.waitForFunction(()=>(window as any).__libraryQA.store.getState().selectedAsset?.id==='fixture-blue')
       await page.evaluate(({kind,context})=>(window as any).__libraryQA.qa.listeners[kind](context),event(delayed,kind))
       await page.waitForFunction(id=>(window as any).__libraryQA.store.getState().selectedAsset?.id===id,delayed)
-      if(kind==='return')await focus.locator('.focus-title').filter({hasText:focusTitle}).waitFor()
-      else {
-        await focus.waitFor({state:'hidden'})
         await page.getByRole('region',{name:'素材详细分析'}).getByRole('img',{name:focusTitle}).waitFor()
-      }
     },fixture)
   })
   await test(kind+' delayed window request does not interrupt a later manual choice',async()=>{
@@ -176,7 +164,8 @@ await test('a returning window leaves an uncommitted sticky note editable and id
   await withLibraryRoute(async page=>{
     await start(page)
     await page.getByRole('button',{name:'查看 Blue poster',exact:true}).press('Space')
-    const focus=page.getByRole('dialog',{name:'专注模式',exact:true})
+    await page.getByRole('button',{name:'图片笔记'}).click()
+    const focus=page.getByRole('dialog',{name:'图片笔记',exact:true})
     await focus.getByRole('button',{name:'添加笔记'}).click()
     await focus.getByRole('button',{name:'便签',exact:true}).click()
     await focus.locator('.canvas-image-frame svg').click({position:{x:34,y:29}})
@@ -196,11 +185,7 @@ await test('after an expired search returns, focus remains on the inspected card
    await page.getByRole('checkbox',{name:'选择 Red cover'}).check()
    await start(page)
    await button('查看 Blue poster').press('Space')
-   const dialog=page.getByRole('dialog',{name:'专注模式'})
-   await dialog.waitFor()
-   await page.keyboard.press('Escape')
-   await dialog.waitFor({state:'hidden'})
-   await button('工作模式').click()
+   await button('文件夹').click()
    await page.clock.setFixedTime(new Date(Date.now()+21*60*1000))
    await button('后退').click()
    await page.getByText('上次结果已到期，已按原条件重新查询，内容可能变化。').waitFor()

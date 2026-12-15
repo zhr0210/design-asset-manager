@@ -14,7 +14,6 @@ export async function stageApplication(repo, candidate) {
   const git = async args => (await run('git', args, { cwd: repo, maxBuffer: 4 * 1024 * 1024 })).stdout
   const inputs = [
     'src',
-    'native/shelf-candidates',
     'ai-service/tools',
     'build/installer.nsh',
     'package.json',
@@ -24,7 +23,6 @@ export async function stageApplication(repo, candidate) {
     'postcss.config.js',
     'tailwind.config.js',
     'scripts/windows-backup-build-closure.mjs',
-    'scripts/build-shelf-candidates.mjs',
     'scripts/build-macos-runtime.mjs',
     'scripts/build-identity.mjs',
     'scripts/launch-local-dam.mjs',
@@ -32,6 +30,7 @@ export async function stageApplication(repo, candidate) {
     'scripts/run-electron-builder.mjs',
     'scripts/electron-builder-runner-options.mjs',
     'scripts/native-package-inputs.mjs',
+    'pi-runtime/package-lock.json',
     'pi-runtime/worker.mjs',
     'pi-runtime/provider-policy.json',
     'pi-runtime/auth-interaction.mjs',

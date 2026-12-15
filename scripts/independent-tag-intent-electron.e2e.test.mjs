@@ -64,8 +64,6 @@ try {
   assert.equal((await page.evaluate(receipt=>window.damClient.independentTags.confirm(receipt),cardReview.value.receipt)).ok,false)
   assert.equal((await card.evaluate(receipt=>window.independentTagsAPI.confirm(receipt),cardReview.value.receipt)).ok,true)
   await card.evaluate(async()=>{const current=await window.assetCardAPI.inspect();await window.assetCardAPI.act({token:current.state.token,kind:'close'})}).catch(()=>{})
-  await page.getByTestId('asset-quick-look').waitFor()
-  await page.keyboard.press('Escape');await page.getByTestId('asset-quick-look').waitFor({state:'detached'})
   await panel.getByRole('button',{name:'重新读取任务',exact:true}).click()
   await page.waitForFunction(s=>window.damClient.independentTags.read(s).then(r=>r.value.requests.length===2),scope)
   milestones.push('formal-card-preload-scope-and-owner-receipts-isolated')

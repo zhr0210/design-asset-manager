@@ -11,7 +11,6 @@ const paths = [
   'src/renderer/components/gallery/gallery.css',
   'src/renderer/components/library/canvas/library-canvas.css',
   'src/renderer/styles/app-design.css',
-  'src/renderer/components/gallery/work-window-legacy-tokens.css'
 ]
 const styles = (await Promise.all(paths.map(async p => {
   try { return await fs.readFile(p, 'utf8') } catch (e) { if (e.code === 'ENOENT') return ''; throw e }
@@ -33,8 +32,5 @@ try {
   assert.equal((await css('.floating-navigation button')).blur, 'none', 'navigation obeys accessibility fallback')
   assert.equal((await css('.floating-navigation button')).bg, 'rgb(35, 38, 46)', 'navigation fallback must actually be opaque')
   assert.equal((await css('.library-manager')).bg, 'rgb(35, 38, 46)', 'Library management fallback must actually be opaque')
-  const legacy = await browser.newPage()
-  await legacy.setContent('<html><head><style>'+styles+'</style></head><body><div class="gallery-design minimal-prototype native-work-surface"><button class="primary">现有工作窗</button></div></body></html>')
-  assert.equal(await legacy.locator('.primary').evaluate(e=>getComputedStyle(e).backgroundColor), 'rgb(85, 88, 95)', 'excluded work window retains its original roles')
-  console.log('Adopted primary/selection/theme/fallback and excluded work-window roles passed')
+  console.log('Primary, selection, theme and fallback roles passed')
 } finally { await browser.close() }

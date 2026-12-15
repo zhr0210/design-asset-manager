@@ -211,9 +211,9 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
     const readSwatches = () => swatches.evaluateAll((els) =>
       els.map((el) => ({ label: el.getAttribute('aria-label') ?? '', title: el.getAttribute('title') ?? '' }))
     )
-    const preview=page.getByRole('button',{name:'专注查看',exact:true})
+    const preview=page.locator('.inspector-preview')
     const visual=await preview.locator('img').boundingBox()
-    const trigger=await preview.getByText('专注查看').boundingBox()
+    const trigger=await paletteSection.boundingBox()
     assert.ok(visual && trigger && trigger.y>=visual.y+visual.height-0.5,'The inspector action obscures the artwork edge')
     const colorWidths=await swatches.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().width))
     assert.ok(Math.abs(colorWidths[0]/colorWidths[1]-2)<0.01,'The color band should show the measured ratio')
