@@ -1,3 +1,4 @@
+import {checkTextContrast} from './test-support/text-contrast.mjs'
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
@@ -42,6 +43,8 @@ export async function verifyMotion({
     const panel = references(page)
     await visible(panel)
     await ensureDecoded(page,panel)
+    const contrast=await checkTextContrast(textbox(panel,'视频公开来源网址'),'::placeholder')
+    record('T24 · source URL placeholder contrast',{web:page===web,...contrast})
     return panel
   }
   const leave = async page => {

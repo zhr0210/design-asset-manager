@@ -13,6 +13,8 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 
 [本机助手](features/assistant.md)用 `assistant` 独立复验桌面浮窗、网页面板及缺少已验证模型时的阻止行为。
 
+用 `navigation` 核对两端设置里的键盘说明、切换模式、回收与恢复后的查询计数。用 `reconnect` 分别核对浏览器离线提交和退出后重启 Host。两项都要单独运行，范围见[功能地图](features/README.md)。
+
 ## Launch
 
 - 使用包含原生源码的完整 Git 检出、macOS 图形会话、Xcode 命令行工具、Node.js 和 npm。需要本机已按锁文件准备好的 Electron、Playwright、sharp 和原生依赖。可用 `npm ci` 准备干净检出，注意它会重建 `node_modules` 并运行安装脚本，已有可用依赖时不要重装。浏览器优先用已安装的 Playwright Chromium，否则用 `/Applications/Google Chrome.app`。缺依赖时报告缺口，助手不负责安装或下载。
@@ -20,6 +22,16 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 - 助手把本次工作区的构建输入复制到私有临时目录，复用仓库依赖，在副本内运行 `npm run build`。构建号来自该次产物。源码目录、已有 `out` 和工作树内生成的身份文件无需改写。不要在同一轮中改动输入、脚本或依赖。
 - Playwright 启动普通 Electron 入口 `.`，传入本轮绝对 `--dam-profile`。设置中的“帮助与关于”必须显示本次构建号和“普通运行”。通过“高级维护 → 准备浏览器入口”把本机一次性地址直接交给新建的无头浏览器，在同一 Host 上建立独立会话。不要复制地址到日志或复用上次连接。
 - 两次运行分别拥有构建副本、HOME、配置、动态回环端口、浏览器上下文、素材和证据目录。一次运行里的两端共用同一 Host 和同一临时库。不要让另一个 Host 打开这个库。
+
+### 核对已安装的 macOS 副本
+
+默认命令从源码构建。要验收本轮从只读 DMG 复制到独立目录的应用，先从挂载卷取得 `Contents/Resources/app.asar` 的 SHA-256，卸载卷后执行下列命令。两个变量分别指向副本的绝对实际路径（以 `.app` 结尾）和卷内归档的 64 位小写摘要。不要用待验副本自身的摘要充当预期值。
+
+```sh
+./.codex/skills/verify-dam/verify.mjs doctor --installed "$DAM_APP" "$DMG_ASAR_SHA256"
+```
+
+通过后，把同一对参数附在功能名后。运行器跳过源码构建，在启动前核对路径、归档和构建号，再核对进程内的打包状态、可执行文件、应用路径、配置和 Host。结果中的 `revision` 记录运行器所在检出，安装件以 `installed` 及 `build` 为准。此检查不验证签名、公证、整套资源或系统默认安装位置。
 
 ## Doctor
 

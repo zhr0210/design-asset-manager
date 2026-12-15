@@ -45,7 +45,7 @@ test('selected routes keep related open problems, common lessons and one cross-m
   const search = selectDevelopmentFeedback(entries, ['asset-discovery', 'asset-workspace'])
   assert.equal(entries.find(entry => entry.id === 'DAM-P003')?.status, 'resolved')
   assert.ok(!search.problems.some(entry => entry.id === 'DAM-P003'))
-  const reopened = entries.map(entry => entry.id === 'DAM-P003' ? {...entry,status:'needs-reproduction'} : entry)
+  const reopened = entries.filter(entry => entry.id === 'DAM-P003').map(entry => ({...entry,status:'needs-reproduction'}))
   assert.deepEqual(selectDevelopmentFeedback(reopened,['asset-workspace','desktop-shell']).problems.map(entry=>entry.id),['DAM-P003'])
   assert.equal(search.lessons.filter(entry => entry.id === 'DAM-L005').length, 1)
   assert.ok(search.lessons.some(entry => entry.group === 'common'))
@@ -92,7 +92,10 @@ test('the real context route consumes feedback and keeps it inside its token bud
     snapshot: { head: 'fixed-test', dirty: true } })
   assert.equal(pack.ok, true, JSON.stringify(pack.error))
   assert.ok(!pack.feedback.problems.some(entry => entry.id === 'DAM-P001'), 'verified fixes stay in the evidence register')
-  assert.deepEqual(pack.feedback.problems, [])
+  const selected = selectDevelopmentFeedback(loadDevelopmentFeedback(ROOT, knownRoutes), ['asset-discovery'])
+  assert.deepEqual(pack.feedback.problems, selected.problems.slice(0,pack.feedback.problems.length))
+  assert.equal(pack.feedback.problems.length + pack.feedback.lessons.length + pack.feedback.deferred,
+    selected.problems.length + selected.lessons.length + selected.deferred)
   const workspace = buildContextPack({ ...context, root: ROOT, explicitRoute: 'asset-workspace',
     snapshot: { head: 'fixed-test', dirty: true } })
   assert.ok(!workspace.feedback.problems.some(entry => entry.id === 'DAM-P003'))

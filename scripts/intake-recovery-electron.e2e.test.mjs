@@ -23,6 +23,7 @@ const origin = `http://127.0.0.1:${server.address().port}`
 const launch = { args: ['.', '--dam-active-library-synthetic-e2e', `--user-data-dir=${profileDirectory}`], env: cleanElectronEnv({ NODE_ENV: 'test', DAM_ACTIVE_LIBRARY_SYNTHETIC_E2E: JSON.stringify({ rootDirectory: root, profileDirectory, libraryDirectory, evidenceDirectory, controlledResources: true, sourceSelections: [[source]] }) }) }
 let app = await electron.launch(launch)
 const sql = query => execFileSync('/usr/bin/sqlite3', [path.join(libraryDirectory, '.dam', 'library.sqlite'), query], { encoding: 'utf8' }).trim()
+let failed = false
 let currentPage
 const openLibraryManager = async page => {
   const panel = page.getByRole('dialog', { name: '资料库管理', exact: true })
@@ -82,10 +83,13 @@ try {
   assert.equal(sql('SELECT COUNT(*) FROM assets'), '2')
   assert.equal(sql("SELECT COUNT(*) FROM assets WHERE source_site_id='image-tools'"), '1')
   assert.deepEqual(await fs.readFile(source), bytes)
-  await fs.writeFile(path.join(evidenceDirectory, 'events.json'), JSON.stringify({ result: 'passed', actualRestarts: 2, assets: 2, schemaVersion: 4, networkRequests: requests, sourcePreserved: true, copyRecovery: true, variantRecovery: true, reviewedRelease: false, materialDownloadRetired: true }, null, 2))
-} catch (error) { await currentPage?.screenshot({ path: path.join(evidenceDirectory, 'failure.png'), animations: 'disabled' }).catch(() => {}); console.error(`Fixture evidence: ${evidenceDirectory}`); throw error }
-finally { await closeElectronApp(app); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
+} catch (error) { failed = true; await currentPage?.screenshot({ path: path.join(evidenceDirectory, 'failure.png'), animations: 'disabled' }).catch(() => {}); console.error(`Fixture evidence: ${evidenceDirectory}`); throw error }
+finally {
+  try { await closeElectronApp(app,{force:failed}) }
+  finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
+}
 await fileExists(path.join(evidenceDirectory, 'shutdown-complete'))
+await fs.writeFile(path.join(evidenceDirectory, 'events.json'), JSON.stringify({ result: 'passed', actualRestarts: 2, assets: 2, schemaVersion: 4, networkRequests: requests, sourcePreserved: true, copyRecovery: true, variantRecovery: true, reviewedRelease: false, materialDownloadRetired: true }, null, 2))
 console.log(`Intake recovery Electron E2E passed. Evidence: ${evidenceDirectory}`)
 async function wait(check) { const end = Date.now() + 20000; while (!(await check())) { if (Date.now() > end) throw new Error('Fixture condition did not settle'); await new Promise(resolve => setTimeout(resolve, 40)) } }
 async function fileExists(file) { await wait(async () => { try { await fs.stat(file); return true } catch { return false } }) }

@@ -79,15 +79,20 @@ class DocumentationGovernance(unittest.TestCase):
         docmap = json.loads((HERE.parent / '.codeindex/documentation-map.json').read_text())
         expected = {
             'engineering': ['.codeindex/module-map.json', '.codex/skills/verify-dam/verify.mjs'],
-            'platform-release': ['.github/workflows/cross-platform-governance.yml', 'package.json'],
+            'platform-release': ['.codex/skills/verify-dam/verify.mjs', '.github/workflows/cross-platform-governance.yml',
+                                 'package-lock.json', 'package.json'],
             'asset-discovery': ['src/main/asset-search/asset-search-index.ts', 'src/shared/contracts/asset-search.contract.ts'],
             'library-lifecycle': ['src/shared/contracts/active-library.contract.ts', 'src/shared/contracts/work-set.contract.ts'],
         }
-        paths = [p for group in expected.values() for p in group]
+        paths = sorted({p for group in expected.values() for p in group})
         topics = docmap['topics'] + docmap['guides']
         result = sync.assess(paths + ['TASK.md'], topics)
         self.assertFalse(result['ok'])
         self.assertEqual(result['affected'], expected)
+        verifier = '.codex/skills/verify-dam/verify.mjs'
+        for owner in ('engineering', 'platform-release'):
+            reference = next(t['reference'] for t in topics if t['id'] == owner)
+            self.assertFalse(sync.assess([verifier, reference], topics)['ok'])
         self.assertTrue(sync.assess(paths + [t['reference'] for t in topics if t['id'] in expected], topics)['ok'])
 
     def test_malformed_paths_cannot_hide_changes(self):

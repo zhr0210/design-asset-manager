@@ -122,7 +122,7 @@ async function poster(index, file) {
   await poster.png().toFile(file)
 }
 
-export async function verifyTidal({ desktop, web, home, library, startOnWeb, begin, proof, record,
+export async function verifyTidal({ desktop, web, home, library, idle, startOnWeb, begin, proof, record,
   visible, hidden, button, region, link, textbox, role, exact, digest, requireThat }) {
   const start = startOnWeb ? web : desktop
   const other = startOnWeb ? desktop : web
@@ -401,11 +401,17 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
   }
   const findJuly = async page => {
     const started = performance.now()
-    await textbox(page, '搜索素材').fill('七月版')
-    await count(page, 1)
+    const search = textbox(page, '搜索素材')
+    const unchanged = await search.inputValue() === '七月版'
+    if (unchanged) await requery(page, 1)
+    else {
+      await search.fill('七月版')
+      await count(page, 1)
+    }
     await visible(page.getByRole('article').getByText('人工描述：潮汐 七月版'))
     await visible(button(page, '查看 Tidal'))
-    record('T01 · manual evidence and one match', { inputToResultMs: Math.round(performance.now() - started) })
+    const elapsed = Math.round(performance.now() - started)
+    record('T01 · manual evidence and one match', unchanged ? { requeryMs: elapsed } : { inputToResultMs: elapsed })
     await proof(page, 'july')
   }
   begin('T23 · compare the three editions, then return without losing order')
@@ -649,11 +655,23 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
   await role(start,'dialog','工作集 '+setName).getByRole('button',{name:'在资料库检查'}).first().click()
   await visible(role(region(start,'素材详细分析'),'img','Proof'))
   await proof(start,'located-reference')
+  if(idle){
+    const left=performance.now()
+    begin('T06 · leave the located reference untouched for twenty minutes')
+    await start.waitForTimeout(1200000)
+    record('T06 · actual idle duration',{elapsedMs:Math.round(performance.now()-left)})
+  }
   await button(start,'后退').click()
   await count(start,1)
   requireThat(await textbox(start,'搜索素材').inputValue()==='七月版','Previous query missing')
   await visible(exact(start,'当前未显示 2 份'))
   await visible(exact(region(start,'素材编辑工具'),'潮汐 七月版'))
+  if(idle)await visible(exact(start,'上次结果已到期，已按原条件重新查询，内容可能变化。'))
+  const returned = button(start,'查看 Tidal')
+  await returned.evaluate(button=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  const focused = await returned.evaluate(button=>button===document.activeElement)
+  record('T06 · return before selection review',{focused, idle})
+  requireThat(focused,'July trigger did not regain keyboard focus')
   await button(start,'核对已选素材').click()
   const selection=role(start,'dialog','核对已选素材')
   const selectedNames=await selection.getByRole('strong').allTextContents()
@@ -721,6 +739,12 @@ export async function verifyTidal({ desktop, web, home, library, startOnWeb, beg
   for (const page of pages) {
     await count(page, subjects.length)
     requireThat((await textbox(page, '搜索素材').inputValue()) === '', 'Query survived close')
+  }
+  for (const page of pages) {
+    if (page === other) {
+      begin('T02 · refresh the second client after the first client prepared its deliveries')
+      await requery(page, subjects.length)
+    }
     await openPalette(page,adjusted,'color-restored')
     await button(page,'全部').click()
     await count(page,subjects.length)

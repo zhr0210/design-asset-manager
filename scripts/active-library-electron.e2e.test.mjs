@@ -8,6 +8,7 @@ import path from 'node:path'
 
 import { _electron as electron } from 'playwright'
 import sharp from 'sharp'
+import {checkTextContrast} from './test-support/text-contrast.mjs'
 import { cleanElectronEnv, closeElectronApp } from './electron-e2e-close.mjs'
 
 if (!process.env.DAM_SKIP_BUILD) execFileSync(process.execPath, ['node_modules/electron-vite/bin/electron-vite.js', 'build'], {
@@ -99,6 +100,7 @@ const launchOptions = {
     DAM_ACTIVE_LIBRARY_SYNTHETIC_E2E: JSON.stringify(configuration)
   })
 }
+let failed = false
 let electronApp = await electron.launch(launchOptions)
 
 try {
@@ -552,6 +554,7 @@ try {
   await visionPanel.getByRole('button', { name: '追加到现有草稿', exact: true }).click()
   assert.equal(await visionWindow.getByRole('textbox', { name: '提示词草稿', exact: true }).inputValue(), 'Keep my draft\n\nSynthetic mountain poster prompt')
   await visionWindow.screenshot({ path: path.join(evidenceDirectory, 'production-visual-ai.png') })
+  console.log('Native card contrast',await checkTextContrast(visionPanel.locator('p')))
   const outsideTool = await visionWindow.evaluate(async () => {
     const state = (await window.assetCardAPI.inspect()).state
     return window.imageToolsAPI.prepare({ ...state.context, assetId: 'not-this-card', options: { rotation: 0, mirror: false, crop: 'original', maxEdge: 640 } })
@@ -618,13 +621,14 @@ try {
   // Material-download scenarios retired; preceding library, AI and variant flows remain.
 
 } catch(error) {
+  failed = true
   console.error('E2E failed after:',milestones.at(-1),String(error))
   await fs.writeFile(path.join(evidenceDirectory,'failure.txt'),String(error))
   try { const current=await electronApp.firstWindow();await current.screenshot({path:path.join(evidenceDirectory,'failure.png')});await electronApp.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())) } catch {}
   throw error
 } finally {
-  await closeElectronApp(electronApp)
-  fixtureServer.closeAllConnections(); await new Promise(resolve => fixtureServer.close(resolve))
+  try { await closeElectronApp(electronApp,{force:failed}) }
+  finally { fixtureServer.closeAllConnections(); await new Promise(resolve => fixtureServer.close(resolve)) }
 }
 
 await waitForFile(path.join(evidenceDirectory, 'shutdown-complete'))

@@ -8,6 +8,7 @@ import { basename, join, dirname, relative } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { extractFile } from '@electron/asar'
 import electron from 'electron'
 import { _electron, chromium } from 'playwright'
 import sharp from 'sharp'
@@ -21,8 +22,15 @@ import { verifyTidal } from '../../../scripts/verify-tidal-path.mjs'
 const run = promisify(execFile)
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
 const mode = process.argv[2]
-if (process.argv.length !== 3 || !['doctor', 'intake', 'search', 'focus', 'caption', 'all', 'tidal', 'tidal-web', 'assistant', 'motion', 'vector', 'organization', 'transcription', 'background'].includes(mode)) {
-  console.error('Usage: verify.mjs doctor|intake|search|focus|caption|all|tidal|tidal-web|assistant|motion|vector|organization|transcription|background')
+const flags = process.argv.slice(3)
+const idle = flags.at(-1) === '--idle-20m'
+if (idle) flags.pop()
+const packaged = flags[0] === '--installed'
+const [, application, expectedDigest] = flags
+const tidal = mode === 'tidal' || mode === 'tidal-web'
+if ((idle && !tidal) || (packaged ? flags.length !== 3 || !/^\/.*\.app$/.test(application) ||
+    !/^[a-f0-9]{64}$/.test(expectedDigest) : flags.length > 0) || !['doctor', 'navigation', 'reconnect', 'intake', 'search', 'focus', 'caption', 'all', 'tidal', 'tidal-web', 'assistant', 'motion', 'vector', 'organization', 'transcription', 'background'].includes(mode)) {
+  console.error('Usage: verify.mjs doctor|navigation|reconnect|intake|search|focus|caption|all|tidal|tidal-web|assistant|motion|vector|organization|transcription|background [--installed /absolute/DAM.app ASAR_SHA256] [--idle-20m]')
   process.exit(2)
 }
 if (process.platform !== 'darwin' || process.env.PWDEBUG || process.env.DEBUG) {
@@ -37,13 +45,15 @@ const evidence = await fs.mkdtemp(join(base, mode + '-'))
 console.log('Evidence', relative(repo, evidence))
 const root = await fs.realpath(await fs.mkdtemp('/tmp/dam-verify-'))
 const candidate = join(root, 'app')
+const archive = packaged ? join(application,'Contents/Resources/app.asar') : null
+const binary = packaged ? join(application,'Contents/MacOS/Design Asset Manager') : electron
 const profile = join(root, 'profile')
 const home = join(root, 'home')
 const temp = join(root, 'tmp')
 const library = join(home, 'library')
 const sources = join(home, 'sources')
 const env = {
-  PATH: process.env.PATH, LANG: 'en_US.UTF-8', HOME: home, USERPROFILE: home,
+  PATH: process.env.PATH, LANG: 'en_US.UTF-8', HOME: home, USERPROFILE: home, CFFIXED_USER_HOME: join(root, 'preferences'),
   XDG_CONFIG_HOME: join(home, '.config'), XDG_CACHE_HOME: join(home, '.cache'),
   TMPDIR: temp, TEMP: temp, TMP: temp,
 }
@@ -60,7 +70,7 @@ const textbox = (page, name) => role(page, 'textbox', name)
 const visible = locator => locator.waitFor({ state: 'visible' })
 const hidden = locator => locator.waitFor({ state: 'hidden' })
 const exact = (scope, text) => scope.getByText(text, { exact: true })
-const surface = page => page === desktop ? 'desktop' : page === web ? 'browser' : 'assistant'
+const surface = page => page === desktop ? 'desktop' : page === web ? 'browser' : mode === 'reconnect' ? 'prior-browser' : 'assistant'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const digest = async path => hash(await fs.readFile(path))
 const transcriptionFile=join(repo,'scripts','verify-transcription-path.mjs')
@@ -70,6 +80,7 @@ const vectorFiles=['verify-vector-path.mjs','test-support/vector-editor.mjs','te
 const vectorInputs=async()=>Promise.all(vectorFiles.map(digest))
 const stagingFile=join(repo,'scripts/test-support/stage-application.mjs')
 const assistantFile=join(repo,'scripts/verify-assistant-path.mjs')
+const contrastFile = join(repo, 'scripts/test-support/text-contrast.mjs')
 const motionFile = join(repo, 'scripts/verify-motion-path.mjs')
 const tidalFile = join(repo, 'scripts/verify-tidal-path.mjs')
 const json = async path => JSON.parse(await fs.readFile(path, 'utf8'))
@@ -113,8 +124,8 @@ async function proof(page, label) {
 }
 
 async function build() {
-  begin('build isolated candidate')
-  for (const dir of [candidate, home, temp]) await fs.mkdir(dir)
+  begin(packaged ? 'check installed candidate before launch' : 'build isolated candidate')
+  for (const dir of [candidate, home, temp, env.CFFIXED_USER_HOME]) await fs.mkdir(dir)
   const git = async args => (await run('git', args, { cwd: repo })).stdout
   report.verifier = await digest(fileURLToPath(import.meta.url))
   report.background = await digest(backgroundFile)
@@ -122,10 +133,23 @@ async function build() {
   report.transcription = await digest(transcriptionFile)
   report.vector = await vectorInputs()
   report.assistant=await digest(assistantFile)
+  report.contrast = await digest(contrastFile)
   report.motion = await digest(motionFile)
   report.tidal = await digest(tidalFile)
   report.revision = (await git(['rev-parse', 'HEAD'])).trim()
   report.staging=await digest(stagingFile)
+  report.playwright = (await json(join(repo, 'node_modules/playwright/package.json'))).version
+  if (packaged) {
+    for (const file of [application, binary, archive]) requireThat(await fs.realpath(file) === file, 'Expected canonical application paths')
+    report.bundle = await bundle()
+    requireThat(report.bundle[0] === expectedDigest, 'Installed archive digest mismatch')
+    const ids = [...extractFile(archive, 'out/main/index.js').toString().matchAll(/"buildId"\s*:\s*"(dam-[a-f0-9]{16})"/g)]
+    requireThat(ids.length === 1, 'Expected one installed build identity')
+    report.build = ids[0][1]
+    report.version = JSON.parse(extractFile(archive,'package.json')).version
+    report.installed = { asar: report.bundle[0], executable: report.bundle[1] }
+    return
+  }
   report.inputs=await stageApplication(repo,candidate)
   const buildHome = join(root, 'build-home')
   await fs.mkdir(buildHome)
@@ -142,10 +166,10 @@ async function build() {
   requireThat(report.build, 'No build identity in build output')
   report.version = (await json(join(candidate, 'package.json'))).version
   report.bundle = await bundle()
-  report.playwright = (await json(join(repo, 'node_modules/playwright/package.json'))).version
   report.electron = (await json(join(repo, 'node_modules/electron/package.json'))).version
 }
 async function bundle() {
+  if (packaged) return Promise.all([digest(archive),digest(binary)])
   const files = ['main/index.js', 'preload/index.cjs', 'renderer/index.html']
   return Promise.all(files.map(file => digest(join(candidate, 'out', file))))
 }
@@ -161,23 +185,24 @@ async function inspectHost() {
     '-nP', '-a', '-p', String(host.pid), '-iTCP:' + new URL(info.origin).port, '-sTCP:LISTEN', '-Fp',
   ])
   requireThat(stdout.split('\n').includes('p' + host.pid), 'Host does not own the listener')
-  const isolated = await app.evaluate(({ app }, { profile, home, candidate }) => {
+  const isolated = await app.evaluate(({ app }, { profile, home, path, binary, packaged }) => {
     const os = process.getBuiltinModule('node:os')
     const paths = ['userData', 'sessionData', 'logs', 'crashDumps'].map(k => app.getPath(k))
-    return os.homedir() === home && app.getAppPath() === candidate &&
+    return os.homedir() === home && app.getAppPath() === path && app.isPackaged === packaged && process.execPath === binary &&
       paths.every(p => p === profile || p.startsWith(profile + '/'))
-  }, { profile, home, candidate })
+  }, { profile, home, path: archive ?? candidate, binary, packaged })
   requireThat(isolated, 'Refusing a shared home, build or profile')
   requireThat((await bundle()).join() === report.bundle.join(), 'Application bundle changed')
   return info
 }
 
 function observe(page) {
+  const origin = receipt.origin
   page.setDefaultTimeout(12000)
   page.on('pageerror', () => report.pageErrors++)
   page.on('request', request => {
     const url = new URL(request.url())
-    if (['http:', 'https:'].includes(url.protocol) && url.origin !== receipt.origin) report.foreignRequests++
+    if (['http:', 'https:'].includes(url.protocol) && url.origin !== origin) report.foreignRequests++
   })
 }
 
@@ -193,13 +218,18 @@ async function about(page) {
 async function launch(restart=false) {
   begin(restart?'launch a new Electron process with the same test profile':'launch Electron with a new profile')
   process.env.TMPDIR = temp
+  requireThat((await bundle()).join() === report.bundle.join(), 'Application changed before launch')
+  const started = performance.now()
   app = await _electron.launch({
-    executablePath: electron, args: ['.', '--dam-profile=' + profile], cwd: candidate, env, timeout: 30000,
+    executablePath: binary, args: [...(packaged ? [] : ['.']), '--dam-profile=' + profile], cwd: candidate, env, timeout: 30000,
   })
   host = app.process()
   exited = once(host, 'exit')
   desktop = await app.firstWindow({ timeout: 15000 })
   await button(desktop, '打开已有素材库').waitFor({ timeout: 15000 })
+  await button(desktop,'打开已有素材库').click({trial:true})
+  record('desktop launch to actionable open button',{restart, elapsedMs: Math.round(performance.now()-started)})
+  report.electron = await app.evaluate(() => process.versions.electron)
   receipt = await inspectHost()
   observe(desktop)
   await about(desktop)
@@ -207,7 +237,7 @@ async function launch(restart=false) {
   const installed = await fs.access(chromium.executablePath()).then(() => true, () => false)
   const executablePath = installed ? chromium.executablePath() : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
   await fs.access(executablePath)
-  browser = await chromium.launch({ executablePath, headless: true, env, timeout: 30000 })
+  if (!browser?.isConnected()) browser = await chromium.launch({ executablePath, headless: true, env, timeout: 30000 })
   report.browser = (installed ? 'Chromium ' : 'Chrome ') + browser.version()
   web = await browser.newPage({ viewport: { width: 1440, height: 930 }, locale: 'zh-CN' })
   observe(web)
@@ -482,16 +512,23 @@ async function search() {
 async function focusProof(page, dialog, label, file) {
   const title = file.split('.')[0]
   const image = await picture(dialog, title)
-  const [x, y] = await image.evaluate(img => {
+  const bounds = () => image.evaluate(img => {
     const box = img.getBoundingClientRect()
-    return [(box.left + box.width / 2) / innerWidth, (box.top + box.height / 2) / innerHeight]
+    return [box.left, box.top, box.width, box.height, innerWidth, innerHeight]
   })
+  const decoded = await bounds()
+  await image.scrollIntoViewIfNeeded()
+  const settled = await bounds()
   const frame = sharp(await proof(page, label))
+  requireThat(settled.join() === (await bounds()).join(), 'Image moved during focus capture')
+  const [left, top, w, h, viewportWidth, viewportHeight] = settled
+  const x = (left + w / 2) / viewportWidth
+  const y = (top + h / 2) / viewportHeight
   const { width, height } = await frame.metadata()
   const center = { left: Math.floor(x * width), top: Math.floor(y * height), width: 1, height: 1 }
   const observed = [...await frame.extract(center).removeAlpha().raw().toBuffer()]
   const expected = swatches[file]
-  record('focused image center RGB', { surface: surface(page), title, expected, observed })
+  record('focused image center RGB', { surface: surface(page), title, decoded, settled, expected, observed })
   requireThat(expected.every((value, i) => Math.abs(observed[i] - value) <= 8), 'Wrong image in focus')
 }
 
@@ -610,6 +647,129 @@ async function reopen() {
   }
 }
 
+async function verifyRail(page, ready) {
+  begin(surface(page) + ' · check mode hints and follow them ' + (ready ? 'with a library' : 'before opening'))
+  await link(page, '打开设置').click()
+  await button(page, '外观与操作').click()
+  await visible(exact(page, '应用外观即时生效，在素材工作区左侧选择查看模式。'))
+  await button(page, '快捷键').click()
+  await visible(exact(page, '左侧模式按钮 · Tab 定位，Enter 切换'))
+  await visible(exact(page, '勾选框上按空格'))
+  await proof(page, ready ? 'shortcuts' : 'empty-shortcuts')
+  await link(page, '返回素材工作区').click()
+  const rail = role(page, 'navigation', '工作区导航')
+  await button(rail, '全部').focus()
+  for (const name of ['文件夹', '工作模式']) {
+    await page.keyboard.press('Tab')
+    const target = button(rail, name)
+    requireThat(await target.evaluate(el => document.activeElement === el), 'Incorrect navigation tab order')
+    const start = performance.now()
+    await page.keyboard.press('Enter')
+    await visible(rail.getByRole('button', { name, exact: true, pressed: true }))
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    record('mode switch from Enter through two frames', {
+      client: surface(page), ready, name, elapsedMs: Math.round(performance.now() - start)
+    })
+  }
+  await proof(page, ready ? 'work-mode' : 'empty-work-mode')
+  await button(rail, '全部').press('Enter')
+  if (ready) await visible(button(page, '查看 tidal-june'))
+}
+
+async function verifyCounts() {
+  begin('recycle the only match and verify the other client retains a labelled snapshot')
+  for (const page of [desktop, web]) {
+    await textbox(page, '搜索素材').fill('meadow')
+    await cards(page, ['meadow'])
+  }
+  await button(desktop, '查看 meadow').click()
+  await button(desktop, '移到回收站').click()
+  await button(desktop, '确认移到回收站').click()
+  await hidden(button(desktop, '确认移到回收站'))
+  const status = region(web, '检索状态')
+  await visible(exact(status, '当前显示 0 份，上次查询共 1 份'))
+  await visible(exact(web, '当前列表已无可显示的素材，请重新查询以核对最新结果。'))
+  requireThat(!await web.getByRole('article').count() && !await exact(web, '没有找到匹配素材').isVisible(),
+    'Stale inventory was reported as a completed query')
+  await proof(web, 'recycled-snapshot')
+  await button(web, '重新查询').click()
+  await cards(web, [])
+  await visible(exact(web, '没有找到匹配素材'))
+  await button(desktop, '回收站').click()
+  await button(desktop, '恢复素材').click()
+  await hidden(button(desktop, '恢复素材'))
+  await visible(exact(status, '当前显示 0 份，上次查询共 0 份'))
+  await hidden(exact(web, '没有找到匹配素材'))
+  await proof(web, 'restored-snapshot')
+  await button(web, '重新查询').click()
+  await cards(web, ['meadow'])
+  await proof(web, 'restored-hit')
+}
+
+async function verifyReconnect() {
+  begin('browser · interrupt a smart filter save before submission')
+  const tab = web
+  const offline = tab.getByText(/本机 DAM 连接已中断/)
+  const dialog = page => role(page, 'dialog', '智能筛选')
+  const name = '六月核对'
+  const saved = page => button(dialog(page), '打开筛选 ' + name)
+  await textbox(tab, '搜索素材').fill('tidal-june')
+  await cards(tab, ['tidal-june'])
+  await button(tab, '智能筛选').click()
+  await button(dialog(tab), '保存当前搜索').click()
+  const input = textbox(dialog(tab), '筛选名称')
+  await input.fill(name)
+  const approval = dialog(tab).getByRole('checkbox', { name: /升级.*v17/ })
+  if (await approval.count()) await approval.check()
+  const submit = button(dialog(tab), '保存智能筛选')
+  await submit.click({trial:true})
+  try {
+    await tab.context().setOffline(true)
+    await submit.click()
+    await visible(dialog(tab).getByText(/草稿暂存失败，尚未发送保存请求/))
+    await proof(tab, 'offline-draft')
+  } finally {
+    await tab.context().setOffline(false)
+  }
+  begin('browser · verify same-tab input after reconnect before saving once')
+  await hidden(offline)
+  await hidden(tab.getByText(/正在重新读取本机状态/))
+  requireThat(await input.inputValue() === name, 'Unconfirmed filter lost on reconnect')
+  await button(desktop, '智能筛选').click()
+  await visible(button(dialog(desktop), '保存当前搜索'))
+  requireThat(await saved(desktop).count() === 0, 'Unconfirmed filter was published')
+  await button(dialog(desktop), '关闭智能筛选').click()
+  await submit.click()
+  await visible(saved(tab))
+  await proof(tab, 'reconnected')
+  await button(dialog(tab), '关闭智能筛选').click()
+  await button(desktop, '智能筛选').click()
+  await visible(saved(desktop))
+  await button(dialog(desktop), '关闭智能筛选').click()
+  const first = host.pid
+  await quit()
+  await visible(offline)
+  await proof(tab, 'host-stopped')
+  report.cleanup.normalExit = false
+  await launch(true)
+  requireThat(first !== host.pid && tab !== web && !tab.isClosed(), 'Missing previous browser tab')
+  begin('browser · open the same library in a fresh client with the previous tab still open')
+  await button(desktop, '打开已有素材库').click()
+  await button(desktop, '打开文件夹 library').click()
+  await button(desktop, '选择此文件夹').click()
+  for (const page of [desktop, web]) {
+    await cards(page, titles)
+    await button(page, '智能筛选').click()
+    await saved(page).click()
+    await cards(page, ['tidal-june'])
+    await proof(page, 'confirmed-after-restart')
+  }
+  requireThat(await offline.isVisible(), 'A tab from the previous Host appeared to reconnect')
+  await proof(tab, 'previous-host-disconnected')
+  await tab.close()
+  record('old tab stayed disconnected while fresh client read saved filter')
+}
+
 async function quit() {
   begin('quit via Settings with the browser connected')
   await link(desktop, '打开设置').click()
@@ -677,7 +837,17 @@ try {
   await build()
   await launch()
   await doctor()
-  if (mode === 'organization'||mode === 'transcription'||mode === 'background') {
+  if (mode === 'navigation') {
+    for (const page of [desktop, web]) await verifyRail(page, false)
+    await intake()
+    for (const page of [desktop, web]) await verifyRail(page, true)
+    await verifyCounts()
+    await copies(names)
+  } else if (mode === 'reconnect') {
+    await intake()
+    await verifyReconnect()
+    await copies(names)
+  } else if (mode === 'organization'||mode === 'transcription'||mode === 'background') {
     await verifyOrganization({ background:mode==='background', transcription:mode==='transcription', desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
       link, textbox, role, exact, digest, requireThat })
   } else if (mode === 'vector') {
@@ -687,7 +857,7 @@ try {
     await verifyMotion({ desktop, web, home, library, run, env,
       begin, proof, record, visible, hidden, button, region, link, textbox, role, exact, digest, requireThat })
   } else if (mode === 'tidal' || mode === 'tidal-web') {
-    await verifyTidal({ desktop, web, home, library, startOnWeb: mode === 'tidal-web',
+    await verifyTidal({ desktop, web, home, library, idle, startOnWeb: mode === 'tidal-web',
       begin, proof, record, visible, hidden, button, region, link, textbox, role, exact, digest, requireThat })
   } else if (mode !== 'doctor') {
     await intake()
@@ -710,6 +880,7 @@ try {
   requireThat(report.vector.join() === (await vectorInputs()).join(), 'Vector helper changed during verification')
   requireThat(report.staging===await digest(stagingFile),'Build helper changed during verification')
   requireThat(report.assistant===await digest(assistantFile),'Assistant helper changed during verification')
+  requireThat(report.contrast === await digest(contrastFile), 'Contrast check changed during verification')
   requireThat(report.motion === await digest(motionFile), 'Movie helper changed during verification')
   requireThat(report.tidal === await digest(tidalFile), 'Journey changed during verification')
   requireThat(!report.pageErrors && !report.foreignRequests, 'Page error or unexpected renderer origin')
