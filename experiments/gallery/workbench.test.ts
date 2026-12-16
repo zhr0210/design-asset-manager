@@ -742,20 +742,42 @@ test('plugin command is shared with shortcuts and rereading a changed selection 
   t.after(() => lab.close())
   const p = lab.pages[1]
   p.setDefaultTimeout(2300)
+  await p.getByRole('checkbox', { name: '勾选 moon.png' }).check()
   await p.getByRole('checkbox', { name: '勾选 mist.png' }).check()
   await button(p, '设置').click()
   await p.getByText('插件与固定操作').click()
   await button(p, '启用参考插件').click()
   await button(p, '返回画廊').click()
   await button(p, '预览所选').waitFor()
+  await p.route('**/rpc', (r) => (r.request().postDataJSON().method === 'preview' ? r.abort() : r.continue()))
+  await p.keyboard.press('Alt+p')
+  await p.getByText(/连接或任务不可用/).waitFor()
+  assert.equal(await p.getByRole('checkbox', { checked: true }).count(), 2)
+  await p.unroute('**/rpc')
   await p.keyboard.press('Alt+p')
   await button(p, '重新读取选区').waitFor()
   const peer = lab.host.connect('other', ['search', 'propose'])
   lab.host.review(peer.propose((await peer.search({ query: 'mist' })).items[0].ref, '改稿'), true)
   await button(p, '重新读取选区').click()
-  await p.getByText(/素材已换版/).waitFor()
+  await p.getByText('已选 1', { exact: true }).waitFor()
+  await p.getByRole('dialog').getByRole('img', { name: 'moon.png' }).waitFor()
+  assert.equal(await p.getByRole('checkbox', { checked: true }).count(), 1)
+  const start = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>()
+  await p.route('**/rpc', async (r) => {
+    if (r.request().postDataJSON().method !== 'preview') return r.continue()
+    start.resolve()
+    await release.promise
+    await r.continue()
+  })
+  await button(p, '重新读取选区').click()
+  await start.promise
+  await button(p, '关闭预览').click()
+  const arrived = p.waitForResponse((r) => r.url().endsWith('/rpc'))
+  release.resolve()
+  await (await arrived).finished()
+  await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   assert.equal(await p.getByRole('dialog').count(), 0)
-  assert.equal(await p.getByRole('checkbox', { checked: true }).count(), 0)
 })
 
 test('a closed inbox cannot replace a newer review when its read completes late', async (t) => {
@@ -846,4 +868,110 @@ test('a changed card selected during refresh cannot survive as a second version'
   await p.getByText(/mist.png.*v2/).waitFor()
   await mist.check()
   await p.getByText('已选 1', { exact: true }).waitFor()
+})
+
+test('an undelivered proposal unlocks its draft after checking even after reload', async (t) => {
+  const lab = await openLab({ infer: async () => '初稿' })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  await ask(p)
+  await button(p, '送到检查器').click()
+  await p.route('**/rpc', (r) => (r.request().postDataJSON().method === 'propose' ? r.abort() : r.continue()))
+  await button(p, '确认保存').click()
+  await p.getByText(/结果未知/).waitFor()
+  await p.unroute('**/rpc')
+  await p.reload()
+  await button(p, '查回执').click()
+  await p.getByText(/未查到提案/).waitFor()
+  assert.ok(await p.getByLabel('推演提示词').isEditable())
+  await p.getByLabel('推演提示词').fill('   ')
+  await button(p, '确认保存').click()
+  await p.getByText(/正文不能全为空白/).waitFor()
+  await p.getByLabel('推演提示词').fill('重新核对')
+  await button(p, '确认保存').click()
+  await p.getByText('已保存', { exact: true }).waitFor()
+  await p.reload()
+  await p.getByText('提示词来源', { exact: true }).click()
+  await p.getByText(/内容有修改.*人工确认/).waitFor()
+})
+
+test('renewal after undelivered creation preserves text but requires a fresh analysis', async (t) => {
+  let now = 0
+  const lab = await openLab({ clock: () => now, infer: async () => '建议' })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(3500)
+  await ask(p)
+  await button(p, '送到检查器').click()
+  await p.getByLabel('推演提示词').fill('保留文本')
+  await p.route('**/rpc', (r) => (r.request().postDataJSON().method === 'propose' ? r.abort() : r.continue()))
+  await button(p, '确认保存').click()
+  await p.getByText(/结果未知/).waitFor()
+  await p.unroute('**/rpc')
+  now = 3601000
+  await button(p, '查回执').click()
+  await button(p, '重新申请会话').click()
+  await button(p, '查回执').click()
+  await p.getByText(/未查到提案/).waitFor()
+  assert.ok(await button(p, '确认保存').isDisabled())
+  assert.ok(await p.getByLabel('推演提示词').isEditable())
+  await p.getByLabel('推演提示词').fill('续期后改稿')
+  await button(p, '关闭').click()
+  await ask(p)
+  await button(p, '送到检查器').click()
+  assert.equal(await p.getByLabel('推演提示词').inputValue(), '续期后改稿')
+  await button(p, '沿用本端草稿核对新建议').click()
+  await button(p, '确认保存').click()
+  await p.getByText('已保存', { exact: true }).waitFor()
+})
+
+test('search invalidating a selection during plugin reread cannot leave a busy dialog', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(3500)
+  const click = (name: string) => button(p, name).click()
+  await p.getByRole('checkbox', { name: '勾选 mist.png' }).check()
+  await p.getByRole('checkbox', { name: '勾选 moon.png' }).check()
+  await click('设置')
+  await p.getByText('插件与固定操作').click()
+  await click('启用参考插件')
+  await click('返回画廊')
+  await button(p, '预览所选').waitFor()
+  const search = Promise.withResolvers<void>(),
+    preview = Promise.withResolvers<void>(),
+    releaseSearch = Promise.withResolvers<void>(),
+    releasePreview = Promise.withResolvers<void>()
+  let delay = false
+  await p.route('**/rpc', async (r) => {
+    const method = r.request().postDataJSON().method
+    if (method === 'search') {
+      search.resolve()
+      await releaseSearch.promise
+    }
+    if (method === 'preview' && delay) {
+      preview.resolve()
+      await releasePreview.promise
+    }
+    await r.continue()
+  })
+  try {
+    await click('重新查询')
+    await search.promise
+    await click('预览所选')
+    await button(p, '重新读取选区').waitFor()
+    const other = lab.host.connect('peer', ['search', 'propose'])
+    lab.host.review(other.propose((await other.search({ query: 'mist' })).items[0].ref, '换版'), true)
+    delay = true
+    await click('重新读取选区')
+    await preview.promise
+    releaseSearch.resolve()
+    await p.getByText('已选 1', { exact: true }).waitFor()
+    releasePreview.resolve()
+    await p.getByRole('dialog').getByRole('img', { name: 'moon.png' }).waitFor()
+    await click('关闭预览')
+  } finally {
+    releaseSearch.resolve()
+    releasePreview.resolve()
+  }
 })

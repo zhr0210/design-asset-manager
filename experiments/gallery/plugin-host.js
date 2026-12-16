@@ -1,4 +1,4 @@
-export function install({ selected, image, element, readPreview, registerPreview, renderPins }) {
+export function install({ selected, image, element, readPreview, registerPreview, renderPins, removeStale }) {
   const $ = (id) => document.getElementById(id)
   const grid = $('grid')
   let popup,
@@ -29,7 +29,7 @@ export function install({ selected, image, element, readPreview, registerPreview
     clearTimeout(timeout)
     worker?.terminate()
     worker = null
-    registered = refreshing = false
+    registered = refreshing = wantsPreview = false
     popup?.close()
     popup = null
     registerPreview(null)
@@ -51,28 +51,40 @@ export function install({ selected, image, element, readPreview, registerPreview
     $('separate').hidden = $('contribution').hidden = true
     worker.postMessage({ type: 'selection', sequence: ++sequence, refs: [...refs.keys()] })
   }
-  $('preview').onclose = () => {
-    refreshing = false
+  let wantsPreview = false,
+    previewGeneration = 0
+  function dismiss() {
+    ++previewGeneration
+    wantsPreview = refreshing = false
+    $('preview').close()
   }
-  async function verified(item) {
-    try {
-      return { ...item, ...(await readPreview(item.ref)) }
-    } catch {
-      if (selected.get(item.ref) === item) {
-        selected.delete(item.ref)
-        $('preview').close()
-        grid.querySelectorAll('input').forEach((box) => {
-          if (box.value === item.ref) {
-            box.checked = false
-            box.disabled = true
-          }
-        })
-        $('count').textContent = selected.size ? '已选 ' + selected.size : ''
-        $('clear').hidden = !selected.size
-        update()
-      }
-      return null
+  $('preview').oncancel = dismiss
+  async function verified(stillOpen) {
+    const current = sequence
+    const instance = worker
+    const items = [...refs.values()]
+    const results = await Promise.allSettled(items.map((item) => readPreview(item.ref)))
+    if (worker !== instance || current !== sequence || !stillOpen()) return
+    const stale = []
+    const valid = new Map()
+    let offline = false
+    results.forEach((result, i) => {
+      const item = items[i]
+      if (result.status === 'fulfilled') valid.set(item.ref, { ...item, ...result.value })
+      else if (result.reason.code === 'STALE') stale.push(item.ref)
+      else offline = true
+    })
+    if (stale.length) {
+      removeStale(stale)
+      $('error').textContent = '素材已换版，已取消旧版勾选。'
     }
+    if (offline) $('error').textContent = '连接或任务不可用，请核对状态后重试。'
+    if (offline || !valid.size) {
+      dismiss()
+      popup?.close()
+      return
+    }
+    return valid
   }
   $('enable').onclick = () => {
     $('enable').disabled = true
@@ -102,7 +114,10 @@ export function install({ selected, image, element, readPreview, registerPreview
         $('pluginStatus').textContent = '已启用 · 只读选区与预览'
         registered = true
         registerPreview(() => {
-          if (!$('contribution').hidden) candidate.postMessage({ type: 'invoke' })
+          if (!$('contribution').hidden) {
+            wantsPreview = true
+            candidate.postMessage({ type: 'invoke' })
+          }
         })
         $('controls').hidden = false
         update()
@@ -138,17 +153,25 @@ export function install({ selected, image, element, readPreview, registerPreview
       if (data.type === 'available') {
         $('separate').hidden = $('contribution').hidden = !(data.enabled && refs.size)
         renderPins()
-        if (refreshing) {
+        if (wantsPreview) {
           refreshing = false
           if (refs.size) worker.postMessage({ type: 'invoke' })
-          else $('preview').close()
+          else dismiss()
         }
       }
       if (data.type === 'preview' && refs.has(data.ref)) {
-        const item = await verified(refs.get(data.ref))
-        if (!item || candidate !== worker || data.sequence !== sequence) return
+        if (!wantsPreview) return
+        const requested = refs.get(data.ref)
+        const generation = ++previewGeneration
+        const valid = await verified(() => generation === previewGeneration && wantsPreview)
+        if (!valid || candidate !== worker || !wantsPreview) return
+        const item = valid.get(requested.ref)
+        if (!item) {
+          if (!selected.size) dismiss()
+          return
+        }
         const close = element('button', '关闭预览')
-        close.onclick = () => $('preview').close()
+        close.onclick = dismiss
         const reload = element('button', '重新读取选区')
         reload.onclick = () => {
           reload.disabled = true
@@ -171,9 +194,9 @@ export function install({ selected, image, element, readPreview, registerPreview
     }
     popup.document.title = '有序预览'
     const target = popup
-    const items = await Promise.all([...refs.values()].map(verified))
-    if (target === popup && !target.closed && items.every(Boolean))
-      target.document.body.replaceChildren(...items.map(image))
+    const items = await verified(() => target === popup && !target.closed)
+    if (target === popup && !target.closed && items)
+      target.document.body.replaceChildren(...[...items.values()].map(image))
   }
   $('choose').onclick = () => list(true)
   $('builtin').onclick = () => list(false)

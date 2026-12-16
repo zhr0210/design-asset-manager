@@ -211,6 +211,14 @@ export class Host {
       if (!active()) throw Error('EXPIRED')
       if (!allowed.has(right)) throw Error('DENIED')
     }
+    function checkSubmission(id: string, request: string) {
+      if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw Error('INVALID')
+      if (submissions.get(id) === null) throw Error('STALE')
+      if (submissions.get(id) === request) return 'repeat'
+      if (host.pending.has(id) || host.library.receipts[id] || host.expired.has(id) || submissions.has(id))
+        throw Error('INVALID')
+      return 'new'
+    }
     function resolve(ref: string) {
       const a = refs.get(ref)
       if (!a || !host.library.assets.includes(a)) throw Error('STALE')
@@ -271,12 +279,15 @@ export class Host {
         if (t?.proposal) host.pending.delete(t.proposal)
         temps.delete(ref)
       },
-      offer(ref) {
+      offer(ref, requestId) {
         check('stage')
         const temp = temps.get(ref)
         if (!temp) throw Error('STALE')
-        if (temp.proposal) return temp.proposal
-        const id = randomUUID()
+        const id = requestId ?? temp.proposal ?? randomUUID()
+        const request = JSON.stringify(['capture', ref])
+        if (checkSubmission(id, request) === 'repeat') return id
+        if (temp.proposal) throw Error('INVALID')
+        submissions.set(id, request)
         host.pending.set(id, {
           caller,
           base: temp.parent ?? temp.asset,
@@ -407,12 +418,8 @@ export class Host {
         check('propose')
         if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4096) throw Error('INVALID')
         const id = requestId ?? randomUUID()
-        if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw Error('INVALID')
         const request = JSON.stringify([ref, prompt, companionRef, field, analysis])
-        if (submissions.get(id) === null) throw Error('STALE')
-        if (submissions.get(id) === request) return id
-        if (host.pending.has(id) || host.library.receipts[id] || host.expired.has(id) || submissions.has(id))
-          throw Error('INVALID')
+        if (checkSubmission(id, request) === 'repeat') return id
         const base = refs.get(ref)
         if (!base) throw Error('STALE')
         const companion = companionRef === undefined ? undefined : refs.get(companionRef)

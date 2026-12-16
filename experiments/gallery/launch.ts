@@ -116,6 +116,9 @@ export async function openLab(
   const files = new Map([
     ['/', 'index.html'],
     ['/ui.js', 'ui.js'],
+    ['/commands.js', 'commands.js'],
+    ['/assistant.js', 'assistant.js'],
+    ['/session.js', 'session.js'],
     ['/inspector.js', 'inspector.js'],
     ['/inbox.js', 'inbox.js'],
     ['/plugin-host.js', 'plugin-host.js'],

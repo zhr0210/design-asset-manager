@@ -1,19 +1,8 @@
+import { installCommands } from './commands.js'
 import { installInbox } from './inbox.js'
-import { installInspector } from './inspector.js'
+import { installSession } from './session.js'
+import { installAssistant } from './assistant.js'
 import { install } from './plugin-host.js'
-if (location.hash) {
-  sessionStorage.setItem('gallery-session', location.hash.slice(1))
-  history.replaceState(null, '', location.pathname)
-}
-const renewing = sessionStorage.getItem('renewing')
-const key = sessionStorage.getItem('gallery-session')
-const scope = document.documentElement.dataset.scope
-if (sessionStorage.getItem('scope') !== scope) {
-  sessionStorage.clear()
-  sessionStorage.setItem('gallery-session', key)
-  sessionStorage.setItem('scope', scope)
-}
-const headers = { 'x-gallery': key, 'x-scope': scope }
 const $ = (id) => document.getElementById(id)
 const show = (id, visible) => ($(id).hidden = !visible)
 function element(tag, text = '') {
@@ -27,90 +16,21 @@ function image(item) {
   img.alt = item.name
   return img
 }
-async function rpc(method, ...args) {
-  try {
-    const response = await fetch('/rpc', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ method, args }),
-    })
-    const result = await response.json()
-    if (result.error) throw Object.assign(Error(result.error), { code: result.error })
-    if (method !== 'search') $('error').textContent = ''
-    return result.value
-  } catch (e) {
-    if (e.code === 'EXPIRED') {
-      invalidateLibrary()
-      invalidate()
-      selected.clear()
-      count()
-      attachments = []
-      answer = null
-      renderAttachments()
-      const container = document.querySelector('dialog[open]') ?? $('dock')
-      container.append($('renew'))
-      show('renew', true)
-      $('renew').focus()
-      $('error').textContent = '会话已到期，请重新申请并核对素材。'
-      throw e
-    }
-    if (method !== 'search')
-      $('error').textContent =
-        e.message === 'STALE' ? '素材已换版，请重新查询并确认附件。' : '连接或任务不可用，请核对状态后重试。'
-    throw e
-  }
-}
-function useRenewedSession(next) {
-  sessionStorage.setItem('gallery-session', next)
-  sessionStorage.removeItem('renewing')
-  sessionStorage.removeItem('analysis')
-  location.reload()
-}
-async function checkRenewal(next) {
-  try {
-    const response = await fetch('/rpc', {
-      method: 'POST',
-      headers: { ...headers, 'x-gallery': next },
-      body: JSON.stringify({ method: 'model', args: [] }),
-    })
-    if (!(await response.json()).value) return false
-    useRenewedSession(next)
-    return true
-  } catch {
-    return false
-  }
-}
-$('renew').onclick = async () => {
-  $('renew').disabled = true
-  const next = sessionStorage.getItem('renewing') ?? crypto.randomUUID()
-  sessionStorage.setItem('renewing', next)
-  try {
-    await rpc('renew', next)
-    useRenewedSession(next)
-  } catch {
-    if (!(await checkRenewal(next))) {
-      $('renew').disabled = false
-      $('renew').textContent = '重新申请会话失败，请重试'
-    }
-  }
-}
-$('inspector').addEventListener('close', () => $('dock').append($('renew')))
 const selected = new Map()
 let generation = 0,
-  attachments = [],
-  asking = false,
-  task,
-  answer,
   displayed,
   lastCoverage = ''
-let limit = 0
-async function loadModel() {
-  const model = await rpc('model').catch(() => ({ name: '本机助手信息不可用，请刷新重试', limit: 0 }))
-  limit = model.limit
-  $('model').textContent = model.name + ' · 仅将附件和问题交给本机，无云端费用'
-  $('models').textContent = model.name + ' · 搜索覆盖见画廊。索引仅限本轮合成图。'
-  if (!task && asking && !answer) renderAttachments()
-}
+const rpc = installSession({
+  changed: () => invalidateLibrary(),
+  expired: () => {
+    invalidateLibrary()
+    invalidate()
+    selected.clear()
+    count()
+    syncAttachments()
+  },
+})
+const { registerPreview, renderPins } = installCommands({ element, search })
 const {
   update: selectionChanged,
   layout,
@@ -119,26 +39,26 @@ const {
   selected,
   image,
   element,
+  removeStale,
   readPreview: (ref) => rpc('preview', ref),
   renderPins,
   registerPreview,
 })
-async function observeLibrary() {
-  try {
-    const result = await fetch('/changes', { method: 'POST', headers })
-    if ((await result.text()) === 'changed') {
-      invalidateLibrary()
-      location.reload()
-      return
-    }
-  } catch {}
-  setTimeout(observeLibrary, 1000)
-}
-void observeLibrary()
 function count() {
   selectionChanged()
   $('count').textContent = selected.size ? '已选 ' + selected.size : ''
   show('clear', selected.size)
+}
+function removeStale(refs) {
+  if (!refs.length) return
+  for (const ref of refs) selected.delete(ref)
+  for (const box of $('grid').querySelectorAll('input')) {
+    if (refs.includes(box.value)) {
+      box.checked = false
+      box.disabled = true
+    }
+  }
+  count()
 }
 function tile(item) {
   const card = element('figure'),
@@ -168,7 +88,7 @@ function tile(item) {
         source.model +
           ' · 本机 · ' +
           source.inputs.map((i) => i.name + ' v' + i.version).join(' → ') +
-          (source.edited ? ' · 人工修改后确认' : ' · 人工确认'),
+          (source.edited ? ' · 内容有修改 · 人工确认' : ' · 人工确认'),
       ),
       element('p', '提问 · ' + source.question),
     )
@@ -210,17 +130,8 @@ async function search() {
     return
   }
   if (token !== generation) return
-  if (page.stale.length) {
-    for (const ref of page.stale) selected.delete(ref)
-    count()
-  }
+  removeStale(page.stale)
   if ((held.size || before !== interaction) && displayed === criteria) {
-    for (const box of $('grid').querySelectorAll('input')) {
-      if (page.stale.includes(box.value)) {
-        box.disabled = true
-        box.checked = false
-      }
-    }
     $('coverage').textContent =
       (page.stale.length ? '已取消换版素材勾选 · ' : '') + '保留当前顺序，请重新查询以更新。'
     return
@@ -282,197 +193,6 @@ $('return').onclick = () => {
   show('workspace', true)
   $('settings').focus()
 }
-function sync() {
-  answer = null
-  attachments = [...selected.values()]
-  renderAttachments()
-}
-function renderAttachments() {
-  $('attachments').replaceChildren(
-    ...attachments.map((a, i) => {
-      const li = element('li')
-      li.append(image(a), element('span', i + 1 + ' · ' + a.name + ' v' + a.version))
-      return li
-    }),
-  )
-  $('send').disabled = attachments.length < 1 || attachments.length > limit
-  $('job').textContent = $('send').disabled ? '请确认本机模型就绪并勾选一至两张图片。' : ''
-  show('review', false)
-}
-function toggle(on) {
-  asking = on
-  if (on && !attachments.length) sync()
-  for (const id of ['query', 'search', 'ask', 'filters']) show(id, !on)
-  for (const id of ['assistant', 'question', 'send']) show(id, on)
-  $(on ? 'question' : 'query').focus()
-}
-$('ask').onclick = () => toggle(true)
-$('back').onclick = () => toggle(false)
-window.addEventListener('keydown', (e) => {
-  if (
-    e.key === 'Escape' &&
-    !e.isComposing &&
-    asking &&
-    !$('workspace').hidden &&
-    !document.querySelector('dialog[open]')
-  )
-    toggle(false)
-})
-$('update').onclick = sync
-$('send').onclick = async () => {
-  const question = $('question').value.trim()
-  if (!question || task) return
-  $('send').disabled = $('update').disabled = true
-  show('review', false)
-  $('job').textContent = '正在准备本机分析…'
-  task = crypto.randomUUID()
-  sessionStorage.setItem('analysis', JSON.stringify({ task, question, attachments }))
-  try {
-    await rpc(
-      'start',
-      attachments.map((a) => a.ref),
-      question,
-      true,
-      task,
-    )
-  } catch (e) {
-    if (['STALE', 'INVALID', 'CONSENT', 'NO_MODEL', 'DENIED'].includes(e.code)) {
-      $('job').textContent = '未启动分析，请核对模型和附件。'
-      finishTask()
-      return
-    }
-    $('job').textContent = '任务未确认，请核对连接。'
-    show('resume', true)
-    show('cancel', true)
-    return
-  }
-  await poll()
-}
-async function poll() {
-  show('resume', false)
-  show('cancel', true)
-  try {
-    while (task) {
-      const job = await rpc('status', task)
-      if (job.state === 'done') {
-        answer = { id: task, output: job.output, images: attachments }
-        $('job').textContent = '模型推演 · ' + answer.output
-        show('review', true)
-        break
-      }
-      if (job.state !== 'running') {
-        $('job').textContent = job.state === 'cancelled' ? '已取消' : '分析失败，请核对后重试'
-        break
-      }
-      await new Promise((r) => setTimeout(r, 250))
-    }
-  } catch (e) {
-    if (e.code === 'STALE') {
-      $('job').textContent = '本次会话未找到原任务，请核对后再发送。'
-      finishTask()
-      return
-    }
-    $('job').textContent = '未能确认分析结果，请核对原任务。'
-    show('resume', true)
-    return
-  }
-  finishTask()
-}
-function finishTask() {
-  task = null
-  sessionStorage.removeItem('analysis')
-  show('cancel', false)
-  show('resume', false)
-  $('update').disabled = false
-  $('send').disabled = !attachments.length || attachments.length > limit
-}
-$('resume').onclick = poll
-$('cancel').onclick = async () => {
-  try {
-    await rpc('cancel', task)
-    if (!$('resume').hidden) await poll()
-  } catch {
-    $('job').textContent = '取消未确认，请核对原任务。'
-  }
-}
-const recover = installInspector({ rpc, current: () => answer })
-if (renewing) void checkRenewal(renewing)
-void loadModel()
+const syncAttachments = installAssistant({ selected, rpc, element, image, show })
 void search()
-const activeTask = JSON.parse(sessionStorage.getItem('analysis'))
-if (activeTask) {
-  task = activeTask.task
-  attachments = activeTask.attachments
-  $('question').value = activeTask.question
-  renderAttachments()
-  toggle(true)
-  $('send').disabled = $('update').disabled = true
-  $('job').textContent = '任务未确认，请核对原任务。'
-  show('resume', true)
-  show('cancel', true)
-}
-recover()
-const commands = new Map([
-  ['全部', $('reset').onclick],
-  ['刷新', search],
-])
-const pins = []
-function registerPreview(action) {
-  if (action) commands.set('预览所选', action)
-  else commands.delete('预览所选')
-  $('contribution').onclick = action
-  renderPins()
-}
-const shortcuts = new Map([
-  ['KeyP', '预览所选'],
-  ['KeyR', '刷新'],
-])
-window.addEventListener('keydown', (event) => {
-  if (
-    !event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.repeat ||
-    event.isComposing ||
-    $('workspace').hidden ||
-    document.querySelector('dialog[open]') ||
-    event.target.matches('input,textarea,select')
-  )
-    return
-  const command = commands.get(shortcuts.get(event.code))
-  if (command) {
-    event.preventDefault()
-    command()
-  }
-})
-function renderPins() {
-  $('pins').replaceChildren()
-  $('commands').replaceChildren()
-  function add(parent, label, action) {
-    const button = element('button', label)
-    button.onclick = action
-    $(parent).append(button)
-  }
-  const visible = (key) => commands.has(key) && (key !== '预览所选' || !$('contribution').hidden)
-  for (const key of pins) if (visible(key)) add('pins', key === '预览所选' ? '预览' : key, commands.get(key))
-  $('menu').replaceChildren()
-  for (const [code, key] of shortcuts)
-    if (visible(key)) add('menu', key + ' · Alt+' + code.slice(-1), commands.get(key))
-  for (const key of commands.keys()) {
-    const index = pins.indexOf(key)
-    add('commands', (index < 0 ? '固定 ' : '取消固定 ') + key, () => {
-      if (index < 0) pins.push(key)
-      else pins.splice(index, 1)
-      renderPins()
-    })
-    if (index > 0)
-      add('commands', '上移 ' + key, () => {
-        pins.splice(index, 1)
-        pins.splice(index - 1, 0, key)
-        renderPins()
-      })
-  }
-}
-renderPins()
-
 installInbox({ rpc, image, element })

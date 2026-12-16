@@ -336,3 +336,25 @@ test('a manually edited analysis keeps ordered sources after reopening, availabl
   )
   assert.deepEqual([origin?.edited, origin?.consent, origin?.cost, origin?.question], [true, true, 0, '两图'])
 })
+
+test('capture lookup retires late offers and distinguishes explicit resubmission', async (t) => {
+  const host = await Host.open()
+  t.after(() => host.close())
+  const c = host.connect('extension', ['stage', 'search', 'copy', 'receipt'])
+  const { png } = await c.copy((await c.search({ query: 'mist' })).items[0].ref)
+  const capture = () => c.stage(png, { source: 'https://example.org/capture' })
+  const temp = await capture(),
+    other = await capture()
+  const lost = crypto.randomUUID(),
+    next = crypto.randomUUID()
+  assert.equal(c.receipt(lost).state, 'unknown')
+  assert.throws(() => c.offer(temp, lost), /STALE/)
+  assert.equal(host.inbox().length, 0)
+  assert.equal(c.offer(temp, next), next)
+  assert.equal(c.offer(temp, next), next)
+  assert.throws(() => c.offer(other, next), /INVALID/)
+  assert.throws(() => c.offer(temp, crypto.randomUUID()), /INVALID/)
+  assert.equal(host.inbox().length, 1)
+  host.review(next, true)
+  assert.equal(c.receipt(next).state, 'committed')
+})

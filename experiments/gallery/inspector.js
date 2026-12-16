@@ -1,6 +1,13 @@
+const recovery = 'gallery-review'
+export function forgetReviewInputs() {
+  const saved = JSON.parse(sessionStorage.getItem(recovery))
+  if (!saved?.inputs) return
+  delete saved.inputs
+  sessionStorage.setItem(recovery, JSON.stringify(saved))
+}
+
 export function installInspector({ rpc, current }) {
   const $ = (id) => document.getElementById(id)
-  const recovery = 'gallery-review'
   const conflicts = new Map()
   const baselines = new Map()
   let entry,
@@ -137,6 +144,10 @@ export function installInspector({ rpc, current }) {
   }
   $('save').onclick = async () => {
     if (saving) return
+    if (!entry.text.trim() || entry.text.length > 4096) {
+      $('receipt').textContent = '请输入 1 至 4096 个字符，正文不能全为空白。'
+      return
+    }
     saving = $('dismiss').disabled = true
     lock(true)
     $('lookup').hidden = true
@@ -145,9 +156,8 @@ export function installInspector({ rpc, current }) {
       if (!entry.operation) {
         entry.operation = crypto.randomUUID()
         entry.creating = true
-        const { inputs, ...saved } = entry
-        sessionStorage.setItem(recovery, JSON.stringify(saved))
-        await rpc('propose', inputs, entry.text, entry.field, entry.operation, entry.answer)
+        sessionStorage.setItem(recovery, JSON.stringify(entry))
+        await rpc('propose', entry.inputs, entry.text, entry.field, entry.operation, entry.answer)
       }
       entry.creating = false
       const { inputs, ...saved } = entry
@@ -175,8 +185,15 @@ export function installInspector({ rpc, current }) {
       if (result.state === 'unknown' && entry.creating) {
         sessionStorage.removeItem(recovery)
         entry.operation = null
+        entry.creating = false
         $('lookup').hidden = true
-        $('receipt').textContent = '未查到提案，未请求保存。请重新送审，草稿已保留。'
+        lock(false)
+        const sameAnswer = entry.answer === current()?.id
+        $('field').disabled = !sameAnswer
+        $('save').disabled = !entry.inputs
+        $('receipt').textContent = entry.inputs
+          ? '未查到提案，未请求保存。请核对草稿后再确认。'
+          : '未查到提案，原会话已过期。可继续编辑草稿，关闭后请重新分析并核对新建议。'
         return
       }
       await receipt(result)

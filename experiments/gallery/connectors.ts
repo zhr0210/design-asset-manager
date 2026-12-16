@@ -12,19 +12,22 @@ import assert from 'node:assert/strict'
 
 const home = mkdtempSync(join(tmpdir(), 'gallery-connectors-'))
 const cancelOnly = process.argv.includes('--cancel')
+const interrupt = process.argv.includes('--interrupt')
 let aborted = false
 const lab = await openLab({
   dir: home,
-  local: !cancelOnly && !process.argv.includes('--design'),
-  infer: cancelOnly
-    ? async (_, __, signal) =>
-        new Promise((resolve) =>
-          signal.addEventListener('abort', () => {
-            aborted = true
-            resolve('late')
-          }),
-        )
-    : undefined,
+  local: !cancelOnly && !interrupt && !process.argv.includes('--design'),
+  infer: interrupt
+    ? async () => '合成结果'
+    : cancelOnly
+      ? async (_, __, signal) =>
+          new Promise((resolve) =>
+            signal.addEventListener('abort', () => {
+              aborted = true
+              resolve('late')
+            }),
+          )
+      : undefined,
 })
 const {
   host,
@@ -45,6 +48,7 @@ const grant = randomUUID()
 let url = '',
   proposal = '',
   answer = ''
+const analysisLabel = '仅本机分析 · ' + (interrupt || cancelOnly ? '测试替身' : 'Qwen4')
 const extensionClient = host.connect('browser-extension', ['stage', 'analyze', 'receipt'])
 const server = createServer(async (req, res) => {
   if (req.method === 'POST') {
@@ -82,8 +86,11 @@ const server = createServer(async (req, res) => {
           if (result.state === 'done') answer = result.output
           break
         case 'offer':
-          proposal = extensionClient.offer(arg)
-          result = true
+          proposal = extensionClient.offer(arg, requestId)
+          result = extensionClient.receipt(proposal).state
+          break
+        case 'lookup':
+          result = extensionClient.receipt(arg).state
           break
         default:
           throw Error()
@@ -164,6 +171,8 @@ try {
       join(extension, 'capture.js'),
       'const GRANT=' +
         JSON.stringify(grant) +
+        ', ANALYSIS_LABEL=' +
+        JSON.stringify(analysisLabel) +
         ', LAB_ORIGIN=' +
         JSON.stringify(url.slice(0, -1)) +
         ';\n' +
@@ -180,8 +189,78 @@ try {
       page.setDefaultTimeout(5000)
       await page.getByAltText('MIST').click()
       await page.getByText('已选入临时区').waitFor()
-      await page.getByText('仅本机分析 · Qwen4').click()
-      if (cancelOnly) {
+      await page.getByText(analysisLabel).click()
+      if (interrupt) {
+        const resume = Promise.withResolvers<void>()
+        await page.getByText('提交收录提案').waitFor()
+        await page.route(
+          '**/capture',
+          async (route) => {
+            await resume.promise
+            await route.continue()
+          },
+          { times: 1 },
+        )
+        await page.getByText('取消采集').click()
+        try {
+          assert.equal(await page.getByText('提交收录提案').count(), 0)
+        } finally {
+          resume.resolve()
+        }
+        await page.getByText('已取消').waitFor()
+        await page.getByAltText('MIST').click()
+        const dropStatus = async (route: import('playwright').Route) => {
+          if (route.request().postDataJSON().method === 'status') return route.abort()
+          await route.continue()
+        }
+        await page.route('**/capture', dropStatus)
+        await page.getByText(analysisLabel).click()
+        await page.getByText('核对任务').waitFor()
+        await page.unroute('**/capture', dropStatus)
+        await page.route('**/capture', (route) => route.abort(), { times: 1 })
+        await page.getByText('取消采集').click()
+        assert.equal(await page.getByText('核对任务').count(), 0)
+        await page.getByText('重试取消').click()
+        await page.getByText('已取消').waitFor()
+        await page.getByAltText('MIST').click()
+        await page.getByText(analysisLabel).click()
+        await page.getByText('提交收录提案').waitFor()
+        await page.route('**/capture', (route) => route.abort(), { times: 1 })
+        await page.getByText('提交收录提案').click()
+        await page.getByText('核对原提案').click()
+        await page.getByText('未查到提案', { exact: false }).waitFor()
+        assert.equal(host.inbox().length, 0)
+        await page.route(
+          '**/capture',
+          async (route) => {
+            await route.fetch()
+            await route.abort()
+          },
+          { times: 1 },
+        )
+        await page.getByText('提交收录提案').click()
+        await page.getByText('核对原提案').waitFor()
+        await approve(web, /browser-extension.*收录.*采集.png/)
+        for (const body of ['{}', '"unrecognized"']) {
+          await page.route('**/capture', (r) => r.fulfill({ body }), { times: 1 })
+          await page.getByText('核对原提案').click()
+          await page.getByText('送审结果未知').waitFor()
+          assert.equal(await page.getByText('提交收录提案').count(), 0)
+        }
+        await page.getByText('核对原提案').click()
+        await page.getByText('已收录').waitFor()
+        assert.equal((await designClient.search({ query: '' })).total, 7)
+        console.log(
+          JSON.stringify({
+            discardLocked: true,
+            interruptedCancelRecovered: true,
+            lookupCreatesNothing: true,
+            invalidReceiptRecoverable: true,
+            verifiedCommit: true,
+            total: 7,
+          }),
+        )
+      } else if (cancelOnly) {
         await page.getByText('取消分析').click()
         await page.getByText('已取消', { exact: true }).waitFor()
         assert.ok(aborted)
@@ -199,7 +278,7 @@ try {
         await page.getByText('已取消').waitFor()
         assert.equal((await designClient.search({ query: '' })).total, 6)
         await page.getByAltText('MIST').click()
-        await page.getByText('仅本机分析 · Qwen4').click()
+        await page.getByText(analysisLabel).click()
         const release = Promise.withResolvers<void>()
         await page.route('**/capture', async (route) => {
           if (route.request().postDataJSON().method !== 'offer') return route.continue()

@@ -42,22 +42,35 @@ if (sample && location.origin === LAB_ORIGIN) {
     }
     panel.textContent = '已选入临时区'
     const discard = async () => {
-      await call('discard', [ref])
-      panel.textContent = '已取消'
-      occupied = false
+      panel.textContent = '正在取消'
+      try {
+        await call('discard', [ref])
+        panel.textContent = '已取消'
+        occupied = false
+      } catch {
+        panel.textContent = '取消未确认'
+        button('重试取消', discard)
+      }
     }
     button('取消采集', discard)
-    button('仅本机分析 · Qwen4', async () => {
+    button(ANALYSIS_LABEL, async () => {
       panel.textContent = '分析中'
       const id = crypto.randomUUID()
       let stopping = false
-      const check = async () => {
-        panel.textContent = '分析中'
-        button('取消分析', async () => {
-          stopping = true
+      const stop = async () => {
+        stopping = true
+        panel.textContent = '正在取消'
+        try {
           await call('cancel', [id])
           await discard()
-        })
+        } catch {
+          panel.textContent = '取消未确认'
+          button('重试取消', stop)
+        }
+      }
+      const check = async () => {
+        panel.textContent = '分析中'
+        button('取消分析', stop)
         try {
           while (!stopping) {
             const job = await call('status', [id])
@@ -68,30 +81,44 @@ if (sample && location.origin === LAB_ORIGIN) {
             }
             panel.textContent = job.output || '分析未完成'
             button('取消采集', discard)
-            if (job.state === 'done')
-              button('提交收录提案', async () => {
-                panel.textContent = '正在送审'
-                const submit = async () => {
-                  try {
-                    await call('offer', [ref])
-                    panel.textContent = '待核对'
-                  } catch {
-                    panel.textContent = '送审结果未知'
-                    button('核对原提案', submit)
+            if (job.state === 'done') {
+              let proposal
+              const inspect = async (method) => {
+                if (method === 'offer') proposal = crypto.randomUUID()
+                panel.textContent = method === 'offer' ? '正在送审' : '正在核对'
+                try {
+                  const state = await call(method, method === 'offer' ? [ref, proposal] : [proposal])
+                  const states = {
+                    unknown: '未查到提案',
+                    pending: '待核对',
+                    committed: '已收录',
+                    rejected: '已拒绝',
+                    conflict: '版本冲突',
+                    expired: '提案已过期',
                   }
+                  if (typeof state !== 'string' || !Object.hasOwn(states, state))
+                    throw Error('invalid receipt')
+                  panel.textContent = states[state]
+                  if (state === 'unknown') {
+                    button('提交收录提案', () => inspect('offer'))
+                    button('取消采集', discard)
+                  }
+                  if (state === 'unknown' || state === 'pending')
+                    button('核对原提案', () => inspect('lookup'))
+                } catch {
+                  panel.textContent = '送审结果未知'
+                  button('核对原提案', () => inspect('lookup'))
                 }
-                await submit()
-              })
+              }
+              button('提交收录提案', () => inspect('offer'))
+            }
             break
           }
         } catch {
           if (!stopping) {
             panel.textContent = '任务状态未知'
             button('核对任务', check)
-            button('取消采集', async () => {
-              await call('cancel', [id])
-              await discard()
-            })
+            button('取消采集', stop)
           }
         }
       }
@@ -100,6 +127,7 @@ if (sample && location.origin === LAB_ORIGIN) {
       } catch {
         panel.textContent = '任务未确认'
         button('核对任务', check)
+        button('取消采集', stop)
         return
       }
       await check()

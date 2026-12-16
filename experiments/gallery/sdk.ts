@@ -42,7 +42,7 @@ export type Job = { state: 'running' | 'cancelled' | 'failed' } | { state: 'done
 export interface Client {
   stage(png: string, origin: { parent: AssetRef } | { source: string }): Promise<TemporaryRef>
   discard(ref: TemporaryRef): void
-  offer(temp: TemporaryRef): ProposalId
+  offer(temp: TemporaryRef, requestId?: ProposalId): ProposalId
   start(
     refs: (AssetRef | TemporaryRef)[],
     question: string,
