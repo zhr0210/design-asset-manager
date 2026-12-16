@@ -1,5 +1,9 @@
 # DAM 当前可用状态
 
+## 2026-12-16 · #74 独立画廊实验
+
+[实验报告与限制](../../experiments/gallery/REPORT.md)记录了合成库双端查询、Qwen4 提示词送审和回读，以及受控扩展、Blender 和 MCP 客户端验证。Gemma 在两道空目标题上均误报。正式版未接入实验 Host，未授予第三方插件运行资格。
+
 ## 2026-12-16 · #37 本机 AI 与云端通路
 
 [本机部署与实测](../checkpoints/issue-37-20261216/README.md)覆盖 Apple M2 Max 上的 SC117 Qwen4 与 Splash 1.8.0-m1。DAM-Mac 已登记这组文件，新版后端可用两张合成图提问和停止。更换发布方时需要按[登记方法](../../src/main/assistant/README.md#本机部署)重新核验。MiniCPM、RapidOCR、SigLIP2、EmbeddingGemma 2 均已实际运行，未切换默认分析或检索模型。云端连接未改，仅验证本机回环和受控响应。未运行前端或更新已安装的软件。

@@ -1,0 +1,179 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Host } from './host.ts'
+
+test('offline search scopes evidence to a folder and keeps same-name versions distinct', async (t) => {
+  const host = await Host.open()
+  t.after(() => host.close())
+  const client = host.connect('desktop', ['search', 'preview'])
+  const all = await client.search({ query: 'dew.png' })
+  assert.deepEqual(
+    all.items.map((a) => a.name),
+    ['dew.png', 'dew.png'],
+  )
+  assert.equal(all.coverage, 0)
+  const scoped = await client.search({ query: 'dew.png', folder: '夜色' })
+  assert.deepEqual(
+    scoped.items.map((a) => a.reason),
+    ['文件名'],
+  )
+  assert.notEqual((await client.preview(all.items[0].ref)).sha, (await client.preview(all.items[1].ref)).sha)
+  assert.equal((await client.search({ query: '未确认灵感' })).items.length, 0)
+})
+
+test('grants limit operations, session, lifetime and library, including outstanding references', async (t) => {
+  let now = 0
+  const host = await Host.open({ clock: () => now })
+  t.after(() => host.close())
+  const read = host.connect('plugin', ['search'])
+  const owner = host.connect('desktop', ['search', 'preview'])
+  const { ref } = (await owner.search({ query: 'mist' })).items[0]
+  await assert.rejects(read.preview(ref), /DENIED/)
+  await assert.rejects(host.connect('desktop', ['preview']).preview(ref), /STALE/)
+  const timed = host.connect('agent', ['search'], 5)
+  now = 6
+  await assert.rejects(timed.search({ query: '' }), /EXPIRED/)
+  host.revoke('plugin')
+  assert.deepEqual(read.discover(), [])
+  host.switchLibrary('second')
+  await assert.rejects(owner.preview(ref), /EXPIRED/)
+  assert.equal((await host.connect('web', ['search']).search({ query: '' })).total, 0)
+})
+
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+test('only reviewed proposals commit, survive lost acknowledgement and conflict without changing originals', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'gallery-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const host = await Host.open({ dir })
+  const desktop = host.connect('desktop', ['search', 'preview', 'propose', 'receipt'])
+  const web = host.connect('web', ['search', 'propose'])
+  const first = (await desktop.search({ query: 'mist' })).items[0]
+  const other = (await web.search({ query: 'mist' })).items[0]
+  const sha = (await desktop.preview(first.ref)).sha
+  const old = desktop.propose(first.ref, '草稿')
+  const win = web.propose(other.ref, '已核对')
+  assert.equal(desktop.receipt(old).state, 'pending')
+  host.review(win, true)
+  assert.deepEqual(host.review(old, true), { state: 'conflict', current: '已核对', draft: '草稿' })
+  assert.equal(host.review(win, true).state, 'committed')
+  assert.equal(desktop.receipt(win).state, 'unknown')
+  const fresh = (await desktop.search({ query: 'mist' })).items[0]
+  const no = desktop.propose(fresh.ref, '放弃')
+  assert.equal(host.review(no, false).state, 'rejected')
+  host.close()
+  const reopened = await Host.open({ dir })
+  t.after(() => reopened.close())
+  const reader = reopened.connect('web', ['search', 'preview', 'receipt', 'details'])
+  assert.equal(reader.receipt(win).state, 'committed')
+  const saved = (await reader.search({ query: 'mist' })).items[0]
+  assert.deepEqual(
+    [saved.prompt, saved.version, saved.note, (await reader.preview(saved.ref)).sha],
+    ['已核对', 2, '保留笔记', sha],
+  )
+})
+
+test('ordered local jobs require consent and discard late results after cancellation or revocation', async (t) => {
+  const host = await Host.open({ infer: async (images) => images.map((a) => a.name).join(',') })
+  t.after(() => host.close())
+  const c = host.connect('desktop', ['search', 'analyze'])
+  const refs = (await c.search({ query: '护肤' })).items.map((a) => a.ref).reverse()
+  assert.throws(() => c.start(refs, '反推', false), /CONSENT/)
+  const cancel = c.start(refs, '反推', true)
+  c.cancel(cancel)
+  const ok = c.start(refs, '反推', true)
+  refs.reverse()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(c.status(cancel).state, 'cancelled')
+  assert.deepEqual(c.status(ok), { state: 'done', output: 'mist.png,dew.png' })
+  const late = c.start(refs, '反推', true)
+  host.revoke('desktop')
+  await new Promise((r) => setImmediate(r))
+  assert.throws(() => c.status(late), /EXPIRED/)
+})
+
+test('hybrid preserves hard scope, pins exact evidence and reports partial or failed local index', async (t) => {
+  const host = await Host.open({
+    similarity: async (q) => {
+      if (q === 'MIST') throw Error('worker stopped')
+      return new Map([
+        ['3', 0.35],
+        ['0', 0.21],
+        ['2', 0.11],
+      ])
+    },
+  })
+  t.after(() => host.close())
+  const c = host.connect('web', ['search'])
+  const page = await c.search({ query: 'dew.png', folder: '夜色' })
+  assert.equal(page.coverage, 2)
+  assert.deepEqual(
+    page.items.map((a) => a.name),
+    ['dew.png', 'orbit.png'],
+  )
+  assert.match(page.items[0].reason, /文件名.*0.210/)
+  assert.equal((await c.search({ query: 'MIST' })).coverage, 0)
+  assert.equal((await c.search({ query: 'MIST' })).items[0].name, 'mist.png')
+  assert.deepEqual(
+    (await c.search({ query: 'void' })).items.map((a) => a.name),
+    ['orbit.png', 'dew.png'],
+  )
+})
+
+test('10,000 row synthetic library reports actual scope separately from the bounded page', async (t) => {
+  const host = await Host.open({ size: 10000 })
+  t.after(() => host.close())
+  const result = await host.connect('desktop', ['search']).search({ query: 'dew.png' })
+  assert.equal(result.scope, 10000)
+  assert.equal(result.total, 3334)
+  assert.equal(result.items.length, 100)
+})
+
+test('ordinary search uses the workbench multi-term field evidence, respecting measured color', async (t) => {
+  const host = await Host.open()
+  t.after(() => host.close())
+  const c = host.connect('web', ['search'])
+  const all = await c.search({ query: 'MIST 护肤' })
+  assert.equal(all.items.length, 1)
+  assert.match(all.items[0].reason, /文件名.*已确认标签/)
+  const color = all.items[0].color
+  assert.deepEqual(
+    (await c.search({ query: '护肤', color })).items.map((a) => a.name),
+    ['mist.png'],
+  )
+})
+
+test('public preview is reduced, cannot recover full copies or private notes without distinct grants', async (t) => {
+  const host = await Host.open()
+  t.after(() => host.close())
+  const client = host.connect('agent', ['search', 'preview'])
+  const [item] = (await client.search({ query: 'mist' })).items
+  assert.equal(item.note, undefined)
+  const thumb = await client.preview(item.ref)
+  await assert.rejects(client.copy(item.ref), /DENIED/)
+  const design = host.connect('design', ['search', 'copy'])
+  const original = await design.copy((await design.search({ query: 'mist' })).items[0].ref)
+  assert.notEqual(thumb.png, original.png)
+  assert.equal(thumb.sha, original.sha)
+})
+
+test('only a reviewer with details can retrieve another author’s text on conflict', async (t) => {
+  const host = await Host.open()
+  t.after(() => host.close())
+  const agent = host.connect('agent', ['search', 'propose', 'receipt'])
+  const editor = host.connect('desktop', ['search', 'propose'])
+  const ref = async (client: typeof agent) => (await client.search({ query: 'mist' })).items[0].ref
+  const request = agent.propose(await ref(agent), '修改建议')
+  host.review(editor.propose(await ref(editor), '作者内容'), true)
+  host.review(request, true)
+  assert.deepEqual(agent.receipt(request), { state: 'conflict', draft: '修改建议' })
+})
+
+test('all adapters share the two-image limit', async (t) => {
+  const host = await Host.open({ infer: async () => '结果' })
+  t.after(() => host.close())
+  const agent = host.connect('agent', ['search', 'analyze'])
+  const refs = (await agent.search({ query: '' })).items.slice(0, 3).map((x) => x.ref)
+  assert.throws(() => agent.start(refs, '分析', true), /INVALID/)
+})

@@ -1,0 +1,162 @@
+[
+  {
+    "id": "all-BMRCvf",
+    "mode": "all",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "fd899abafe4fab5c17cc9f68b11ec820e575b449",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 75
+    },
+    "launches": [
+      {
+        "at": "2026-12-16T08:02:47.764Z",
+        "action": "desktop launch to actionable open button",
+        "restart": false,
+        "elapsedMs": 1192,
+        "connectMs": 927,
+        "windowMs": 0,
+        "visibleMs": 167,
+        "trialMs": 98
+      }
+    ]
+  },
+  {
+    "id": "assistant-LB5oVq",
+    "mode": "assistant",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "fd899abafe4fab5c17cc9f68b11ec820e575b449",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 35
+    },
+    "launches": [
+      {
+        "at": "2026-12-16T08:03:22.726Z",
+        "action": "desktop launch to actionable open button",
+        "restart": false,
+        "elapsedMs": 1074,
+        "connectMs": 811,
+        "windowMs": 0,
+        "visibleMs": 214,
+        "trialMs": 49
+      }
+    ]
+  },
+  {
+    "id": "doctor-c7hSS0",
+    "mode": "doctor",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "fd899abafe4fab5c17cc9f68b11ec820e575b449",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 5
+    },
+    "launches": [
+      {
+        "at": "2026-12-16T08:02:28.019Z",
+        "action": "desktop launch to actionable open button",
+        "restart": false,
+        "elapsedMs": 4071,
+        "connectMs": 3732,
+        "windowMs": 0,
+        "visibleMs": 222,
+        "trialMs": 117
+      }
+    ]
+  },
+  {
+    "id": "navigation-POUA6u",
+    "mode": "navigation",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "fd899abafe4fab5c17cc9f68b11ec820e575b449",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 32
+    },
+    "launches": [
+      {
+        "at": "2026-12-16T08:27:03.089Z",
+        "action": "desktop launch to actionable open button",
+        "restart": false,
+        "elapsedMs": 1187,
+        "connectMs": 858,
+        "windowMs": 0,
+        "visibleMs": 197,
+        "trialMs": 133
+      }
+    ]
+  },
+  {
+    "id": "reconnect-MOIhoe",
+    "mode": "reconnect",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "fd899abafe4fab5c17cc9f68b11ec820e575b449",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 30
+    },
+    "launches": [
+      {
+        "at": "2026-12-16T08:27:28.247Z",
+        "action": "desktop launch to actionable open button",
+        "restart": false,
+        "elapsedMs": 1058,
+        "connectMs": 631,
+        "windowMs": 0,
+        "visibleMs": 305,
+        "trialMs": 123
+      },
+      {
+        "at": "2026-12-16T08:27:41.545Z",
+        "action": "desktop launch to actionable open button",
+        "restart": true,
+        "elapsedMs": 927,
+        "connectMs": 365,
+        "windowMs": 330,
+        "visibleMs": 172,
+        "trialMs": 60
+      }
+    ]
+  }
+]

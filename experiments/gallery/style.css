@@ -1,0 +1,283 @@
+:root {
+  color-scheme: light dark;
+  --paper: #f5f5f7;
+  --glass: #ffffffdc;
+  --ink: #1d1d1f;
+  --soft: #65656b;
+  --line: #80808036;
+  --active: #0063c5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #161618;
+    --glass: #29292dee;
+    --ink: #f5f5f7;
+    --soft: #bbbcc5;
+    --active: #277bcd;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.5 system-ui;
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 8px;
+  cursor: pointer;
+}
+button:hover,
+select,
+button[aria-expanded='true'] {
+  background: var(--line);
+}
+:focus-visible {
+  outline: 3px solid #4287de;
+  outline-offset: 1px;
+}
+button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+input:not([type='checkbox']),
+textarea {
+  border-color: var(--line);
+  flex: 1;
+  min-width: 60px;
+  cursor: text;
+}
+input[type='checkbox'] {
+  width: 21px;
+  height: 21px;
+  accent-color: var(--active);
+}
+.primary,
+#ask {
+  background: var(--active);
+  color: white;
+  padding-inline: 16px;
+}
+#workspace {
+  display: flex;
+  height: 100dvh;
+}
+nav {
+  padding: 15px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-right: 1px solid var(--line);
+}
+#pins {
+  margin-top: auto;
+  display: grid;
+}
+main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+header,
+.row,
+#filters,
+li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header {
+  padding: 12px 20px;
+  min-height: 60px;
+}
+strong {
+  font-size: 21px;
+}
+.muted {
+  margin-left: auto;
+}
+.muted,
+small,
+#coverage,
+#model,
+figcaption {
+  color: var(--soft);
+}
+#grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(232px, 100%), 1fr));
+  gap: 20px;
+  padding: 8px 22px 32px;
+  overflow: auto;
+  align-content: start;
+  flex: 1;
+}
+figure {
+  margin: 0;
+  min-width: 0;
+  position: relative;
+}
+figure img {
+  width: 100%;
+  display: block;
+  border-radius: 16px;
+  aspect-ratio: 4/5;
+  object-fit: contain;
+  background: var(--line);
+}
+figure:has(:checked) img {
+  outline: 3px solid var(--active);
+  outline-offset: 2px;
+}
+figure input {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+}
+figcaption {
+  padding: 6px 3px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+figcaption b {
+  display: block;
+  color: var(--ink);
+  font-size: 14px;
+}
+#dock {
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 32px #0001;
+  background: var(--glass);
+  backdrop-filter: blur(20px);
+  border-radius: 24px;
+  padding: 10px;
+  margin: 8px auto 18px;
+  width: min(730px, 96%);
+  max-height: 60%;
+  overflow: auto;
+}
+#filters {
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+#coverage {
+  flex: 1;
+}
+#assistant {
+  padding: 4px 6px 10px;
+}
+#back {
+  margin-left: auto;
+}
+#attachments {
+  display: flex;
+  gap: 12px;
+  padding: 0;
+  overflow-x: auto;
+}
+li {
+  flex-shrink: 0;
+}
+li img {
+  width: 42px;
+  border-radius: 6px;
+}
+#job {
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+#error {
+  color: light-dark(#ad3300, #ffab87);
+}
+dialog,
+#preferences {
+  border-radius: 22px;
+  padding: 24px;
+  width: min(94%, 650px);
+  border: 1px solid var(--line);
+  color: inherit;
+  background: var(--paper);
+}
+dialog::backdrop {
+  background: #0005;
+}
+textarea {
+  width: 100%;
+}
+#preferences {
+  margin: auto;
+  border: none;
+}
+details {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+summary {
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 550;
+}
+@media (max-width: 620px) {
+  nav {
+    padding: 8px 0;
+  }
+  #grid {
+    padding: 6px 11px;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr));
+  }
+  .row {
+    flex-wrap: wrap;
+  }
+  #coverage {
+    min-width: 90px;
+  }
+  #dock {
+    margin-bottom: 6px;
+  }
+  button,
+  select {
+    padding: 6px;
+  }
+  #folders {
+    position: absolute;
+    z-index: 1;
+    left: 48px;
+    padding: 10px;
+    background: var(--glass);
+  }
+}
+#grid.list {
+  grid-template-columns: 1fr;
+}
+.list figure {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.list figure img {
+  width: 110px;
+}
+#preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 65vh;
+  margin: auto;
+}

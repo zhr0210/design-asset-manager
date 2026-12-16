@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>画廊 · DAM 实验室</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="ui.js"></script>
+  </head>
+  <body>
+    <div id="workspace">
+      <nav aria-label="工作台">
+        <button id="toggle" aria-expanded="false">导航</button>
+        <div id="folders" hidden>
+          <b>资料库</b>
+          <p>合成海报</p>
+          <button id="reset">全部素材</button>
+        </div>
+        <div id="pins"></div>
+        <button id="settings">设置</button>
+      </nav>
+      <main>
+        <header>
+          <strong>画廊</strong><span id="count"></span><button id="clear" hidden>取消勾选</button
+          ><button id="contribution" hidden>预览所选</button><button id="separate" hidden>独立预览</button
+          ><span class="muted">实验库</span>
+        </header>
+        <section id="grid" aria-label="素材"></section>
+        <div id="dock">
+          <div id="filters">
+            <select aria-label="文件夹" id="folder">
+              <option value="">所有文件夹</option>
+              <option>夜色</option>
+              <option>微光</option>
+              <option>收录</option>
+            </select>
+            <select id="mode" aria-label="检索对照">
+              <option value="guided">本机混合</option>
+              <option value="text">仅文字</option>
+              <option value="rrf">RRF</option>
+            </select>
+            <span id="coverage" role="status"></span><button id="refresh">重新查询</button>
+          </div>
+          <section id="assistant" hidden>
+            <div class="row">
+              <b>本机助手</b><button id="update">按当前勾选更新</button><button id="back">返回搜索</button>
+            </div>
+            <ol aria-label="本次附件" id="attachments"></ol>
+            <small id="model"></small>
+            <div id="job" role="status"></div>
+            <button id="review" hidden>送到检查器</button>
+          </section>
+          <div class="row">
+            <input aria-label="搜索素材" placeholder="描述画面或输入文件名" id="query" maxlength="500" />
+            <button id="search">搜索</button><button id="ask">助手</button>
+            <input
+              hidden
+              id="question"
+              aria-label="提问"
+              maxlength="500"
+              placeholder="一起看这几张图 · 回车只编辑"
+            />
+            <button hidden id="send" class="primary">确认发送</button
+            ><button id="cancel" hidden>取消任务</button>
+          </div>
+          <div role="alert" id="error"></div>
+        </div>
+      </main>
+    </div>
+    <dialog id="inspector">
+      <h2>检查器</h2>
+      <p id="target"></p>
+      <textarea rows="5" aria-label="推演提示词" id="draft" maxlength="4096"></textarea>
+      <p id="receipt" role="status"></p>
+      <button id="save" class="primary">确认保存</button><button id="lookup" hidden>查回执</button
+      ><button id="dismiss">关闭</button>
+    </dialog>
+    <dialog id="preview"></dialog>
+    <section id="preferences" hidden>
+      <button id="return">返回画廊</button>
+      <h1>设置</h1>
+      <p>实验环境 · 不更改正式工作台配置</p>
+      <details open>
+        <summary>模型与索引</summary>
+        <p id="models"></p>
+      </details>
+      <details>
+        <summary>存储与连接</summary>
+        <p>临时资料库 · 仅限本机 · 关闭实验后清除</p>
+      </details>
+      <details>
+        <summary>插件与固定操作</summary>
+        <div id="commands"></div>
+        <button id="enable">启用参考插件</button>
+        <div id="controls" hidden>
+          <button id="choose">使用清单视图</button><button id="builtin">内置画廊</button
+          ><button id="disable">停用</button><button id="uninstall">卸载</button
+          ><button id="crash">模拟崩溃</button>
+        </div>
+        <p id="pluginStatus" role="status"></p>
+      </details>
+      <details>
+        <summary>诊断</summary>
+        <p>实验协议 0.1 · 未启用云端</p>
+      </details>
+    </section>
+  </body>
+</html>

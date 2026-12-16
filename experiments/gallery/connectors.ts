@@ -1,0 +1,176 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, copyFileSync } from 'node:fs'
+import { Host } from './host.ts'
+import { chromium } from 'playwright'
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import assert from 'node:assert/strict'
+import { infer } from './local.ts'
+const home = mkdtempSync(join(tmpdir(), 'gallery-connectors-'))
+const host = await Host.open({ dir: home, infer })
+const consumer = host.connect('design', [
+  'search',
+  'preview',
+  'stage',
+  'analyze',
+  'receipt',
+  'details',
+  'copy',
+])
+const { ref } = (await consumer.search({ query: 'mist' })).items[0]
+const { png, sha } = await consumer.copy(ref)
+const grant = randomUUID()
+let url = '',
+  proposal = '',
+  answer = ''
+const c = host.connect('browser-extension', ['stage', 'analyze', 'receipt'])
+const server = createServer(async (req, res) => {
+  if (req.method === 'POST') {
+    try {
+      if (req.headers['x-lab'] !== grant || req.headers.origin !== url.slice(0, -1) || req.url !== '/capture')
+        throw Error()
+      let body = ''
+      for await (const chunk of req) {
+        body += chunk
+        if (body.length > 200000) throw Error()
+      }
+      const {
+        method,
+        args: [arg],
+      } = JSON.parse(body)
+      let result
+      switch (method) {
+        case 'stage':
+          if (arg !== png) throw Error()
+          result = await c.stage(arg, { source: url })
+          break
+        case 'discard':
+          c.discard(arg)
+          result = true
+          break
+        case 'start':
+          result = c.start([arg], '图中的瓶身文字是什么？只回答英文单词。', true)
+          break
+        case 'status':
+          result = c.status(arg)
+          if (result.state === 'done') answer = result.output
+          break
+        case 'offer':
+          proposal = c.offer(arg)
+          result = true
+          break
+        default:
+          throw Error()
+      }
+      return res.end(JSON.stringify(result))
+    } catch {
+      res.writeHead(400)
+      return res.end()
+    }
+  }
+  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+  res.end('<img alt="MIST" src="data:image/png;base64,' + png + '">')
+})
+try {
+  if (process.argv.includes('--design')) {
+    const input = join(home, 'copy.png'),
+      output = join(home, 'result.png')
+    writeFileSync(input, Buffer.from(png, 'base64'))
+    execFileSync(
+      '/Applications/Blender.app/Contents/MacOS/Blender',
+      [
+        '--background',
+        '--factory-startup',
+        '--disable-autoexec',
+        '--python-exit-code',
+        '1',
+        '--python',
+        resolve('edit.py'),
+        '--',
+        input,
+        output,
+      ],
+      { timeout: 60000 },
+    )
+    const edited = readFileSync(output).toString('base64')
+    const stage = await consumer.stage(edited, { parent: ref })
+    const id = consumer.offer(stage)
+    assert.equal(host.review(id, true).state, 'committed')
+    const [derived] = (await consumer.search({ query: '派生' })).items
+    assert.equal(derived.source, sha)
+    assert.equal((await consumer.preview(ref)).sha, sha)
+    const changed = await consumer.preview(derived.ref)
+    assert.notEqual(changed.sha, sha)
+    console.log(
+      JSON.stringify({ blender: true, original: sha, derived: changed.sha, parent: derived.source }),
+    )
+  } else {
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw Error()
+    url = 'http://127.0.0.1:' + address.port + '/'
+    const cache = join(homedir(), 'Library/Caches/ms-playwright')
+    const chrome = join(
+      cache,
+      readdirSync(cache)
+        .filter((x) => /^chromium-\d+$/.test(x))
+        .sort()
+        .at(-1)!,
+      'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    )
+    const extension = join(home, 'extension')
+    mkdirSync(extension)
+    copyFileSync('extension/manifest.json', join(extension, 'manifest.json'))
+    writeFileSync(
+      join(extension, 'capture.js'),
+      'const GRANT=' +
+        JSON.stringify(grant) +
+        ', LAB_ORIGIN=' +
+        JSON.stringify(url.slice(0, -1)) +
+        ';\n' +
+        readFileSync('extension/capture.js', 'utf8'),
+    )
+    const context = await chromium.launchPersistentContext(join(home, 'chrome'), {
+      executablePath: chrome,
+      headless: true,
+      args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
+    })
+    try {
+      const page = context.pages()[0]
+      await page.goto(url)
+      page.setDefaultTimeout(5000)
+      await page.getByAltText('MIST').click()
+      await page.getByText('已选入临时区').waitFor()
+      await page.getByText('取消采集').click()
+      await page.getByText('已取消').waitFor()
+      assert.equal((await consumer.search({ query: '' })).total, 6)
+      await page.getByAltText('MIST').click()
+      await page.getByText('仅本机分析 · Qwen4').click()
+      await page.getByText('提交收录提案').click({ timeout: 310000 })
+      await page.getByText('待核对').waitFor()
+      assert.equal((await consumer.search({ query: '' })).total, 6)
+      assert.equal(c.receipt(proposal).state, 'pending')
+      host.review(proposal, true)
+      const [item] = (await consumer.search({ query: '采集' })).items
+      assert.equal(item.source, url)
+      console.log(
+        JSON.stringify({
+          extension: true,
+          temporary: answer,
+          before: 6,
+          after: (await consumer.search({ query: '' })).total,
+          sourceVerified: true,
+        }),
+      )
+    } finally {
+      await context.close()
+    }
+  }
+} finally {
+  server.close()
+  host.close()
+  rmSync(home, { recursive: true, force: true })
+}
