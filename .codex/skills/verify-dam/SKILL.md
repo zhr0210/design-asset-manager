@@ -1,24 +1,18 @@
 ---
 name: verify-dam
-description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览器。在需要复现建库收录、文字搜索、图片笔记、描述保存、同名跨端选图、比较、备份恢复和重开读回，或为这些路径留回归证据时使用。"
+description: "在 macOS 上验收 DAM 的 Electron 桌面与本机网页。复现建库收录、文字与缺模型检索、图片笔记、描述保存、助手、导航、断线恢复、比较和备份重开，或需要核对安装副本和留存双端回归证据时使用。"
 ---
 
 # 验证 DAM
 
-从仓库根目录操作。先读[功能地图](features/README.md)，按用户结果选命令。每次调用都在空配置中独立构建、启动、检查、操作和退出。不会接管已开的 DAM、Chrome 或资料库。
+从仓库根目录开始。先运行 `doctor`，再按[功能地图](features/README.md)选择覆盖本次用户结果的命令。每条命令都启动独立的空配置并自动退出，不接管用户已开的应用或资料库。
 
-`all` 只验证地图中的四条现有路径。用 [tidal 与 tidal-web](features/tidal.md) 单独验证同名海报、比较、笔记冲突与闭库备份恢复。[标签确认、修正与动态文件夹](features/organization.md)单独运行 `organization`，使用本轮生成的回环服务。[跨端文字修订和撤销](features/transcription.md)用 `transcription` 核对旧视觉答复。[视频播放与重开](features/motion.md)用独立命令 `motion`。[标志描摹与 SVG 交付](features/vector.md)用 `vector`。重构时保留“找对图、能返回、保存可读回、相邻素材未改”等结果。若设计已批准变更入口或文案，先记录旧步骤在哪里失效，再按新入口更新操作与证据并复跑。未验证的新入口不算通过。不要为匹配脚本恢复旧布局，也不要把手动刷新当成自动同步。
-
-[后台分析与暂停](features/background.md)用 `background` 核对本机回环服务收到的预览、库内标签以及完整重启后的执行规则。
-
-[本机助手](features/assistant.md)用 `assistant` 独立复验桌面浮窗、网页面板及缺少已验证模型时的阻止行为。
-
-用 `navigation` 核对两端设置里的键盘说明、切换导航、回收与恢复后的查询计数。用 `reconnect` 分别核对浏览器离线提交和退出后重启 Host。两项都要单独运行，范围见[功能地图](features/README.md)。
+`all` 仅覆盖收录、文字搜索、图片笔记和描述保存。[本机助手](features/assistant.md)、[导航和回收](features/navigation.md)、[断线恢复](features/reconnect.md)及地图里的其他专项须单独运行。若入口或文案变更，记录首次分歧，核实获批行为后更新操作并复跑。保留找对图、能返回、保存可读回和相邻素材未改等判据。
 
 ## Launch
 
 - 使用包含原生源码的完整 Git 检出、macOS 图形会话、Xcode 命令行工具、Node.js 和 npm。需要本机已按锁文件准备好的 Electron、Playwright、sharp 和原生依赖。可用 `npm ci` 准备干净检出，注意它会重建 `node_modules` 并运行安装脚本，已有可用依赖时不要重装。浏览器优先用已安装的 Playwright Chromium，否则用 `/Applications/Google Chrome.app`。缺依赖时报告缺口，助手不负责安装或下载。
-- 清除当前命令的 `DEBUG` 与 `PWDEBUG` 调试输出。先执行 `./.codex/skills/verify-dam/verify.mjs doctor`。出现 `READY dam-… desktop + browser` 才代表可操作。自检随后自动退出，等待 `PASS` 和退出码 0。每个功能命令都会在自己的实例上再次执行检查。
+- 在本次验收命令中清除调试及 Node 模式变量。先执行 `env -u DEBUG -u PWDEBUG -u ELECTRON_RUN_AS_NODE ./.codex/skills/verify-dam/verify.mjs doctor`。出现 `READY dam-… desktop + browser` 才代表可操作。自检随后自动退出，等待 `PASS` 和退出码 0。每个功能命令都会在自己的实例上再次执行检查。
 - 助手把本次工作区的构建输入复制到私有临时目录，复用仓库依赖，在副本内运行 `npm run build`。构建号来自该次产物。源码目录、已有 `out` 和工作树内生成的身份文件无需改写。不要在同一轮中改动输入、脚本或依赖。
 - Playwright 启动普通 Electron 入口 `.`，传入本轮绝对 `--dam-profile`。设置中的“帮助与关于”必须显示本次构建号和“普通运行”。通过“高级维护 → 准备浏览器入口”把本机一次性地址直接交给新建的无头浏览器，在同一 Host 上建立独立会话。不要复制地址到日志或复用上次连接。
 - 两次运行分别拥有构建副本、HOME、配置、动态回环端口、浏览器上下文、素材和证据目录。一次运行里的两端共用同一 Host 和同一临时库。不要让另一个 Host 打开这个库。
@@ -41,7 +35,7 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 
 ## Drive
 
-按[功能索引](features/README.md)执行下面的命令。`all` 共用一座新库，单项命令按需重建前置条件。四条路径都通过可见控件操作，最后关闭并重新打开素材库。
+按[功能索引](features/README.md)执行下面的命令。`all` 共用一座新库，单项命令按需重建前置条件。常规四条路径都通过可见控件操作，最后关闭并重新打开素材库。
 
 - 用 `getByRole` 和准确名称定位。在“素材库为空”区域点“添加素材”会先打开“资料库管理”，在这个对话框内再点“添加素材”。工具栏的同名按钮直接进入选择。等“已显示 4/4”和实际图像解码成功后再检索。
 - 数据准备只生成来源图片、合成视频与空目录。禁止用隐藏测试入口、注入状态、改路由、直调业务 IPC 或写库替代操作。只读检查文件、进程和图片解码应与用户动作分开。
@@ -63,7 +57,7 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 
 ## Helpers
 
-唯一助手是 [verify.mjs](verify.mjs)。每条命令都可单独执行。
+共用驱动为 [verify.mjs](verify.mjs)。保持上述环境变量未设置，按功能选择命令。
 
 ```sh
 ./.codex/skills/verify-dam/verify.mjs doctor
@@ -77,6 +71,11 @@ description: "验证 DAM 素材工作台的 macOS Electron 桌面与本机浏览
 ./.codex/skills/verify-dam/verify.mjs transcription
 ./.codex/skills/verify-dam/verify.mjs caption
 ./.codex/skills/verify-dam/verify.mjs all
+./.codex/skills/verify-dam/verify.mjs navigation
+./.codex/skills/verify-dam/verify.mjs reconnect
+./.codex/skills/verify-dam/verify.mjs assistant
+./.codex/skills/verify-dam/verify.mjs tidal
+./.codex/skills/verify-dam/verify.mjs tidal-web
 ```
 
 `0` 表示所选路径和清理均通过，`1` 表示失败或中断，`2` 表示用法或平台条件不符。开始前就失败时可能没有运行报告，应同时保留脱敏后的终端原因。

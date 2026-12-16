@@ -24,6 +24,7 @@ DAM是本地优先、AI为核心的视觉素材工作台：收录 → 理解 →
 | 开发、诊断、Git、环境或构建发行 | [CONTRIBUTING](CONTRIBUTING.md)及[工程指南](docs/agents/engineering.md)；交付查[构建发行](docs/platform/BUILD-AND-RELEASE.md)，命令以package.json为准 | 开发/交付流程归指南，执行证据归检查点；它们不列软件子系统 |
 | 编写或审查代码 | [开发规范](docs/code-standards.md)相关保证与所属子系统 | 通用保证归规范，局部保证归模块/测试；审查绑定候选 |
 | 添加/删减/调整组件或影响UI/UX，含后端等待/错误/恢复反馈 | [DESIGN](DESIGN.md)、[统一交互场景索引](docs/design/INTERACTIONS.md#按场景定位)、[视觉与交互验收](docs/agents/ui-ux-acceptance.md#视觉与交互分别验收) | 最终候选分别比对视觉、交互与适用失败恢复；视觉归DESIGN，行为归INTERACTIONS，实测/差异/复验归报告 |
+| 用户要求验收、复现或回归，或实现改动影响桌面和网页任一用户路径 | 在获批范围内主动调用 [`$verify-dam`](.codex/skills/verify-dam/SKILL.md)。先跑 `doctor`，再按[功能地图](.codex/skills/verify-dam/features/README.md)选受影响的场景。`all` 仅含常规四项 | 按[真实验收](docs/agents/ui-ux-acceptance.md)核对效果和清理结果，报告构建、证据目录及未验范围。地图未覆盖的路径单独补验 |
 | 真实资料、AI、原生或安装验收 | [真实验收](docs/agents/ui-ux-acceptance.md)、所属模块、开发指南§5 | 允许现有真实Worker/外部推理；只用现有模型、不下载权重；证据与缺口分别记录 |
 | 开始开发与结束复盘 | [本地问题](docs/agents/DEVELOPMENT-PROBLEMS.md)、[LESSONS](LESSONS.md)；context:route按任务筛选 | 经验转成具体检查；问题、事件/日期、复验与提升写回原记录；见指南§9 |
 | 术语不清 | [CONTEXT](CONTEXT.md)按精确概念查阅 | 已确认领域定义写回词库，不混入工程流程 |
