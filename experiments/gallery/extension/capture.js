@@ -70,8 +70,17 @@ if (sample && location.origin === LAB_ORIGIN) {
             button('取消采集', discard)
             if (job.state === 'done')
               button('提交收录提案', async () => {
-                await call('offer', [ref])
-                panel.textContent = '待核对'
+                panel.textContent = '正在送审'
+                const submit = async () => {
+                  try {
+                    await call('offer', [ref])
+                    panel.textContent = '待核对'
+                  } catch {
+                    panel.textContent = '送审结果未知'
+                    button('核对原提案', submit)
+                  }
+                }
+                await submit()
               })
             break
           }

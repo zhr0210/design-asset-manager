@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { corpus, material, type Asset } from './corpus.ts'
-import type { Client, Right, Receipt, Job } from './sdk.ts'
+import type { Client, Right, Receipt, Job, Origin } from './sdk.ts'
 
 export type Infer = (
   images: Pick<Asset, 'png' | 'name'>[],
@@ -14,6 +14,7 @@ export type Infer = (
 interface Options {
   size?: 10000
   similarity?: Similarity
+  model?: string
   infer?: Infer
   dir?: string
   clock?: () => number
@@ -23,6 +24,7 @@ interface Library {
   receipts: Record<string, { caller: string; result: Receipt; target?: string }>
 }
 interface Proposal {
+  origin?: Origin
   companion?: Asset
   field?: 'prompt' | 'revision'
   addition?: Asset
@@ -122,7 +124,7 @@ export class Host {
   review(id: string, accept: boolean): Receipt {
     if (typeof accept !== 'boolean') throw Error('INVALID')
     const done = this.library.receipts[id]
-    if (done?.result) return done.result
+    if (done?.result) return { ...done.result }
     const p = this.pending.get(id)
     if (!p?.active()) throw Error('EXPIRED')
     const { assets, receipts } = this.library
@@ -141,7 +143,16 @@ export class Host {
         result.state === 'committed'
           ? p.addition
             ? [...assets, p.addition]
-            : assets.map((a) => (a === current ? { ...a, [field]: p.prompt, version: a.version + 1 } : a))
+            : assets.map((a) =>
+                a === current
+                  ? {
+                      ...a,
+                      [field]: p.prompt,
+                      origins: { ...a.origins, [field]: p.origin },
+                      version: a.version + 1,
+                    }
+                  : a,
+              )
           : assets,
       receipts: {
         ...receipts,
@@ -155,7 +166,7 @@ export class Host {
     }
     this.library = next
     this.pending.delete(id)
-    return result
+    return { ...result }
   }
   connect(caller: string, rights: Right[], ttl = 3600000): Client {
     const host = this
@@ -166,7 +177,15 @@ export class Host {
     const temps = new Map<string, { asset: Asset; parent?: Asset; proposal?: string }>()
     const handles = new Map<Asset, string>()
     const retired = new Set<string>()
-    const jobs = new Map<string, { request: string; controller: AbortController; result: Job }>()
+    const submissions = new Map<string, string | null>()
+    type Analysis = {
+      request: string
+      controller: AbortController
+      result: Job
+      inputs: Origin['inputs']
+      question: string
+    }
+    const jobs = new Map<string, Analysis>()
     const grant = {
       caller,
       expired: () => clock() >= expires,
@@ -183,6 +202,7 @@ export class Host {
         for (const job of jobs.values()) job.controller.abort()
         jobs.clear()
         retired.clear()
+        submissions.clear()
       },
     }
     this.grants.add(grant)
@@ -247,6 +267,7 @@ export class Host {
       discard(ref) {
         check('stage')
         const t = temps.get(ref)
+        if (t?.proposal && host.library.receipts[t.proposal]) throw Error('STALE')
         if (t?.proposal) host.pending.delete(t.proposal)
         temps.delete(ref)
       },
@@ -291,7 +312,9 @@ export class Host {
         }
         const images = input.map((ref) => temps.get(ref)?.asset ?? resolve(ref))
         const controller = new AbortController()
-        const job: { request: string; controller: AbortController; result: Job } = {
+        const job: Analysis = {
+          question,
+          inputs: images.map(({ id, version, name }) => ({ id, version, name })),
           request,
           controller,
           result: { state: 'running' },
@@ -356,7 +379,14 @@ export class Host {
             color: a.color,
             reason,
             ...(allowed.has('details')
-              ? { draftKey: a.id, prompt: a.prompt, revision: a.revision, note: a.note, source: a.source }
+              ? {
+                  draftKey: a.id,
+                  origins: structuredClone(a.origins),
+                  prompt: a.prompt,
+                  revision: a.revision,
+                  note: a.note,
+                  source: a.source,
+                }
               : {}),
           })
         }
@@ -372,16 +402,44 @@ export class Host {
         const a = resolve(ref)
         return { png: a.png, sha: a.sha }
       },
-      propose(ref, prompt, companionRef, field = 'prompt') {
+      propose(ref, prompt, companionRef, field = 'prompt', requestId, analysis) {
         if (field !== 'prompt' && field !== 'revision') throw Error('INVALID')
         check('propose')
         if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4096) throw Error('INVALID')
-        const id = randomUUID()
+        const id = requestId ?? randomUUID()
+        if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw Error('INVALID')
+        const request = JSON.stringify([ref, prompt, companionRef, field, analysis])
+        if (submissions.get(id) === null) throw Error('STALE')
+        if (submissions.get(id) === request) return id
+        if (host.pending.has(id) || host.library.receipts[id] || host.expired.has(id) || submissions.has(id))
+          throw Error('INVALID')
         const base = refs.get(ref)
         if (!base) throw Error('STALE')
         const companion = companionRef === undefined ? undefined : refs.get(companionRef)
         if (companionRef !== undefined && !companion) throw Error('STALE')
-        host.pending.set(id, { caller, base, companion, prompt, active, field })
+        let origin: Origin | undefined
+        if (analysis) {
+          check('analyze')
+          const job = jobs.get(analysis)
+          if (
+            job?.result.state !== 'done' ||
+            job.inputs[0].id !== base.id ||
+            job.inputs[1]?.id !== companion?.id ||
+            job.inputs[1]?.version !== companion?.version
+          )
+            throw Error('INVALID')
+          origin = {
+            model: host.options.model ?? '测试替身',
+            inputs: job.inputs,
+            question: job.question,
+            edited: job.result.output !== prompt,
+            location: 'local',
+            cost: 0,
+            consent: true,
+          }
+        }
+        submissions.set(id, request)
+        host.pending.set(id, { caller, base, companion, prompt, active, field, origin })
         return id
       },
       receipt(id) {
@@ -395,6 +453,7 @@ export class Host {
           return { ...result }
         }
         const proposal = host.pending.get(id)
+        if (!proposal && !done && !submissions.has(id)) submissions.set(id, null)
         return { state: proposal?.caller === caller && proposal.active() ? 'pending' : 'unknown' }
       },
     }

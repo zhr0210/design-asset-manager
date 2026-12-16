@@ -29,6 +29,7 @@ export async function openLab(
     clock: opts.clock,
     size: opts.size,
     dir: opts.dir ?? home,
+    model: local ? 'Qwen4-35B-A3B · Splash' : undefined,
     infer: local?.infer ?? opts.infer,
     similarity: local
       ? async (query) => {
@@ -77,12 +78,13 @@ export async function openLab(
         if (!host.inbox().some((item) => item.id === id)) throw Error('STALE')
         return host.review(id, accept)
       },
+      preview: client.preview,
       latest: client.latest,
       start: client.start,
       status: client.status,
       cancel: client.cancel,
-      propose: (refs: string[], draft: string, field: 'prompt' | 'revision') =>
-        client.propose(refs[0], draft, refs[1], field),
+      propose: (refs: string[], draft: string, field: 'prompt' | 'revision', id: string, analysis: string) =>
+        client.propose(refs[0], draft, refs[1], field, id, analysis),
       receipt: client.receipt,
       review: (id: string, accept: boolean) => {
         if (client.receipt(id).state === 'unknown') throw Error('DENIED')
@@ -115,6 +117,7 @@ export async function openLab(
     ['/', 'index.html'],
     ['/ui.js', 'ui.js'],
     ['/inspector.js', 'inspector.js'],
+    ['/inbox.js', 'inbox.js'],
     ['/plugin-host.js', 'plugin-host.js'],
     ['/plugin.js', 'plugin.js'],
     ['/style.css', 'style.css'],
@@ -197,16 +200,27 @@ export async function openLab(
   origin = 'http://127.0.0.1:' + address.port
   const urls = [...sessions.keys()].map((key) => origin + '/#' + key)
   let app: ElectronApplication | undefined,
+    child: ReturnType<ElectronApplication['process']> | undefined,
     browser: Browser | undefined,
-    closing = false
-  async function close() {
-    if (closing) return
-    closing = true
+    closing: Promise<void> | undefined
+  function close() {
+    return (closing ??= shutdown())
+  }
+  async function shutdown() {
     unsubscribe()
     stop.abort()
     const closed = new Promise<void>((done) => server.close(() => done()))
     server.closeAllConnections()
-    await Promise.allSettled([host.close(), closed, browser?.close(), app?.close()])
+    const outcomes = await Promise.allSettled([
+      host.close(),
+      closed,
+      browser?.isConnected() ? browser.close() : undefined,
+      app && child?.exitCode === null ? app.close() : undefined,
+    ])
+    const errors = outcomes.filter((r) => r.status === 'rejected').map((r) => r.reason)
+    if (errors.length) throw new AggregateError(errors, 'Gallery shutdown failed')
+    if (browser?.isConnected() || (child && child.exitCode === null && child.signalCode === null))
+      throw Error('Gallery process still running')
     if (!opts.home) rmSync(home, { recursive: true, force: true })
   }
   try {
@@ -220,6 +234,7 @@ export async function openLab(
       args: ['--user-data-dir=' + join(home, 'profile'), resolve('electron.cjs')],
       env,
     })
+    child = app.process()
     const desktop = await app.firstWindow()
     browser = await chromium.launch({ channel: 'chrome', headless: !opts.visible })
     const web = await browser.newPage()

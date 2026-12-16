@@ -485,10 +485,12 @@ test('conflict reopens the edited draft and requires explicit adoption of the re
     await button(p, '送到检查器').click()
     await p.getByLabel('推演提示词').fill(p === a ? '他端稿' : '手改稿')
   }
+  await b.route('**/rpc', (r) => (r.request().postDataJSON().method === 'latest' ? r.abort() : r.continue()))
   for (const p of lab.pages) {
     await button(p, '确认保存').click()
     await p.getByText(p === a ? /^已保存$/ : /内容冲突.*他端稿/).waitFor()
   }
+  await b.unroute('**/rpc')
   await button(b, '关闭').click()
   await button(b, '送到检查器').click()
   assert.equal(await b.getByLabel('推演提示词').inputValue(), '手改稿')
@@ -687,4 +689,161 @@ test('a delayed request from the expired transport cannot use the replacement gr
     data: { method: 'search', args: ['', '', 'text', []] },
   })
   assert.equal((await replay.json()).value === undefined, true)
+})
+
+test('a click completed during a refresh keeps the original result until an explicit retry', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(2300)
+  const box = p.getByRole('checkbox', { name: '勾选 mist.png' })
+  await box.waitFor()
+  const delayed = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  await p.route('**/rpc', async (route) => {
+    if (route.request().postDataJSON().method !== 'search') return route.continue()
+    delayed.resolve()
+    await resume.promise
+    await route.continue()
+  })
+  await button(p, '重新查询').click()
+  await delayed.promise
+  await box.check()
+  resume.resolve()
+  await p.getByText(/保留当前顺序/).waitFor()
+  assert.ok(await box.isChecked())
+  await button(p, '重新查询').click()
+  await p.getByText(/6\/6 张/).waitFor()
+  assert.ok(await box.isChecked())
+})
+
+test('an interrupted proposal recovers its own number before approval', async (t) => {
+  const lab = await openLab({ infer: async () => '草稿' })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  await ask(p)
+  await button(p, '送到检查器').click()
+  await loseResponse(p, 'propose')
+  await button(p, '确认保存').click()
+  await p.getByText(/结果未知/).waitFor()
+  await p.reload()
+  await button(p, '查回执').click()
+  await p.getByText(/等待确认/).waitFor()
+  await button(p, '确认保存').click()
+  await p.getByText('已保存', { exact: true }).waitFor()
+  await p.reload()
+  await p.getByText(/mist.png.*v2/).waitFor()
+  await p.getByText('提示词来源', { exact: true }).click()
+  await p.getByText(/测试替身.*mist.png.*v1.*人工确认/).waitFor()
+})
+
+test('plugin command is shared with shortcuts and rereading a changed selection expires its preview', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(2300)
+  await p.getByRole('checkbox', { name: '勾选 mist.png' }).check()
+  await button(p, '设置').click()
+  await p.getByText('插件与固定操作').click()
+  await button(p, '启用参考插件').click()
+  await button(p, '返回画廊').click()
+  await button(p, '预览所选').waitFor()
+  await p.keyboard.press('Alt+p')
+  await button(p, '重新读取选区').waitFor()
+  const peer = lab.host.connect('other', ['search', 'propose'])
+  lab.host.review(peer.propose((await peer.search({ query: 'mist' })).items[0].ref, '改稿'), true)
+  await button(p, '重新读取选区').click()
+  await p.getByText(/素材已换版/).waitFor()
+  assert.equal(await p.getByRole('dialog').count(), 0)
+  assert.equal(await p.getByRole('checkbox', { checked: true }).count(), 0)
+})
+
+test('a closed inbox cannot replace a newer review when its read completes late', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(3000)
+  const c = lab.host.connect('reviewer', ['search', 'propose'])
+  const ref = (await c.search({ query: 'mist' })).items[0].ref
+  c.propose(ref, '第一份')
+  const sent = Promise.withResolvers<void>(),
+    resume = Promise.withResolvers<void>()
+  await p.getByText(/6\/6 张/).waitFor()
+  await p.route(
+    '**/rpc',
+    async (route) => {
+      const response = await route.fetch()
+      sent.resolve()
+      await resume.promise
+      await route.fulfill({ response })
+    },
+    { times: 1 },
+  )
+  await button(p, '核对外部提案').click()
+  await sent.promise
+  await button(p, '关闭').click()
+  c.propose(ref, '第二份')
+  await button(p, '核对外部提案').click()
+  await p.getByText('第二份').waitFor()
+  const delivery = p.waitForResponse((r) => r.url().endsWith('/rpc'))
+  resume.resolve()
+  await (await delivery).finished()
+  await p
+    .getByRole('dialog')
+    .evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  assert.equal(await button(p, '批准提案').count(), 2)
+})
+
+test('closing twice shares cleanup until an aborted inference has released its resources', async () => {
+  const stopped = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<string>()
+  const lab = await openLab({
+    infer: async (_, __, signal) => {
+      signal.addEventListener('abort', () => stopped.resolve())
+      return release.promise
+    },
+  })
+  try {
+    await ask(lab.pages[1])
+    await button(lab.pages[1], '取消任务').waitFor()
+    const first = lab.close()
+    await stopped.promise
+    const second = lab.close()
+    assert.equal(first, second)
+    release.resolve('late')
+    await Promise.all([first, second])
+  } finally {
+    release.resolve('late')
+    await lab.close()
+  }
+})
+
+test('a changed card selected during refresh cannot survive as a second version', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(3200)
+  const mist = p.getByRole('checkbox', { name: '勾选 mist.png' })
+  await mist.waitFor()
+  const c = lab.host.connect('editor', ['search', 'propose'])
+  lab.host.review(c.propose((await c.search({ query: 'mist' })).items[0].ref, '另端修改'), true)
+  const start = Promise.withResolvers<void>(),
+    resume = Promise.withResolvers<void>()
+  await p.route('**/rpc', async (r) => {
+    if (r.request().postDataJSON().method !== 'search') return r.continue()
+    start.resolve()
+    await resume.promise
+    await r.continue()
+  })
+  await button(p, '重新查询').click()
+  await start.promise
+  await mist.check()
+  resume.resolve()
+  await p.getByText(/已取消换版素材勾选/).waitFor()
+  assert.ok(await mist.isDisabled())
+  assert.equal(await button(p, '取消勾选').count(), 0)
+  await button(p, '重新查询').click()
+  await p.getByText(/mist.png.*v2/).waitFor()
+  await mist.check()
+  await p.getByText('已选 1', { exact: true }).waitFor()
 })

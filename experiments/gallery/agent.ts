@@ -4,11 +4,8 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 const agent = new Client({ name: 'gallery-harness', version: '1' })
-const call = async (name: string, args: Record<string, unknown>) => {
-  const result = await agent.callTool({ name, arguments: args })
-  if (result.isError) throw Error(name)
-  return JSON.parse((result.content as { text: string }[])[0].text)
-}
+import { callTool } from './agent-client.ts'
+const call = callTool(agent)
 try {
   await agent.connect(new StdioServerTransport(process.stdin, process.stdout))
   const tools = (await agent.listTools()).tools.map((t) => t.name)
@@ -18,8 +15,10 @@ try {
   const { contents } = await agent.readResource({ uri: 'dam://preview/' + refs[0] })
   assert.equal(contents[0].mimeType, 'image/png')
   let output = '手动建议'
+  let analysis
   if (tools.includes('start')) {
     const id = randomUUID()
+    analysis = id
     assert.equal(
       await call('start', {
         refs,
@@ -37,7 +36,11 @@ try {
     if (job.state !== 'done') throw Error(job.state)
     output = job.output
   }
-  const id = await call('propose', { ref: refs[0], companion: refs[1], prompt: output })
+  const id = randomUUID()
+  assert.equal(
+    await call('propose', { ref: refs[0], companion: refs[1], prompt: output, requestId: id, analysis }),
+    id,
+  )
   const before = await call('receipt', { id })
   assert.equal(before.state, 'pending')
   const reviewed = once(process, 'message')

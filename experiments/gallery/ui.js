@@ -1,3 +1,4 @@
+import { installInbox } from './inbox.js'
 import { installInspector } from './inspector.js'
 import { install } from './plugin-host.js'
 if (location.hash) {
@@ -110,7 +111,18 @@ async function loadModel() {
   $('models').textContent = model.name + ' · 搜索覆盖见画廊。索引仅限本轮合成图。'
   if (!task && asking && !answer) renderAttachments()
 }
-const { update: selectionChanged, layout, invalidateLibrary } = install({ selected, image, element })
+const {
+  update: selectionChanged,
+  layout,
+  invalidateLibrary,
+} = install({
+  selected,
+  image,
+  element,
+  readPreview: (ref) => rpc('preview', ref),
+  renderPins,
+  registerPreview,
+})
 async function observeLibrary() {
   try {
     const result = await fetch('/changes', { method: 'POST', headers })
@@ -147,10 +159,30 @@ function tile(item) {
   )
   if (item.prompt) caption.append(element('p', item.prompt))
   if (item.revision) caption.append(element('p', '修改建议 · ' + item.revision))
+  for (const [field, source] of Object.entries(item.origins ?? {})) {
+    const info = element('details')
+    info.append(
+      element('summary', field === 'prompt' ? '提示词来源' : '修改建议来源'),
+      element(
+        'p',
+        source.model +
+          ' · 本机 · ' +
+          source.inputs.map((i) => i.name + ' v' + i.version).join(' → ') +
+          (source.edited ? ' · 人工修改后确认' : ' · 人工确认'),
+      ),
+      element('p', '提问 · ' + source.question),
+    )
+    caption.append(info)
+  }
   card.append(image(item), box, caption)
   return card
 }
 const held = new Set()
+let interaction = 0
+function hold(key) {
+  held.add(key)
+  interaction++
+}
 function invalidate() {
   generation++
   displayed = null
@@ -163,11 +195,14 @@ async function search() {
   const criteria = JSON.stringify([$('query').value, $('folder').value, $('mode').value])
   if (displayed !== criteria) invalidate()
   const token = ++generation
+  const before = interaction
   const q = $('query').value
   $('coverage').textContent = '本机查询中…'
   let page
   try {
-    page = await rpc('search', q, $('folder').value, $('mode').value, [...selected.keys()])
+    const visibleRefs = Array.from($('grid').querySelectorAll('input'), (box) => box.value)
+    const check = new Set([...selected.keys(), ...visibleRefs])
+    page = await rpc('search', q, $('folder').value, $('mode').value, [...check])
   } catch {
     if (token === generation)
       $('coverage').textContent =
@@ -179,8 +214,8 @@ async function search() {
     for (const ref of page.stale) selected.delete(ref)
     count()
   }
-  if (held.size && displayed === criteria) {
-    for (const box of $('grid').querySelectorAll('input:checked')) {
+  if ((held.size || before !== interaction) && displayed === criteria) {
+    for (const box of $('grid').querySelectorAll('input')) {
       if (page.stale.includes(box.value)) {
         box.disabled = true
         box.checked = false
@@ -208,9 +243,9 @@ async function search() {
         ' 张') +
     (page.total ? '' : ' · 无匹配')
 }
-$('grid').onpointerdown = (e) => held.add(e.pointerId)
+$('grid').onpointerdown = (e) => hold(e.pointerId)
 $('grid').onkeydown = (e) => {
-  if (['Enter', ' '].includes(e.key)) held.add(e.key)
+  if (['Enter', ' '].includes(e.key)) hold(e.key)
 }
 window.addEventListener('keyup', (e) => held.delete(e.key))
 window.addEventListener('blur', () => held.clear())
@@ -382,6 +417,34 @@ const commands = new Map([
   ['刷新', search],
 ])
 const pins = []
+function registerPreview(action) {
+  if (action) commands.set('预览所选', action)
+  else commands.delete('预览所选')
+  $('contribution').onclick = action
+  renderPins()
+}
+const shortcuts = new Map([
+  ['KeyP', '预览所选'],
+  ['KeyR', '刷新'],
+])
+window.addEventListener('keydown', (event) => {
+  if (
+    !event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.repeat ||
+    event.isComposing ||
+    $('workspace').hidden ||
+    document.querySelector('dialog[open]') ||
+    event.target.matches('input,textarea,select')
+  )
+    return
+  const command = commands.get(shortcuts.get(event.code))
+  if (command) {
+    event.preventDefault()
+    command()
+  }
+})
 function renderPins() {
   $('pins').replaceChildren()
   $('commands').replaceChildren()
@@ -390,7 +453,11 @@ function renderPins() {
     button.onclick = action
     $(parent).append(button)
   }
-  for (const key of pins) add('pins', key, commands.get(key))
+  const visible = (key) => commands.has(key) && (key !== '预览所选' || !$('contribution').hidden)
+  for (const key of pins) if (visible(key)) add('pins', key === '预览所选' ? '预览' : key, commands.get(key))
+  $('menu').replaceChildren()
+  for (const [code, key] of shortcuts)
+    if (visible(key)) add('menu', key + ' · Alt+' + code.slice(-1), commands.get(key))
   for (const key of commands.keys()) {
     const index = pins.indexOf(key)
     add('commands', (index < 0 ? '固定 ' : '取消固定 ') + key, () => {
@@ -408,58 +475,4 @@ function renderPins() {
 }
 renderPins()
 
-$('exitOffers').onclick = () => $('external').close()
-$('external').onclose = () => $('dock').append($('renew'))
-$('inbox').onclick = async () => {
-  const offers = $('offers')
-  offers.textContent = '正在核对…'
-  $('external').showModal()
-  try {
-    const { items, history } = await rpc('inbox')
-    offers.textContent = items.length ? '' : '暂无待审提案'
-    for (const item of items) {
-      const row = element('article')
-      row.append(
-        element('b', item.caller + ' · ' + item.action + ' · ' + item.target),
-        element('small', '提案号 ' + item.id),
-        image(item),
-      )
-      if (item.companion) row.append(element('p', '参考图 · ' + item.companion))
-      if (item.source) row.append(element('p', '来源 · ' + item.source))
-      if (item.text) row.append(element('p', '原内容 · ' + (item.before || '空')), element('p', item.text))
-      const decision = element('div')
-      const accept = element('button', '批准提案'),
-        reject = element('button', '拒绝提案')
-      decision.append(accept, reject)
-      const decide = async (yes) => {
-        accept.disabled = reject.disabled = true
-        try {
-          const result = await rpc('decide', item.id, yes)
-          decision.textContent =
-            result.state === 'committed'
-              ? '已保存'
-              : result.state === 'rejected'
-                ? '已拒绝'
-                : '版本冲突，未保存'
-        } catch (e) {
-          decision.textContent =
-            e.code === 'STALE' ? '提案已失效或已处理，请核对结果' : '结果未知，请核对回执'
-        }
-      }
-      accept.onclick = () => decide(true)
-      reject.onclick = () => decide(false)
-      row.append(decision)
-      offers.append(row)
-    }
-    if (history.length) offers.append(element('h3', '已处理回执'))
-    for (const record of history) {
-      const result =
-        record.state === 'committed' ? '已保存' : record.state === 'rejected' ? '已拒绝' : '版本冲突，未保存'
-      offers.append(
-        element('p', record.caller + ' · ' + record.target + ' · ' + result + ' · 提案号 ' + record.id),
-      )
-    }
-  } catch {
-    offers.textContent = '未能读取提案，请检查连接后重试。'
-  }
-}
+installInbox({ rpc, image, element })

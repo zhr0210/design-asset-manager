@@ -38,8 +38,14 @@ export async function serve(client: Client, transport: Transport) {
     }),
     propose: tool(
       'propose',
-      z.strictObject({ ref: z.uuid(), prompt: z.string(), companion: z.uuid().optional() }),
-      (a) => client.propose(a.ref, a.prompt, a.companion),
+      z.strictObject({
+        ref: z.uuid(),
+        prompt: z.string(),
+        companion: z.uuid().optional(),
+        requestId: z.uuid().optional(),
+        analysis: z.uuid().optional(),
+      }),
+      (a) => client.propose(a.ref, a.prompt, a.companion, 'prompt', a.requestId, a.analysis),
     ),
     receipt: tool('receipt', id, (a) => client.receipt(a.id)),
   }

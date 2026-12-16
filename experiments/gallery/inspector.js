@@ -21,12 +21,13 @@ export function installInspector({ rpc, current }) {
     $('lookup').hidden = true
     $('bind').hidden = true
     lock(!!entry.operation)
-    $('rebase').hidden = true
+    $('retryVersion').hidden = $('rebase').hidden = true
     const conflict = conflicts.get(entry.key)
     if (conflict?.answer === entry.answer && entry.answer === current()?.id && !entry.operation) {
       $('save').disabled = true
       $('receipt').textContent = conflict.message
       $('rebase').hidden = !conflict.latest
+      if (!conflict.latest && !conflict.staleAttachment) void readLatest(conflict)
     }
   }
   function select() {
@@ -104,25 +105,35 @@ export function installInspector({ rpc, current }) {
                 : '未确认保存 · ' + state
     $('lookup').hidden = !['unknown', 'pending'].includes(state)
     if (state === 'conflict' && entry.answer === current()?.id) {
-      const original = entry
-      const conflict = { answer: entry.answer, message: $('receipt').textContent }
+      const conflict = {
+        answer: entry.answer,
+        message: $('receipt').textContent,
+        staleAttachment: result.staleAttachment,
+      }
       conflicts.set(entry.key, conflict)
       entry.operation = null
       $('draft').readOnly = $('field').disabled = false
-      if (!result.staleAttachment) {
-        const latest = await rpc('latest', current().images[0].ref).catch(() => null)
-        if (!latest || original !== entry) return
-        conflict.latest = latest
-        conflict.message =
-          '内容冲突，当前版本为 v' +
-          latest.version +
-          ' · ' +
-          (latest[entry.field] || '空') +
-          '。草稿保留在上方。'
-        $('receipt').textContent = conflict.message
-        $('rebase').hidden = false
-      }
+      if (!result.staleAttachment) await readLatest(conflict)
     }
+  }
+  async function readLatest(conflict) {
+    const original = entry
+    const latest = await rpc('latest', current().images[0].ref).catch(() => null)
+    if (original !== entry || conflicts.get(entry.key) !== conflict) return
+    if (!latest) {
+      $('receipt').textContent = conflict.message + ' 未取得版本，请重试。'
+      $('retryVersion').hidden = false
+      return
+    }
+    conflict.latest = latest
+    conflict.message =
+      '内容冲突，当前版本为 v' + latest.version + ' · ' + (latest[entry.field] || '空') + '。草稿保留在上方。'
+    $('receipt').textContent = conflict.message
+    $('rebase').hidden = false
+  }
+  $('retryVersion').onclick = () => {
+    $('retryVersion').hidden = true
+    void readLatest(conflicts.get(entry.key))
   }
   $('save').onclick = async () => {
     if (saving) return
@@ -131,7 +142,14 @@ export function installInspector({ rpc, current }) {
     $('lookup').hidden = true
     try {
       remember()
-      entry.operation ??= await rpc('propose', entry.inputs, entry.text, entry.field)
+      if (!entry.operation) {
+        entry.operation = crypto.randomUUID()
+        entry.creating = true
+        const { inputs, ...saved } = entry
+        sessionStorage.setItem(recovery, JSON.stringify(saved))
+        await rpc('propose', inputs, entry.text, entry.field, entry.operation, entry.answer)
+      }
+      entry.creating = false
       const { inputs, ...saved } = entry
       sessionStorage.setItem(recovery, JSON.stringify(saved))
       await receipt(await rpc('review', entry.operation, true))
@@ -153,7 +171,15 @@ export function installInspector({ rpc, current }) {
     $('lookup').disabled = true
     try {
       const result = await rpc('receipt', original.operation)
-      if (entry === original) await receipt(result)
+      if (entry !== original) return
+      if (result.state === 'unknown' && entry.creating) {
+        sessionStorage.removeItem(recovery)
+        entry.operation = null
+        $('lookup').hidden = true
+        $('receipt').textContent = '未查到提案，未请求保存。请重新送审，草稿已保留。'
+        return
+      }
+      await receipt(result)
     } catch {
       if (entry === original) $('receipt').textContent = '查回执失败，请恢复连接后重试'
     } finally {

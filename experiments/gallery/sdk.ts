@@ -6,10 +6,26 @@ export interface Query {
   color?: string
   mode?: 'text' | 'rrf' | 'guided'
 }
+export interface Origin {
+  model: string
+  question: string
+  inputs: { id: string; name: string; version: number }[]
+  edited: boolean
+  location: 'local'
+  consent: true
+  cost: 0
+}
+export type Origins = Partial<Record<'prompt' | 'revision', Origin>>
+type Reference<Kind extends string> = string & { readonly referenceKind?: Kind }
+export type AssetRef = Reference<'asset'>
+export type TemporaryRef = Reference<'temporary'>
+export type AnalysisId = Reference<'analysis'>
+export type ProposalId = Reference<'proposal'>
 export interface Hit {
+  origins?: Origins
   draftKey?: string
   source?: string
-  ref: string
+  ref: AssetRef
   name: string
   version: number
   folder: string
@@ -24,21 +40,33 @@ export type Receipt =
   | { state: 'conflict'; current?: string; staleAttachment?: boolean; draft: string }
 export type Job = { state: 'running' | 'cancelled' | 'failed' } | { state: 'done'; output: string }
 export interface Client {
-  stage(png: string, origin: { parent: string } | { source: string }): Promise<string>
-  discard(ref: string): void
-  offer(temp: string): string
-  start(refs: string[], question: string, consent: boolean, requestId?: string): string
-  status(id: string): Job
-  cancel(id: string): void
+  stage(png: string, origin: { parent: AssetRef } | { source: string }): Promise<TemporaryRef>
+  discard(ref: TemporaryRef): void
+  offer(temp: TemporaryRef): ProposalId
+  start(
+    refs: (AssetRef | TemporaryRef)[],
+    question: string,
+    consent: boolean,
+    requestId?: AnalysisId,
+  ): AnalysisId
+  status(id: AnalysisId): Job
+  cancel(id: AnalysisId): void
   discover(): Right[]
   search(
     input: Query,
   ): Promise<{ items: Hit[]; degraded: boolean; scope: number; coverage: number; total: number }>
-  latest(ref: string): Pick<Hit, 'ref' | 'version' | 'prompt' | 'revision'>
-  copy(ref: string): Promise<{ png: string; sha: string }>
-  preview(ref: string): Promise<{ png: string; sha: string }>
-  propose(ref: string, prompt: string, companion?: string, field?: 'revision' | 'prompt'): string
-  receipt(id: string): Receipt
+  latest(ref: AssetRef): Pick<Hit, 'ref' | 'version' | 'prompt' | 'revision'>
+  copy(ref: AssetRef): Promise<{ png: string; sha: string }>
+  preview(ref: AssetRef): Promise<{ png: string; sha: string }>
+  propose(
+    ref: AssetRef,
+    prompt: string,
+    companion?: AssetRef,
+    field?: 'revision' | 'prompt',
+    requestId?: ProposalId,
+    analysis?: AnalysisId,
+  ): ProposalId
+  receipt(id: ProposalId): Receipt
 }
 export type PluginEvent =
   | { type: 'selection'; sequence: number; refs: string[] }

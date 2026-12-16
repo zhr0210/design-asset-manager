@@ -1,3 +1,4 @@
+import { callTool } from './agent-client.ts'
 import { openLab } from './launch.ts'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -58,8 +59,7 @@ try {
     const server = await serve(host.connect('agent', ['search', 'preview']), b)
     try {
       await agent.connect(a)
-      const result = await agent.callTool({ name: 'search', arguments: { query: 'mist.png' } })
-      const hit = JSON.parse((result.content as { text: string }[])[0].text).items[0]
+      const hit = (await callTool(agent)('search', { query: 'mist.png' })).items[0]
       const uri = 'dam://preview/' + hit.ref
       await verify('mcp', async () => {
         const [preview] = (await agent.readResource({ uri })).contents

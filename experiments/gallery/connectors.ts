@@ -9,12 +9,13 @@ import { join, resolve } from 'node:path'
 import { createServer } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
-import { infer } from './local.ts'
+
 const home = mkdtempSync(join(tmpdir(), 'gallery-connectors-'))
 const cancelOnly = process.argv.includes('--cancel')
 let aborted = false
 const lab = await openLab({
   dir: home,
+  local: !cancelOnly && !process.argv.includes('--design'),
   infer: cancelOnly
     ? async (_, __, signal) =>
         new Promise((resolve) =>
@@ -23,13 +24,13 @@ const lab = await openLab({
             resolve('late')
           }),
         )
-    : infer,
+    : undefined,
 })
 const {
   host,
   pages: [desktop, web],
 } = lab
-const consumer = host.connect('design', [
+const designClient = host.connect('design', [
   'search',
   'preview',
   'stage',
@@ -38,13 +39,13 @@ const consumer = host.connect('design', [
   'details',
   'copy',
 ])
-const { ref } = (await consumer.search({ query: 'mist' })).items[0]
-const { png, sha } = await consumer.copy(ref)
+const { ref } = (await designClient.search({ query: 'mist', mode: 'text' })).items[0]
+const { png, sha } = await designClient.copy(ref)
 const grant = randomUUID()
 let url = '',
   proposal = '',
   answer = ''
-const c = host.connect('browser-extension', ['stage', 'analyze', 'receipt'])
+const extensionClient = host.connect('browser-extension', ['stage', 'analyze', 'receipt'])
 const server = createServer(async (req, res) => {
   if (req.method === 'POST') {
     try {
@@ -63,25 +64,25 @@ const server = createServer(async (req, res) => {
       switch (method) {
         case 'stage':
           if (arg !== png) throw Error()
-          result = await c.stage(arg, { source: url })
+          result = await extensionClient.stage(arg, { source: url })
           break
         case 'discard':
-          c.discard(arg)
+          extensionClient.discard(arg)
           result = true
           break
         case 'start':
-          result = c.start([arg], '图中的瓶身文字是什么？只回答英文单词。', true, requestId)
+          result = extensionClient.start([arg], '图中的瓶身文字是什么？只回答英文单词。', true, requestId)
           break
         case 'cancel':
-          c.cancel(arg)
+          extensionClient.cancel(arg)
           result = true
           break
         case 'status':
-          result = c.status(arg)
+          result = extensionClient.status(arg)
           if (result.state === 'done') answer = result.output
           break
         case 'offer':
-          proposal = c.offer(arg)
+          proposal = extensionClient.offer(arg)
           result = true
           break
         default:
@@ -118,19 +119,19 @@ try {
       { timeout: 60000 },
     )
     const edited = readFileSync(output).toString('base64')
-    const stage = await consumer.stage(edited, { parent: ref })
-    const id = consumer.offer(stage)
-    assert.equal(consumer.receipt(id).state, 'pending')
+    const stage = await designClient.stage(edited, { parent: ref })
+    const id = designClient.offer(stage)
+    assert.equal(designClient.receipt(id).state, 'pending')
     await approve(desktop, /design.*另存派生图.*mist.png/, '来源 · ' + sha)
-    assert.equal(consumer.receipt(id).state, 'committed')
+    assert.equal(designClient.receipt(id).state, 'committed')
     await web.reload()
     await web.getByRole('checkbox', { name: '勾选 派生.png' }).waitFor()
-    const [derived] = (await consumer.search({ query: '派生' })).items
+    const [derived] = (await designClient.search({ query: '派生' })).items
     assert.equal(derived.source, sha)
     const hash = (data: string) => createHash('sha256').update(Buffer.from(data, 'base64')).digest('hex')
     assert.equal(hash(png), sha)
-    assert.equal(hash((await consumer.copy(ref)).png), sha)
-    const changed = await consumer.preview(derived.ref)
+    assert.equal(hash((await designClient.copy(ref)).png), sha)
+    const changed = await designClient.preview(derived.ref)
     assert.notEqual(changed.sha, sha)
     console.log(
       JSON.stringify({
@@ -185,36 +186,53 @@ try {
         await page.getByText('已取消', { exact: true }).waitFor()
         assert.ok(aborted)
         assert.equal(await page.getByText('提交收录提案').count(), 0)
-        assert.equal((await consumer.search({ query: '' })).total, 6)
+        assert.equal((await designClient.search({ query: '' })).total, 6)
         console.log(JSON.stringify({ cancelled: true, aborted, total: 6 }))
       } else {
         await page.getByText('提交收录提案').waitFor({ timeout: 310000 })
         assert.ok(answer.trim())
         const discarded = answer
+        await desktop.getByRole('button', { name: '设置', exact: true }).click()
+        await desktop.getByText(/Qwen4-35B-A3B.*Splash.*搜索覆盖/).waitFor()
+        await desktop.getByText('返回画廊').click()
         await page.getByText('取消采集').click()
         await page.getByText('已取消').waitFor()
-        assert.equal((await consumer.search({ query: '' })).total, 6)
+        assert.equal((await designClient.search({ query: '' })).total, 6)
         await page.getByAltText('MIST').click()
         await page.getByText('仅本机分析 · Qwen4').click()
+        const release = Promise.withResolvers<void>()
+        await page.route('**/capture', async (route) => {
+          if (route.request().postDataJSON().method !== 'offer') return route.continue()
+          const response = await route.fetch()
+          await release.promise
+          await route.fulfill({ response })
+        })
         await page.getByText('提交收录提案').click({ timeout: 310000 })
+        try {
+          await page.getByText('正在送审').waitFor()
+          assert.equal(await page.getByText('取消采集').count(), 0)
+        } finally {
+          release.resolve()
+        }
         await page.getByText('待核对').waitFor()
-        assert.equal((await consumer.search({ query: '' })).total, 6)
-        assert.equal(c.receipt(proposal).state, 'pending')
+        assert.equal((await designClient.search({ query: '' })).total, 6)
+        assert.equal(extensionClient.receipt(proposal).state, 'pending')
         await approve(web, /browser-extension.*收录.*采集.png/, '来源 · ' + url)
-        assert.equal(c.receipt(proposal).state, 'committed')
+        assert.equal(extensionClient.receipt(proposal).state, 'committed')
         await desktop.reload()
         await desktop.getByRole('checkbox', { name: '勾选 采集.png' }).waitFor()
-        const [item] = (await consumer.search({ query: '采集' })).items
+        const [item] = (await designClient.search({ query: '采集', mode: 'text' })).items
         assert.equal(item.source, url)
         console.log(
           JSON.stringify({
             extension: true,
+            lockedWhileOffering: true,
             reviewed: true,
             peer: true,
             discarded,
             temporary: answer,
             before: 6,
-            after: (await consumer.search({ query: '' })).total,
+            after: (await designClient.search({ query: '' })).total,
             sourceVerified: true,
           }),
         )

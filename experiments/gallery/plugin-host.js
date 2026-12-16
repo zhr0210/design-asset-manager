@@ -1,4 +1,4 @@
-export function install({ selected, image, element }) {
+export function install({ selected, image, element, readPreview, registerPreview, renderPins }) {
   const $ = (id) => document.getElementById(id)
   const grid = $('grid')
   let popup,
@@ -32,6 +32,7 @@ export function install({ selected, image, element }) {
     registered = refreshing = false
     popup?.close()
     popup = null
+    registerPreview(null)
     refs.clear()
     $('preview').close()
     $('preview').replaceChildren()
@@ -53,6 +54,26 @@ export function install({ selected, image, element }) {
   $('preview').onclose = () => {
     refreshing = false
   }
+  async function verified(item) {
+    try {
+      return { ...item, ...(await readPreview(item.ref)) }
+    } catch {
+      if (selected.get(item.ref) === item) {
+        selected.delete(item.ref)
+        $('preview').close()
+        grid.querySelectorAll('input').forEach((box) => {
+          if (box.value === item.ref) {
+            box.checked = false
+            box.disabled = true
+          }
+        })
+        $('count').textContent = selected.size ? '已选 ' + selected.size : ''
+        $('clear').hidden = !selected.size
+        update()
+      }
+      return null
+    }
+  }
   $('enable').onclick = () => {
     $('enable').disabled = true
     $('pluginStatus').textContent = '正在启用…'
@@ -63,7 +84,7 @@ export function install({ selected, image, element }) {
       e.preventDefault()
       if (candidate === worker) clear()
     }
-    candidate.onmessage = ({ data }) => {
+    candidate.onmessage = async ({ data }) => {
       if (worker !== candidate) return
       if (!data || typeof data !== 'object') return clear()
       if (data.type === 'register') {
@@ -80,6 +101,9 @@ export function install({ selected, image, element }) {
         clearTimeout(timeout)
         $('pluginStatus').textContent = '已启用 · 只读选区与预览'
         registered = true
+        registerPreview(() => {
+          if (!$('contribution').hidden) candidate.postMessage({ type: 'invoke' })
+        })
         $('controls').hidden = false
         update()
         return
@@ -113,6 +137,7 @@ export function install({ selected, image, element }) {
       if (data.sequence !== sequence) return
       if (data.type === 'available') {
         $('separate').hidden = $('contribution').hidden = !(data.enabled && refs.size)
+        renderPins()
         if (refreshing) {
           refreshing = false
           if (refs.size) worker.postMessage({ type: 'invoke' })
@@ -120,7 +145,8 @@ export function install({ selected, image, element }) {
         }
       }
       if (data.type === 'preview' && refs.has(data.ref)) {
-        const item = refs.get(data.ref)
+        const item = await verified(refs.get(data.ref))
+        if (!item || candidate !== worker || data.sequence !== sequence) return
         const close = element('button', '关闭预览')
         close.onclick = () => $('preview').close()
         const reload = element('button', '重新读取选区')
@@ -135,7 +161,7 @@ export function install({ selected, image, element }) {
       }
     }
   }
-  $('separate').onclick = () => {
+  $('separate').onclick = async () => {
     if (!worker || !refs.size) return
     popup?.close()
     popup = window.open('about:blank', '_blank', 'popup,width=380,height=650')
@@ -144,9 +170,11 @@ export function install({ selected, image, element }) {
       return
     }
     popup.document.title = '有序预览'
-    popup.document.body.replaceChildren(...[...refs.values()].map(image))
+    const target = popup
+    const items = await Promise.all([...refs.values()].map(verified))
+    if (target === popup && !target.closed && items.every(Boolean))
+      target.document.body.replaceChildren(...items.map(image))
   }
-  $('contribution').onclick = () => worker?.postMessage({ type: 'invoke' })
   $('choose').onclick = () => list(true)
   $('builtin').onclick = () => list(false)
   $('disable').onclick = clear

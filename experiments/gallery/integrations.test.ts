@@ -1,3 +1,4 @@
+import { callTool } from './agent-client.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Host } from './host.ts'
@@ -17,11 +18,7 @@ test('MCP discovery, preview resource, analysis and proposal use the same revoca
   await agent.connect(a)
   const tools = async () => (await agent.listTools()).tools.map((t) => t.name)
   assert.deepEqual(await tools(), ['search', 'start', 'status', 'cancel', 'propose', 'receipt'])
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const res = await agent.callTool({ name, arguments: args })
-    assert.ok(!res.isError)
-    return JSON.parse((res.content as { text: string }[])[0].text)
-  }
+  const call = callTool(agent)
   const {
     items: [{ ref }],
   } = await call('search', { query: 'mist' })

@@ -8,6 +8,7 @@ const lab = await openLab({ local: true })
 try {
   const [desktop, web] = lab.pages
   desktop.setDefaultTimeout(310000)
+  web.setDefaultTimeout(8000)
   const external: string[] = []
   for (const page of lab.pages)
     page.on('request', (request) => {
@@ -45,10 +46,20 @@ try {
   await desktop.getByText('已保存', { exact: true }).waitFor()
   await web.reload()
   await web.getByText(draft, { exact: true }).waitFor()
+  await web.getByText('提示词来源', { exact: true }).click()
+  await web.getByText(/Qwen4-35B-A3B.*dew.png v1.*mist.png v1.*人工确认/).waitFor()
   await web.screenshot({ path: dir + '/local-readback.png' })
   console.log(
     JSON.stringify(
-      { actionableMs, searchMs, inferenceMs, draft, peer: true, externalRequests: external.length },
+      {
+        actionableMs,
+        searchMs,
+        inferenceMs,
+        draft,
+        originVerified: true,
+        peer: true,
+        externalRequests: external.length,
+      },
       null,
       2,
     ),

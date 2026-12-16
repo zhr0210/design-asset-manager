@@ -10,6 +10,13 @@ import { measurements } from './metrics.ts'
 import { openLab } from './launch.ts'
 import { corpus } from './corpus.ts'
 
+import Database from 'better-sqlite3'
+import { writeFileSync } from 'node:fs'
+import {
+  registerGovernedAsset,
+  createManagedRelationships,
+} from '../../scripts/asset-trash-sqlite-test-support'
+const size = process.env.GALLERY_SCALE === '10000' ? 10000 : 48
 const root = process.cwd()
 const binary = join(root, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
 const build = (await readFile('out/main/index.js', 'utf8')).match(/dam-[a-f0-9]{16}/)?.[0]
@@ -46,6 +53,33 @@ async function seed() {
     const result = await host.dispatchAddAssets(copy.plan.receipt)
     assert.equal(result.state, 'complete')
     assert.equal((await host.listAssets()).length, 48)
+    if (size === 10000) {
+      const db = new Database(join(directory, '.dam', 'library.sqlite'), { fileMustExist: true })
+      try {
+        const update = db.prepare('UPDATE assets SET file_name=?,title=? WHERE id=?')
+        const projections = new Map()
+        db.transaction(() => {
+          for (let i = 48; i < size; i++) {
+            const id = (i % 2 ? 'mist' : 'dew') + i
+            registerGovernedAsset(
+              db,
+              projections,
+              id,
+              'r-' + id,
+              createManagedRelationships(id, { promotion: true }),
+              true,
+            )
+            update.run(id + '.png', id, id)
+            writeFileSync(
+              join(directory, '.dam', 'required-previews', id + '.png'),
+              Buffer.from(rows[i % 2].preview, 'base64'),
+            )
+          }
+        })()
+      } finally {
+        db.close()
+      }
+    }
     await host.rebuildSearchIndex()
     return host.inspect().identity!
   } finally {
@@ -58,9 +92,14 @@ async function exercise(p: Page, kind: 'formal' | 'gallery', phase: string, star
   const input = p.getByRole('textbox', { name: '搜索素材' })
   async function ready(needle: string, total: number) {
     await p
-      .getByText(formal ? '已显示 ' + total + '/' + total : new RegExp(total + '/' + total + ' 张'), {
-        exact: formal,
-      })
+      .getByText(
+        formal
+          ? '已显示 ' + Math.min(total, 80) + '/' + total
+          : new RegExp(Math.min(total, 80) + '/' + total + ' 张'),
+        {
+          exact: formal,
+        },
+      )
       .waitFor()
     const check = p
       .getByRole('checkbox', { name: new RegExp('^' + (formal ? '选择 ' : '勾选 ') + needle) })
@@ -72,13 +111,13 @@ async function exercise(p: Page, kind: 'formal' | 'gallery', phase: string, star
     await check.click({ trial: true })
     return img
   }
-  await ready('(mist|dew)', 48)
+  await ready('(mist|dew)', size)
   record(kind + '.' + phase, 3000, started)
   for (const word of ['mist', 'dew']) {
     const start = performance.now()
     await input.fill(word)
     if (!formal) await input.press('Enter')
-    const img = await ready(word, 24)
+    const img = await ready(word, size / 2)
     record(kind + '.actionable', 500, start)
     await img.hover()
     const y = (await img.boundingBox())!.y
@@ -115,7 +154,7 @@ try {
       const child = app.process()
       try {
         const page = await app.firstWindow()
-        page.setDefaultTimeout(8000)
+        page.setDefaultTimeout(18000)
         await button(page, '打开已有素材库').click({ trial: true })
         record('formal.' + phase + '.open', 3000, start)
         await button(page, '打开已有素材库').click()
@@ -143,7 +182,7 @@ try {
               libraryIdentity: identity,
               generation,
               tagScope: 'confirmed-only',
-              limit: 100,
+              limit: 80,
             })
             const items = await Promise.all(
               page.matches.map(async ({ asset }) => ({
@@ -156,7 +195,7 @@ try {
                 png: Buffer.from(await host.readPreview(asset.id)).toString('base64'),
               })),
             )
-            return { items, scope: 48, total: page.total, coverage: 0, stale: [] }
+            return { items, scope: size, total: page.total, coverage: 0, stale: [] }
           },
         })
         try {
@@ -171,7 +210,7 @@ try {
       }
     }
   }
-  console.log(JSON.stringify({ build, items: 48, sameLibrary: true, report: report() }, null, 2))
+  console.log(JSON.stringify({ build, items: size, sameLibrary: true, report: report() }, null, 2))
 } finally {
   await rm(dir, { recursive: true, force: true })
 }

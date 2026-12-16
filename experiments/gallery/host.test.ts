@@ -49,11 +49,12 @@ test('only reviewed proposals commit, survive lost acknowledgement and conflict 
   const dir = mkdtempSync(join(tmpdir(), 'gallery-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const host = await Host.open({ dir })
-  const desktop = host.connect('desktop', ['search', 'preview', 'propose', 'receipt'])
+  const desktop = host.connect('desktop', ['search', 'preview', 'propose', 'receipt', 'copy'])
   const web = host.connect('web', ['search', 'propose'])
   const first = (await desktop.search({ query: 'mist' })).items[0]
   const other = (await web.search({ query: 'mist' })).items[0]
-  const sha = (await desktop.preview(first.ref)).sha
+  const recompute = (png: string) => createHash('sha256').update(Buffer.from(png, 'base64')).digest('hex')
+  const sha = recompute((await desktop.copy(first.ref)).png)
   const old = desktop.propose(first.ref, '草稿')
   const win = web.propose(other.ref, '已核对')
   assert.equal(desktop.receipt(old).state, 'pending')
@@ -67,11 +68,11 @@ test('only reviewed proposals commit, survive lost acknowledgement and conflict 
   host.close()
   const reopened = await Host.open({ dir })
   t.after(() => reopened.close())
-  const reader = reopened.connect('web', ['search', 'preview', 'receipt', 'details'])
+  const reader = reopened.connect('web', ['search', 'preview', 'receipt', 'details', 'copy'])
   assert.equal(reader.receipt(win).state, 'committed')
   const saved = (await reader.search({ query: 'mist' })).items[0]
   assert.deepEqual(
-    [saved.prompt, saved.version, saved.note, (await reader.preview(saved.ref)).sha],
+    [saved.prompt, saved.version, saved.note, recompute((await reader.copy(saved.ref)).png)],
     ['已核对', 2, '保留笔记', sha],
   )
 })
@@ -275,4 +276,63 @@ test('the 0.20 semantic floor includes equality and never excludes textual match
     (await c.search({ query: '无对应文字', mode: 'rrf' })).items.map((item) => item.name),
     ['orbit.png', 'mist.png', 'dew.png', 'moon.png'],
   )
+})
+
+test('a consumer can check an interrupted proposal and cannot mutate its authoritative receipt', async (t) => {
+  const h = await Host.open()
+  t.after(() => h.close())
+  const c = h.connect('author', ['search', 'propose', 'receipt'])
+  const ref = (await c.search({ query: 'mist' })).items[0].ref
+  const id = crypto.randomUUID()
+  const submit = (text: string) => c.propose(ref, text, undefined, 'prompt', id)
+  assert.equal(submit('稿'), id)
+  assert.equal(submit('稿'), id)
+  assert.throws(() => submit('改稿'), /INVALID/)
+  assert.equal(h.inbox().length, 1)
+  h.review(id, true).state = 'rejected'
+  assert.equal(c.receipt(id).state, 'committed')
+  h.review(id, false).state = 'rejected'
+  assert.equal(c.receipt(id).state, 'committed')
+})
+
+test('checking an absent proposal retires late delivery without creating an orphan', async (t) => {
+  const host = await Host.open()
+  t.after(() => host.close())
+  const c = host.connect('author', ['search', 'receipt', 'propose'])
+  const ref = (await c.search({ query: 'mist' })).items[0].ref
+  const id = crypto.randomUUID()
+  assert.equal(c.receipt(id).state, 'unknown')
+  assert.throws(() => c.propose(ref, '迟到', undefined, 'prompt', id), /STALE/)
+  assert.equal(host.inbox().length, 0)
+})
+
+test('a manually edited analysis keeps ordered sources after reopening, available only with details', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'gallery-origin-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const h = await Host.open({ dir, infer: async () => '初稿' })
+  const c = h.connect('editor', ['search', 'propose', 'analyze'])
+  const refs = await Promise.all(
+    ['mist', 'moon'].map(async (query) => (await c.search({ query })).items[0].ref),
+  )
+  const task = c.start(refs, '两图', true)
+  await new Promise((r) => setImmediate(r))
+  assert.equal(c.status(task).state, 'done')
+  assert.throws(() => c.propose(refs[1], '他图', refs[0], 'prompt', crypto.randomUUID(), task), /INVALID/)
+  h.review(c.propose(refs[0], '手改', refs[1], 'revision', crypto.randomUUID(), task), true)
+  await h.close()
+  const reopened = await Host.open({ dir })
+  t.after(() => reopened.close())
+  const read = async (details: boolean) =>
+    (await reopened.connect('reader', details ? ['search', 'details'] : ['search']).search({ query: 'mist' }))
+      .items[0]
+  assert.equal((await read(false)).origins, undefined)
+  const origin = (await read(true)).origins?.revision
+  assert.deepEqual(
+    origin?.inputs.map((i) => [i.name, i.version]),
+    [
+      ['mist.png', 1],
+      ['moon.png', 1],
+    ],
+  )
+  assert.deepEqual([origin?.edited, origin?.consent, origin?.cost, origin?.question], [true, true, 0, '两图'])
 })
