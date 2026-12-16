@@ -40,7 +40,7 @@ interface VisionProcess {
   model: string
   language: string
   projector: string
-  probe?: { home: string; imageTokens: 256 | 1024 }
+  probe?: { home: string; imageTokens: 256 | 1024; imageFirst?: boolean }
 }
 
 /** Owns transport only. Selection, verification and resource admission belong to the caller. */
@@ -134,12 +134,15 @@ export async function launchGgufVisionProcess(configuration: VisionProcess, sign
   return { child, ready, launch: { startedAfter, startedBefore }, gpuAllocation: () => gpuAllocationBytes,
     async invoke(input: Pick<VisionInvocation, 'systemPrompt' | 'userPrompt' | 'imageDataUrl' | 'maxTokens' | 'signal' | 'outputContract'>) {
       input.signal.throwIfAborted()
+      const image = { type: 'image_url', image_url: { url: input.imageDataUrl } }
+      const text = { type: 'text', text: input.userPrompt }
+      const messages = probe?.imageFirst && !input.systemPrompt
+        ? [{ role: 'user', content: [image, text] }]
+        : [{ role: 'system', content: input.systemPrompt }, { role: 'user', content: [text, image] }]
       return request('/v1/chat/completions', { method: 'POST', body: JSON.stringify({ model: configuration.model,
         temperature: 0, max_tokens: input.maxTokens, stream: false, response_format: { type: 'json_object',
           ...(input.outputContract ? { schema: analysisOutputSchema(input.outputContract) } : {}) },
-        messages: [{ role: 'system', content: input.systemPrompt }, { role: 'user', content: [
-          { type: 'text', text: input.userPrompt }, { type: 'image_url', image_url: { url: input.imageDataUrl } },
-        ] }] }) }, input.signal)
+        messages }) }, input.signal)
     },
     async dispose() {
       signal.removeEventListener('abort', cancel)

@@ -4,7 +4,9 @@ import {assistantFixture, owner, request, waitFor} from './test-support/assistan
 import {capability} from '../src/main/assistant/assistant-model'
 import {validateCreativeOrigin} from '../src/shared/contracts/creative-notes.contract'
 import {collectChat, makeTrials, judgeTrial, control, splashEvidence} from './assistant-trials'
-import {realpath,mkdtemp,rm,writeFile,symlink} from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, realpath, mkdtemp, rm, writeFile, symlink } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { capturePreparation, restorePreparation } from '../src/main/assistant/splash-preparation'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {inspectModel,readDeployment,writeDeployment} from '../src/main/assistant/splash-installation'
@@ -107,5 +109,48 @@ await test('local GGUF files, draft directories and the registration record have
     assert.equal(readDeployment(dir), undefined)
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('fresh Splash homes can reuse only the matching assembly record, never a request or KV', { skip: process.platform === 'win32' }, async () => {
+  const profile = await realpath(await mkdtemp(join(tmpdir(), 'dam-preparation-')))
+  try {
+    const home = join(profile, 'first')
+    const selection = 'a'.repeat(64)
+    const stamp = 'b'.repeat(64)
+    const prepared = JSON.stringify({ sources: { target: { repo: '/weights', revision: null } }, files: {} })
+    const hash = createHash('sha256').update(prepared).digest('hex')
+    const models = join(home, 'data/models')
+    const assembly = join(models, '.resolved', hash)
+    const links = join(models, '.selections')
+    await mkdir(assembly, { recursive: true })
+    await mkdir(links)
+    await symlink(assembly, join(links, selection), 'dir')
+    await writeFile(join(assembly, 'model.json'), prepared)
+    await writeFile(join(assembly, 'cache'), 'private')
+    await writeFile(join(home, 'data', 'other'), 'private')
+    await capturePreparation(profile, home, stamp)
+    const cache = join(profile, 'splash-preparation-v1.json')
+    assert.doesNotMatch(await readFile(cache, 'utf8'), /private/)
+    assert.equal((await stat(cache)).mode & 0o777, 0o600)
+    await rm(home, { recursive: true })
+    const fresh = join(profile, 'restart')
+    assert.equal(await restorePreparation(profile, fresh, stamp), true)
+    const dir = join(fresh, 'data/models/.selections', selection)
+    assert.equal(await restorePreparation(profile, fresh, stamp), false)
+    assert.deepEqual(await readdir(dir), ['model.json'])
+    assert.equal(await readFile(join(dir, 'model.json'), 'utf8'), prepared)
+    assert.equal(await restorePreparation(profile, home, '0'.repeat(64)), false)
+    const original = await readFile(cache, 'utf8')
+    for (const altered of ['{}', original.replace('weights', 'other'), original.replace(selection, '../outside')]) {
+      await writeFile(cache, altered)
+      assert.equal(await restorePreparation(profile, home, stamp), false)
+    }
+    await rm(cache)
+    await symlink(join(dir, 'model.json'), cache)
+    assert.equal(await restorePreparation(profile, home, stamp), false)
+    await assert.rejects(stat(home), { code: 'ENOENT' })
+  } finally {
+    await rm(profile, { recursive: true, force: true })
   }
 })

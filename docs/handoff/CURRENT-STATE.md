@@ -4,6 +4,8 @@
 
 [本机部署与实测](../checkpoints/issue-37-20261216/README.md)覆盖 Apple M2 Max 上的 SC117 Qwen4 与 Splash 1.8.0-m1。DAM-Mac 已登记这组文件，新版后端可用两张合成图提问和停止。更换发布方时需要按[登记方法](../../src/main/assistant/README.md#本机部署)重新核验。MiniCPM、RapidOCR、SigLIP2、EmbeddingGemma 2 均已实际运行，未切换默认分析或检索模型。云端连接未改，仅验证本机回环和受控响应。未运行前端或更新已安装的软件。
 
+Qwen4 在同一登记下可复用[模型文件摘要](../../src/main/assistant/README.md#本机部署)，每次提问仍独立启动。MiniCPM 新增[分项识别对照](../../src/main/services/ai-runtime/README.md#minicpm-本机测量)，只用于离线测量。见[优化记录](../checkpoints/issue-37-20261216/README.md#优化复测)。
+
 ## 2026-12-15 · 主库功能删减
 
 按 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md)，桌面与网页不再提供专注浏览、工作集和集合窗口。单张图片由检查器进入图片笔记或单素材卡片，视频可在检查器播放。保留旧库和备份兼容，旧工作集和视频参考草稿不自动恢复。悬浮图片集合插件尚未开发，排在插件系统之后。

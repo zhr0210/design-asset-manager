@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { AssistantRequest, AssistantRuntime } from './assistant-model'
 import { inspectModel, readDeployment, splashBuild, type Deployment } from './splash-installation'
+import { capturePreparation, restorePreparation } from './splash-preparation'
 import { functions, requestSplash } from './splash-protocol'
 
 const metal = 10 * 1024 ** 3
@@ -21,6 +22,7 @@ function alive(pid: number) {
 }
 
 export async function withSplash<T>(
+  profile: string,
   model: Pick<Deployment, 'source' | 'stamp'>,
   signal: AbortSignal,
   closed: () => void,
@@ -41,6 +43,7 @@ export async function withSplash<T>(
     await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R=cdhash H"' + splashBuild + '"', app],
       { timeout: 30000, signal })
     home = await mkdtemp('/private/tmp/dam-splash-')
+    const reused = await restorePreparation(profile, home, model.stamp)
     const { repository, quant, model: weights, projector, draft } = model.source
     const name = repository + ':' + quant
     const args = ['-s', '-P', '-B', '-m', 'install.launcher', 'serve', '--offline', '--no-webui',
@@ -79,6 +82,8 @@ export async function withSplash<T>(
         }
       }
       await verify()
+      if (!reused) await capturePreparation(profile, home, model.stamp)
+      signal.throwIfAborted()
       const result = await body(client, name)
       await verify()
       return result
@@ -132,7 +137,7 @@ export function localSplash(profile: string): AssistantRuntime | undefined {
     engine: 'Splash', quant: source.quant, repository: source.repository, fingerprint,
     localVision: true, controlled: false, maxImages, tools, cost: splashCost,
     async run({ images, question }, exec) {
-      return withSplash(deployment, exec.signal, exec.closed, async (client, model) => {
+      return withSplash(profile, deployment, exec.signal, exec.closed, async (client, model) => {
         exec.loaded()
         const body = splashQuestion(model, { images, question }, tools)
         const result = await client.send(body, exec.signal, exec.delta)

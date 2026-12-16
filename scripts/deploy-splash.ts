@@ -29,7 +29,7 @@ async function main() {
   const trials = await makeTrials()
   await sampler.refresh()
   const permit = admission.reserveModel('splash-check',splashCost,signal)
-  const evidence = await withSplash(inventory,signal,()=>permit.release(),async(client,name)=>{
+  const evidence = await withSplash(destination,inventory,signal,()=>permit.release(),async(client,name)=>{
     permit.setPhase('executing')
     const results:ReturnType<typeof judgeTrial>[]=[]
     for(const trial of trials){

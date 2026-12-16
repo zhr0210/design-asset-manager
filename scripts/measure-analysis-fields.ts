@@ -33,12 +33,14 @@ async function run() {
     }
   const fine = setup.kind === 'local' && setup.mode === 'fine'
   const panel = await analysisPanel(fine ? 4096 : 1024)
+  const originals = setup.kind === 'local' && setup.optimized ? await analysisPanel(4096) : undefined
   const order = setup.kind === 'controlled' || setup.mode === 'paired' ? trialOrder() : ['A', 'A', 'A']
   const trial = async (engine: TrialEngine, signal: AbortSignal) => {
     const runs = []
     for (const side of order) {
       const result = await measurePanel(panel, {
         ...engine,
+        originals,
         signal,
         combined: side === 'B',
         fields: fine ? ['text'] : undefined,

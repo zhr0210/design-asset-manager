@@ -17,6 +17,7 @@ import { verifyTransferredFile } from '../../src/main/model-library-workspace/mo
 import type { PhysicalReading } from '../../src/main/background-analysis/analysis-run'
 import { inspectFiles, prepareFiles } from './retrieval-packages'
 import { sha } from './analysis-panel'
+import { miniCpmInstruction } from '../../src/main/background-analysis/minicpm'
 import { directions } from './analysis-probe'
 
 const projector = {
@@ -49,6 +50,7 @@ export type LocalSetup = {
   weights: string
   archive: string
   metal?: true
+  optimized?: true
   mode: 'separate' | 'paired' | 'fine'
 }
 export function parseProbeArguments(
@@ -58,7 +60,8 @@ export function parseProbeArguments(
   if (args.length === 1 && args[0] === '--controlled') return { kind: 'controlled' }
   const [option, weights, archive, variant] = args
   const profile = option === '--q4' ? 'q4' : option === '--f16' ? 'f16' : null
-  const metal = variant === '--metal' && process.platform === 'darwin' && process.arch === 'arm64' &&
+  const optimized = variant === '--metal-optimized'
+  const metal = (variant === '--metal' || optimized) && process.platform === 'darwin' && process.arch === 'arm64' &&
     !!archive && path.basename(archive) === miniCpmEngine().files[0].name
   const mode =
     variant === '--fine' ? 'fine' : variant === '--paired' ? 'paired' : variant === undefined || metal ? 'separate' : null
@@ -71,7 +74,7 @@ export function parseProbeArguments(
     !path.isAbsolute(archive)
   )
     throw Error('ANALYSIS_ARGUMENTS')
-  return { kind: 'local', profile, weights, archive, mode, ...(metal ? { metal: true as const } : {}) }
+  return { kind: 'local', profile, weights, archive, mode, ...(optimized ? { optimized: true as const } : {}), ...(metal ? { metal: true as const } : {}) }
 }
 
 const helperRoot = path.resolve('build/macos-runtime')
@@ -129,6 +132,7 @@ const limitBytes = 6 * 1024 ** 3
 
 export interface TrialEngine {
   modelSha256: string
+  optimized?: true
   invoke(q: PhysicalReading): Promise<unknown>
 }
 async function recheck(
@@ -155,12 +159,12 @@ export async function withLocalGguf<T>(
     ? { ...cpu, gpuLayers: 99, deviceIndex: 0, deviceBackend: 'metal' as const, projectorOnGpu: true, kvOnGpu: true }
     : cpu
   const contracts = engine.release === 'b13360' ? {
-    tags: 'tags-nfkc-lower-v1', caption: 'caption-v1', text: 'analysis-text-v1', style: 'analysis-style-v1',
+    tags: 'tags-nfkc-lower-v1', caption: 'caption-v1', text: setup.optimized ? 'minicpm-text-v2' : 'analysis-text-v1', style: 'analysis-style-v1',
   } as const : undefined
   const identity = {
     repository: 'OpenBMB/MiniCPM-V-4.7-1B-gguf',
     files,
-    template: 'embedded-non-thinking',
+    template: setup.optimized ? 'image-first-ocr-tags-v2' : 'embedded-non-thinking',
     engine: engine.release,
     contracts,
     build: binding.fingerprint,
@@ -199,7 +203,7 @@ export async function withLocalGguf<T>(
         model: 'dam-analysis-probe',
         language: path.join(modelRoot, files[0].name),
         projector: path.join(modelRoot, files[1].name),
-        probe: { home, imageTokens },
+        probe: { home, imageTokens, imageFirst: setup.optimized },
       },
       signal,
     )
@@ -245,13 +249,14 @@ export async function withLocalGguf<T>(
     }, 1000)
     let result: T
     try {
-      await transport.ready
+      await transport.ready.catch(error => { signal.throwIfAborted(); throw error })
       loadMs = performance.now() - start
       await observe()
       resident.setPhase('idle')
       result = await trial(
         {
           modelSha256,
+          optimized: setup.optimized,
           invoke: async q => {
             signal.throwIfAborted()
             if (q.input.modelSha256 !== modelSha256 || sha(q.image) !== q.input.inputSha256) {
@@ -268,10 +273,11 @@ export async function withLocalGguf<T>(
             })
             try {
               resident!.setPhase('executing')
+              const instruction = setup.optimized ? miniCpmInstruction(q.fields) : undefined
               const payload = await transport.invoke({
                 outputContract: q.fields.length === 1 ? contracts?.[q.fields[0]] : undefined,
-                systemPrompt: q.prompt,
-                userPrompt: directions,
+                systemPrompt: instruction ? '' : q.prompt,
+                userPrompt: instruction ?? directions,
                 imageDataUrl: 'data:image/png;base64,' + Buffer.from(q.image).toString('base64'),
                 maxTokens,
                 signal: request,

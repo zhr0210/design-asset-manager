@@ -1,3 +1,4 @@
+import { miniCpmInstruction, compactTextView, orientTextView } from '../../src/main/background-analysis/minicpm'
 import { randomUUID } from 'node:crypto'
 import {
   runAnalysis,
@@ -37,6 +38,24 @@ interface Setup {
   modelSha256: string
   invoke: AnalysisPorts['invoke']
   fields?: AnalysisField[]
+  optimized?: true
+  originals?: readonly PanelItem[]
+}
+
+async function textView(item: PanelItem, originals?: readonly PanelItem[]) {
+  const full = originals?.find(x => x.id === item.id)
+  if (!full || !full.complete || full.sourceSha256 !== item.sourceSha256 || sha(full.image) !== full.inputSha256)
+    throw Error('ANALYSIS_CHANGED')
+  const compact = item.complete ? undefined : await compactTextView(full.image)
+  if (!item.complete && !compact) return item
+  const oriented = await orientTextView(compact ?? item.image)
+  const image = oriented ?? compact
+  return image ? {
+    image,
+    complete: true,
+    inputSha256: sha(image),
+    preprocessing: ['minicpm-ocr-v2', compact && 'compact', oriented && 'orient'].filter(Boolean).join('-'),
+  } : item
 }
 
 export async function measurePanel(panel: readonly PanelItem[], setup: Setup) {
@@ -49,33 +68,37 @@ export async function measurePanel(panel: readonly PanelItem[], setup: Setup) {
   for (const item of panel) {
     signal.throwIfAborted()
     const { id, sourceSha256, inputSha256, complete, image, preprocessing } = item
-    const approved: FieldRequest[] = fields.map(field => ({
-      id: id + '-' + field,
-      field,
-      signal,
-      input: {
-        libraryIdentity: 'isolated-measurement',
-        generation: token,
-        sessionToken: token,
-        assetId: id,
-        assetRevision: sourceSha256,
-        previewGeneration: inputSha256,
-        view: 'whole',
-        preprocessing,
-        coverage: complete ? 'whole' : 'partial',
-        inputSha256,
-        modelSha256,
-        authorization: fields.join('-'),
-        recipe,
-      },
-    }))
+    const reading = setup.optimized && fields.includes('text') ? await textView(item, setup.originals) : item
+    const approved: FieldRequest[] = fields.map(field => {
+      const view = field === 'text' ? reading : item
+      return {
+        id: id + '-' + field,
+        field,
+        signal,
+        input: {
+          libraryIdentity: 'isolated-measurement',
+          generation: token,
+          sessionToken: token,
+          assetId: id,
+          assetRevision: sourceSha256,
+          previewGeneration: view.inputSha256,
+          view: 'whole',
+          preprocessing: view.preprocessing,
+          coverage: view.complete ? 'whole' : 'partial',
+          inputSha256: view.inputSha256,
+          modelSha256,
+          authorization: fields.join('-'),
+          recipe,
+        },
+      }
+    })
     const observation: Observation = { id }
     const receipts = new Map<string, string>()
     const { results, calls } = await runAnalysis(
       approved,
       {
         inspect: async r => (receipts.has(r.id) ? 'stored' : 'needed'),
-        read: async () => image,
+        read: async input => input.inputSha256 === reading.inputSha256 ? reading.image : image,
         invoke,
         commit: async (r, result, callId) => {
           if (r.field !== result.field || receipts.has(r.id)) throw Error('ANALYSIS_ATTRIBUTION')
@@ -96,7 +119,12 @@ export async function measurePanel(panel: readonly PanelItem[], setup: Setup) {
       )
         throw Error('ANALYSIS_ATTRIBUTION')
     }
-    samples.push({ id, sourceSha256, inputSha256, preprocessing, complete, observation, results, calls })
+    const textInput = reading === item ? undefined : {
+      inputSha256: reading.inputSha256,
+      preprocessing: reading.preprocessing,
+      complete: reading.complete,
+    }
+    samples.push({ id, sourceSha256, inputSha256, preprocessing, complete, textInput, observation, results, calls })
   }
   const elapsedMs = performance.now() - started
   const observations = samples.map(s => s.observation)
@@ -139,7 +167,7 @@ export async function measurePanel(panel: readonly PanelItem[], setup: Setup) {
         ? julyHits.length === 1 && editions.some(s => s.id === julyHits[0] && s.truth.text.endsWith('JULY'))
         : null,
     promptSha256: (combined ? [fields] : fields.map(f => [f])).map(group =>
-      sha(analysisPrompt(group) + '\n' + directions),
+      sha((setup.optimized && miniCpmInstruction(group)) || analysisPrompt(group) + '\n' + directions),
     ),
     captionFactErrorRate: null,
     editMs: null,
