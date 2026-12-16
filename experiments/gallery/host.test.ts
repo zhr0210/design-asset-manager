@@ -230,3 +230,49 @@ test('reviewing a revision preserves the confirmed prompt and private note', asy
   const saved = await read()
   assert.deepEqual([saved.prompt, saved.revision, saved.note], ['提示词', '建议', '保留笔记'])
 })
+
+test('one operation id cannot start two inferences or change its inputs', async (t) => {
+  let count = 0
+  const host = await Host.open({ infer: async () => String(++count) })
+  t.after(() => host.close())
+  const c = host.connect('web', ['search', 'analyze'])
+  const ref = (await c.search({ query: 'mist' })).items[0].ref
+  const id = crypto.randomUUID()
+  assert.equal(c.start([ref], '一次', true, id), id)
+  assert.equal(c.start([ref], '一次', true, id), id)
+  assert.throws(() => c.start([ref], '两次', true, id), /INVALID/)
+  assert.equal(count, 1)
+})
+test('an explicit check before a delayed start prevents a ghost inference', async (t) => {
+  const host = await Host.open({ infer: async () => '不应执行' })
+  t.after(() => host.close())
+  const c = host.connect('desktop', ['search', 'analyze'])
+  const ref = (await c.search({ query: 'mist' })).items[0].ref
+  const id = crypto.randomUUID()
+  assert.throws(() => c.status(id), /STALE/)
+  assert.throws(() => c.start([ref], '说明', true, id), /STALE/)
+})
+
+test('the 0.20 semantic floor includes equality and never excludes textual matches', async (t) => {
+  const host = await Host.open({
+    similarity: async () =>
+      new Map([
+        ['0', 0.199],
+        ['1', 0.2],
+        ['3', 0.201],
+        ['5', 0.09],
+      ]),
+  })
+  t.after(() => host.close())
+  const c = host.connect('quality', ['search'])
+  const page = await c.search({ query: 'moon.png', mode: 'guided' })
+  assert.equal(page.coverage, 4)
+  assert.deepEqual(
+    page.items.map((item) => item.name),
+    ['moon.png', 'orbit.png', 'mist.png'],
+  )
+  assert.deepEqual(
+    (await c.search({ query: '无对应文字', mode: 'rrf' })).items.map((item) => item.name),
+    ['orbit.png', 'mist.png', 'dew.png', 'moon.png'],
+  )
+})

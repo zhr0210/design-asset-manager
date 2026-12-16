@@ -1,9 +1,18 @@
+import { installInspector } from './inspector.js'
 import { install } from './plugin-host.js'
 if (location.hash) {
   sessionStorage.setItem('gallery-session', location.hash.slice(1))
   history.replaceState(null, '', location.pathname)
 }
+const renewing = sessionStorage.getItem('renewing')
 const key = sessionStorage.getItem('gallery-session')
+const scope = document.documentElement.dataset.scope
+if (sessionStorage.getItem('scope') !== scope) {
+  sessionStorage.clear()
+  sessionStorage.setItem('gallery-session', key)
+  sessionStorage.setItem('scope', scope)
+}
+const headers = { 'x-gallery': key, 'x-scope': scope }
 const $ = (id) => document.getElementById(id)
 const show = (id, visible) => ($(id).hidden = !visible)
 function element(tag, text = '') {
@@ -21,35 +30,99 @@ async function rpc(method, ...args) {
   try {
     const response = await fetch('/rpc', {
       method: 'POST',
-      headers: { 'x-gallery': key },
+      headers,
       body: JSON.stringify({ method, args }),
     })
     const result = await response.json()
-    if (result.error) throw Error(result.error)
+    if (result.error) throw Object.assign(Error(result.error), { code: result.error })
     if (method !== 'search') $('error').textContent = ''
     return result.value
   } catch (e) {
+    if (e.code === 'EXPIRED') {
+      invalidateLibrary()
+      invalidate()
+      selected.clear()
+      count()
+      attachments = []
+      answer = null
+      renderAttachments()
+      const container = document.querySelector('dialog[open]') ?? $('dock')
+      container.append($('renew'))
+      show('renew', true)
+      $('renew').focus()
+      $('error').textContent = '会话已到期，请重新申请并核对素材。'
+      throw e
+    }
     if (method !== 'search')
       $('error').textContent =
         e.message === 'STALE' ? '素材已换版，请重新查询并确认附件。' : '连接或任务不可用，请核对状态后重试。'
     throw e
   }
 }
+function useRenewedSession(next) {
+  sessionStorage.setItem('gallery-session', next)
+  sessionStorage.removeItem('renewing')
+  sessionStorage.removeItem('analysis')
+  location.reload()
+}
+async function checkRenewal(next) {
+  try {
+    const response = await fetch('/rpc', {
+      method: 'POST',
+      headers: { ...headers, 'x-gallery': next },
+      body: JSON.stringify({ method: 'model', args: [] }),
+    })
+    if (!(await response.json()).value) return false
+    useRenewedSession(next)
+    return true
+  } catch {
+    return false
+  }
+}
+$('renew').onclick = async () => {
+  $('renew').disabled = true
+  const next = sessionStorage.getItem('renewing') ?? crypto.randomUUID()
+  sessionStorage.setItem('renewing', next)
+  try {
+    await rpc('renew', next)
+    useRenewedSession(next)
+  } catch {
+    if (!(await checkRenewal(next))) {
+      $('renew').disabled = false
+      $('renew').textContent = '重新申请会话失败，请重试'
+    }
+  }
+}
+$('inspector').addEventListener('close', () => $('dock').append($('renew')))
 const selected = new Map()
 let generation = 0,
   attachments = [],
   asking = false,
   task,
   answer,
-  inputs,
-  saving = false,
-  operation,
-  pointer = false,
+  displayed,
   lastCoverage = ''
-const { name: model, limit } = await rpc('model')
-$('model').textContent = model + ' · 仅将附件和问题交给本机，无云端费用'
-$('models').textContent = model + ' · 搜索覆盖见画廊。索引仅限本轮合成图。'
-const { update: selectionChanged, layout } = install({ selected, image, element })
+let limit = 0
+async function loadModel() {
+  const model = await rpc('model').catch(() => ({ name: '本机助手信息不可用，请刷新重试', limit: 0 }))
+  limit = model.limit
+  $('model').textContent = model.name + ' · 仅将附件和问题交给本机，无云端费用'
+  $('models').textContent = model.name + ' · 搜索覆盖见画廊。索引仅限本轮合成图。'
+  if (!task && asking && !answer) renderAttachments()
+}
+const { update: selectionChanged, layout, invalidateLibrary } = install({ selected, image, element })
+async function observeLibrary() {
+  try {
+    const result = await fetch('/changes', { method: 'POST', headers })
+    if ((await result.text()) === 'changed') {
+      invalidateLibrary()
+      location.reload()
+      return
+    }
+  } catch {}
+  setTimeout(observeLibrary, 1000)
+}
+void observeLibrary()
 function count() {
   selectionChanged()
   $('count').textContent = selected.size ? '已选 ' + selected.size : ''
@@ -61,6 +134,7 @@ function tile(item) {
     caption = element('figcaption')
   box.type = 'checkbox'
   box.setAttribute('aria-label', '勾选 ' + item.name)
+  box.value = item.ref
   box.checked = selected.has(item.ref)
   box.onchange = () => {
     if (box.checked) selected.set(item.ref, item)
@@ -76,7 +150,18 @@ function tile(item) {
   card.append(image(item), box, caption)
   return card
 }
+const held = new Set()
+function invalidate() {
+  generation++
+  displayed = null
+  lastCoverage = ''
+  held.clear()
+  $('grid').replaceChildren()
+  layout()
+}
 async function search() {
+  const criteria = JSON.stringify([$('query').value, $('folder').value, $('mode').value])
+  if (displayed !== criteria) invalidate()
   const token = ++generation
   const q = $('query').value
   $('coverage').textContent = '本机查询中…'
@@ -90,14 +175,22 @@ async function search() {
     return
   }
   if (token !== generation) return
-  if (pointer) {
-    $('coverage').textContent = '保留当前顺序，请重新查询以更新。'
-    return
-  }
   if (page.stale.length) {
     for (const ref of page.stale) selected.delete(ref)
     count()
   }
+  if (held.size && displayed === criteria) {
+    for (const box of $('grid').querySelectorAll('input:checked')) {
+      if (page.stale.includes(box.value)) {
+        box.disabled = true
+        box.checked = false
+      }
+    }
+    $('coverage').textContent =
+      (page.stale.length ? '已取消换版素材勾选 · ' : '') + '保留当前顺序，请重新查询以更新。'
+    return
+  }
+  displayed = criteria
   $('grid').replaceChildren(...page.items.map(tile))
   layout()
   $('grid').scrollTop = 0
@@ -115,23 +208,20 @@ async function search() {
         ' 张') +
     (page.total ? '' : ' · 无匹配')
 }
-$('grid').onpointerdown = () => (pointer = true)
+$('grid').onpointerdown = (e) => held.add(e.pointerId)
 $('grid').onkeydown = (e) => {
-  if (['Enter', ' '].includes(e.key)) pointer = true
+  if (['Enter', ' '].includes(e.key)) held.add(e.key)
 }
-function release() {
-  pointer = false
-}
-window.addEventListener('keyup', release)
-window.addEventListener('blur', release)
-window.addEventListener('pointerup', release)
-window.addEventListener('pointercancel', release)
+window.addEventListener('keyup', (e) => held.delete(e.key))
+window.addEventListener('blur', () => held.clear())
+for (const event of ['pointerup', 'pointercancel'])
+  window.addEventListener(event, (e) => held.delete(e.pointerId))
 $('folder').onchange = $('mode').onchange = $('refresh').onclick = $('search').onclick = search
 $('query').onkeydown = (e) => {
   if (e.key === 'Enter' && !e.isComposing && !e.repeat && e.keyCode !== 229) search()
 }
 $('query').oninput = () => {
-  generation++
+  invalidate()
   $('coverage').textContent = '回车搜索'
 }
 $('clear').onclick = () => {
@@ -158,7 +248,11 @@ $('return').onclick = () => {
   $('settings').focus()
 }
 function sync() {
+  answer = null
   attachments = [...selected.values()]
+  renderAttachments()
+}
+function renderAttachments() {
   $('attachments').replaceChildren(
     ...attachments.map((a, i) => {
       const li = element('li')
@@ -196,16 +290,25 @@ $('send').onclick = async () => {
   $('send').disabled = $('update').disabled = true
   show('review', false)
   $('job').textContent = '正在准备本机分析…'
+  task = crypto.randomUUID()
+  sessionStorage.setItem('analysis', JSON.stringify({ task, question, attachments }))
   try {
-    task = await rpc(
+    await rpc(
       'start',
       attachments.map((a) => a.ref),
       question,
       true,
+      task,
     )
-  } catch {
+  } catch (e) {
+    if (['STALE', 'INVALID', 'CONSENT', 'NO_MODEL', 'DENIED'].includes(e.code)) {
+      $('job').textContent = '未启动分析，请核对模型和附件。'
+      finishTask()
+      return
+    }
     $('job').textContent = '任务未确认，请核对连接。'
-    $('send').disabled = $('update').disabled = false
+    show('resume', true)
+    show('cancel', true)
     return
   }
   await poll()
@@ -217,8 +320,8 @@ async function poll() {
     while (task) {
       const job = await rpc('status', task)
       if (job.state === 'done') {
-        answer = job.output
-        $('job').textContent = '模型推演 · ' + answer
+        answer = { id: task, output: job.output, images: attachments }
+        $('job').textContent = '模型推演 · ' + answer.output
         show('review', true)
         break
       }
@@ -228,14 +331,25 @@ async function poll() {
       }
       await new Promise((r) => setTimeout(r, 250))
     }
-    task = null
-  } catch {
+  } catch (e) {
+    if (e.code === 'STALE') {
+      $('job').textContent = '本次会话未找到原任务，请核对后再发送。'
+      finishTask()
+      return
+    }
     $('job').textContent = '未能确认分析结果，请核对原任务。'
     show('resume', true)
     return
   }
+  finishTask()
+}
+function finishTask() {
+  task = null
+  sessionStorage.removeItem('analysis')
   show('cancel', false)
-  $('send').disabled = $('update').disabled = false
+  show('resume', false)
+  $('update').disabled = false
+  $('send').disabled = !attachments.length || attachments.length > limit
 }
 $('resume').onclick = poll
 $('cancel').onclick = async () => {
@@ -246,106 +360,21 @@ $('cancel').onclick = async () => {
     $('job').textContent = '取消未确认，请核对原任务。'
   }
 }
-$('review').onclick = () => {
-  if (saving) return
-  if (recover()) return
-  inputs = attachments.map((a) => a.ref)
-  const target = attachments[0]
-  $('draft').readOnly = false
-  $('field').value = 'prompt'
-  $('field').disabled = false
-  $('field').onchange = () => {
-    $('target').textContent =
-      '推演建议 → ' +
-      target.name +
-      ' · v' +
-      target.version +
-      ' · 原内容 ' +
-      (target[$('field').value] || '空')
-    $('draft').setAttribute('aria-label', $('field').selectedOptions[0].textContent)
-  }
-  $('field').onchange()
-  $('draft').value = answer
-  $('receipt').textContent = ''
-  operation = null
-  $('save').disabled = false
-  show('lookup', false)
-  $('inspector').showModal()
-}
-const recovery = 'gallery-review'
-function receipt(result) {
-  if (!['unknown', 'pending'].includes(result.state)) sessionStorage.removeItem(recovery)
-  $('save').disabled = result.state !== 'pending'
-  if (result.state === 'committed') show('review', false)
-  $('receipt').textContent =
-    result.state === 'committed'
-      ? '已保存'
-      : result.state === 'pending'
-        ? '等待确认，仍使用原提案。'
-        : result.staleAttachment
-          ? '另一张附件已换版，请重新查询并确认。当前草稿未写入。'
-          : result.state === 'conflict'
-            ? '内容冲突，当前版本为 ' + result.current + '。草稿保留在上方。'
-            : '未确认保存 · ' + result.state
-  show('lookup', result.state === 'unknown' || result.state === 'pending')
-}
-$('save').onclick = async () => {
-  if (saving) return
-  saving = true
-  $('field').disabled = $('draft').readOnly = $('save').disabled = $('dismiss').disabled = true
-  show('lookup', false)
-  try {
-    if (!operation) operation = await rpc('propose', inputs, $('draft').value, $('field').value)
-    sessionStorage.setItem(
-      recovery,
-      JSON.stringify({
-        operation,
-        field: $('field').value,
-        description: $('target').textContent,
-        draft: $('draft').value,
-      }),
-    )
-    receipt(await rpc('review', operation, true))
-  } catch {
-    $('receipt').textContent = operation ? '结果未知，请查回执' : '未送审，检查连接或素材版本，草稿已保留'
-    show('lookup', operation)
-    $('field').disabled = $('draft').readOnly = $('save').disabled = !!operation
-  } finally {
-    saving = $('dismiss').disabled = false
-  }
-}
-$('inspector').oncancel = (e) => {
-  if (saving) e.preventDefault()
-}
-$('lookup').onclick = async () => {
-  const id = operation
-  $('lookup').disabled = true
-  try {
-    const result = await rpc('receipt', id)
-    if (operation === id) receipt(result)
-  } catch {
-    $('receipt').textContent = '查回执失败，请恢复连接后重试'
-  } finally {
-    $('lookup').disabled = false
-  }
-}
-$('dismiss').onclick = () => $('inspector').close()
-await search()
-function recover() {
-  const recovered = sessionStorage.getItem(recovery)
-  if (!recovered) return false
-  $('draft').readOnly = true
-  const saved = JSON.parse(recovered)
-  $('field').value = saved.field
-  $('field').disabled = true
-  $('draft').setAttribute('aria-label', $('field').selectedOptions[0].textContent)
-  operation = saved.operation
-  $('target').textContent = saved.description
-  $('draft').value = saved.draft
-  $('save').disabled = true
-  receipt({ state: 'unknown' })
-  $('inspector').showModal()
-  return true
+const recover = installInspector({ rpc, current: () => answer })
+if (renewing) void checkRenewal(renewing)
+void loadModel()
+void search()
+const activeTask = JSON.parse(sessionStorage.getItem('analysis'))
+if (activeTask) {
+  task = activeTask.task
+  attachments = activeTask.attachments
+  $('question').value = activeTask.question
+  renderAttachments()
+  toggle(true)
+  $('send').disabled = $('update').disabled = true
+  $('job').textContent = '任务未确认，请核对原任务。'
+  show('resume', true)
+  show('cancel', true)
 }
 recover()
 const commands = new Map([
@@ -378,3 +407,59 @@ function renderPins() {
   }
 }
 renderPins()
+
+$('exitOffers').onclick = () => $('external').close()
+$('external').onclose = () => $('dock').append($('renew'))
+$('inbox').onclick = async () => {
+  const offers = $('offers')
+  offers.textContent = '正在核对…'
+  $('external').showModal()
+  try {
+    const { items, history } = await rpc('inbox')
+    offers.textContent = items.length ? '' : '暂无待审提案'
+    for (const item of items) {
+      const row = element('article')
+      row.append(
+        element('b', item.caller + ' · ' + item.action + ' · ' + item.target),
+        element('small', '提案号 ' + item.id),
+        image(item),
+      )
+      if (item.companion) row.append(element('p', '参考图 · ' + item.companion))
+      if (item.source) row.append(element('p', '来源 · ' + item.source))
+      if (item.text) row.append(element('p', '原内容 · ' + (item.before || '空')), element('p', item.text))
+      const decision = element('div')
+      const accept = element('button', '批准提案'),
+        reject = element('button', '拒绝提案')
+      decision.append(accept, reject)
+      const decide = async (yes) => {
+        accept.disabled = reject.disabled = true
+        try {
+          const result = await rpc('decide', item.id, yes)
+          decision.textContent =
+            result.state === 'committed'
+              ? '已保存'
+              : result.state === 'rejected'
+                ? '已拒绝'
+                : '版本冲突，未保存'
+        } catch (e) {
+          decision.textContent =
+            e.code === 'STALE' ? '提案已失效或已处理，请核对结果' : '结果未知，请核对回执'
+        }
+      }
+      accept.onclick = () => decide(true)
+      reject.onclick = () => decide(false)
+      row.append(decision)
+      offers.append(row)
+    }
+    if (history.length) offers.append(element('h3', '已处理回执'))
+    for (const record of history) {
+      const result =
+        record.state === 'committed' ? '已保存' : record.state === 'rejected' ? '已拒绝' : '版本冲突，未保存'
+      offers.append(
+        element('p', record.caller + ' · ' + record.target + ' · ' + result + ' · 提案号 ' + record.id),
+      )
+    }
+  } catch {
+    offers.textContent = '未能读取提案，请检查连接后重试。'
+  }
+}

@@ -2,11 +2,21 @@ const sample = document.querySelector('img[alt=MIST]')
 if (sample && location.origin === LAB_ORIGIN) {
   const panel = document.createElement('div')
   sample.after(panel)
+  let occupied = false
   const button = (label, run) => {
     const el = document.createElement('button')
     el.textContent = label
-    el.onclick = (event) => {
-      if (event.isTrusted) run()
+    el.onclick = async (event) => {
+      if (!event.isTrusted || !el.isConnected) return
+      el.disabled = true
+      try {
+        await run()
+      } catch {
+        if (el.isConnected) {
+          el.disabled = false
+          panel.prepend('连接中断，请核对结果。')
+        }
+      }
     }
     panel.append(el)
   }
@@ -20,30 +30,70 @@ if (sample && location.origin === LAB_ORIGIN) {
     return response.json()
   }
   sample.addEventListener('click', async (event) => {
-    if (!event.isTrusted) return
-    const ref = await call('stage', [sample.src.split(',')[1]])
+    if (!event.isTrusted || occupied) return
+    occupied = true
+    let ref
+    try {
+      ref = await call('stage', [sample.src.split(',')[1]])
+    } catch {
+      occupied = false
+      panel.textContent = '临时采集失败'
+      return
+    }
     panel.textContent = '已选入临时区'
-    const allowDiscard = () =>
-      button('取消采集', async () => {
-        await call('discard', [ref])
-        panel.textContent = '已取消'
-      })
-    allowDiscard()
+    const discard = async () => {
+      await call('discard', [ref])
+      panel.textContent = '已取消'
+      occupied = false
+    }
+    button('取消采集', discard)
     button('仅本机分析 · Qwen4', async () => {
-      const id = await call('start', [ref])
       panel.textContent = '分析中'
-      let job
-      do {
-        await new Promise((r) => setTimeout(r, 500))
-        job = await call('status', [id])
-      } while (job.state === 'running')
-      panel.textContent = job.output || '失败'
-      allowDiscard()
-      if (job.state === 'done')
-        button('提交收录提案', async () => {
-          await call('offer', [ref])
-          panel.textContent = '待核对'
+      const id = crypto.randomUUID()
+      let stopping = false
+      const check = async () => {
+        panel.textContent = '分析中'
+        button('取消分析', async () => {
+          stopping = true
+          await call('cancel', [id])
+          await discard()
         })
+        try {
+          while (!stopping) {
+            const job = await call('status', [id])
+            if (stopping) return
+            if (job.state === 'running') {
+              await new Promise((r) => setTimeout(r, 250))
+              continue
+            }
+            panel.textContent = job.output || '分析未完成'
+            button('取消采集', discard)
+            if (job.state === 'done')
+              button('提交收录提案', async () => {
+                await call('offer', [ref])
+                panel.textContent = '待核对'
+              })
+            break
+          }
+        } catch {
+          if (!stopping) {
+            panel.textContent = '任务状态未知'
+            button('核对任务', check)
+            button('取消采集', async () => {
+              await call('cancel', [id])
+              await discard()
+            })
+          }
+        }
+      }
+      try {
+        await call('start', [ref, id])
+      } catch {
+        panel.textContent = '任务未确认'
+        button('核对任务', check)
+        return
+      }
+      await check()
     })
   })
 }

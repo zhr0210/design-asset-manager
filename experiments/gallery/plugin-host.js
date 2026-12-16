@@ -29,6 +29,7 @@ export function install({ selected, image, element }) {
     clearTimeout(timeout)
     worker?.terminate()
     worker = null
+    registered = refreshing = false
     popup?.close()
     popup = null
     refs.clear()
@@ -39,11 +40,18 @@ export function install({ selected, image, element }) {
     $('enable').disabled = false
     $('pluginStatus').textContent = '已恢复内置画廊'
   }
+  let registered = false,
+    refreshing = false
   function update() {
-    if (!worker) return
+    if (!worker || !registered) return
+    popup?.close()
+    popup = null
     refs = new Map([...selected.values()].map((item) => [crypto.randomUUID(), item]))
     $('separate').hidden = $('contribution').hidden = true
     worker.postMessage({ type: 'selection', sequence: ++sequence, refs: [...refs.keys()] })
+  }
+  $('preview').onclose = () => {
+    refreshing = false
   }
   $('enable').onclick = () => {
     $('enable').disabled = true
@@ -57,9 +65,12 @@ export function install({ selected, image, element }) {
     }
     candidate.onmessage = ({ data }) => {
       if (worker !== candidate) return
+      if (!data || typeof data !== 'object') return clear()
       if (data.type === 'register') {
         if (
-          data.api !== '0.1-experimental' ||
+          registered ||
+          data.panel !== 'selection-preview' ||
+          data.api !== document.documentElement.dataset.api ||
           data.view !== 'list' ||
           data.command !== 'preview' ||
           data.when !== 'selected' ||
@@ -68,7 +79,13 @@ export function install({ selected, image, element }) {
           return clear()
         clearTimeout(timeout)
         $('pluginStatus').textContent = '已启用 · 只读选区与预览'
+        registered = true
         $('controls').hidden = false
+        update()
+        return
+      }
+      if (!registered) return clear()
+      if (data.type === 'snapshot' && refreshing) {
         update()
         return
       }
@@ -94,14 +111,27 @@ export function install({ selected, image, element }) {
         return
       }
       if (data.sequence !== sequence) return
-      if (data.type === 'available')
+      if (data.type === 'available') {
         $('separate').hidden = $('contribution').hidden = !(data.enabled && refs.size)
+        if (refreshing) {
+          refreshing = false
+          if (refs.size) worker.postMessage({ type: 'invoke' })
+          else $('preview').close()
+        }
+      }
       if (data.type === 'preview' && refs.has(data.ref)) {
         const item = refs.get(data.ref)
         const close = element('button', '关闭预览')
         close.onclick = () => $('preview').close()
-        $('preview').replaceChildren(image(item), close)
-        $('preview').showModal()
+        const reload = element('button', '重新读取选区')
+        reload.onclick = () => {
+          reload.disabled = true
+          $('preview').replaceChildren(element('p', '正在重新读取选区…'), close)
+          refreshing = true
+          worker.postMessage({ type: 'reread' })
+        }
+        $('preview').replaceChildren(image(item), reload, close)
+        if (!$('preview').open) $('preview').showModal()
       }
     }
   }
@@ -127,5 +157,9 @@ export function install({ selected, image, element }) {
   }
   $('crash').onclick = () => worker?.postMessage({ type: 'crash' })
   window.addEventListener('pagehide', clear)
-  return { update, layout }
+  function invalidateLibrary() {
+    worker?.postMessage({ type: 'library', sequence: ++sequence })
+    clear()
+  }
+  return { update, layout, invalidateLibrary }
 }

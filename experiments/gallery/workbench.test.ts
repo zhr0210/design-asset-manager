@@ -89,9 +89,13 @@ test('keyboard pins can be reordered, narrow dark layout keeps controls in reach
   const rail = web.getByRole('navigation')
   assert.deepEqual(await rail.getByRole('button').allTextContents(), ['导航', '刷新', '全部', '设置'])
   const q = web.getByLabel('搜索素材')
+  await web.getByRole('checkbox', { name: '勾选 moon.png' }).check()
   await q.fill('mist')
   await q.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
-  await web.getByRole('checkbox', { name: '勾选 moon.png' }).check()
+  assert.equal(await web.getByRole('checkbox').count(), 0)
+  await web.getByText('回车搜索', { exact: true }).waitFor()
+  await q.press('Enter')
+  await web.getByText(/1\/1 张/).waitFor()
   await press('助手')
   const question = web.getByLabel('提问')
   await question.fill('测试')
@@ -162,7 +166,7 @@ test('unsupported plugin versions and requests for more rights fail closed, with
   await page.getByText('插件与固定操作').click()
   for (const [api, permissions] of [
     ['1.0', ['selection', 'preview']],
-    ['0.1-experimental', ['selection', 'preview', 'write']],
+    ['0.2-experimental', ['selection', 'preview', 'write']],
   ]) {
     await page.route(
       '**/plugin.js',
@@ -175,6 +179,7 @@ test('unsupported plugin versions and requests for more rights fail closed, with
               type: 'register',
               api,
               permissions,
+              panel: 'selection-preview',
               view: 'list',
               command: 'preview',
               when: 'selected',
@@ -406,16 +411,280 @@ test('a late search cannot replace the item under a held pointer', async (t) => 
     { times: 1 },
   )
   const input = page.getByLabel('搜索素材')
-  await input.fill('mist.png')
-  await input.press('Enter')
+  await button(page, '重新查询').click()
   await started.promise
   await moon.hover()
   await page.mouse.down()
+  await page.keyboard.press('Shift')
   gate.resolve()
   await page.getByText(/保留当前顺序/).waitFor()
   await page.mouse.up()
   assert.ok(await moon.isChecked())
-  await page.getByRole('button', { name: '重新查询' }).click()
+  await input.fill('mist.png')
+  assert.equal(await moon.count(), 0)
+  await input.press('Enter')
   await page.getByText(/1\/1 张/).waitFor()
   assert.ok(await page.getByText('已选 1').isVisible())
+})
+
+import type { Page } from 'playwright'
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+async function ask(p: Page, name = 'mist', question = '反推') {
+  p.setDefaultTimeout(3500)
+  await p.getByRole('checkbox', { name: '勾选 ' + name + '.png' }).check()
+  await button(p, '助手').click()
+  await p.getByLabel('提问').fill(question)
+  await button(p, '确认发送').click()
+}
+async function loseResponse(p: Page, method: string) {
+  await p.route('**/rpc', async (r) => {
+    if (r.request().postDataJSON().method !== method) return r.continue()
+    await r.fetch()
+    await r.abort()
+  })
+}
+test('lost start response recovers the accepted analysis even after refresh', async (t) => {
+  let starts = 0
+  const lab = await openLab({ infer: async () => '原任务 ' + ++starts })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  await loseResponse(p, 'start')
+  await ask(p)
+  await p.getByText(/任务未确认/).waitFor()
+  assert.ok(await button(p, '确认发送').isDisabled())
+  await p.reload()
+  await button(p, '核对任务').click()
+  await p.getByText(/原任务 1/).waitFor()
+  assert.equal(starts, 1)
+})
+
+test('edited drafts belong to one asset and field across closing and reopening', async (t) => {
+  const lab = await openLab({ infer: async () => '原建议' })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  await ask(p)
+  await button(p, '送到检查器').click()
+  await p.getByLabel('推演提示词').fill('手改')
+  await p.getByLabel('保存字段').selectOption('revision')
+  assert.equal(await p.getByLabel('修改建议').inputValue(), '原建议')
+  await p.getByLabel('修改建议').fill('另一个草稿')
+  await button(p, '关闭').click()
+  await button(p, '送到检查器').click()
+  await p.getByLabel('保存字段').selectOption('prompt')
+  assert.equal(await p.getByLabel('推演提示词').inputValue(), '手改')
+  await p.getByLabel('保存字段').selectOption('revision')
+  assert.equal(await p.getByLabel('修改建议').inputValue(), '另一个草稿')
+})
+
+test('conflict reopens the edited draft and requires explicit adoption of the reviewed version', async (t) => {
+  const lab = await openLab({ infer: async () => '初稿' })
+  t.after(() => lab.close())
+  const [a, b] = lab.pages
+  for (const p of lab.pages) {
+    await ask(p)
+    await button(p, '送到检查器').click()
+    await p.getByLabel('推演提示词').fill(p === a ? '他端稿' : '手改稿')
+  }
+  for (const p of lab.pages) {
+    await button(p, '确认保存').click()
+    await p.getByText(p === a ? /^已保存$/ : /内容冲突.*他端稿/).waitFor()
+  }
+  await button(b, '关闭').click()
+  await button(b, '送到检查器').click()
+  assert.equal(await b.getByLabel('推演提示词').inputValue(), '手改稿')
+  assert.ok(await button(b, '确认保存').isDisabled())
+  await button(b, '核对后采用当前版本为基准').click()
+  await button(b, '确认保存').click()
+  await b.getByText('已保存', { exact: true }).waitFor()
+  await a.reload()
+  await a.getByText(/mist.png.*v3/).waitFor()
+  await a.getByText('手改稿', { exact: true }).waitFor()
+})
+
+test('an older receipt cannot dismiss a more recent answer', async (t) => {
+  const lab = await openLab({ infer: async (_, q) => q })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  await ask(p)
+  await button(p, '送到检查器').click()
+  await loseResponse(p, 'review')
+  await button(p, '确认保存').click()
+  await p.getByText(/结果未知/).waitFor()
+  await p.unroute('**/rpc')
+  await button(p, '关闭').click()
+  await button(p, '返回搜索').click()
+  await button(p, '取消勾选').click()
+  await p.getByRole('checkbox', { name: '勾选 moon.png' }).check()
+  await button(p, '助手').click()
+  await button(p, '按当前勾选更新').click()
+  await p.getByLabel('提问').fill('月光')
+  await button(p, '确认发送').click()
+  await button(p, '送到检查器').click()
+  await button(p, '查回执').click()
+  await p.getByText('已保存', { exact: true }).waitFor()
+  await button(p, '关闭').click()
+  await button(p, '送到检查器').click()
+  assert.equal(await p.getByLabel('推演提示词').inputValue(), '月光')
+  await p.getByText(/推演建议 → moon.png/).waitFor()
+})
+test('model information failure leaves unrelated controls and search usable', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(2000)
+  await p.route('**/rpc', (r) => (r.request().postDataJSON().method === 'model' ? r.abort() : r.continue()))
+  await p.reload()
+  await p.getByRole('checkbox', { name: '勾选 moon.png' }).check()
+  await button(p, '设置').click()
+  await button(p, '返回画廊').click()
+  await button(p, '助手').click()
+  assert.ok(await button(p, '确认发送').isDisabled())
+})
+
+test('expired workbench can obtain a fresh grant and check the old commit without reviving selections', async (t) => {
+  let now = 0
+  const lab = await openLab({ clock: () => now, infer: async () => '过期前的建议' })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  await ask(p)
+  await button(p, '送到检查器').click()
+  await loseResponse(p, 'review')
+  await button(p, '确认保存').click()
+  await p.getByText(/结果未知/).waitFor()
+  now = 3600001
+  await p.reload()
+  await button(p, '查回执').click()
+  await button(p, '重新申请会话').click()
+  await button(p, '查回执').click()
+  await p.getByText('已保存', { exact: true }).waitFor()
+  await button(p, '关闭').click()
+  await p.getByText(/mist.png.*v2/).waitFor()
+  assert.equal(await p.getByRole('checkbox', { checked: true }).count(), 0)
+})
+
+test('external proposals require a trusted review and cannot survive revoked access', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const [p, peer] = lab.pages
+  p.setDefaultTimeout(2500)
+  const c = lab.host.connect('agent', ['search', 'propose', 'receipt'])
+  const ref = (await c.search({ query: 'mist' })).items[0].ref
+  const id = c.propose(ref, '不可信文本')
+  await button(p, '核对外部提案').click()
+  const dialog = p.getByRole('dialog')
+  await dialog.getByText('不可信文本', { exact: true }).waitFor()
+  await dialog.getByText(/agent.*mist.png/).waitFor()
+  assert.equal(c.receipt(id).state, 'pending')
+  await button(p, '拒绝提案').click()
+  await dialog.getByText('已拒绝', { exact: true }).waitFor()
+  assert.equal(c.receipt(id).state, 'rejected')
+  await button(p, '关闭').click()
+  c.propose(ref, '已撤权')
+  await button(p, '核对外部提案').click()
+  await dialog.getByText('已撤权', { exact: true }).waitFor()
+  lab.host.revoke('agent')
+  await button(p, '批准提案').click()
+  await dialog.getByText(/失效/).waitFor()
+  await peer.reload()
+  await peer.getByText(/mist.png.*v1/).waitFor()
+})
+
+test('plugin panel rereads a missed selection and loses its window and references on library switch', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(2500)
+  const click = (name: string) => button(p, name).click()
+  await p.getByRole('checkbox', { name: '勾选 mist.png' }).check()
+  await click('设置')
+  await p.getByText('插件与固定操作').click()
+  await click('启用参考插件')
+  await click('返回画廊')
+  await click('预览所选')
+  await button(p, '重新读取选区').click()
+  await p.getByRole('dialog').getByRole('img', { name: 'mist.png' }).waitFor()
+  await click('关闭预览')
+  const opened = p.waitForEvent('popup')
+  await click('独立预览')
+  const popup = await opened
+  const closed = popup.waitForEvent('close', { timeout: 3500 })
+  lab.host.switchToEmptyLibrary()
+  await closed
+  await p.getByText(/0\/0 张/).waitFor()
+  assert.equal(await p.getByRole('checkbox').count(), 0)
+  assert.equal(await button(p, '独立预览').count(), 0)
+})
+
+test('pending review retired at expiry frees the inbox without dropping its draft', async (t) => {
+  let now = 0
+  const lab = await openLab({ clock: () => now, infer: async () => '模型稿' })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  await ask(p)
+  await button(p, '送到检查器').click()
+  await p.getByLabel('推演提示词').fill('过期手稿')
+  await p.route('**/rpc', (r) => (r.request().postDataJSON().method === 'review' ? r.abort() : r.continue()))
+  await button(p, '确认保存').click()
+  await p.getByText(/结果未知/).waitFor()
+  await p.unroute('**/rpc')
+  now = 3601000
+  await button(p, '查回执').click()
+  await button(p, '重新申请会话').click()
+  await button(p, '查回执').click()
+  await p.getByText(/过期未保存/).waitFor()
+  await button(p, '关闭').click()
+  await ask(p)
+  await button(p, '送到检查器').click()
+  assert.equal(await p.getByLabel('推演提示词').inputValue(), '过期手稿')
+  await button(p, '沿用本端草稿核对新建议').click()
+  await button(p, '确认保存').click()
+  await p.getByText('已保存', { exact: true }).waitFor()
+})
+
+test('a lost external approval response is verifiable after a refresh', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(2500)
+  const c = lab.host.connect('external-agent', ['search', 'propose', 'receipt'])
+  const id = c.propose((await c.search({ query: 'mist' })).items[0].ref, '被核对的结果')
+  await loseResponse(p, 'decide')
+  await button(p, '核对外部提案').click()
+  await button(p, '批准提案').click()
+  await p.getByText(/结果未知/).waitFor()
+  await p.reload()
+  await button(p, '核对外部提案').click()
+  await p
+    .getByRole('dialog')
+    .getByText(new RegExp('external-agent.*已保存.*' + id))
+    .waitFor()
+  assert.equal(c.receipt(id).state, 'committed')
+  await p.getByText(/mist.png.*v2/).waitFor()
+})
+
+test('a delayed request from the expired transport cannot use the replacement grant', async (t) => {
+  let now = 0
+  const lab = await openLab({ clock: () => now })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(4000)
+  await p.getByText(/6\/6 张/).waitFor()
+  const headers = Promise.withResolvers<Record<string, string>>()
+  await p.route(
+    '**/rpc',
+    (r) => {
+      headers.resolve(r.request().headers())
+      return r.continue()
+    },
+    { times: 1 },
+  )
+  now = 3600001
+  await button(p, '重新查询').click()
+  await button(p, '重新申请会话').click()
+  await p.getByText(/6\/6 张/).waitFor()
+  const replay = await p.request.post(new URL('/rpc', p.url()).toString(), {
+    headers: await headers.promise,
+    data: { method: 'search', args: ['', '', 'text', []] },
+  })
+  assert.equal((await replay.json()).value === undefined, true)
 })

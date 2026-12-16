@@ -1,16 +1,28 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { Host } from './host.ts'
+import type { Host } from './host.ts'
 import { serve } from './mcp.ts'
-import { infer } from './local.ts'
-const local = process.argv.includes('--local')
-const host = await Host.open({ infer: local ? infer : undefined })
-const server = await serve(
-  host.connect(
-    'stdio',
-    local
-      ? ['search', 'preview', 'analyze', 'propose', 'receipt']
-      : ['search', 'preview', 'propose', 'receipt'],
-  ),
-  new StdioServerTransport(),
-)
-server.onclose = () => host.close()
+import { openLab } from './launch.ts'
+import { pathToFileURL } from 'node:url'
+
+export function serveAgent(host: Host, local: boolean, transport: StdioServerTransport) {
+  return serve(
+    host.connect(
+      'stdio',
+      local
+        ? ['search', 'preview', 'analyze', 'propose', 'receipt']
+        : ['search', 'preview', 'propose', 'receipt'],
+    ),
+    transport,
+  )
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const local = process.argv.includes('--local')
+  const lab = await openLab({ local, visible: true })
+  const server = await serveAgent(lab.host, local, new StdioServerTransport())
+  const close = async () => {
+    await server.close()
+    await lab.close()
+  }
+  process.stdin.once('end', close)
+}

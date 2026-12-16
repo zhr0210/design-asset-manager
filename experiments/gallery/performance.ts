@@ -2,12 +2,8 @@ import { openLab } from './launch.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-const observations = new Map<string, { budget: number; raw: number[] }>()
-function record(key: string, budget: number, start: number) {
-  const entry = observations.get(key) ?? { budget, raw: [] }
-  entry.raw.push(Number((performance.now() - start).toFixed(2)))
-  observations.set(key, entry)
-}
+import { measurements } from './metrics.ts'
+const { record, report } = measurements()
 for (let i = 0; i < 3; i++) {
   const home = mkdtempSync(join(tmpdir(), 'gallery-performance-'))
   try {
@@ -22,20 +18,31 @@ for (let i = 0; i < 3; i++) {
         await page.getByRole('checkbox').first().click({ trial: true })
         record(label, 3000, start)
         const query = page.getByLabel('搜索素材')
-        for (const state of ['off', 'on', 'crashed']) {
+        for (const state of ['off', 'on', 'disabled', 'crashed']) {
           if (state !== 'off') {
             await click('设置')
             if (state === 'on') await click('插件与固定操作')
+            if (state === 'crashed') {
+              await click('启用参考插件')
+              await click('使用清单视图')
+              await click('返回画廊')
+              await page.getByText('第 1 张', { exact: true }).waitFor()
+              await click('设置')
+            }
             const change = performance.now()
             if (state === 'on') {
               await click('启用参考插件')
               await click('使用清单视图')
             } else {
-              await click('模拟崩溃')
+              await click(state === 'disabled' ? '停用' : '模拟崩溃')
               await page.getByText('已恢复内置画廊').waitFor()
             }
-            record(state + '.change', 500, change)
             await click('返回画廊')
+            if (state === 'on') await page.getByText('第 1 张', { exact: true }).waitFor()
+            else await page.getByRole('region', { name: '素材' }).waitFor()
+            await page.getByRole('checkbox').first().click({ trial: true })
+            record(state + '.change', 500, change)
+            if (state === 'disabled') continue
           }
           for (const word of ['mist.png', 'dew.png']) {
             const host = performance.now()
@@ -49,6 +56,7 @@ for (let i = 0; i < 3; i++) {
               .getByRole('checkbox', { name: '勾选 ' + word })
               .first()
               .click({ trial: true })
+            if (state === 'on') await page.getByText('第 1 张', { exact: true }).waitFor()
             record(state + '.actionable', 500, submitted)
             const grid = page.getByRole(state === 'on' ? 'list' : 'region', {
               name: state === 'on' ? '清单视图' : '素材',
@@ -71,22 +79,4 @@ for (let i = 0; i < 3; i++) {
     rmSync(home, { recursive: true, force: true })
   }
 }
-const report = Object.fromEntries(
-  [...observations].map(([key, { raw, budget }]) => {
-    const sorted = [...raw].sort((a, b) => a - b)
-    const percentile = (p: number) => sorted[Math.ceil(p * raw.length) - 1]
-    return [
-      key,
-      {
-        n: raw.length,
-        p50: percentile(0.5),
-        p95: percentile(0.95),
-        max: sorted.at(-1),
-        budget,
-        over: raw.filter((t) => t > budget).length,
-        raw,
-      },
-    ]
-  }),
-)
-console.log(JSON.stringify({ report, hostPeakKB: process.resourceUsage().maxRSS }, null, 2))
+console.log(JSON.stringify({ report: report(), hostPeakKB: process.resourceUsage().maxRSS }, null, 2))

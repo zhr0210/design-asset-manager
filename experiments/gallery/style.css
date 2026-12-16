@@ -65,7 +65,7 @@ input[type='checkbox'] {
   height: 21px;
   accent-color: var(--soft);
 }
-.primary,
+button.primary,
 #ask {
   background: var(--active);
   color: white;
@@ -146,9 +146,6 @@ figure img {
   border-color: var(--soft);
 }
 
-header {
-  flex-wrap: wrap;
-}
 figure input {
   position: absolute;
   top: 8px;
@@ -285,4 +282,20 @@ summary {
   max-width: 100%;
   max-height: 65vh;
   margin: auto;
+}
+#offers img {
+  display: block;
+  max-height: 24vh;
+  max-width: 100%;
+  margin: 12px auto;
+}
+#offers article {
+  border-block-start: 1px solid var(--line);
+  padding: 14px 0;
+}
+dialog {
+  overflow-wrap: anywhere;
+}
+header {
+  flex-wrap: wrap;
 }

@@ -1,3 +1,4 @@
+import { summarize } from './metrics.ts'
 import {
   registerGovernedAsset,
   createManagedRelationships,
@@ -78,22 +79,7 @@ try {
       assert.equal('items' in result ? result.items.length : result.matches.length, 100)
     }
   }
-  const metrics = Object.fromEntries(
-    Object.entries(runs).map(([name, raw]) => {
-      const sorted = [...raw].sort((a, b) => a - b)
-      return [
-        name,
-        {
-          raw,
-          n: raw.length,
-          p50: sorted[5],
-          p95: sorted[11],
-          max: sorted.at(-1),
-          over200: raw.filter((ms) => ms > 200).length,
-        },
-      ]
-    }),
-  )
+  const metrics = Object.fromEntries(Object.entries(runs).map(([name, raw]) => [name, summarize(raw, 200)]))
   console.log(JSON.stringify({ node: process.version, buildMs, metrics }, null, 2))
 } finally {
   await production.close()

@@ -32,6 +32,7 @@ try {
   await desktop
     .getByRole('textbox', { name: '提问' })
     .fill('按顺序描述两张海报，用一句中文反推提示词，只返回提示词。')
+  await desktop.getByRole('button', { name: '确认发送' }).click({ trial: true })
   await desktop.screenshot({ path: dir + '/local-before.png' })
   const start = performance.now()
   await desktop.getByText('确认发送').click()

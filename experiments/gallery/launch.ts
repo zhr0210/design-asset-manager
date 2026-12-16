@@ -6,16 +6,27 @@ import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { _electron, chromium, type Browser, type ElectronApplication } from 'playwright'
 import { Host, type Infer } from './host.ts'
+import { version } from './sdk.ts'
 import { corpus } from './corpus.ts'
 
 export async function openLab(
-  opts: { infer?: Infer; local?: boolean; visible?: boolean; dir?: string; size?: 10000; home?: string } = {},
+  opts: {
+    readOnlySearch?: (q: string) => Promise<unknown>
+    clock?: () => number
+    infer?: Infer
+    local?: boolean
+    visible?: boolean
+    dir?: string
+    size?: 10000
+    home?: string
+  } = {},
 ) {
   const home = opts.home ?? mkdtempSync(join(tmpdir(), 'dam-gallery-'))
   const local = opts.local ? await import('./local.ts') : null
   const examples = local ? await corpus() : []
   const stop = new AbortController()
   const host = await Host.open({
+    clock: opts.clock,
     size: opts.size,
     dir: opts.dir ?? home,
     infer: local?.infer ?? opts.infer,
@@ -53,9 +64,20 @@ export async function openLab(
         }
       },
       model: () => {
+        if (!client.discover().length) throw Error('EXPIRED')
         const limit = local ? local.assistantLimit() : opts.infer ? 2 : 0
         return { limit, name: !limit ? '未配置本机助手' : local ? 'Qwen4-35B-A3B · Splash' : '测试替身' }
       },
+      inbox: () => {
+        if (!client.discover().includes('details')) throw Error('EXPIRED')
+        return { items: host.inbox(), history: host.externalHistory() }
+      },
+      decide: (id: string, accept: boolean) => {
+        if (!client.discover().includes('details')) throw Error('EXPIRED')
+        if (!host.inbox().some((item) => item.id === id)) throw Error('STALE')
+        return host.review(id, accept)
+      },
+      latest: client.latest,
       start: client.start,
       status: client.status,
       cancel: client.cancel,
@@ -67,15 +89,32 @@ export async function openLab(
         return host.review(id, accept)
       },
     }
-    return new Map<string, Function>(Object.entries(actions))
+    if (opts.readOnlySearch)
+      return {
+        name,
+        actions: new Map<string, Function>([
+          ['search', opts.readOnlySearch],
+          ['model', actions.model],
+        ]),
+      }
+    return { name, actions: new Map<string, Function>(Object.entries(actions)) }
   }
   const sessions = new Map([createSession('desktop'), createSession('web')])
   function createSession(id: string): [string, ReturnType<typeof session>] {
     return [randomUUID(), session(id)]
   }
+  let scope = randomUUID()
+  const watchers = new Set<import('node:http').ServerResponse>()
+  const unsubscribe = host.onSwitch(() => {
+    scope = randomUUID()
+    for (const [key, api] of sessions) sessions.set(key, session(api.name))
+    for (const response of watchers) response.end('changed')
+    watchers.clear()
+  })
   const files = new Map([
     ['/', 'index.html'],
     ['/ui.js', 'ui.js'],
+    ['/inspector.js', 'inspector.js'],
     ['/plugin-host.js', 'plugin-host.js'],
     ['/plugin.js', 'plugin.js'],
     ['/style.css', 'style.css'],
@@ -100,11 +139,26 @@ export async function openLab(
               ? 'text/css'
               : 'text/html; charset=utf-8',
         )
+        if (file === 'index.html')
+          return res.end(
+            readFileSync(file, 'utf8').replace(
+              '<html ',
+              '<html data-api="' + version + '" data-scope="' + scope + '" ',
+            ),
+          )
         return res.end(readFileSync(file))
       }
-      if (req.url !== '/rpc' || req.method !== 'POST' || req.headers.origin !== origin) throw Error()
+      if (req.method !== 'POST' || req.headers.origin !== origin) throw Error()
       const api = sessions.get(String(req.headers['x-gallery']))
       if (!api) throw Error()
+      if (req.url === '/changes') {
+        if (req.headers['x-scope'] !== scope) return res.end('changed')
+        watchers.add(res)
+        res.on('close', () => watchers.delete(res))
+        return
+      }
+      if (req.url !== '/rpc') throw Error()
+      if (req.headers['x-scope'] !== scope) throw Error('STALE')
       req.setEncoding('utf8')
       let raw = ''
       for await (const chunk of req) {
@@ -112,9 +166,22 @@ export async function openLab(
         if (raw.length > 16000) throw Error()
       }
       const { method, args } = JSON.parse(raw)
-      const action = api.get(method)
+      if (method === 'renew') {
+        if (!host.canRenew(api.name) || sessions.get(String(req.headers['x-gallery'])) !== api)
+          throw Error('DENIED')
+        const [next] = args
+        if (typeof next !== 'string' || !/^[a-f0-9-]{36}$/.test(next) || sessions.has(next))
+          throw Error('INVALID')
+        host.revoke(api.name)
+        sessions.delete(String(req.headers['x-gallery']))
+        sessions.set(next, session(api.name))
+        return res.end(JSON.stringify({ value: true }))
+      }
+      if (sessions.get(String(req.headers['x-gallery'])) !== api) throw Error('EXPIRED')
+      const action = api.actions.get(method)
       if (!action) throw Error()
       const value = await action(...args)
+      if (sessions.get(String(req.headers['x-gallery'])) !== api) throw Error('STALE')
       res.end(JSON.stringify({ value }))
     } catch (e) {
       res.end(
@@ -135,6 +202,7 @@ export async function openLab(
   async function close() {
     if (closing) return
     closing = true
+    unsubscribe()
     stop.abort()
     const closed = new Promise<void>((done) => server.close(() => done()))
     server.closeAllConnections()
@@ -161,7 +229,7 @@ export async function openLab(
       browser.on('disconnected', close)
       process.once('SIGINT', close)
     }
-    return { pages: [desktop, web], close, measure: host.connect('benchmark', ['search']) }
+    return { host, pages: [desktop, web], close, measure: host.connect('benchmark', ['search']) }
   } catch (e) {
     await close()
     throw e

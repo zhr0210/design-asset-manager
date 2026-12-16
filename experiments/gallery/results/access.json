@@ -1,0 +1,46 @@
+{
+  "previewPixels": "e3acbf2fdb34e3ff478ded5f882f4310ab1a91f0e5eb7f35b51dde513d1053db",
+  "revocation": true,
+  "recovered": true,
+  "report": {
+    "plugin": {
+      "n": 3,
+      "p50": 57.96,
+      "p95": 60.2,
+      "max": 60.2,
+      "budget": 500,
+      "over": 0,
+      "raw": [
+        57.68,
+        57.96,
+        60.2
+      ]
+    },
+    "connector": {
+      "n": 3,
+      "p50": 1.16,
+      "p95": 1.19,
+      "max": 1.19,
+      "budget": 500,
+      "over": 0,
+      "raw": [
+        1.11,
+        1.16,
+        1.19
+      ]
+    },
+    "mcp": {
+      "n": 3,
+      "p50": 1.36,
+      "p95": 3.87,
+      "max": 3.87,
+      "budget": 500,
+      "over": 0,
+      "raw": [
+        3.87,
+        1.36,
+        1.31
+      ]
+    }
+  }
+}

@@ -16,15 +16,20 @@ export async function serve(client: Client, transport: Transport) {
   }
   const id = z.strictObject({ id: z.uuid() })
   const actions = {
-    search: tool('search', z.strictObject({ query: z.string().max(500) }), (a) => client.search(a)),
+    search: tool(
+      'search',
+      z.strictObject({ query: z.string().max(500), mode: z.enum(['text', 'rrf', 'guided']).optional() }),
+      (a) => client.search(a),
+    ),
     start: tool(
       'analyze',
       z.strictObject({
         refs: z.array(z.uuid()).min(1).max(2),
         question: z.string(),
         consent: z.literal(true),
+        requestId: z.uuid().optional(),
       }),
-      (a) => client.start(a.refs, a.question, a.consent),
+      (a) => client.start(a.refs, a.question, a.consent, a.requestId),
     ),
     status: tool('analyze', id, (a) => client.status(a.id)),
     cancel: tool('analyze', id, (a) => {

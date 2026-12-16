@@ -1,8 +1,9 @@
 // Public worker protocol only. No renderer imports.
 postMessage({
   type: 'register',
-  api: '0.1-experimental',
+  api: '0.2-experimental',
   permissions: ['selection', 'preview'],
+  panel: 'selection-preview',
   view: 'list',
   command: 'preview',
   when: 'selected',
@@ -18,6 +19,15 @@ onmessage = ({ data }) => {
         thumbnail: 96,
         labels: Array.from({ length: data.count }, (_, i) => '第 ' + (i + 1) + ' 张'),
       })
+      break
+    case 'reread':
+      postMessage({ type: 'snapshot' })
+      break
+    case 'library':
+      if (data.sequence <= sequence) return
+      sequence = data.sequence
+      selection = []
+      postMessage({ type: 'available', sequence, enabled: false })
       break
     case 'selection':
       if (data.sequence <= sequence) return

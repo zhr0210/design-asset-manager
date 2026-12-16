@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { mkdirSync, copyFileSync } from 'node:fs'
-import { Host } from './host.ts'
+import { openLab } from './launch.ts'
+import { approve } from './review-driver.ts'
 import { chromium } from 'playwright'
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -10,7 +11,24 @@ import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { infer } from './local.ts'
 const home = mkdtempSync(join(tmpdir(), 'gallery-connectors-'))
-const host = await Host.open({ dir: home, infer })
+const cancelOnly = process.argv.includes('--cancel')
+let aborted = false
+const lab = await openLab({
+  dir: home,
+  infer: cancelOnly
+    ? async (_, __, signal) =>
+        new Promise((resolve) =>
+          signal.addEventListener('abort', () => {
+            aborted = true
+            resolve('late')
+          }),
+        )
+    : infer,
+})
+const {
+  host,
+  pages: [desktop, web],
+} = lab
 const consumer = host.connect('design', [
   'search',
   'preview',
@@ -39,7 +57,7 @@ const server = createServer(async (req, res) => {
       }
       const {
         method,
-        args: [arg],
+        args: [arg, requestId],
       } = JSON.parse(body)
       let result
       switch (method) {
@@ -52,7 +70,11 @@ const server = createServer(async (req, res) => {
           result = true
           break
         case 'start':
-          result = c.start([arg], '图中的瓶身文字是什么？只回答英文单词。', true)
+          result = c.start([arg], '图中的瓶身文字是什么？只回答英文单词。', true, requestId)
+          break
+        case 'cancel':
+          c.cancel(arg)
+          result = true
           break
         case 'status':
           result = c.status(arg)
@@ -98,7 +120,11 @@ try {
     const edited = readFileSync(output).toString('base64')
     const stage = await consumer.stage(edited, { parent: ref })
     const id = consumer.offer(stage)
-    assert.equal(host.review(id, true).state, 'committed')
+    assert.equal(consumer.receipt(id).state, 'pending')
+    await approve(desktop, /design.*另存派生图.*mist.png/, '来源 · ' + sha)
+    assert.equal(consumer.receipt(id).state, 'committed')
+    await web.reload()
+    await web.getByRole('checkbox', { name: '勾选 派生.png' }).waitFor()
     const [derived] = (await consumer.search({ query: '派生' })).items
     assert.equal(derived.source, sha)
     const hash = (data: string) => createHash('sha256').update(Buffer.from(data, 'base64')).digest('hex')
@@ -107,7 +133,14 @@ try {
     const changed = await consumer.preview(derived.ref)
     assert.notEqual(changed.sha, sha)
     console.log(
-      JSON.stringify({ blender: true, original: sha, derived: changed.sha, parent: derived.source }),
+      JSON.stringify({
+        blender: true,
+        reviewed: true,
+        peer: true,
+        original: sha,
+        derived: changed.sha,
+        parent: derived.source,
+      }),
     )
   } else {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
@@ -147,37 +180,51 @@ try {
       await page.getByAltText('MIST').click()
       await page.getByText('已选入临时区').waitFor()
       await page.getByText('仅本机分析 · Qwen4').click()
-      await page.getByText('提交收录提案').waitFor({ timeout: 310000 })
-      assert.ok(answer.trim())
-      const discarded = answer
-      await page.getByText('取消采集').click()
-      await page.getByText('已取消').waitFor()
-      assert.equal((await consumer.search({ query: '' })).total, 6)
-      await page.getByAltText('MIST').click()
-      await page.getByText('仅本机分析 · Qwen4').click()
-      await page.getByText('提交收录提案').click({ timeout: 310000 })
-      await page.getByText('待核对').waitFor()
-      assert.equal((await consumer.search({ query: '' })).total, 6)
-      assert.equal(c.receipt(proposal).state, 'pending')
-      host.review(proposal, true)
-      const [item] = (await consumer.search({ query: '采集' })).items
-      assert.equal(item.source, url)
-      console.log(
-        JSON.stringify({
-          extension: true,
-          discarded,
-          temporary: answer,
-          before: 6,
-          after: (await consumer.search({ query: '' })).total,
-          sourceVerified: true,
-        }),
-      )
+      if (cancelOnly) {
+        await page.getByText('取消分析').click()
+        await page.getByText('已取消', { exact: true }).waitFor()
+        assert.ok(aborted)
+        assert.equal(await page.getByText('提交收录提案').count(), 0)
+        assert.equal((await consumer.search({ query: '' })).total, 6)
+        console.log(JSON.stringify({ cancelled: true, aborted, total: 6 }))
+      } else {
+        await page.getByText('提交收录提案').waitFor({ timeout: 310000 })
+        assert.ok(answer.trim())
+        const discarded = answer
+        await page.getByText('取消采集').click()
+        await page.getByText('已取消').waitFor()
+        assert.equal((await consumer.search({ query: '' })).total, 6)
+        await page.getByAltText('MIST').click()
+        await page.getByText('仅本机分析 · Qwen4').click()
+        await page.getByText('提交收录提案').click({ timeout: 310000 })
+        await page.getByText('待核对').waitFor()
+        assert.equal((await consumer.search({ query: '' })).total, 6)
+        assert.equal(c.receipt(proposal).state, 'pending')
+        await approve(web, /browser-extension.*收录.*采集.png/, '来源 · ' + url)
+        assert.equal(c.receipt(proposal).state, 'committed')
+        await desktop.reload()
+        await desktop.getByRole('checkbox', { name: '勾选 采集.png' }).waitFor()
+        const [item] = (await consumer.search({ query: '采集' })).items
+        assert.equal(item.source, url)
+        console.log(
+          JSON.stringify({
+            extension: true,
+            reviewed: true,
+            peer: true,
+            discarded,
+            temporary: answer,
+            before: 6,
+            after: (await consumer.search({ query: '' })).total,
+            sourceVerified: true,
+          }),
+        )
+      }
     } finally {
       await context.close()
     }
   }
 } finally {
   if (server.listening) await new Promise<void>((done) => server.close(() => done()))
-  await host.close()
+  await lab.close()
   rmSync(home, { recursive: true, force: true })
 }

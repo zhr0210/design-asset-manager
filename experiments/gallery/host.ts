@@ -20,7 +20,7 @@ interface Options {
 }
 interface Library {
   assets: Asset[]
-  receipts: Record<string, { caller: string; result: Receipt }>
+  receipts: Record<string, { caller: string; result: Receipt; target?: string }>
 }
 interface Proposal {
   companion?: Asset
@@ -32,7 +32,7 @@ interface Proposal {
   active: () => boolean
 }
 export class Host {
-  private grants = new Set<{ caller: string; stop: () => void }>()
+  private grants = new Set<{ caller: string; expired: () => boolean; stop: () => void }>()
   private inFlight = new Set<Promise<unknown>>()
   private async track<T>(operation: Promise<T>) {
     this.inFlight.add(operation)
@@ -42,6 +42,7 @@ export class Host {
       this.inFlight.delete(operation)
     }
   }
+  private expired = new Map<string, string>()
   private pending = new Map<string, Proposal>()
   private constructor(
     private library: Library,
@@ -65,17 +66,61 @@ export class Host {
   async close() {
     for (const g of this.grants) g.stop()
     this.pending.clear()
+    this.expired.clear()
     await Promise.allSettled(this.inFlight)
+  }
+  canRenew(caller: string) {
+    return [...this.grants].some((g) => g.caller === caller && g.expired())
   }
   revoke(caller: string) {
     for (const g of this.grants) if (g.caller === caller) g.stop()
+  }
+  private libraryListeners = new Set<() => void>()
+  onSwitch(listener: () => void) {
+    this.libraryListeners.add(listener)
+    return () => this.libraryListeners.delete(listener)
   }
   switchToEmptyLibrary() {
     this.close()
     this.options = { ...this.options, dir: undefined }
     this.library = { assets: [], receipts: {} }
+    for (const listener of this.libraryListeners) listener()
+  }
+  externalHistory() {
+    return Object.entries(this.library.receipts)
+      .filter(([, { caller }]) => caller !== 'web' && caller !== 'desktop')
+      .map(([id, { caller, target, result }]) => ({ id, caller, target, state: result.state }))
+      .reverse()
+  }
+  inbox() {
+    return [...this.pending].flatMap(([id, p]) => {
+      if (!p.active() || ['desktop', 'web'].includes(p.caller)) return []
+      const item = p.addition ?? p.base
+      return [
+        {
+          id,
+          caller: p.caller,
+          name: item.name,
+          png: item.preview,
+          target: p.base.name + ' · ' + p.base.folder + ' · v' + p.base.version,
+          companion:
+            p.companion && p.companion.name + ' · ' + p.companion.folder + ' · v' + p.companion.version,
+          before: p.base[p.field ?? 'prompt'],
+          text: p.prompt,
+          source: item.source,
+          action: p.addition
+            ? p.base === p.addition
+              ? '收录'
+              : '另存派生图'
+            : p.field === 'revision'
+              ? '修改建议'
+              : '推演提示词',
+        },
+      ]
+    })
   }
   review(id: string, accept: boolean): Receipt {
+    if (typeof accept !== 'boolean') throw Error('INVALID')
     const done = this.library.receipts[id]
     if (done?.result) return done.result
     const p = this.pending.get(id)
@@ -98,7 +143,10 @@ export class Host {
             ? [...assets, p.addition]
             : assets.map((a) => (a === current ? { ...a, [field]: p.prompt, version: a.version + 1 } : a))
           : assets,
-      receipts: { ...receipts, [id]: { caller: p.caller, result } },
+      receipts: {
+        ...receipts,
+        [id]: { caller: p.caller, target: p.base.name + ' · v' + p.base.version, result },
+      },
     }
     if (this.options.dir) {
       const file = join(this.options.dir, 'gallery.json')
@@ -117,17 +165,24 @@ export class Host {
     const refs = new Map<string, Asset>()
     const temps = new Map<string, { asset: Asset; parent?: Asset; proposal?: string }>()
     const handles = new Map<Asset, string>()
-    const jobs = new Map<string, { controller: AbortController; result: Job }>()
+    const retired = new Set<string>()
+    const jobs = new Map<string, { request: string; controller: AbortController; result: Job }>()
     const grant = {
       caller,
+      expired: () => clock() >= expires,
       stop: () => {
         this.grants.delete(grant)
-        for (const [id, proposal] of this.pending) if (proposal.active === active) this.pending.delete(id)
+        for (const [id, proposal] of this.pending) {
+          if (proposal.active !== active) continue
+          if (grant.expired()) this.expired.set(id, caller)
+          this.pending.delete(id)
+        }
         refs.clear()
         temps.clear()
         handles.clear()
         for (const job of jobs.values()) job.controller.abort()
         jobs.clear()
+        retired.clear()
       },
     }
     this.grants.add(grant)
@@ -141,7 +196,21 @@ export class Host {
       if (!a || !host.library.assets.includes(a)) throw Error('STALE')
       return a
     }
+    function reference(a: Asset) {
+      const ref = handles.get(a) ?? randomUUID()
+      refs.set(ref, a)
+      handles.set(a, ref)
+      return ref
+    }
     return {
+      latest(ref) {
+        check('details')
+        check('search')
+        const base = refs.get(ref)
+        const a = base && host.library.assets.find((item) => item.id === base.id)
+        if (!a) throw Error('STALE')
+        return { ref: reference(a), version: a.version, prompt: a.prompt, revision: a.revision }
+      },
       async stage(png, origin) {
         check('stage')
         if (typeof png !== 'string' || png.length > 2000000 || temps.size >= 8) throw Error('LIMIT')
@@ -197,7 +266,7 @@ export class Host {
         temp.proposal = id
         return id
       },
-      start(input, question, consent) {
+      start(input, question, consent, requestId) {
         check('analyze')
         if (consent !== true) throw Error('CONSENT')
         if (
@@ -211,10 +280,22 @@ export class Host {
           throw Error('INVALID')
         const infer = host.options.infer
         if (!infer) throw Error('NO_MODEL')
+        const id = requestId ?? randomUUID()
+        if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw Error('INVALID')
+        if (retired.has(id)) throw Error('STALE')
+        const request = JSON.stringify([input, question])
+        const prior = jobs.get(id)
+        if (prior) {
+          if (prior.request !== request) throw Error('INVALID')
+          return id
+        }
         const images = input.map((ref) => temps.get(ref)?.asset ?? resolve(ref))
-        const id = randomUUID(),
-          controller = new AbortController()
-        const job: { controller: AbortController; result: Job } = { controller, result: { state: 'running' } }
+        const controller = new AbortController()
+        const job: { request: string; controller: AbortController; result: Job } = {
+          request,
+          controller,
+          result: { state: 'running' },
+        }
         jobs.set(id, job)
         host
           .track(
@@ -242,12 +323,16 @@ export class Host {
       status(id) {
         check('analyze')
         const job = jobs.get(id)
-        if (!job) throw Error('STALE')
+        if (!job) {
+          retired.add(id)
+          throw Error('STALE')
+        }
         return { ...job.result }
       },
       cancel(id) {
         check('analyze')
         const job = jobs.get(id)
+        if (!job) retired.add(id)
         if (job?.result.state === 'running') {
           job.controller.abort()
           job.result = { state: 'cancelled' }
@@ -262,9 +347,7 @@ export class Host {
         if (assets !== host.library.assets) throw Error('STALE')
         const items = []
         for (const { a, reason } of matches) {
-          const ref = handles.get(a) ?? randomUUID()
-          refs.set(ref, a)
-          handles.set(a, ref)
+          const ref = reference(a)
           items.push({
             ref,
             name: a.name,
@@ -273,7 +356,7 @@ export class Host {
             color: a.color,
             reason,
             ...(allowed.has('details')
-              ? { prompt: a.prompt, revision: a.revision, note: a.note, source: a.source }
+              ? { draftKey: a.id, prompt: a.prompt, revision: a.revision, note: a.note, source: a.source }
               : {}),
           })
         }
@@ -303,6 +386,7 @@ export class Host {
       },
       receipt(id) {
         check('receipt')
+        if (host.expired.get(id) === caller) return { state: 'expired' }
         const done = host.library.receipts[id]
         if (done?.caller === caller) {
           const result = done.result

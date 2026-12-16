@@ -1,4 +1,4 @@
-# DAM 画廊实验室 · 0.1-experimental
+# DAM 画廊实验室 · 0.2-experimental
 
 [#74](https://github.com/zhr0210/design-asset-manager/issues/74) 的可丢弃验证环境。只在本机打开合成海报，不接入用户库。正式工作台、原有图文空间和云端连接不变。[实验规则](PROTOCOL.md) · [结果与迁移建议](REPORT.md) · [公开类型](sdk.ts)
 
@@ -17,7 +17,7 @@ npm start
 
 1. 在搜索框输入「暗色背景，中间是绿色透明瓶子的护肤广告」并按回车。按夜色、微光两个文件夹依次勾选 DEW 和 MIST。点击助手，核对图号、版本和执行位置。改变勾选后需点「按当前勾选更新」才更换附件。
 2. 输入「按顺序描述两张海报，用一句中文反推提示词」，点击确认发送。等待中可取消。助手里回车不发送。返回搜索或按 Esc 继续筛选，设置页可重排固定操作、启用参考插件并选择清单视图。
-3. 将回答送到检查器，编辑后明确保存到第一张图的独立提示词或修改建议字段。另一端点重新查询或重新加载查看版本和内容。断线后先查回执。同页刷新仅恢复已取得提案号的待核对草稿。
+3. 将回答送到检查器，编辑后明确保存到第一张图的独立提示词或修改建议字段。另一端点重新查询或重新加载查看版本和内容。断线后先查回执。本标签页按库、素材和字段保存手改草稿。冲突后核对新版本，确认基准后再保存。刷新后核对原分析号或原提案号，过期需手动申请新会话。
 4. 插件实验在「设置 → 插件与固定操作」。选择清单视图，勾选后预览或打开独立窗口。停用、卸载或模拟崩溃均释放本次实例。卸载从本页移除提供者，刷新可重新安装内置样例，不删除磁盘文件。
 
 ## 再现实验
@@ -25,17 +25,22 @@ npm start
 ```sh
 sh run-sample.sh
 npx --no-install tsx performance.ts
+npx --no-install tsx compare-access.ts
+npx --no-install tsx connectors.ts --cancel
 npx --no-install tsx connectors.ts --design
 npx --no-install tsx harness.ts
 ```
 
-万条文件名对照须从仓库根目录运行以下命令，以匹配项目 SQLite 的 Electron ABI。脚本创建独立临时库，仅给该库填充测试元数据，重建索引后与实验 Host 交替查询，退出时清除临时库。
+万条文件名对照及同库对照须从仓库根目录运行以下命令，以匹配项目 SQLite 的 Electron ABI。脚本创建独立临时库，仅给该库填充测试元数据，重建索引后与实验 Host 交替查询，退出时清除临时库。
+
+同库对照另需先用根目录的 `npm run build` 准备正式构建，以 48 张合成图对照两个桌面入口。
 
 ```sh
 ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron scripts/run-ts-test.mjs experiments/gallery/compare-hosts.ts
+ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron scripts/run-ts-test.mjs experiments/gallery/same-library.ts
 ```
 
-回到本实验目录。上一组四条命令中，第一条只把三个公开文件放进新目录，用 Node 内置 Worker 和两个有序引用验证协议。第二条多次启动双端，测万条元数据。第三条要求本机安装 Blender，后台以工厂设置运行，并仅打开本轮生成的副本。最后一条启动真实 MCP stdio 客户端和独立的合成 Host，不启用模型。下列命令会实际用到 #37 的已登记本机模型。依次执行，以免多份模型抢占同一设备。每项结果写到标准输出，正式证据见 [results](results)。
+回到本实验目录。上面的样例命令只把三个公开文件放进新目录，用 Node 内置 Worker 和两个有序引用验证协议。performance 多次启动双端，测万条元数据。compare-access 在同一个实验 Host 上核对三种预览路径。connectors 的 --cancel 使用受控的延迟推理验证中途放弃，--design 要求本机安装 Blender，后台以工厂设置运行，仅打开本轮生成的副本。harness 启动真实 MCP stdio 客户端，默认不启用模型。下列命令会实际用到 #37 的已登记本机模型。依次执行，以免多份模型抢占同一设备。每项结果写到标准输出，正式证据见 [results](results)。
 
 ```sh
 npx --no-install tsx quality.ts
@@ -46,19 +51,19 @@ npx --no-install tsx connectors.ts
 
 - 检索复用 [固定清单](../../scripts/test-support/retrieval-packages.ts)、[隔离进程](../../scripts/test-support/encoder-process.ts)和 [Gemma 图文运行器](../../scripts/test-support/embeddinggemma_probe.py)。模型在 ~/Models/DAM/google/embeddinggemma-2，解释器在 ~/Models/DAM/engines/gemma2/bin/python。仅在临时目录验证、加载。检索失败保留文字。
 - 真实双端和 Agent 测试通过 [Splash](../../src/main/assistant/splash-runtime.ts) 使用 DAM-Mac 的独立登记及可选准备记录副本。共用资源准入器，输入只给有序 JPEG 与问题，模型返回的工具调用不执行。UI 测试截图留在仓库 .scratch/gallery 内，勿分发真实会话。
-- 浏览器扩展测试要求 Playwright 本地缓存已有 macOS arm64 的 Chrome for Testing。临时扩展只在受控回环页面激活，页面点选、取消、分析、送审由 Playwright 操作。扩展构建时才注入一次性端点范围，不能把源目录直接装入个人浏览器。临时库批准由测试驱动模拟可信人审，真实产品还需接入审查 UI。
+- 浏览器扩展测试要求 Playwright 本地缓存已有 macOS arm64 的 Chrome for Testing。临时扩展只在受控回环页面激活，页面点选、取消、分析、送审由 Playwright 操作。扩展构建时才注入一次性端点范围，不能把源目录直接装入个人浏览器。浏览器、Blender 和 MCP 分别启动新的实验工作台。脚本在桌面或网页的「核对外部提案」查看图片、来源或内容后点击批准，另一端查验。也可运行 `npx --no-install tsx stdio.ts` 作为本机 MCP 服务，由操作者在随服务打开的工作台审查。
 
 ## 接口与开发样例
 
-SDK 边界是 [Client](sdk.ts)，调用方仅获得宿主签发的实例。以 [plugin.js](plugin.js) 为例，启动时提交 register 清单，版本须完全一致，声明 selection、preview、选区非空时可用的命令和 list 提供者。宿主校验后发送带单调序号的完整有序快照。丢弃迟到或重复序号，每次新快照替换旧引用。选中清单后宿主发送 layout 的代次和行数，插件返回等长的 rows 标签和 60–140 像素缩略图宽度。命令只回传本轮引用，宿主展示图片。插件看不到 DOM、原始会话和磁盘路径。停用时终止 Worker，销毁引用与窗口。重新启用获取全量快照。开发时先运行空目录命令，再在隔离的工作台设置中启用，查看注册状态、选区预览、重开和故障回退。只允许维护者审阅过的本地样例，禁止装载第三方代码。当前宿主只理解一套声明，尚未证明任意布局可替换。
+SDK 边界是 [Client](sdk.ts)，调用方仅获得宿主签发的实例。以 [plugin.js](plugin.js) 为例，启动时提交 register 清单，版本须完全一致，声明 selection、preview、选区非空时可用的命令和 list 提供者。宿主校验后发送带单调序号的完整有序快照。丢弃迟到或重复序号，每次新快照替换旧引用。选中清单后宿主发送 layout 的代次和行数，插件返回等长的 rows 标签和 60–140 像素缩略图宽度。命令只回传本轮引用，宿主展示图片。插件看不到 DOM、原始会话和磁盘路径。停用时终止 Worker，销毁引用与窗口。漏收后可请求 snapshot，重新启用获取全量快照。library 事件使旧引用失效，切库时宿主直接清空面板并终止实例，不依赖插件收到通知。开发时先运行空目录命令，再在隔离的工作台设置中启用，查看注册状态、选区预览、重开和故障回退。只允许维护者审阅过的本地样例，禁止装载第三方代码。当前宿主只理解一套声明，尚未证明任意布局可替换。
 
 | 权限 | 消费方行为 | 失效和恢复 |
 | --- | --- | --- |
 | search、preview | 名称、确认标签、描述、OCR、人工提示词及画面排序。先限定文件夹和测得主色。返回最多 100 行、实际范围与图文覆盖。预览限制在 320×400 内 | EXPIRED 时重新申请会话，STALE 时重新查询并核对版本。旧引用不可转交另一端 |
 | details、copy | 前者附带笔记、来源、提示词，后者单独授予原尺寸 PNG 副本 | 只给明确需要的消费者，不向 MCP 代理提供 |
-| analyze | 主动传入一至两张图和问题，显式同意后取得任务号，轮询 running、done、failed、cancelled | 不可用时禁止云端回退。取消或撤权不再接纳结果。取消状态表示逻辑取消，进程资源另由运行器回收 |
+| analyze | 主动传入一至两张图和问题，显式同意后启动。调用方可预先生成 UUID 作为 requestId，同一会话同号同输入只启动一次，异参拒绝。核对或取消未到达的请求会使该号失效，轮询 running、done、failed、cancelled | 不可用时禁止云端回退。取消或撤权不再接纳结果。取消状态表示逻辑取消，进程资源另由运行器回收 |
 | stage | 受限 PNG 与 HTTP 来源或同会话父引用，经解码后临时保留，discard 放弃，offer 仅送审 | 不是路径输入。父版本过期不得覆盖。临时素材不会出现在搜索中 |
-| propose、receipt | 提示词或修改建议绑定目标与可选第二张素材版本。调用方只能查询本身份的提案和回执 | pending 等待审核，rejected 为拒绝，conflict 保留草稿，有 details 才附带冲突字段原文，unknown 需核对，committed 才已保存。相同提案号重复确认返回原结果 |
-| 可信审查 | 仅宿主可执行 review，匹配权限和当前版本后整体替换实验快照 | 无任意 IPC、SQL、路径或模型工具转发。生产接入必须回到现有事务、租约、草稿与审计机制 |
+| propose、receipt | 提示词或修改建议绑定目标与可选第二张素材版本。调用方只能查询本身份的提案和回执 | expired 为会话过期且未提交，pending 等待审核，rejected 为拒绝，conflict 保留草稿，有 details 才附带冲突字段原文，unknown 需核对，committed 才已保存。相同提案号重复确认返回原结果 |
+| 可信审查 | 桌面或网页可按提案号核对待审项与已处理结果。仅宿主可执行 review，匹配权限和当前版本后整体替换实验快照 | 无任意 IPC、SQL、路径或模型工具转发。生产接入必须回到现有事务、租约、草稿与审计机制 |
 
-错误 DENIED 表示未授予，CONSENT 需要显式同意，NO_MODEL 表示缺运行资格，LIMIT 或 INVALID 需缩减或修改输入。版本升级先做独立能力对照，新增权限重新审查，拒绝或不兼容时保留内置行为。稳定期、迁移窗口与分发渠道未承诺。
+错误 DENIED 表示未授予，CONSENT 需要显式同意，NO_MODEL 表示缺运行资格，LIMIT 或 INVALID 需缩减或修改输入。0.2 加入面板、重读与切库事件，0.1 插件因清单版本不兼容回退内置。版本升级先做独立能力对照，新增权限重新审查，拒绝或不兼容时保留内置行为。稳定期、迁移窗口与分发渠道未承诺。

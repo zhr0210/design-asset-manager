@@ -47,13 +47,16 @@ export async function gemma(images: string[], queries: string[], signal = AbortS
     await rm(home, { recursive: true, force: true })
   }
 }
-export function assistantLimit(directory = profile) {
+function qualifiedRuntime(directory: string) {
   const runtime = localSplash(directory)
   return runtime &&
     capability(process.platform, runtime).ready &&
     runtime.repository.includes('Qwen4-35B-A3B')
-    ? Math.min(2, runtime.maxImages)
-    : 0
+    ? runtime
+    : undefined
+}
+export function assistantLimit(directory = profile) {
+  return Math.min(2, qualifiedRuntime(directory)?.maxImages ?? 0)
 }
 export const infer: Infer = async (images, question, stop) => {
   const home = await mkdtemp(join(tmpdir(), 'dam-vision-'))
@@ -66,14 +69,8 @@ export const infer: Infer = async (images, question, stop) => {
         if (file.startsWith('splash-vision')) throw e
       }
     }
-    const runtime = localSplash(home)
-    if (
-      !runtime ||
-      !capability(process.platform, runtime).ready ||
-      !runtime.repository.includes('Qwen4-35B-A3B') ||
-      images.length > runtime.maxImages
-    )
-      throw Error('NO_MODEL')
+    const runtime = qualifiedRuntime(home)
+    if (!runtime || images.length > runtime.maxImages) throw Error('NO_MODEL')
     const bytes = await Promise.all(images.map((a) => jpeg(a.png)))
     await sampler.refresh()
     const permit = admission.reserveModel('assistant', runtime.cost, signal)

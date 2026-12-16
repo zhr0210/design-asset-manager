@@ -1,1 +1,1 @@
-{"manifest":{"type":"register","api":"0.1-experimental","permissions":["selection","preview"],"view":"list","command":"preview","when":"selected"},"elapsedMs":15.480791}
+{"missedRead":true,"libraryInvalidated":true,"manifest":{"type":"register","api":"0.2-experimental","permissions":["selection","preview"],"panel":"selection-preview","view":"list","command":"preview","when":"selected"},"elapsedMs":18.254333000000003}
