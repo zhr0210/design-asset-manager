@@ -1,15 +1,16 @@
 import sharp from 'sharp'
-import { rank, type Similarity } from './ranking.ts'
+import { rank, type Similarity, type SimilarityAsset } from './ranking.ts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { corpus, material, type Asset } from './corpus.ts'
-import type { Client, Right, Receipt, Job, Origin } from './sdk.ts'
+import type { Client, Right, Receipt, Job, Progress, Origin } from './sdk.ts'
 
 export type Infer = (
   images: Pick<Asset, 'png' | 'name'>[],
   question: string,
   signal: AbortSignal,
+  onProgress?: (event: Progress) => void,
 ) => Promise<string>
 interface Options {
   size?: 10000
@@ -64,6 +65,9 @@ export class Host {
       }))
     }
     return new Host(library, options)
+  }
+  warm(warmup: (assets: readonly SimilarityAsset[]) => Promise<unknown>) {
+    return this.track(warmup(this.library.assets))
   }
   async close() {
     for (const g of this.grants) g.stop()
@@ -182,6 +186,7 @@ export class Host {
       request: string
       controller: AbortController
       result: Job
+      started: number
       inputs: Origin['inputs']
       question: string
     }
@@ -328,6 +333,7 @@ export class Host {
           inputs: images.map(({ id, version, name }) => ({ id, version, name })),
           request,
           controller,
+          started: performance.now(),
           result: { state: 'running' },
         }
         jobs.set(id, job)
@@ -337,19 +343,32 @@ export class Host {
               images.map(({ name, png }) => ({ name, png })),
               question,
               controller.signal,
+              ({ stage, partialText }) => {
+                if (active() && !controller.signal.aborted && job.result.state === 'running')
+                  job.result = { state: 'running', stage, partialText }
+              },
             ),
           )
           .then(
             (output) => {
-              if (!controller.signal.aborted && active())
+              if (!controller.signal.aborted && active()) {
+                const progress = job.result.stage
                 job.result = images.every(
                   (a) => host.library.assets.includes(a) || [...temps.values()].some((t) => t.asset === a),
                 )
                   ? { state: 'done', output }
                   : { state: 'failed' }
+                if (progress)
+                  job.result = {
+                    ...job.result,
+                    stage: job.result.state === 'done' ? 'completed' : 'failed',
+                    elapsedMs: performance.now() - job.started,
+                  }
+              }
             },
             () => {
-              if (!controller.signal.aborted) job.result = { state: 'failed' }
+              if (!controller.signal.aborted)
+                job.result = { state: 'failed', stage: 'failed', elapsedMs: performance.now() - job.started }
             },
           )
         return id
@@ -361,6 +380,8 @@ export class Host {
           retired.add(id)
           throw Error('STALE')
         }
+        if (job.result.state === 'running' && job.result.stage)
+          return { ...job.result, elapsedMs: performance.now() - job.started }
         return { ...job.result }
       },
       cancel(id) {
@@ -369,7 +390,7 @@ export class Host {
         if (!job) retired.add(id)
         if (job?.result.state === 'running') {
           job.controller.abort()
-          job.result = { state: 'cancelled' }
+          job.result = { state: 'cancelled', stage: 'cancelled', elapsedMs: performance.now() - job.started }
         }
       },
       discover: () => (active() ? [...allowed] : []),

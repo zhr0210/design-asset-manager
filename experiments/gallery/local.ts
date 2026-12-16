@@ -1,4 +1,4 @@
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { mkdtemp, rm, copyFile } from 'node:fs/promises'
 import sharp from 'sharp'
@@ -7,45 +7,15 @@ import { localSplash } from '../../src/main/assistant/splash-runtime'
 import { capability } from '../../src/main/assistant/assistant-model'
 import { createLocalAiDeviceSampler } from '../../src/main/local-ai-resources/device-sampler'
 import { createVisualAdmission } from '../../src/main/visual-ai/visual-admission'
-import { packages, prepareFiles } from '../../scripts/test-support/retrieval-packages'
-import { runEncoder, type ProbeRequest } from '../../scripts/test-support/encoder-process'
-import { cosine } from '../../src/main/retrieval-workspace/ranking'
+import { gemmaSession } from './gemma-session.ts'
 const profile = join(homedir(), 'Library/Application Support/DAM-Mac')
-const root = join(homedir(), 'Models/DAM')
+
 const jpeg = (png: string) =>
   sharp(Buffer.from(png, 'base64')).resize({ width: 640, withoutEnlargement: true }).jpeg().toBuffer()
 const sampler = createLocalAiDeviceSampler()
 const admission = createVisualAdmission({ memory: sampler.memory, devices: sampler.read })
-export async function gemma(images: string[], queries: string[], signal = AbortSignal.timeout(240000)) {
-  const home = await mkdtemp(join(tmpdir(), 'dam-gemma-'))
-  try {
-    const directory = join(home, 'model'),
-      spec = packages.gemma
-    await prepareFiles(spec.files, join(root, 'google/embeddinggemma-2'), directory, signal)
-    const python = join(root, 'engines/gemma2/bin/python')
-    const requests: ProbeRequest[] = []
-    const photos = await Promise.all(images.map(async (png) => (await jpeg(png)).toString('base64')))
-    for (let i = 0; i < photos.length; i += 4)
-      requests.push({ kind: 'images', images: photos.slice(i, i + 4) })
-    for (let i = 0; i < queries.length; i += 4)
-      requests.push({ kind: 'texts', texts: queries.slice(i, i + 4) })
-    await sampler.refresh()
-    const { responses, ...metrics } = await runEncoder(
-      { home, directory, python, signal, runner: resolve('../..', spec.runner), admission },
-      requests,
-    )
-    const vectors = responses.flat()
-    return {
-      model: spec.repository,
-      revision: spec.revision,
-      metrics,
-      scores: vectors
-        .slice(images.length)
-        .map((q) => vectors.slice(0, images.length).map((v) => cosine(q, v))),
-    }
-  } finally {
-    await rm(home, { recursive: true, force: true })
-  }
+export function createLocalGemmaSession(dir?: string, signal?: AbortSignal) {
+  return gemmaSession(dir, admission, () => sampler.refresh(), jpeg, signal)
 }
 function qualifiedRuntime(directory: string) {
   const runtime = localSplash(directory)
@@ -58,7 +28,8 @@ function qualifiedRuntime(directory: string) {
 export function assistantLimit(directory = profile) {
   return Math.min(2, qualifiedRuntime(directory)?.maxImages ?? 0)
 }
-export const infer: Infer = async (images, question, stop) => {
+export const infer: Infer = async (images, question, stop, onProgress) => {
+  onProgress?.({ stage: 'admitting' })
   const home = await mkdtemp(join(tmpdir(), 'dam-vision-'))
   const signal = AbortSignal.any([stop, AbortSignal.timeout(300000)])
   try {
@@ -75,15 +46,20 @@ export const infer: Infer = async (images, question, stop) => {
     await sampler.refresh()
     const permit = admission.reserveModel('assistant', runtime.cost, signal)
     let output = ''
+    onProgress?.({ stage: 'loading' })
     await runtime.run(
       { question, images: bytes },
       {
         signal,
         closed: () => permit.release(),
-        loaded: () => permit.setPhase('executing'),
+        loaded: () => {
+          permit.setPhase('executing')
+          onProgress?.({ stage: 'generating' })
+        },
         delta: async (text) => {
           signal.throwIfAborted()
           output += text
+          onProgress?.({ stage: 'generating', partialText: output })
         },
       },
     )

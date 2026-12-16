@@ -10,7 +10,7 @@ export function installAssistant({ selected, rpc, element, image, show }) {
     const model = await rpc('model').catch(() => ({ name: '本机助手信息不可用，请刷新重试', limit: 0 }))
     limit = model.limit
     $('model').textContent = model.name + ' · 仅将附件和问题交给本机，无云端费用'
-    $('models').textContent = model.name + ' · 搜索覆盖见画廊。索引仅限本轮合成图。'
+    $('models').textContent = model.name + ' · 搜索覆盖见画廊。索引仅用于当前实验库。'
     if (!task && asking && !answer) renderAttachments()
   }
   function sync() {
@@ -22,7 +22,7 @@ export function installAssistant({ selected, rpc, element, image, show }) {
     $('attachments').replaceChildren(
       ...attachments.map((a, i) => {
         const li = element('li')
-        li.append(image(a), element('span', i + 1 + ' · ' + a.name + ' v' + a.version))
+        li.append(image(a), element('span', '#' + (i + 1) + ' · ' + a.name + ' v' + a.version))
         return li
       }),
     )
@@ -85,6 +85,22 @@ export function installAssistant({ selected, rpc, element, image, show }) {
     try {
       while (task) {
         const job = await rpc('status', task)
+        if (job.state === 'running' && job.stage) {
+          const labels = {
+            admitting: '正在核对本机资源…',
+            loading: '本机加载 Qwen4-35B-A3B…',
+            generating: '本机流式生成中…',
+          }
+          const status = element(
+            'strong',
+            labels[job.stage] + ' · ' + (job.elapsedMs / 1000).toFixed(1) + 's',
+          )
+          const output = element('div', job.partialText)
+          const container = $('job')
+          const follow = container.scrollTop + container.clientHeight >= container.scrollHeight - 8
+          container.replaceChildren(status, output)
+          if (follow) container.scrollTop = container.scrollHeight
+        }
         if (job.state === 'done') {
           answer = { id: task, output: job.output, images: attachments }
           $('job').textContent = '模型推演 · ' + answer.output
@@ -126,7 +142,7 @@ export function installAssistant({ selected, rpc, element, image, show }) {
       $('job').textContent = '取消未确认，请核对原任务。'
     }
   }
-  const recover = installInspector({ rpc, current: () => answer })
+  const recover = installInspector({ rpc, image, current: () => answer })
   void loadModel()
   const activeTask = JSON.parse(sessionStorage.getItem('analysis'))
   if (activeTask) {

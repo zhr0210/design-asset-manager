@@ -6,7 +6,7 @@ export function forgetReviewInputs() {
   sessionStorage.setItem(recovery, JSON.stringify(saved))
 }
 
-export function installInspector({ rpc, current }) {
+export function installInspector({ rpc, image, current }) {
   const $ = (id) => document.getElementById(id)
   const conflicts = new Map()
   const baselines = new Map()
@@ -19,6 +19,10 @@ export function installInspector({ rpc, current }) {
     sessionStorage.setItem(entry.key, JSON.stringify({ text: entry.text, answer: entry.answer }))
   }
   function render() {
+    const images = current()?.id === entry.answer ? current().images : []
+    $('inspector')
+      .querySelector('.review-images')
+      .replaceChildren(...images.map(image))
     $('field').value = entry.field
     $('target').textContent = entry.description
     $('suggestion').textContent = entry.suggestion

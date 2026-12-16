@@ -2,7 +2,27 @@ import { projectAssetDiscovery } from '../../src/shared/workflows/asset-discover
 import { reciprocalRank, insertCandidate } from '../../src/main/retrieval-workspace/ranking'
 import type { Asset } from './corpus.ts'
 import type { Query } from './sdk.ts'
-export type Similarity = (query: string) => Promise<Map<string, number>>
+export type SimilarityAsset = Pick<Asset, 'id' | 'version' | 'sha' | 'png'>
+export function selectSemanticCandidates(scores: Map<string, number>, mode: 'rrf' | 'guided', floor = 0.2) {
+  const finite = [...scores].filter(([, v]) => Number.isFinite(v))
+  if (mode === 'rrf') return new Map(finite)
+  const aboveFloor = finite.filter(([, v]) => v >= floor)
+  if (!aboveFloor.length) return new Map<string, number>()
+  const sorted = finite.map(([, v]) => v).sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+  if (finite.length >= 4 && median >= 0.45) {
+    const top = sorted[sorted.length - 1]
+    const minAbsolutePeak = 0.64,
+      minPeakLift = 0.055,
+      clusterBand = 0.035
+    if (top < minAbsolutePeak || top - median < minPeakLift) return new Map<string, number>()
+    const cutoff = Math.max(floor, median + minPeakLift, top - clusterBand)
+    return new Map(aboveFloor.filter(([, v]) => v >= cutoff))
+  }
+  return new Map(aboveFloor)
+}
+export type Similarity = (query: string, assets: readonly SimilarityAsset[]) => Promise<Map<string, number>>
 export async function rank(
   assets: Asset[],
   { query, folder, mode = 'guided', color }: Query,
@@ -13,18 +33,19 @@ export async function rank(
   let degraded = false
   const scores =
     q && similarity && mode !== 'text'
-      ? await similarity(query).catch(() => {
+      ? await similarity(query, assets).catch(() => {
           degraded = true
           return new Map<string, number>()
         })
       : new Map<string, number>()
   const candidates: { id: string; similarity: number }[] = []
+  const accepted = selectSemanticCandidates(scores, mode === 'rrf' ? 'rrf' : 'guided')
   let coverage = 0
   for (const a of rows) {
     const value = scores.get(a.id)
     if (value === undefined || !Number.isFinite(value)) continue
     coverage++
-    if (mode === 'rrf' || value >= 0.2) insertCandidate(candidates, { id: a.id, similarity: value })
+    if (accepted.has(a.id)) insertCandidate(candidates, { id: a.id, similarity: value })
   }
   const semantic = new Map(candidates.map((a, i) => [a.id, { rank: i + 1, value: a.similarity }]))
   const fields = rows.map((a) => ({

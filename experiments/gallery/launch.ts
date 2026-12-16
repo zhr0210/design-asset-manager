@@ -7,7 +7,6 @@ import { pathToFileURL } from 'node:url'
 import { _electron, chromium, type Browser, type ElectronApplication } from 'playwright'
 import { Host, type Infer } from './host.ts'
 import { version } from './sdk.ts'
-import { corpus } from './corpus.ts'
 
 export async function openLab(
   opts: {
@@ -23,28 +22,22 @@ export async function openLab(
 ) {
   const home = opts.home ?? mkdtempSync(join(tmpdir(), 'dam-gallery-'))
   const local = opts.local ? await import('./local.ts') : null
-  const examples = local ? await corpus() : []
   const stop = new AbortController()
+  let gemma = local?.createLocalGemmaSession(opts.dir ?? home, stop.signal)
+  let warming = false
+  const retiring: Promise<void>[] = []
   const host = await Host.open({
     clock: opts.clock,
     size: opts.size,
     dir: opts.dir ?? home,
     model: local ? 'Qwen4-35B-A3B · Splash' : undefined,
     infer: local?.infer ?? opts.infer,
-    similarity: local
-      ? async (query) => {
-          const { scores } = await local.gemma(
-            examples.map((a) => a.png),
-            [query],
-            stop.signal,
-          )
-          return new Map(examples.map((a, i) => [a.id, scores[0][i]]))
-        }
-      : undefined,
+    similarity: local ? (query, assets) => gemma!.similarity(query, assets) : undefined,
   })
   function session(name: string) {
     const client = host.connect(name, ['search', 'preview', 'analyze', 'propose', 'receipt', 'details'])
     const actions = {
+      warming: () => warming,
       async search(query: string, folder: string, mode: 'text' | 'rrf' | 'guided', selection: string[]) {
         const page = await client.search({ query, folder, mode })
         const stale = []
@@ -108,6 +101,11 @@ export async function openLab(
   let scope = randomUUID()
   const watchers = new Set<import('node:http').ServerResponse>()
   const unsubscribe = host.onSwitch(() => {
+    if (gemma) {
+      retiring.push(gemma.close())
+      gemma = local!.createLocalGemmaSession(undefined, stop.signal)
+      warming = false
+    }
     scope = randomUUID()
     for (const [key, api] of sessions) sessions.set(key, session(api.name))
     for (const response of watchers) response.end('changed')
@@ -149,7 +147,13 @@ export async function openLab(
           return res.end(
             readFileSync(file, 'utf8').replace(
               '<html ',
-              '<html data-api="' + version + '" data-scope="' + scope + '" ',
+              '<html ' +
+                (local ? 'data-local ' : '') +
+                'data-api="' +
+                version +
+                '" data-scope="' +
+                scope +
+                '" ',
             ),
           )
         return res.end(readFileSync(file))
@@ -216,6 +220,8 @@ export async function openLab(
     server.closeAllConnections()
     const outcomes = await Promise.allSettled([
       host.close(),
+      gemma?.close(),
+      ...retiring,
       closed,
       browser?.isConnected() ? browser.close() : undefined,
       app && child?.exitCode === null ? app.close() : undefined,
@@ -242,12 +248,32 @@ export async function openLab(
     browser = await chromium.launch({ channel: 'chrome', headless: !opts.visible })
     const web = await browser.newPage()
     await web.goto(urls[1])
+    warming = !!gemma
+    const ready = gemma
+      ? host
+          .warm(gemma.warm)
+          .then(
+            () => true,
+            () => false,
+          )
+          .finally(() => {
+            warming = false
+          })
+      : Promise.resolve(false)
     if (opts.visible) {
       app.on('close', close)
       browser.on('disconnected', close)
       process.once('SIGINT', close)
+      process.once('SIGTERM', close)
     }
-    return { host, pages: [desktop, web], close, measure: host.connect('benchmark', ['search']) }
+    return {
+      host,
+      ready,
+      metrics: gemma?.metrics,
+      pages: [desktop, web],
+      close,
+      measure: host.connect('benchmark', ['search']),
+    }
   } catch (e) {
     await close()
     throw e

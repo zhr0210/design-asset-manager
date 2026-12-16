@@ -10,37 +10,31 @@
   <body>
     <div id="workspace">
       <nav aria-label="工作台">
-        <button id="toggle" aria-expanded="false">导航</button>
+        <button title="导航" id="toggle" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1M9 4v16" /></svg>导航</button>
         <div id="folders" hidden>
           <b>资料库</b>
           <p>合成海报</p>
-          <button id="reset">全部素材</button><div id="menu"></div>
+          <button id="reset">全部素材</button>
+          <div id="menu"></div>
         </div>
         <div id="pins"></div>
-        <button id="settings">设置</button>
+        <button title="设置" id="settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path
+              d="M10 3h4l.7 2.3 2 .9 2.3-.9 2 3.5-1.8 1.8v2.8l1.8 1.8-2 3.5-2.3-.9-2 .9L14 21h-4l-.7-2.3-2-.9-2.3.9-2-3.5 1.8-1.8v-2.8L3 8.8l2-3.5 2.3.9 2-.9z M15.3 12a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 0 1 6.6 0"
+            /></svg>设置</button>
       </nav>
       <main>
         <header>
-          <strong>画廊</strong><span id="count"></span><button id="clear" hidden>取消勾选</button
-          ><button id="contribution" hidden>预览所选</button><button id="separate" hidden>独立预览</button
-          ><button id="inbox">核对外部提案</button><span class="muted">实验库</span>
+          <strong>画廊</strong><span id="coverage" role="status"></span>
+          <div class="actions">
+            <button id="contribution" hidden>预览所选</button><button id="separate" hidden>独立预览</button
+            ><button id="refresh" title="重新查询"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" /></svg
+              >重新查询</button><button id="inbox"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13l3-9h12l3 9v6H3zM3 13h5l2 3h4l2-3h5" /></svg
+              >核对外部提案</button>
+          </div>
         </header>
         <section id="grid" aria-label="素材"></section>
         <div id="dock">
-          <div id="filters">
-            <select aria-label="文件夹" id="folder">
-              <option value="">所有文件夹</option>
-              <option>夜色</option>
-              <option>微光</option>
-              <option>收录</option>
-            </select>
-            <select id="mode" aria-label="检索对照">
-              <option value="guided">本机混合</option>
-              <option value="text">仅文字</option>
-              <option value="rrf">RRF</option>
-            </select>
-            <span id="coverage" role="status"></span><button id="refresh">重新查询</button>
-          </div>
+          <div class="selection"><span id="count"></span><button id="clear" hidden>取消勾选</button></div>
           <section id="assistant" hidden>
             <div class="row">
               <b>本机助手</b><button id="update">按当前勾选更新</button><button id="back">返回搜索</button>
@@ -50,9 +44,24 @@
             <div id="job" role="status"></div>
             <button id="review" hidden>送到检查器</button>
           </section>
-          <div class="row">
+          <div class="row composer">
             <input aria-label="搜索素材" placeholder="描述画面或输入文件名" id="query" maxlength="500" />
-            <button id="search">搜索</button><button id="ask">助手</button>
+            <div id="filters">
+              <select aria-label="文件夹" id="folder">
+                <option value="">所有文件夹</option>
+                <option>夜色</option>
+                <option>微光</option>
+                <option>收录</option>
+              </select>
+              <select id="mode" aria-label="检索对照">
+                <option value="guided">本机混合</option>
+                <option value="text">仅文字</option>
+                <option value="rrf">RRF</option>
+              </select>
+            </div>
+            <button id="search" title="搜索"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6" /></svg
+              >搜索</button><button id="ask"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q1.2 8 8 9-6.8 1-8 9-1.2-8-8-9 6.8-1 8-9ZM19 2v6M16 5h6" /></svg
+              >助手</button>
             <input
               hidden
               id="question"
@@ -70,6 +79,7 @@
     <button id="renew" hidden>重新申请会话</button>
     <dialog id="inspector">
       <h2>检查器</h2>
+      <div class="review-images"></div>
       <select aria-label="保存字段" id="field">
         <option value="prompt">推演提示词</option>
         <option value="revision">修改建议</option>
@@ -79,12 +89,15 @@
         <summary>助手原建议</summary>
         <p id="suggestion"></p>
       </details>
-      <button id="retryVersion" hidden>重试读取当前版本</button><button id="rebase" hidden>核对后采用当前版本为基准</button
+      <button id="retryVersion" hidden>重试读取当前版本</button
+      ><button id="rebase" hidden>核对后采用当前版本为基准</button
       ><button id="bind" hidden>沿用本端草稿核对新建议</button>
       <textarea rows="5" aria-label="推演提示词" id="draft" maxlength="4096"></textarea>
       <p id="receipt" role="status"></p>
-      <button id="save" class="primary">确认保存</button><button id="lookup" hidden>查回执</button
-      ><button id="dismiss">关闭</button>
+      <div class="dialog-actions">
+        <button id="save" class="primary">确认保存</button><button id="lookup" hidden>查回执</button
+        ><button id="dismiss">关闭</button>
+      </div>
     </dialog>
     <dialog id="external" aria-label="外部提案">
       <h2>外部提案</h2>
@@ -93,7 +106,7 @@
     </dialog>
     <dialog id="preview"></dialog>
     <section id="preferences" hidden>
-      <button id="return">返回画廊</button>
+      <button id="return"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7" /></svg>返回画廊</button>
       <h1>设置</h1>
       <p>实验环境 · 不更改正式工作台配置</p>
       <details open>

@@ -73,10 +73,19 @@ function tile(item) {
     else selected.delete(item.ref)
     count()
   }
-  caption.append(
-    element('b', item.name + ' · ' + item.folder + ' · v' + item.version),
-    element('span', item.reason + ' · ' + item.color),
-  )
+  const title = element('b')
+  const file = element('span', item.name)
+  file.title = item.name
+  const folder = element('span', item.folder)
+  folder.className = 'folder'
+  const dot = element('i')
+  dot.style.backgroundColor = item.color
+  dot.title = item.color
+  folder.prepend(dot)
+  title.append(file, folder, element('small', 'v' + item.version))
+  const evidence = element('span', item.reason === '全部' ? '' : item.reason)
+  evidence.title = item.reason
+  caption.append(title, evidence)
   if (item.prompt) caption.append(element('p', item.prompt))
   if (item.revision) caption.append(element('p', '修改建议 · ' + item.revision))
   for (const [field, source] of Object.entries(item.origins ?? {})) {
@@ -92,6 +101,9 @@ function tile(item) {
       ),
       element('p', '提问 · ' + source.question),
     )
+    info.ontoggle = () => {
+      if (info.open) info.scrollIntoView({ block: 'nearest' })
+    }
     caption.append(info)
   }
   card.append(image(item), box, caption)
@@ -120,6 +132,11 @@ async function search() {
   $('coverage').textContent = '本机查询中…'
   let page
   try {
+    if (q.trim() && $('mode').value !== 'text' && document.documentElement.hasAttribute('data-local')) {
+      const warming = await rpc('warming')
+      if (token !== generation) return
+      if (warming) $('coverage').textContent = '正在加载本机 EmbeddingGemma 2 索引（首次冷启动）…'
+    }
     const visibleRefs = Array.from($('grid').querySelectorAll('input'), (box) => box.value)
     const check = new Set([...selected.keys(), ...visibleRefs])
     page = await rpc('search', q, $('folder').value, $('mode').value, [...check])
@@ -193,6 +210,9 @@ $('return').onclick = () => {
   show('workspace', true)
   $('settings').focus()
 }
+new ResizeObserver(([entry]) => {
+  if (entry.contentRect.height) $('grid').style.setProperty('--dock-height', $('dock').offsetHeight + 'px')
+}).observe($('dock'))
 const syncAttachments = installAssistant({ selected, rpc, element, image, show })
 void search()
 installInbox({ rpc, image, element })

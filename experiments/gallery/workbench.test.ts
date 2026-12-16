@@ -37,7 +37,7 @@ test('desktop and browser retain query, order, focus, scroll and drafts. Reviewe
     await button('设置').press('Enter')
     await button('返回画廊').press('Enter')
     assert.ok(await button('设置').evaluate((el) => el === document.activeElement))
-    await page.screenshot({ path: evidence + '/' + i + '-gallery.png' })
+    await page.screenshot({ animations: 'disabled', path: evidence + '/' + i + '-gallery.png' })
   }
   await desktop.getByText('助手', { exact: true }).click()
   await desktop.getByText('确认发送', { exact: true }).click()
@@ -100,7 +100,7 @@ test('keyboard pins can be reordered, narrow dark layout keeps controls in reach
   const question = web.getByLabel('提问')
   await question.fill('测试')
   await question.press('Enter')
-  await web.screenshot({ path: evidence + '/dark-narrow.png' })
+  await web.screenshot({ animations: 'disabled', path: evidence + '/dark-narrow.png' })
   assert.equal(await web.getByRole('button', { name: '送到检查器' }).count(), 0)
   assert.ok(await web.getByRole('button', { name: '确认发送' }).isEnabled())
   assert.equal(await web.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
@@ -363,7 +363,7 @@ test('an enlarged list uses plugin-supplied row labels and uninstall preserves s
   await click('使用清单视图')
   await click('返回画廊')
   await page.getByRole('list', { name: '清单视图' }).getByText('第 2 张', { exact: true }).waitFor()
-  await page.screenshot({ path: evidence + '/zoom-list.png' })
+  await page.screenshot({ animations: 'disabled', path: evidence + '/zoom-list.png' })
   for (const name of ['导航', '设置', '助手'])
     assert.ok(
       await page
@@ -974,4 +974,46 @@ test('search invalidating a selection during plugin reread cannot leave a busy d
     releaseSearch.resolve()
     releasePreview.resolve()
   }
+})
+
+test('floating controls leave the last row reachable, streamed text remains provisional', async (t) => {
+  const lab = await openLab({
+    infer: async (_images, _question, signal, notify) => {
+      notify?.({ stage: 'generating', partialText: '正在比对两张海报' })
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))
+      return 'late'
+    },
+  })
+  t.after(() => lab.close())
+  const [, p] = lab.pages
+  p.setDefaultTimeout(5000)
+  await p.getByRole('checkbox', { name: '勾选 mist.png' }).check()
+  await p.getByRole('checkbox', { name: '勾选 moon.png' }).check()
+  await button(p, '助手').click()
+  await p.getByLabel('提问').fill('比较')
+  await button(p, '确认发送').click()
+  await p.getByText('正在比对两张海报').waitFor()
+  await p.getByText(/本机流式生成中.*s/).waitFor()
+  assert.equal(await button(p, '送到检查器').count(), 0)
+  await button(p, '取消任务').click()
+  await p.getByText('已取消', { exact: true }).waitFor()
+  await button(p, '返回搜索').click()
+  await p.setViewportSize({ width: 420, height: 720 })
+  const grid = p.getByRole('region', { name: '素材' })
+  await grid.hover()
+  await p.mouse.wheel(0, 5000)
+  await p.waitForFunction(() => {
+    const last = document.querySelector('#grid figure:last-child')
+    return (
+      last &&
+      last.getBoundingClientRect().bottom <= document.getElementById('dock')!.getBoundingClientRect().top
+    )
+  })
+  await button(p, '设置').click()
+  await p.getByText('插件与固定操作').click()
+  await p.screenshot({ path: evidence + '/settings.png', animations: 'disabled' })
+  await button(p, '返回画廊').click()
+  await button(p, '核对外部提案').click()
+  await p.getByText('暂无待审提案').waitFor()
+  await p.screenshot({ path: evidence + '/inbox.png', animations: 'disabled' })
 })

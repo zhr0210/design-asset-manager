@@ -38,7 +38,13 @@ export interface Hit {
 export type Receipt =
   | { state: 'pending' | 'unknown' | 'committed' | 'rejected' | 'expired' }
   | { state: 'conflict'; current?: string; staleAttachment?: boolean; draft: string }
-export type Job = { state: 'running' | 'cancelled' | 'failed' } | { state: 'done'; output: string }
+export interface Progress {
+  stage?: 'admitting' | 'loading' | 'generating' | 'completed' | 'cancelled' | 'failed'
+  partialText?: string
+  elapsedMs?: number
+}
+export type Job = Progress &
+  ({ state: 'running' | 'cancelled' | 'failed' } | { state: 'done'; output: string })
 export interface Client {
   stage(png: string, origin: { parent: AssetRef } | { source: string }): Promise<TemporaryRef>
   discard(ref: TemporaryRef): void

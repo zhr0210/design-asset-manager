@@ -193,10 +193,25 @@ export function install({ selected, image, element, readPreview, registerPreview
       return
     }
     popup.document.title = '有序预览'
+    const sheet = popup.document.createElement('link')
+    sheet.rel = 'stylesheet'
+    sheet.href = new URL('/style.css', location.href).href
+    popup.document.head.append(sheet)
+    popup.document.body.className = 'preview-window'
+    popup.document.body.textContent = '正在核对选区…'
     const target = popup
     const items = await verified(() => target === popup && !target.closed)
     if (target === popup && !target.closed && items)
-      target.document.body.replaceChildren(...[...items.values()].map(image))
+      target.document.body.replaceChildren(
+        ...[...items.values()].map((item, i) => {
+          const card = element('figure')
+          card.append(
+            image(item),
+            element('figcaption', '#' + (i + 1) + ' · ' + item.name + ' · v' + item.version),
+          )
+          return card
+        }),
+      )
   }
   $('choose').onclick = () => list(true)
   $('builtin').onclick = () => list(false)

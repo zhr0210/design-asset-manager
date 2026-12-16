@@ -358,3 +358,105 @@ test('capture lookup retires late offers and distinguishes explicit resubmission
   host.review(next, true)
   assert.equal(c.receipt(next).state, 'committed')
 })
+
+import { selectSemanticCandidates } from './ranking.ts'
+import { imageIndex } from './gemma-session.ts'
+import { corpus } from './corpus.ts'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+
+test('guided rejects high-background noise while preserving exact text and raw RRF control', async (t) => {
+  const noise = new Map([0.58, 0.609, 0.569, 0.601, 0.595, 0.586].map((v, i) => [String(i), v]))
+  assert.equal(selectSemanticCandidates(noise, 'guided').size, 0)
+  assert.equal(selectSemanticCandidates(noise, 'rrf').size, 6)
+  const host = await Host.open({ similarity: async () => noise })
+  t.after(() => host.close())
+  const c = host.connect('test', ['search'])
+  assert.equal((await c.search({ query: '未确认灵感' })).total, 0)
+  assert.equal((await c.search({ query: 'dew.png' })).total, 2)
+})
+
+test('guided retains the top cluster, requiring both peak and lift', () => {
+  const select = (...values: number[]) => [
+    ...selectSemanticCandidates(new Map(values.map((v, i) => [String(i), v])), 'guided').values(),
+  ]
+  assert.deepEqual(select(0.735, 0.725, 0.644, 0.565, 0.537, 0.563, NaN), [0.735, 0.725])
+  assert.deepEqual(select(0.63, 0.54, 0.53, 0.51), [])
+  assert.deepEqual(select(0.68, 0.67, 0.66, 0.65), [])
+  assert.deepEqual(select(0.199, 0.2, 0.201), [0.2, 0.201])
+})
+
+test('image index reuses valid vectors across restarts, isolates new content and repairs corrupt cache', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'gallery-cache-test-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const rows = await corpus()
+  let count = 0
+  const encode = async (r: import('../../scripts/test-support/encoder-process').ProbeRequest) => {
+    assert.equal(r.kind, 'images')
+    count += r.images.length
+    return r.images.map(() => [1, ...Array(767).fill(0)])
+  }
+  const make = () => imageIndex(dir, async () => Buffer.from('sample'))
+  const first = make()
+  await first(rows, encode)
+  await first(rows, encode)
+  await make()(rows, encode)
+  assert.equal(count, 6)
+  const updated = [
+    { ...rows[0], version: 2 },
+    { ...rows[1], sha: 'different' },
+    ...rows.slice(2),
+    { ...rows[1], id: 'new' },
+  ]
+  await make()(updated, encode)
+  assert.equal(count, 9)
+  await writeFile(join(dir, '.gallery-gemma-cache.json'), 'broken')
+  await make()(updated, encode)
+  assert.equal(count, 16)
+})
+
+test('live partial text cannot survive cancellation or be proposed before completion', async (t) => {
+  let progress: NonNullable<Parameters<import('./host.ts').Infer>[3]> | undefined
+  const host = await Host.open({
+    infer: async (_imgs, _text, signal, notify) => {
+      progress = notify
+      notify?.({ stage: 'loading' })
+      await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }))
+      return 'late'
+    },
+  })
+  t.after(() => host.close())
+  const c = host.connect('stream', ['search', 'analyze', 'propose'])
+  const { ref } = (await c.search({ query: 'mist' })).items[0]
+  const task = c.start([ref], 'describe', true)
+  assert.equal(c.status(task).stage, 'loading')
+  progress?.({ stage: 'generating', partialText: 'incomplete' })
+  assert.equal(c.status(task).partialText, 'incomplete')
+  assert.throws(() => c.propose(ref, 'incomplete', undefined, 'prompt', undefined, task), /INVALID/)
+  c.cancel(task)
+  progress?.({ stage: 'generating', partialText: 'late' })
+  assert.equal(c.status(task).stage, 'cancelled')
+  assert.equal(c.status(task).partialText, undefined)
+})
+
+test('similarity receives the current approved assets after intake, version changes and library switch', async (t) => {
+  let snapshot: string[] = []
+  const h = await Host.open({
+    similarity: async (_, assets) => {
+      snapshot = assets.map((a) => a.id + '@' + a.version)
+      return new Map()
+    },
+  })
+  t.after(() => h.close())
+  const c = h.connect('scope', ['search', 'stage', 'propose'])
+  const ref = (await c.search({ query: 'mist' })).items[0].ref
+  assert.equal(snapshot.length, 6)
+  const temp = await c.stage((await corpus())[1].png, { source: 'https://example.org/' })
+  h.review(c.offer(temp), true)
+  h.review(c.propose(ref, 'confirmed'), true)
+  await c.search({ query: 'mist' })
+  assert.equal(snapshot.length, 7)
+  assert.equal(snapshot[1], '1@2')
+  h.switchToEmptyLibrary()
+  await h.connect('fresh', ['search']).search({ query: 'mist' })
+  assert.deepEqual(snapshot, [])
+})

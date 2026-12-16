@@ -28,6 +28,7 @@ export function installInbox({ rpc, image, element }) {
         const decision = element('div')
         const accept = element('button', '批准提案'),
           reject = element('button', '拒绝提案')
+        accept.className = 'primary'
         decision.append(accept, reject)
         const decide = async (yes) => {
           accept.disabled = reject.disabled = true
