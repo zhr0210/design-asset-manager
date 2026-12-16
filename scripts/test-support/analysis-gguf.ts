@@ -1,9 +1,11 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import {
   createManagedGgufPackages,
   nativeEngineOptions,
+  miniCpmEngine,
   type NativeGgufRuntimeBinding,
 } from '../../src/main/services/ai-runtime/managed-gguf-packages'
 import { launchGgufVisionProcess } from '../../src/main/services/ai-runtime/managed-gguf-transport'
@@ -46,6 +48,7 @@ export type LocalSetup = {
   profile: keyof typeof profiles
   weights: string
   archive: string
+  metal?: true
   mode: 'separate' | 'paired' | 'fine'
 }
 export function parseProbeArguments(
@@ -55,8 +58,10 @@ export function parseProbeArguments(
   if (args.length === 1 && args[0] === '--controlled') return { kind: 'controlled' }
   const [option, weights, archive, variant] = args
   const profile = option === '--q4' ? 'q4' : option === '--f16' ? 'f16' : null
+  const metal = variant === '--metal' && process.platform === 'darwin' && process.arch === 'arm64' &&
+    !!archive && path.basename(archive) === miniCpmEngine().files[0].name
   const mode =
-    variant === '--fine' ? 'fine' : variant === '--paired' ? 'paired' : variant === undefined ? 'separate' : null
+    variant === '--fine' ? 'fine' : variant === '--paired' ? 'paired' : variant === undefined || metal ? 'separate' : null
   if (
     !profile ||
     !mode ||
@@ -66,13 +71,14 @@ export function parseProbeArguments(
     !path.isAbsolute(archive)
   )
     throw Error('ANALYSIS_ARGUMENTS')
-  return { kind: 'local', profile, weights, archive, mode }
+  return { kind: 'local', profile, weights, archive, mode, ...(metal ? { metal: true as const } : {}) }
 }
 
 const helperRoot = path.resolve('build/macos-runtime')
 async function bind(setup: LocalSetup, home: string, signal: AbortSignal) {
   const variant = process.platform === 'darwin' ? (process.arch === 'arm64' ? 'macos-arm64' : 'macos-x64') : 'cpu'
-  const engine = nativeEngineOptions().find(option => option.variant === variant)
+  const miniCpmProbe = variant === 'macos-arm64' && path.basename(setup.archive) === miniCpmEngine().files[0].name
+  const engine = miniCpmProbe ? miniCpmEngine() : nativeEngineOptions().find(option => option.variant === variant)
   if (!engine || engine.files.length !== 1) throw Error('ANALYSIS_PLATFORM')
   const [archive] = engine.files,
     files = profiles[setup.profile]
@@ -89,6 +95,7 @@ async function bind(setup: LocalSetup, home: string, signal: AbortSignal) {
   try {
     const packages = createManagedGgufPackages({
       database: db,
+      miniCpmProbe,
       root: path.join(home, 'engine'),
       changed() {},
       async fetch(url, options) {
@@ -144,13 +151,20 @@ export async function withLocalGguf<T>(
   const signal = AbortSignal.any([parent, stop.signal])
   const { binding, modelRoot, files, engine } = await bind(setup, home, signal)
   const imageTokens = setup.mode === 'fine' ? 1024 : 256
+  const plan = setup.metal
+    ? { ...cpu, gpuLayers: 99, deviceIndex: 0, deviceBackend: 'metal' as const, projectorOnGpu: true, kvOnGpu: true }
+    : cpu
+  const contracts = engine.release === 'b13360' ? {
+    tags: 'tags-nfkc-lower-v1', caption: 'caption-v1', text: 'analysis-text-v1', style: 'analysis-style-v1',
+  } as const : undefined
   const identity = {
     repository: 'OpenBMB/MiniCPM-V-4.7-1B-gguf',
     files,
     template: 'embedded-non-thinking',
     engine: engine.release,
+    contracts,
     build: binding.fingerprint,
-    cpu,
+    ...(setup.metal ? { metal: plan } : { cpu }),
     threads,
     imageTokens,
     maxTokens,
@@ -168,6 +182,11 @@ export async function withLocalGguf<T>(
     loadMs = 0
   try {
     await sampler.refresh()
+    if (setup.metal) {
+      const ready = () => sampler.read().some(device => device.id === '0:METAL' && device.topology === 'shared' && device.state === 'known')
+      for (let i = 0; i < 50 && !ready(); i++) await delay(100, undefined, { signal })
+      if (!ready()) throw Error('ANALYSIS_METAL_UNKNOWN')
+    }
     const initial = admission.resourceStatus().sample
     if (initial.kind !== 'known') throw Error('ANALYSIS_MEMORY_UNKNOWN')
     resident = admission.reserveModel('analysis-probe', { ramBytes: limitBytes, gpuBytes: {} }, signal)
@@ -175,7 +194,7 @@ export async function withLocalGguf<T>(
     const transport = await launchGgufVisionProcess(
       {
         binding,
-        plan: cpu,
+        plan,
         threads,
         model: 'dam-analysis-probe',
         language: path.join(modelRoot, files[0].name),
@@ -239,14 +258,18 @@ export async function withLocalGguf<T>(
               stop.abort(Error('ANALYSIS_CHANGED'))
               signal.throwIfAborted()
             }
-            const request = AbortSignal.any([q.signal, signal, AbortSignal.timeout(120000)])
+            const deadline = new AbortController()
+            const timer = setTimeout(() => deadline.abort(Error('ANALYSIS_TIMEOUT')), 120000)
+            const request = AbortSignal.any([q.signal, signal, deadline.signal])
             const permit = await admission.reserveManagedProbe(request).catch(error => {
+              clearTimeout(timer)
               stop.abort(error)
               throw error
             })
             try {
               resident!.setPhase('executing')
               const payload = await transport.invoke({
+                outputContract: q.fields.length === 1 ? contracts?.[q.fields[0]] : undefined,
                 systemPrompt: q.prompt,
                 userPrompt: directions,
                 imageDataUrl: 'data:image/png;base64,' + Buffer.from(q.image).toString('base64'),
@@ -259,6 +282,7 @@ export async function withLocalGguf<T>(
               stop.abort(e)
               throw e
             } finally {
+              clearTimeout(timer)
               resident!.setPhase('idle')
               permit.release()
             }

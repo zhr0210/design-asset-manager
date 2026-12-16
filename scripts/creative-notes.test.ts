@@ -106,7 +106,8 @@ try{
  assert.equal((await host.readCreativeNote({...target,field:'idea',requestId:save.requestId})).receipt,undefined)
  assert.equal((await host.readCreativeNote({...target,field:'idea'})).entry,null)
  const idea={...save,requestId:'request:idea',ticket:'idea',field:'idea' as const,expectedSchemaVersion:21,allowUpgrade:false,text:'调暗背景，保持轮廓'}
- const second=await host.saveCreativeNote(idea,{...proof,target:{...target,field:'idea'},ticket:'idea',suggestedText:idea.text})
+ const localOrigin={...origin,controlled:false,repository:'local/vision-gguf',quant:'Q4_K_M'}
+ const second=await host.saveCreativeNote(idea,{...proof,origin:localOrigin,target:{...target,field:'idea'},ticket:'idea',suggestedText:idea.text})
  assert.equal(second.entry?.edited,false)
  assert.equal((await host.readCreativeNote(target)).entry?.text,next.text)
  assert.deepEqual(await host.listAssets(),assets.map(asset=>({...asset,tagAnalysis:null})))
@@ -125,7 +126,10 @@ try{
  selected=path.join(backups,restored.directoryName)
  await host.open()
  assert.equal((await host.readCreativeNote(target)).entry?.text,next.text)
- assert.equal((await host.readCreativeNote({...target,field:'idea'})).entry?.text,idea.text)
+ const restoredIdea=await host.readCreativeNote({...target,field:'idea'})
+ assert.equal(restoredIdea.entry?.text,idea.text)
+ assert.deepEqual(restoredIdea.entry?.origin,localOrigin)
+ assert.deepEqual((await host.readCreativeNote(target)).entry?.origin,origin)
  await assert.rejects(host.saveCreativeNote(next),/会话|切换/)
  const current=await host.inspectTrash(a.id)
  const plan=await host.prepareTrash({designAssetIdentity:a.id,expectedRevision:current.revision})

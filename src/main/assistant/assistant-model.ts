@@ -3,6 +3,7 @@ import {
   assistantQuants,
   assistantRepository,
   type AssistantCapability,
+  splashIdentity,
   type AssistantQuant,
   type AssistantEngine,
 } from '../../shared/contracts/assistant.contract'
@@ -20,8 +21,9 @@ export interface AssistantExecution {
 }
 export interface AssistantRuntime {
   readonly engine: AssistantEngine
-  readonly quant: AssistantQuant
-  readonly repository: typeof assistantRepository
+  readonly quant: string
+  readonly repository: string
+  readonly localVision?: true
   readonly fingerprint: string
   readonly maxImages: number
   readonly tools: boolean
@@ -35,7 +37,7 @@ export function platformEngine(platform: NodeJS.Platform): AssistantEngine | nul
 export function assistantIdentity(runtime?: AssistantRuntime) {
   if (!runtime) return
   const { engine, repository, quant, fingerprint, maxImages, tools, controlled, cost } = runtime
-  return JSON.stringify([engine, repository, quant, fingerprint, maxImages, tools, controlled, cost])
+  return JSON.stringify([engine, runtime.localVision, repository, quant, fingerprint, maxImages, tools, controlled, cost])
 }
 export function capability(platform: NodeJS.Platform, runtime?: AssistantRuntime): AssistantCapability {
   const engine = platformEngine(platform)
@@ -43,8 +45,9 @@ export function capability(platform: NodeJS.Platform, runtime?: AssistantRuntime
     engine &&
     runtime &&
     runtime.engine === engine &&
-    runtime.repository === assistantRepository &&
-    assistantQuants.includes(runtime.quant) &&
+    (runtime.localVision
+      ? engine === 'Splash' && !runtime.controlled && splashIdentity(runtime.repository, runtime.quant)
+      : runtime.repository === assistantRepository && assistantQuants.includes(runtime.quant as AssistantQuant)) &&
     /^[0-9a-f]{64}$/.test(runtime.fingerprint) &&
     Number.isSafeInteger(runtime.maxImages) &&
     runtime.maxImages >= 1 &&
@@ -53,6 +56,7 @@ export function capability(platform: NodeJS.Platform, runtime?: AssistantRuntime
     return {
       engine,
       quant: runtime.quant,
+      ...(runtime.localVision ? { repository: runtime.repository } : {}),
       ready: true,
       tools: runtime.tools,
       maxImages: runtime.maxImages,
@@ -68,7 +72,7 @@ export function capability(platform: NodeJS.Platform, runtime?: AssistantRuntime
     controlled: false,
     maxImages: assistantLimit,
     reason: engine
-      ? engine + ' 未就绪。本机尚无通过读图验证的 Unsloth UD 权重、PLE 表和视觉组件组合。'
+      ? engine + ' 未就绪。本机尚无通过读图验证的模型与运行器组合。'
       : '当前系统尚无通过验证的本机助手。',
   }
 }

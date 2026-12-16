@@ -1,12 +1,16 @@
 # DAM 当前可用状态
 
+## 2026-12-16 · #37 本机 AI 与云端通路
+
+[本机部署与实测](../checkpoints/issue-37-20261216/README.md)覆盖 Apple M2 Max 上的 SC117 Qwen4 与 Splash 1.8.0-m1。DAM-Mac 已登记这组文件，新版后端可用两张合成图提问和停止。更换发布方时需要按[登记方法](../../src/main/assistant/README.md#本机部署)重新核验。MiniCPM、RapidOCR、SigLIP2、EmbeddingGemma 2 均已实际运行，未切换默认分析或检索模型。云端连接未改，仅验证本机回环和受控响应。未运行前端或更新已安装的软件。
+
 ## 2026-12-15 · 主库功能删减
 
 按 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md)，桌面与网页不再提供专注浏览、工作集和集合窗口。单张图片由检查器进入图片笔记或单素材卡片，视频可在检查器播放。保留旧库和备份兼容，旧工作集和视频参考草稿不自动恢复。悬浮图片集合插件尚未开发，排在插件系统之后。
 
 [删减后验证](../checkpoints/retire-focus-worksets-20261215/README.md)使用 macOS 隔离开发构建 `dam-0573a4b1cb684aee`。桌面与本机网页已验证检查器、图片笔记、比较、视频播放、关库重开和恢复副本。未验证删减后的安装包和 Windows。
 
-## #37 删减前的分支验证（剩余任务暂停）
+## #37 删减前的分支验证（历史，AI 进展见上）
 
 最新[性能复测](../checkpoints/issue-37-20261213/performance.md)使用 `dam-7f614ea88b1a385c`。M2 Max 的万条合成库中，整段输入命中全库的别名，从填写到试点击结束 p95 为自动 155 毫秒、回车 198 毫秒。双端模式切换最慢 39 毫秒。普通复制后首启 p95 为 2.884 秒，快速克隆后为 3.040 秒。首启仍有超标，16 GB 参考机未验。
 
@@ -18,13 +22,13 @@ macOS 安装版在[升级事务早期中断](../checkpoints/issue-37-20261213/in
 
 macOS arm64 [独立安装副本](../checkpoints/issue-37-20261213/installation.md)已从合成旧库取回正确的七月原件。旧版拒绝打开 v19–21 三份恢复库，文件均未变。新版能继续编辑。Inkscape 已核对三份原件和可编辑 SVG。v20 修订可查，v21 已确认的推演与来源可独立恢复。专注页只读已保存内容，检查器保留正在编辑的推演草稿。没有验证旧版可写降级、签名升级或 Windows 安装，保留可用的新版本读取程序。
 
-[本机助手](../checkpoints/issue-37-20261213/README.md#local-assistant)已核对桌面独立窗、网页面板、附件与问题隔离和缺组件时阻止发送。排队、分析、停止与撤权的结果来自临时构建内的受控响应。设置可[核对本地组件](../checkpoints/issue-37-20261213/README.md#assistant-platforms)。本机低于官方 Splash 的芯片要求，Windows 待验。没有通过图文验证的 Qwen4 组合，不提供云端或其他模型回退。
+[本机助手](../checkpoints/issue-37-20261213/README.md#local-assistant)已核对桌面独立窗、网页面板、附件与问题隔离和缺组件时阻止发送。排队、分析、停止与撤权的结果来自临时构建内的受控响应。设置可[核对本地组件](../checkpoints/issue-37-20261213/README.md#assistant-platforms)。当时本机低于 Splash 1.7.6 的芯片要求，Windows 待验。当时没有通过图文验证的 Qwen4 组合，不提供云端或其他模型回退。
 
 [唤醒和后台等待](../checkpoints/issue-37-20261213/README.md#device-wake)已通过受控系统事件、真实临时库与 macOS 双端重开核对。后台不在内存恢复观察期或本机推理占用时新领任务。[受控进程对照](../checkpoints/issue-37-20261213/README.md#residency-comparison)含 Inkscape 处理合成 PNG 共存。保持单项重型执行，不推荐双模型共驻。物理睡眠、真实双模型和 Windows 仍待验。
 
 macOS 隔离工作台已分别从桌面和本机浏览器走通同名海报、笔记竞争、工作集定位与返回、误删恢复、闭库备份及独立副本读回。浏览器下载比对原件字节。空配置的提前加载与浏览器图标 404 已在本次分支复现并修复，详见 [DAM-P003](../agents/DEVELOPMENT-PROBLEMS.md#dam-p003)。各次候选与未验平台见[实施检查点](../checkpoints/issue-37-20261213/README.md)。这些工程结果不授予发布或真实模型资格。
 
-[无模型查找与分页](../checkpoints/issue-37-20261213/README.md#search-continuity)已验证桌面和本机浏览器保留文字命中与勾选。运行期失效、断连、翻页和迟到排序由受控测试覆盖。[先出文字对照](../checkpoints/issue-37-20261213/README.md#search-delivery)仅测了隔离 Chromium 与合成延迟，正式工作台仍采用整页返回和既有倒数排名融合。[检索对照条件](../checkpoints/issue-37-20261213/search-protocol.md)尚未取得真实双模型及人工留出对照。[隔离评估](../checkpoints/issue-37-20261213/README.md#retrieval-encoders)的受控进程、文件和缓存检查已通过。本机没有获准的模型包，EmbeddingGemma 2 未实测或启用。
+[无模型查找与分页](../checkpoints/issue-37-20261213/README.md#search-continuity)已验证桌面和本机浏览器保留文字命中与勾选。运行期失效、断连、翻页和迟到排序由受控测试覆盖。[先出文字对照](../checkpoints/issue-37-20261213/README.md#search-delivery)仅测了隔离 Chromium 与合成延迟，正式工作台仍采用整页返回和既有倒数排名融合。[检索对照条件](../checkpoints/issue-37-20261213/search-protocol.md)尚未取得真实双模型及人工留出对照。[隔离评估](../checkpoints/issue-37-20261213/README.md#retrieval-encoders)的受控进程、文件和缓存检查已通过。当时没有获准的模型包，EmbeddingGemma 2 尚未实测或启用。
 
 [相似推荐与分组](../checkpoints/issue-37-20261213/README.md#similarity)已用真实临时库、受控编码器和工作台合成数据核对归属、只读范围及操作恢复。没有真人盲评，不启用探索重排。
 

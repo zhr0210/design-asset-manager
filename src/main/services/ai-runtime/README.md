@@ -6,6 +6,16 @@
 
 managed-vision-runtime管理可信Python/原生GGUF执行，managed-gguf-packages校验平台运行包；OCR、retrieval、Pi使用独立拥有者，共享资源准入而非共享任意allocator。
 
+## MiniCPM 本机测量
+
+[分析测量](../../../../scripts/test-support/analysis-gguf.ts)允许在 Apple Silicon 上显式使用已核对的 b13360 归档。原有 b11429 正式运行包与下载选项保持不变。b13360 用于识别 MiniCPM-V 4.7 的视觉投影。只有指定 `--metal` 且本机统一内存设备和压力可读时才申请 Metal，模型与投影共用内存预算。单字段测试按标签、短描述、画面文字、风格分别限制 JSON 结构，再按原有条件验收。引擎、权重、计算方式和输出约束都进入测量身份。部分辨认不会清空已有文字。
+
+```sh
+npm run measure-analysis-fields -- --q4 "$WEIGHTS" "$ENGINE/llama-b13360-bin-macos-arm64.tar.gz" --metal
+```
+
+`WEIGHTS` 为 MiniCPM 的绝对目录，`ENGINE` 为归档所在的绝对目录。以 `--f16` 替换 `--q4` 可对照另一档。只有本次临时目录持有测量回执。结果不改变资料库绑定、外部连接或后台计划。
+
 ## 状态、提交与失败
 
 模型/解释器/依赖/runner指纹冻结到实例；准备保护由消费者finally解除，驻留要等实际close。每次launch物理退出与异步文件清理分开，旧清理不能确认新进程。UNKNOWN保持隔离/占用；资源可用不恢复已撤销业务权限。

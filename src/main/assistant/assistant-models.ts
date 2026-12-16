@@ -3,7 +3,7 @@ import { verifyLocalSet } from './assistant-files'
 import { platformEngine, type AssistantRuntime } from './assistant-model'
 import { parseAssistantCheck, type AssistantCheckResult } from '../../shared/contracts/assistant-models.contract'
 
-export function createAssistantModels(options: { device(): AssistantDevice; select(): Promise<string | null> }) {
+export function createAssistantModels(options: { qualified?: AssistantRuntime; device(): AssistantDevice; select(): Promise<string | null> }) {
   let pending: { owner: string; id: string; stop: AbortController; done: Promise<AssistantCheckResult> } | undefined
   let suspended = false
 
@@ -40,8 +40,7 @@ export function createAssistantModels(options: { device(): AssistantDevice; sele
   return {
     check,
     catalog: () => assistantCatalog(options.device()),
-    // A component digest is not image qualification. This build has no qualified device/runner pair.
-    runtime: (): AssistantRuntime | undefined => undefined,
+    runtime: () => options.qualified,
     release(owner: string) {
       if (pending?.owner === owner) pending.stop.abort()
     },

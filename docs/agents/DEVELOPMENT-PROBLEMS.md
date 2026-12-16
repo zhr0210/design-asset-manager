@@ -191,6 +191,17 @@
 
 2026-12-15，移除工作模式后，恢复同一素材时再次触发选取，把卡片强制切回详情。[设置往返回归](../../scripts/library-settings-return.test.ts)先复现后通过。恢复时仅在目标不同的情况下重新选取。[活动库回归](../../scripts/active-library-electron.e2e.test.mjs)验证了原生卡片、编辑保护和返回。
 
+<a id="dam-p022"></a>
+
+### DAM-P022 — MiniCPM 投影初始化及 CPU 首次推理超时
+
+- Routes: ai-analysis, ai-runtime
+- Group: host
+- Status: open
+- Check: 核对运行包和投影格式，单独记录启动、首请求时限与退出。复验 CPU 时保留用户任务的等待上限和原有后验校验。
+
+2026-12-16，b11429 未识别 minicpmv4_7 投影，固定版本 b13360 可加载。两线程 CPU 探查曾在约 300 秒后结束于请求错误。Apple Silicon 的独立 Metal 测量已完成，CPU 首请求仍未证明满足时限。见[本机实测](../checkpoints/issue-37-20261216/README.md)。下一次 CPU 验证需区分推理和传输等待，检查超时后实际进程释放。
+
 ## 已解决项的保留方式
 
 resolved 条目保留原因、修复候选、原失败和复验链接，路由不默认把它列成待处理问题。提炼经验时引用该 id 与证据，不复制一份问题状态；归档/不计划也要保留决定来源。不要用路由输出的建议自动执行历史任务。

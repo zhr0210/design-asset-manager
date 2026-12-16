@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
-import { createManagedGgufPackages } from '../src/main/services/ai-runtime/managed-gguf-packages'
+import { createManagedGgufPackages, miniCpmEngine, nativeEngineOptions } from '../src/main/services/ai-runtime/managed-gguf-packages'
 
 await test('fixed native package acquisition refuses false bytes and never publishes an executable or readiness', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dam-native-package-negative-'))
@@ -26,5 +26,34 @@ await test('fixed native package acquisition refuses false bytes and never publi
     database.close()
     assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(root).startsWith('dam-native-package-negative-'))
     await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
+await test('MiniCPM probe pins its separate projector-capable build without switching the installed engine', async () => {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') {
+    assert.throws(miniCpmEngine, /PLATFORM_UNSUPPORTED/)
+    return
+  }
+  const archive = miniCpmEngine()
+  assert.equal(archive.release, 'b13360')
+  assert.equal(archive.files[0].sha256, '489781cbc058763ee5f2b1ff5803c97df63a2d2f513cd7be48cd2366910901ba')
+  assert.equal(archive.downloadBytes, 17622604)
+  assert.deepEqual(nativeEngineOptions().map(x => x.release), ['b11429'])
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dam-minicpm-engine-'))
+  const database = new Database(':memory:')
+  const requests: string[] = []
+  try {
+    const packages = createManagedGgufPackages({root:path.join(root,'owned'), database, miniCpmProbe:true, changed() {},
+      fetch: async url => {
+        requests.push(url)
+        return new Response('invalid', {headers:{'content-length':'7'}})
+      }})
+    await assert.rejects(packages.prepare('macos-arm64',new AbortController().signal),/MODEL_TRANSFER_LENGTH_REJECTED/)
+    assert.deepEqual(requests,['https://github.com/ggml-org/llama.cpp/releases/download/b13360/llama-b13360-bin-macos-arm64.tar.gz'])
+    assert.deepEqual(packages.status().installed,[])
+    assert.equal(packages.status().release,'b13360')
+  } finally {
+    database.close()
+    await fs.rm(root,{recursive:true,force:true})
   }
 })

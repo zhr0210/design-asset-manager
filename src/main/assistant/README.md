@@ -17,11 +17,26 @@
 
 普通构建的缺组件路径见[双端验收](../../../.codex/skills/verify-dam/features/assistant.md)。[受控双端测试](../../../scripts/assistant-electron.e2e.test.mjs)在临时构建中替换运行器。该替身只能在测试配置加载，没有发行资格。[平台对照条件](../../../docs/checkpoints/issue-37-20261213/assistant-protocol.md)另列实际读图、工具和退出资格。
 
+## 本机部署
+
+Mac 助手允许 Splash 能加载并通过实际读图测试的不同发布方、不同量化档位。以下使用独立的[登记命令](../../../scripts/deploy-splash.ts)。该路径只更新本机选定 DAM 配置目录下的 `splash-vision-v1.json`，新进程生效。不会改云端连接、默认分析模型、索引空间或素材库。
+
+```sh
+npm run deploy-splash -- --profile "$PROFILE" --repository "$OWNER_REPO" --quant "$VARIANT" --model "$WEIGHTS" --projector "$MMPROJ" --draft "$DRAFT"
+```
+
+- 指定已有的配置目录、发布方与仓库名（如 `SC117/Qwen4-35B-A3B-abliterated-UD-GGUF`）、档位和本机绝对路径。模型可给 GGUF 首片或模型目录。投影和草稿模型参数仅在该组合需要时提供。命令不访问模型站点。仓库名和档位由使用者声明，内容摘要用于区分实际文件，不认证发布者。
+- [文件核验](splash-installation.ts)逐个读取分片、视觉组件、草稿及目录文件计算 SHA-256，拒绝符号链接与缺件。记录系统、处理器、引擎身份及各文件的设备、节点、大小和时间。每次执行前后复核这些属性。换件或系统身份变化时重新登记。登记失败不会替换上一份记录。移走当前配置下的登记文件并重启即可停用；恢复相同组合可重新验证登记。请保留原始文件。
+- [运行器](splash-runtime.ts)仅使用本机 `~/Models/DAM/engines/Splash.app` 中已核对构建的 Apple Silicon 版本，执行前检查完整签名封印与固定代码摘要。未验证的构建不能直接替换。每次显式提问独立启停，使用私有临时目录和 Unix 套接字，离线启动，单并发，8192 上下文。Metal 预算 10 GiB，统一内存预留 12 GiB。设备不满足预算时不切换模型。
+- 用两组不同编号的合成海报核对单图、双图正反序、流式文字和四项工具参数。每组均须读对编号与角落。双图不通过只允许单图；工具缺少文字或调用不符时停用工具。服务声明、流协议和退出也必须可核对。工具只产生有限的图号引用和草稿建议，不授予模型文件、云端或写库权限。合成样本不签发跨设备资格。
+
+双图登记完成后，运行 `node scripts/run-ts-test.mjs scripts/verify-splash-session.ts "$PROFILE"` 可复验。仅使用合成红蓝图片和已登记的本机运行器。第一次在流式回答中停止，第二次核对图片顺序，均检查驻留预算归零。该命令不改登记或连接。
+
 ## 核对已有组件
 
 [设置](../../renderer/components/assistant/AssistantSettings.tsx)仅发起本机文件核对。用户选择固定档位，再在 Host 上选实际文件夹。[检查器](assistant-files.ts)只打开清单内的文件，分块读出完整摘要，核对文件身份、大小与变化时间。当前窗口离开、所属客户端失效、切库或退出会取消。核对结果只对本次文件有效，不授予执行资格。没有登记可运行的组合时 [运行器入口](assistant-models.ts)保持关闭。
 
-- [固定清单](qwen4-artifacts.json)按仓库修订区分同名分片。Mac 使用 [Unsloth 3260a77](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad)，另需 [RadixArk DFlash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2/tree/162f0a55c9d0649a91eaf7d4514df15f6c5c95c8)。Windows 按 [Strata 的固定清单](https://github.com/Niko1221/Strata/blob/d0974216df54da94e980d64c046f3c1e2699414b/terminal/strata_control/qwen4_family.py#L923)核对 [Unsloth 85a5118](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/85a51187d937d87d799be9a10fa30732ee31432c)。仅其中六档在该标准清单。禁止借用同名其他发布方文件。
+- [固定清单](qwen4-artifacts.json)按仓库修订区分同名分片。Mac 使用 [Unsloth 3260a77](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad)，另需 [RadixArk DFlash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2/tree/162f0a55c9d0649a91eaf7d4514df15f6c5c95c8)。Windows 按 [Strata 的固定清单](https://github.com/Niko1221/Strata/blob/d0974216df54da94e980d64c046f3c1e2699414b/terminal/strata_control/qwen4_family.py#L923)核对 [Unsloth 85a5118](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/85a51187d937d87d799be9a10fa30732ee31432c)。仅其中六档在该标准清单。历史对照与独立部署分别记录发布方。
 - 目录下保留量化名子目录及两份 GGUF 原名。第一片是主权重，第二片是 PLE。根目录为 mmproj-BF16.gguf。Mac 另保留 DFlash2 子目录中的 config.json 与 model.safetensors。体积按摘要与长度去重。引擎归档、展开、预处理、额外加速模型、缓存和运行峰值另计。Strata 这里只核对三件模型原始文件，未确认其 MTP 准备、转换和启动。
 - 官方 [Splash 1.7.6](https://github.com/incoai/splash/tree/847c53d85470b526ad7cd7e7893ea25e27c69c4c) 需要 M3 或更新芯片及 macOS 26.4+。24 GiB 只作本次对照下限。[Strata 0.2.29](https://github.com/Niko1221/Strata/releases/tag/v0.2.29) 的本次 Windows 初筛范围限 x64 与具有当前独立显存读数、计算能力和驱动记录的 NVIDIA 卡。尚未核实其他后端。
 

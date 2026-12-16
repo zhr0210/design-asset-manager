@@ -283,7 +283,7 @@ export function createAssistantSessions(options: Options) {
         ...ref,
         field: tool.field,
         text: tool.text,
-        origin: '发送时的图 ' + tool.index + ' · ' + assistantModel + ' · Unsloth ' + s.runtime.quant + ' · ' + s.runtime.engine + (s.runtime.controlled?' · 受控演练':''),
+        origin: '发送时的图 ' + tool.index + ' · ' + (s.runtime.localVision ? s.runtime.repository : assistantModel + ' · Unsloth') + ' ' + s.runtime.quant + ' · ' + s.runtime.engine + (s.runtime.controlled?' · 受控演练':''),
         ticket: randomUUID(),
       }
       s.review = { suggestion, image }
@@ -380,7 +380,7 @@ export function createAssistantSessions(options: Options) {
     const {quant,engine,fingerprint,controlled}=runtime
     return {
      target:{libraryIdentity,generation,assetId:suggestion.assetId,assetRevision:suggestion.revision,field:suggestion.field},
-     ticket:suggestion.ticket,origin:{index,quant,engine,fingerprint,controlled},suggestedText:suggestion.text,current,
+     ticket:suggestion.ticket,origin:{index,quant,engine,fingerprint,controlled,...(runtime.localVision?{repository:runtime.repository}:{})},suggestedText:suggestion.text,current,
      sources:images.map(i=>({...target(i.attachment),preview:i.previewGeneration}))
     }
   }

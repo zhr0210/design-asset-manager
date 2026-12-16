@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { analysisOutputSchema } from '../src/main/visual-ai/analysis-output-contract'
 import sharp from 'sharp'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -153,4 +154,37 @@ test('unrequested scores are unavailable, not blank or missed, with the same ima
       assert.equal(report.scores.blankFalsePositiveRate, 1)
     }
   }
+})
+
+test('Metal analysis is opt-in and restricted to the matched Apple Silicon runtime', () => {
+  const root = path.resolve('fixtures')
+  const args = ['--q4', root, path.join(root,'llama-b13360-bin-macos-arm64.tar.gz')]
+  const metal = [...args, '--metal']
+  if(process.platform==='darwin' && process.arch==='arm64'){
+    assert.deepEqual(parseProbeArguments(metal), {kind:'local',profile:'q4',weights:root,archive:args[2],mode:'separate',metal:true})
+  } else assert.throws(()=>parseProbeArguments(metal))
+  assert.throws(()=>parseProbeArguments(['--q4',root,path.join(root,'llama-b11429-bin-macos-arm64.tar.gz'),'--metal']))
+  assert.throws(()=>parseProbeArguments([...metal,'--metal']))
+  assert.throws(()=>parseProbeArguments([...metal,'--fine']))
+})
+
+test('reading schema requires separate state and transcript without coercing partial readings to empty', () => {
+  const schema = analysisOutputSchema('analysis-text-v1')
+  assert.equal(schema.additionalProperties, false)
+  assert.deepEqual(schema.required, ['text'])
+  assert.ok('text' in schema.properties)
+  const field = schema.properties.text
+  assert.equal(field.additionalProperties, false)
+  assert.deepEqual(field.required, ['state','text'])
+  assert.deepEqual(field.properties.state.enum, ['read','empty','partial'])
+  assert.equal(field.properties.text.type, 'string')
+})
+
+test('the local style contract bounds suggestions and cannot receive factual tags', () => {
+  const schema = analysisOutputSchema('analysis-style-v1')
+  assert.deepEqual(schema.required, ['style'])
+  assert.equal(schema.additionalProperties,false)
+  assert.ok('style' in schema.properties)
+  assert.equal(schema.properties.style.maxItems,4)
+  assert.equal(schema.properties.style.items.maxLength,40)
 })

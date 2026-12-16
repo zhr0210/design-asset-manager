@@ -400,6 +400,8 @@
     "test-assistant-catalog": "node scripts/run-ts-test.mjs scripts/assistant-catalog.test.ts",
     "test-assistant-settings": "node scripts/run-ts-test.mjs scripts/assistant-settings.test.ts",
     "test-assistant-trials": "node scripts/run-ts-test.mjs scripts/assistant-trials.test.ts",
+    "test-assistant-local": "node scripts/run-ts-test.mjs scripts/assistant-local.test.ts",
+    "deploy-splash": "node scripts/run-ts-test.mjs scripts/deploy-splash.ts",
     "inspect-assistant": "node scripts/run-ts-test.mjs scripts/inspect-assistant.ts",
     "test-assistant-session": "node scripts/run-ts-test.mjs scripts/assistant-session.test.ts",
     "test-electron-close": "node --test scripts/electron-e2e-close.test.mjs",

@@ -3,13 +3,15 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
+import {createLocalAiDeviceSampler} from '../src/main/local-ai-resources/device-sampler'
 import {bindPythonDependencies} from '../src/main/services/ai-runtime/python-environment-binding'
 import {packages,prepareFiles,inspectFiles} from './test-support/retrieval-packages'
 import {compareProbes,measureEncoder,probeSamples} from './test-support/retrieval-probe'
 
 type Family=keyof typeof packages
 type Setup={python:string;source:string}
-const admission=createVisualAdmission()
+const sampler=createLocalAiDeviceSampler()
+const admission=createVisualAdmission({memory:sampler.memory,devices:sampler.read})
 const stop=new AbortController()
 const cancel=()=>stop.abort()
 process.once('SIGTERM',cancel)
@@ -70,6 +72,7 @@ async function evaluate(name:Family,{source,python}:Setup) {
 
 async function main(){
   const inputs=parse(process.argv.slice(3))
+  await sampler.refresh()
   const report:Record<string,unknown>={kind:'offline-probe',qualification:false,
     siglip:{state:'NOT_RUN'},gemma:{state:'NOT_RUN'},comparison:{state:'NOT_RUN'},holdout:'NOT_RUN',blindReviews:'NOT_RUN'}
   const completed=new Map<Family,Awaited<ReturnType<typeof measureEncoder>>>()
@@ -100,6 +103,7 @@ try{await main()}catch(e){
   console.error(JSON.stringify({state:'FAILED',code:publicCode(e)}))
   process.exitCode=1
 }finally{
+  await sampler.stop()
   process.removeListener('SIGTERM',cancel)
   process.removeListener('SIGINT',cancel)
 }

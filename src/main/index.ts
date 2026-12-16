@@ -49,6 +49,7 @@ import {OCR_CHANGED, OCR_RUNTIME_CHANGED} from '../shared/contracts/asset-ocr.co
 import {randomUUID} from 'node:crypto'
 import {screen} from 'electron'
 import {createAssistantWindow} from './assistant/assistant-window'
+import {localSplash} from './assistant/splash-runtime'
 import {createAssistantModels} from './assistant/assistant-models'
 import {createAssistantWorkspace} from './assistant/assistant-workspace'
 import {createMacVideoRuntime} from './work-mode/macos-video-runtime'
@@ -647,6 +648,7 @@ function setupIpcHandlers() {
   }
   if (!appStorage || !activeLibraryHost || !legacyRuntime || !visualAdmission) throw new Error('Main application state is unavailable.')
   const assistantModels=createAssistantModels({
+    qualified:syntheticE2e ? undefined : localSplash(app.getPath('userData')),
     device:()=>({platform:process.platform,arch:process.arch,version:process.getSystemVersion(),
       processor:os.cpus()[0]?.model??'',memory:os.totalmem(),devices:visualAdmission!.resourceStatus().devices}),
     select:()=>selectRuntimePath('核对本机助手文件（只读，不安装或运行）',true)

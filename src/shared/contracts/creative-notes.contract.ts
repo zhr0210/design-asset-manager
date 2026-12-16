@@ -1,5 +1,5 @@
 import {workId,workRecord,validateWorkSources,type WorkScope} from './work-set.contract'
-import {assistantLimit,assistantQuants,type AssistantEngine,type AssistantQuant} from './assistant.contract'
+import {assistantLimit,assistantQuants,splashIdentity,type AssistantEngine,type AssistantQuant} from './assistant.contract'
 
 export const CREATIVE_READ='creative-notes:read'
 export const CREATIVE_SAVE='creative-notes:save'
@@ -13,7 +13,8 @@ export interface CreativeTarget extends WorkScope{
 export interface CreativeOrigin{
  index:number
  engine:AssistantEngine
- quant:AssistantQuant
+ quant:string
+ repository?:string
  fingerprint:string
  controlled:boolean
 }
@@ -100,11 +101,13 @@ export function validateCreativeSave(value:unknown):CreativeSave{
  return {...data,mode:r.mode}
 }
 export function validateCreativeOrigin(value:unknown):CreativeOrigin{
- const r=workRecord(value,['index','engine','quant','controlled','fingerprint'])
+ const r=workRecord(value,['index','engine','quant','controlled','fingerprint','repository'])
  if(!Number.isSafeInteger(r.index)||Number(r.index)<1||Number(r.index)>assistantLimit||typeof r.controlled!=='boolean'||
- (r.engine!=='Splash'&&r.engine!=='Strata')||!assistantQuants.includes(r.quant as AssistantQuant)||
+ (r.engine!=='Splash'&&r.engine!=='Strata')||
+ (r.repository===undefined ? !assistantQuants.includes(r.quant as AssistantQuant)
+  : r.engine!=='Splash'||r.controlled||!splashIdentity(r.repository,r.quant))||
  typeof r.fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(r.fingerprint))invalid()
- return {index:Number(r.index),engine:r.engine,quant:r.quant as AssistantQuant,controlled:r.controlled,fingerprint:r.fingerprint}
+ return {index:Number(r.index),engine:r.engine,quant:r.quant as string,...(typeof r.repository==='string'?{repository:r.repository}:{}),controlled:r.controlled,fingerprint:r.fingerprint}
 }
 export function validateCreativeEntry(value:unknown):CreativeEntry{
  const r=workRecord(value,['text','origin','edited'])

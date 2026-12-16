@@ -58,6 +58,7 @@ export async function launchGgufVisionProcess(configuration: VisionProcess, sign
     // INFO=3 carries the bound ephemeral port. TRACE=4 is deliberately excluded.
     '--no-cache-prompt', '--no-context-shift', '--sleep-idle-seconds', '-1', '--log-verbosity', '3']
   if (probe) args.push('--offline')
+  if (probe && binding.release === 'b13360') args.push('--reasoning', 'off')
   if (plan.deviceIndex !== null && plan.deviceBackend !== 'metal') args.push('--device', `CUDA${plan.deviceIndex}`)
   if (!plan.projectorOnGpu) args.push('--no-mmproj-offload')
   if (!plan.kvOnGpu) args.push('--no-kv-offload')
