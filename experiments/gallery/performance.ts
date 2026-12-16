@@ -53,6 +53,9 @@ for (let i = 0; i < 3; i++) {
             await query.press('Enter')
             await page.getByText(new RegExp('100/' + result.total + ' 张')).waitFor()
             await page
+              .locator('#grid figure:first-child img[src]')
+              .evaluate((el) => (el as HTMLImageElement).decode())
+            await page
               .getByRole('checkbox', { name: '勾选 ' + word })
               .first()
               .click({ trial: true })

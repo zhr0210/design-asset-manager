@@ -49,7 +49,10 @@ export function imageIndex(directory: string | undefined, jpeg: (png: string) =>
     if (path && (missing.length || active.size !== cache.size)) {
       const tmp = path + '.' + randomUUID()
       try {
-        await writeFile(tmp, JSON.stringify(Object.fromEntries(active)), { flag: 'wx', mode: 0o600 })
+        await writeFile(tmp, JSON.stringify(Object.fromEntries(active)), {
+          flag: 'wx',
+          mode: 0o600,
+        })
         await rename(tmp, path)
       } finally {
         await rm(tmp, { force: true })
@@ -209,8 +212,6 @@ export function gemmaSession(
   jpeg: (png: string) => Promise<Buffer>,
   parent?: AbortSignal,
 ) {
-  const controller = new AbortController()
-  const signal = controller.signal
   const index = imageIndex(dir, jpeg)
   const metrics = {
     model: spec.repository,
@@ -221,11 +222,7 @@ export function gemmaSession(
     images: 0,
     texts: 0,
   }
-  let tail = Promise.resolve(),
-    closing: Promise<void> | undefined
-  let starting: Promise<Encode> | undefined
-  let dispose: (() => Promise<void>) | undefined
-  async function start() {
+  async function start(signal: AbortSignal) {
     const home = await mkdtemp(join(tmpdir(), 'dam-gemma-'))
     let resident: ResidencyPermit | undefined,
       compute: { release(): void } | undefined,
@@ -238,7 +235,6 @@ export function gemmaSession(
         resident?.release()
         await rm(home, { recursive: true, force: true })
       })())
-    dispose = release
     try {
       const directory = join(home, 'model')
       await prepareFiles(spec.files, join(root, spec.repository), directory, signal)
@@ -253,31 +249,86 @@ export function gemmaSession(
       worker = runner(home, directory, resident, metrics, signal)
       metrics.starts++
       await worker.loaded
-      void worker.exited.then(() => {
-        if (dispose === release) {
-          starting = undefined
-          void release().catch(() => {})
-        }
-      })
       const encode = worker.encode
-      return async (req: ProbeRequest) => {
-        const rows = await encode(req)
-        metrics[req.kind] += rows.length
-        return rows
+      return {
+        exited: worker.exited,
+        close: release,
+        encode: async (req: ProbeRequest) => {
+          const rows = await encode(req)
+          metrics[req.kind] += rows.length
+          return rows
+        },
       }
     } catch (error) {
       await release()
       throw error
     }
   }
+  return { ...encoderQueue(index, start, parent), metrics }
+}
+
+type Encoder = {
+  encode: Encode
+  exited: Promise<void>
+  close: () => Promise<void>
+}
+export function encoderQueue(
+  index: ReturnType<typeof imageIndex>,
+  start: (signal: AbortSignal) => Promise<Encoder>,
+  parent?: AbortSignal,
+) {
+  const controller = new AbortController()
+  const signal = controller.signal
+  let tail = Promise.resolve(),
+    closing: Promise<void> | undefined
+  let current: Encoder | undefined
+  let releasing = Promise.resolve()
+  function retire(worker: Encoder) {
+    if (current === worker) {
+      current = undefined
+      releasing = worker.close()
+      void releasing.catch(() => {})
+    }
+    return releasing
+  }
+  async function acquire() {
+    if (current) return current
+    await releasing
+    signal.throwIfAborted()
+    const worker = await start(signal)
+    current = worker
+    void worker.exited.then(() => {
+      void retire(worker)
+    })
+    return worker
+  }
+  const pending = new Map<string, Promise<Map<string, number>>>()
+  async function similarity(query: string, assets: readonly SimilarityAsset[]) {
+    signal.throwIfAborted()
+    const identity = JSON.stringify([query, assets.map(key)])
+    const active = pending.get(identity)
+    if (active) return new Map(await active)
+    const result = run(assets, query)
+    pending.set(identity, result)
+    try {
+      return await result
+    } finally {
+      pending.delete(identity)
+    }
+  }
   function run(assets: readonly SimilarityAsset[], query?: string) {
     const op = tail.then(async () => {
       signal.throwIfAborted()
       if (!assets.length) return new Map<string, number>()
-      const encode = await (starting ??= start().catch((e) => {
-        starting = undefined
-        throw e
-      }))
+      const worker = await acquire()
+      const encode: Encode = async (request) => {
+        try {
+          return await worker.encode(request)
+        } catch (error) {
+          await retire(worker)
+          throw error
+        }
+      }
       const vectors = await index(assets, encode)
       signal.throwIfAborted()
       if (!query) return new Map<string, number>()
@@ -294,7 +345,7 @@ export function gemmaSession(
     if (!closing) {
       parent?.removeEventListener('abort', abort)
       controller.abort()
-      closing = tail.then(() => dispose?.())
+      closing = tail.then(() => (current ? retire(current) : releasing))
     }
     return closing
   }
@@ -304,9 +355,8 @@ export function gemmaSession(
   parent?.addEventListener('abort', abort, { once: true })
   if (parent?.aborted) abort()
   return {
-    metrics,
     close,
     warm: (assets: readonly SimilarityAsset[]) => run(assets),
-    similarity: (query: string, assets: readonly SimilarityAsset[]) => run(assets, query),
+    similarity,
   }
 }

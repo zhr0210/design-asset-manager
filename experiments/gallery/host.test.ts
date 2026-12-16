@@ -59,7 +59,11 @@ test('only reviewed proposals commit, survive lost acknowledgement and conflict 
   const win = web.propose(other.ref, '已核对')
   assert.equal(desktop.receipt(old).state, 'pending')
   host.review(win, true)
-  assert.deepEqual(host.review(old, true), { state: 'conflict', current: '已核对', draft: '草稿' })
+  assert.deepEqual(host.review(old, true), {
+    state: 'conflict',
+    current: '已核对',
+    draft: '草稿',
+  })
   assert.equal(host.review(win, true).state, 'committed')
   assert.equal(desktop.receipt(win).state, 'unknown')
   const fresh = (await desktop.search({ query: 'mist' })).items[0]
@@ -78,7 +82,9 @@ test('only reviewed proposals commit, survive lost acknowledgement and conflict 
 })
 
 test('ordered local jobs require consent and discard late results after cancellation or revocation', async (t) => {
-  const host = await Host.open({ infer: async (images) => images.map((a) => a.name).join(',') })
+  const host = await Host.open({
+    infer: async (images) => images.map((a) => a.name).join(','),
+  })
   t.after(() => host.close())
   const c = host.connect('desktop', ['search', 'analyze'])
   const refs = (await c.search({ query: '护肤' })).items.map((a) => a.ref).reverse()
@@ -173,7 +179,10 @@ test('only a reviewer with details can retrieve another author’s text on confl
   const request = agent.propose(await ref(agent), '修改建议')
   host.review(editor.propose(await ref(editor), '作者内容'), true)
   host.review(request, true)
-  assert.deepEqual(agent.receipt(request), { state: 'conflict', draft: '修改建议' })
+  assert.deepEqual(agent.receipt(request), {
+    state: 'conflict',
+    draft: '修改建议',
+  })
 })
 
 test('all adapters share the two-image limit', async (t) => {
@@ -360,7 +369,7 @@ test('capture lookup retires late offers and distinguishes explicit resubmission
 })
 
 import { selectSemanticCandidates } from './ranking.ts'
-import { imageIndex } from './gemma-session.ts'
+import { imageIndex, encoderQueue } from './gemma-session.ts'
 import { corpus } from './corpus.ts'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 
@@ -450,7 +459,9 @@ test('similarity receives the current approved assets after intake, version chan
   const c = h.connect('scope', ['search', 'stage', 'propose'])
   const ref = (await c.search({ query: 'mist' })).items[0].ref
   assert.equal(snapshot.length, 6)
-  const temp = await c.stage((await corpus())[1].png, { source: 'https://example.org/' })
+  const temp = await c.stage((await corpus())[1].png, {
+    source: 'https://example.org/',
+  })
   h.review(c.offer(temp), true)
   h.review(c.propose(ref, 'confirmed'), true)
   await c.search({ query: 'mist' })
@@ -459,4 +470,71 @@ test('similarity receives the current approved assets after intake, version chan
   h.switchToEmptyLibrary()
   await h.connect('fresh', ['search']).search({ query: 'mist' })
   assert.deepEqual(snapshot, [])
+})
+
+test('warm and simultaneous queries share one encoder and recover after idle and mid-call exits', async () => {
+  let starts = 0,
+    releases = 0,
+    images = 0,
+    texts = 0,
+    crash = () => {}
+  const rows = [{ id: 'one', version: 1, sha: 'test', png: '' }]
+  const session = encoderQueue(
+    imageIndex(undefined, async () => Buffer.from('test')),
+    async () => {
+      assert.equal(starts, releases)
+      starts++
+      const exited = new Promise<void>((done) => {
+        crash = done
+      })
+      return {
+        exited,
+        close: async () => {
+          await new Promise((done) => setImmediate(done))
+          releases++
+        },
+        encode: async (r) => {
+          if (r.kind === 'texts') texts += r.texts.length
+          if (r.kind === 'images') images += r.images.length
+          else if (r.texts[0] === 'fail') {
+            crash()
+            throw Error('exit')
+          }
+          return [[1, ...Array(767).fill(0)]]
+        },
+      }
+    },
+  )
+  const query = (q = 'ok') => session.similarity(q, rows)
+  await Promise.all([session.warm(rows), query(), query()])
+  assert.deepEqual([starts, images, texts], [1, 1, 1])
+  crash()
+  assert.equal((await query()).get('one'), 1)
+  assert.equal(starts, 2)
+  const [failed, recovered] = await Promise.allSettled([query('fail'), query()])
+  assert.equal(failed.status, 'rejected')
+  assert.equal(recovered.status, 'fulfilled')
+  await session.close()
+  assert.deepEqual([starts, releases, images], [3, 3, 1])
+  await assert.rejects(query())
+})
+
+test('guided includes the exact decimal lift boundary without accepting a smaller peak', () => {
+  const pick = (peak: number) => [
+    ...selectSemanticCandidates(
+      new Map([0.61, 0.64, 0.64, peak].map((v, i) => [String(i), v])),
+      'guided',
+    ).values(),
+  ]
+  assert.deepEqual(pick(0.695000001), [0.695000001])
+  assert.deepEqual(pick(0.695), [0.695])
+  assert.deepEqual(pick(0.694999999), [])
+})
+
+test('decimal median at 0.45 activates the high background gate', () => {
+  const pick = (v: number) =>
+    selectSemanticCandidates(new Map([0.3, 0.431, v, 0.63].map((n, i) => [String(i), n])), 'guided').size
+  assert.equal(pick(0.469), 0)
+  assert.equal(pick(0.469000001), 0)
+  assert.equal(pick(0.468999999), 4)
 })

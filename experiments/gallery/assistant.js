@@ -5,10 +5,15 @@ export function installAssistant({ selected, rpc, element, image, show }) {
     asking = false,
     task,
     answer
-  let limit = 0
+  let limit = 0,
+    modelName = ''
   async function loadModel() {
-    const model = await rpc('model').catch(() => ({ name: '本机助手信息不可用，请刷新重试', limit: 0 }))
+    const model = await rpc('model').catch(() => ({
+      name: '本机助手信息不可用，请刷新重试',
+      limit: 0,
+    }))
     limit = model.limit
+    modelName = model.name
     $('model').textContent = model.name + ' · 仅将附件和问题交给本机，无云端费用'
     $('models').textContent = model.name + ' · 搜索覆盖见画廊。索引仅用于当前实验库。'
     if (!task && asking && !answer) renderAttachments()
@@ -35,7 +40,7 @@ export function installAssistant({ selected, rpc, element, image, show }) {
     if (on && !attachments.length) sync()
     for (const id of ['query', 'search', 'ask', 'filters']) show(id, !on)
     for (const id of ['assistant', 'question', 'send']) show(id, on)
-    $(on ? 'question' : 'query').focus()
+    $(on ? 'question' : 'ask').focus()
   }
   $('ask').onclick = () => toggle(true)
   $('back').onclick = () => toggle(false)
@@ -88,7 +93,7 @@ export function installAssistant({ selected, rpc, element, image, show }) {
         if (job.state === 'running' && job.stage) {
           const labels = {
             admitting: '正在核对本机资源…',
-            loading: '本机加载 Qwen4-35B-A3B…',
+            loading: '本机加载 ' + modelName + '…',
             generating: '本机流式生成中…',
           }
           const status = element(

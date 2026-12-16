@@ -11,14 +11,14 @@ export function selectSemanticCandidates(scores: Map<string, number>, mode: 'rrf
   const sorted = finite.map(([, v]) => v).sort((a, b) => a - b)
   const mid = Math.floor(sorted.length / 2)
   const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
-  if (finite.length >= 4 && median >= 0.45) {
+  if (finite.length >= 4 && median + Number.EPSILON >= 0.45) {
     const top = sorted[sorted.length - 1]
     const minAbsolutePeak = 0.64,
       minPeakLift = 0.055,
       clusterBand = 0.035
-    if (top < minAbsolutePeak || top - median < minPeakLift) return new Map<string, number>()
+    if (top < minAbsolutePeak || top - median + Number.EPSILON < minPeakLift) return new Map<string, number>()
     const cutoff = Math.max(floor, median + minPeakLift, top - clusterBand)
-    return new Map(aboveFloor.filter(([, v]) => v >= cutoff))
+    return new Map(aboveFloor.filter(([, v]) => v + Number.EPSILON >= cutoff))
   }
   return new Map(aboveFloor)
 }
@@ -56,7 +56,11 @@ export async function rank(
     aiOcrText: a.ocr,
     aiPrompt: a.prompt,
   }))
-  const { matches: hits } = projectAssetDiscovery({ assets: fields, query, tagScope: 'confirmed-only' })
+  const { matches: hits } = projectAssetDiscovery({
+    assets: fields,
+    query,
+    tagScope: 'confirmed-only',
+  })
   const labels: Record<string, string> = {
     filename: '文件名',
     tag: '已确认标签',

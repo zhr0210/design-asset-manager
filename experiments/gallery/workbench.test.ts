@@ -37,7 +37,10 @@ test('desktop and browser retain query, order, focus, scroll and drafts. Reviewe
     await button('设置').press('Enter')
     await button('返回画廊').press('Enter')
     assert.ok(await button('设置').evaluate((el) => el === document.activeElement))
-    await page.screenshot({ animations: 'disabled', path: evidence + '/' + i + '-gallery.png' })
+    await page.screenshot({
+      animations: 'disabled',
+      path: evidence + '/' + i + '-gallery.png',
+    })
   }
   await desktop.getByText('助手', { exact: true }).click()
   await desktop.getByText('确认发送', { exact: true }).click()
@@ -100,7 +103,10 @@ test('keyboard pins can be reordered, narrow dark layout keeps controls in reach
   const question = web.getByLabel('提问')
   await question.fill('测试')
   await question.press('Enter')
-  await web.screenshot({ animations: 'disabled', path: evidence + '/dark-narrow.png' })
+  await web.screenshot({
+    animations: 'disabled',
+    path: evidence + '/dark-narrow.png',
+  })
   assert.equal(await web.getByRole('button', { name: '送到检查器' }).count(), 0)
   assert.ok(await web.getByRole('button', { name: '确认发送' }).isEnabled())
   assert.equal(await web.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
@@ -152,6 +158,7 @@ test('offline fallback, pinning, viewport and Escape preserve the visible scroll
   await page.getByRole('button', { name: '助手' }).click()
   await page.keyboard.press('Escape')
   await page.getByLabel('搜索素材').waitFor()
+  assert.ok(await button(page, '助手').evaluate((el) => el === document.activeElement))
   await page.getByRole('button', { name: '设置' }).click()
   await page.getByRole('button', { name: '返回画廊' }).click()
   assert.equal(await grid.evaluate((el) => el.scrollTop), anchor)
@@ -363,7 +370,10 @@ test('an enlarged list uses plugin-supplied row labels and uninstall preserves s
   await click('使用清单视图')
   await click('返回画廊')
   await page.getByRole('list', { name: '清单视图' }).getByText('第 2 张', { exact: true }).waitFor()
-  await page.screenshot({ animations: 'disabled', path: evidence + '/zoom-list.png' })
+  await page.screenshot({
+    animations: 'disabled',
+    path: evidence + '/zoom-list.png',
+  })
   for (const name of ['导航', '设置', '助手'])
     assert.ok(
       await page
@@ -545,7 +555,10 @@ test('model information failure leaves unrelated controls and search usable', as
 
 test('expired workbench can obtain a fresh grant and check the old commit without reviving selections', async (t) => {
   let now = 0
-  const lab = await openLab({ clock: () => now, infer: async () => '过期前的建议' })
+  const lab = await openLab({
+    clock: () => now,
+    infer: async () => '过期前的建议',
+  })
   t.after(() => lab.close())
   const p = lab.pages[1]
   await ask(p)
@@ -1011,9 +1024,158 @@ test('floating controls leave the last row reachable, streamed text remains prov
   })
   await button(p, '设置').click()
   await p.getByText('插件与固定操作').click()
-  await p.screenshot({ path: evidence + '/settings.png', animations: 'disabled' })
+  await p.screenshot({
+    path: evidence + '/settings.png',
+    animations: 'disabled',
+  })
   await button(p, '返回画廊').click()
   await button(p, '核对外部提案').click()
   await p.getByText('暂无待审提案').waitFor()
   await p.screenshot({ path: evidence + '/inbox.png', animations: 'disabled' })
+})
+
+test('binary previews require the issuing session, live version and library scope', async (t) => {
+  let clock = 0
+  const lab = await openLab({ clock: () => clock })
+  t.after(() => lab.close())
+  const [desktop, web] = lab.pages
+  const ref = await web.getByRole('checkbox', { name: '勾选 mist.png' }).inputValue()
+  const read = (page: typeof web, id: string, authorized = true) =>
+    page.evaluate(
+      async ({ id, authorized }) => {
+        const response = await fetch('/preview/' + id, {
+          headers: authorized
+            ? {
+                'x-gallery': sessionStorage.getItem('gallery-session')!,
+                'x-scope': document.documentElement.dataset.scope!,
+              }
+            : {},
+        })
+        return [
+          response.status,
+          response.headers.get('cache-control'),
+          response.headers.get('content-type'),
+          ...new Uint8Array(await response.arrayBuffer()).slice(0, 4),
+        ]
+      },
+      { id, authorized },
+    )
+  assert.deepEqual(await read(web, ref), [200, 'no-store', 'image/png', 137, 80, 78, 71])
+  assert.equal((await read(web, ref, false))[0], 403)
+  assert.equal((await read(desktop, ref))[0], 403)
+  const peer = lab.host.connect('other', ['search', 'propose'])
+  lab.host.review(peer.propose((await peer.search({ query: 'mist' })).items[0].ref, '另端修改'), true)
+  assert.equal((await read(web, ref))[0], 403)
+  const other = await web.getByRole('checkbox').first().inputValue()
+  assert.equal((await read(web, other))[0], 200)
+  lab.host.revoke('web')
+  assert.equal((await read(web, other))[0], 403)
+  const old = await desktop.getByRole('checkbox').first().inputValue()
+  clock = 3600001
+  assert.equal((await read(desktop, old))[0], 403)
+  const reloaded = desktop.waitForEvent('domcontentloaded', { timeout: 5000 })
+  lab.host.switchToEmptyLibrary()
+  await reloaded
+  await desktop.getByText(/0\/0 张/).waitFor({ timeout: 5000 })
+  assert.match(await desktop.locator('#coverage').innerText(), /资料库为空/)
+  assert.equal((await read(desktop, old))[0], 403)
+})
+
+test('long folders share space with evidence and drawer dismisses independently at 125%', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const page = lab.pages[1]
+  page.setDefaultTimeout(5000)
+  await page.setViewportSize({ width: 420, height: 720 })
+  await page.route('**/rpc', async (route) => {
+    if (route.request().postDataJSON().method !== 'search') return route.continue()
+    const response = await route.fetch()
+    const json = await response.json()
+    for (const item of json.value.items) item.folder = '特别长的文件夹名称'.repeat(6)
+    await route.fulfill({ response, json })
+  })
+  await page.getByLabel('搜索素材').fill('mist')
+  await page.getByLabel('搜索素材').press('Enter')
+  await page.getByText(/1\/1 张/).waitFor()
+  for (const width of [420, 640]) {
+    await page.setViewportSize({ width, height: 720 })
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '125%'
+    })
+    assert.ok(
+      await page
+        .locator('.meta')
+        .first()
+        .evaluate((el) => {
+          const [folder, reason] = Array.from(el.children, (c) => c.getBoundingClientRect())
+          return (
+            folder.right <= reason.left &&
+            reason.width > 0 &&
+            document.documentElement.scrollWidth <= innerWidth
+          )
+        }),
+    )
+  }
+  const toggle = page.getByRole('button', { name: '导航' })
+  await page.getByRole('button', { name: '助手' }).click()
+  await toggle.click()
+  await page.keyboard.press('Escape')
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  assert.ok(await page.getByLabel('提问').isVisible())
+  await toggle.click()
+  await page.getByLabel('提问').click()
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  await toggle.click()
+  await toggle.click()
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+})
+
+test('preview transfer and decode failures offer a visible retry', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(3000)
+  await p.getByText(/6\/6 张/).waitFor()
+  const mist = p.getByRole('checkbox', { name: '勾选 mist.png' })
+  const ref = await mist.inputValue()
+  await p
+    .locator('#grid img[data-ref="' + ref + '"][src]')
+    .evaluate((img) => (img as HTMLImageElement).decode())
+  let calls = 0
+  await p.route('**/preview/' + ref, (route) => {
+    if (++calls === 1) return route.abort()
+    if (calls === 2) return route.fulfill({ contentType: 'image/png', body: 'bad' })
+    return route.continue()
+  })
+  await p.getByLabel('搜索素材').fill('mist')
+  await p.getByLabel('搜索素材').press('Enter')
+  const retry = button(p, '预览失败，重试')
+  await retry.click()
+  await retry.click()
+  await p.waitForFunction(() => document.querySelector<HTMLImageElement>('#grid img')?.naturalWidth)
+  assert.equal(await retry.count(), 0)
+})
+
+test('closing the desktop during Chrome startup drains the late browser', async (t) => {
+  const { _electron, chromium } = await import('playwright')
+  const desktop = _electron.launch.bind(_electron)
+  const launch = chromium.launch.bind(chromium)
+  let app: import('playwright').ElectronApplication
+  let late: import('playwright').Browser | undefined
+  t.mock.method(
+    _electron,
+    'launch',
+    async (...args: Parameters<typeof desktop>) => (app = await desktop(...args)),
+  )
+  t.mock.method(chromium, 'launch', async () => {
+    await app.close()
+    return (late = await launch({ channel: 'chrome' }))
+  })
+  await assert.rejects(
+    openLab({ visible: true }).then(async (lab) => {
+      await lab.close()
+    }),
+    /CLOSED/,
+  )
+  assert.equal(late?.isConnected(), false)
 })

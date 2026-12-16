@@ -15,7 +15,10 @@ app.whenReady().then(async () => {
         }
       : { action: 'deny' },
   )
-  window.webContents.on('will-navigate', (event) => event.preventDefault())
+  const workspace = new URL('/', process.env.GALLERY_START).href
+  window.webContents.on('will-navigate', (event, url) => {
+    if (url !== workspace) event.preventDefault()
+  })
   await window.loadURL(process.env.GALLERY_START)
 })
 app.on('window-all-closed', () => app.quit())

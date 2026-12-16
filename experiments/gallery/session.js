@@ -94,5 +94,10 @@ export function installSession({ expired, changed }) {
 
   const renewing = sessionStorage.getItem('renewing')
   if (renewing) void checkRenewal(renewing)
+  rpc.preview = async (ref, signal) => {
+    const response = await fetch('/preview/' + encodeURIComponent(ref), { headers, signal })
+    if (!response.ok || response.headers.get('content-type') !== 'image/png') throw Error('PREVIEW')
+    return response.blob()
+  }
   return rpc
 }

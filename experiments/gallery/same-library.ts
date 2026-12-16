@@ -16,7 +16,7 @@ import {
   registerGovernedAsset,
   createManagedRelationships,
 } from '../../scripts/asset-trash-sqlite-test-support'
-const size = process.env.GALLERY_SCALE === '10000' ? 10000 : 48
+const size = process.env.GALLERY_SCALE === '10000' || process.argv.includes('--10k') ? 10000 : 48
 const root = process.cwd()
 const binary = join(root, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
 const build = (await readFile('out/main/index.js', 'utf8')).match(/dam-[a-f0-9]{16}/)?.[0]
@@ -105,6 +105,7 @@ async function exercise(p: Page, kind: 'formal' | 'gallery', phase: string, star
       .getByRole('checkbox', { name: new RegExp('^' + (formal ? '选择 ' : '勾选 ') + needle) })
       .first()
     const img = p.getByRole('img', { name: new RegExp('^' + needle) }).first()
+    if (!formal) await p.locator('#grid figure:first-child img[src]').waitFor()
     await img.evaluate(async (el) => {
       await (el as HTMLImageElement).decode()
     })
@@ -176,6 +177,14 @@ try {
         const generation = host.inspect().generation!
         const lab = await openLab({
           home: labHome,
+          readOnlyPreview: async (id) => {
+            const current = () =>
+              host.inspect().identity === identity && host.inspect().generation === generation
+            if (!current()) throw Error('STALE')
+            const bytes = await host.readPreview(id)
+            if (!current()) throw Error('STALE')
+            return bytes
+          },
           readOnlySearch: async (query: string) => {
             const page = await host.searchAssetPage({
               query,
@@ -184,17 +193,14 @@ try {
               tagScope: 'confirmed-only',
               limit: 80,
             })
-            const items = await Promise.all(
-              page.matches.map(async ({ asset }) => ({
-                name: asset.fileName,
-                ref: asset.id,
-                version: 1,
-                folder: '合成库',
-                color: '',
-                reason: '文字',
-                png: Buffer.from(await host.readPreview(asset.id)).toString('base64'),
-              })),
-            )
+            const items = page.matches.map(({ asset }) => ({
+              name: asset.fileName,
+              ref: asset.id,
+              version: 1,
+              folder: '合成库',
+              color: '',
+              reason: '文字',
+            }))
             return { items, scope: size, total: page.total, coverage: 0, stale: [] }
           },
         })

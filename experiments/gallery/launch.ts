@@ -10,7 +10,13 @@ import { version } from './sdk.ts'
 
 export async function openLab(
   opts: {
-    readOnlySearch?: (q: string) => Promise<unknown>
+    readOnlySearch?: (q: string) => Promise<{
+      items: { ref: string }[]
+      total: number
+      scope: number
+      coverage: number
+    }>
+    readOnlyPreview?: (id: string) => Promise<Uint8Array>
     clock?: () => number
     infer?: Infer
     local?: boolean
@@ -26,11 +32,12 @@ export async function openLab(
   let gemma = local?.createLocalGemmaSession(opts.dir ?? home, stop.signal)
   let warming = false
   const retiring: Promise<void>[] = []
+  const modelName = 'Qwen4-35B-A3B · Splash'
   const host = await Host.open({
     clock: opts.clock,
     size: opts.size,
     dir: opts.dir ?? home,
-    model: local ? 'Qwen4-35B-A3B · Splash' : undefined,
+    model: local ? modelName : undefined,
     infer: local?.infer ?? opts.infer,
     similarity: local ? (query, assets) => gemma!.similarity(query, assets) : undefined,
   })
@@ -49,18 +56,15 @@ export async function openLab(
             stale.push(ref)
           }
         }
-        return {
-          stale,
-          ...page,
-          items: await Promise.all(
-            page.items.map(async (a) => ({ ...a, png: (await client.preview(a.ref)).png })),
-          ),
-        }
+        return { stale, ...page }
       },
       model: () => {
         if (!client.discover().length) throw Error('EXPIRED')
         const limit = local ? local.assistantLimit() : opts.infer ? 2 : 0
-        return { limit, name: !limit ? '未配置本机助手' : local ? 'Qwen4-35B-A3B · Splash' : '测试替身' }
+        return {
+          limit,
+          name: !limit ? '未配置本机助手' : local ? modelName : '测试替身',
+        }
       },
       inbox: () => {
         if (!client.discover().includes('details')) throw Error('EXPIRED')
@@ -84,15 +88,41 @@ export async function openLab(
         return host.review(id, accept)
       },
     }
-    if (opts.readOnlySearch)
+    const readOnly = opts.readOnlySearch
+    const ids = new Map<string, string>()
+    const refs = new Map<string, string>()
+    function checkPreview() {
+      if (!client.discover().includes('preview')) throw Error('EXPIRED')
+    }
+    async function search(query: string) {
+      checkPreview()
+      const page = await readOnly!(query)
+      checkPreview()
       return {
-        name,
-        actions: new Map<string, Function>([
-          ['search', opts.readOnlySearch],
-          ['model', actions.model],
-        ]),
+        ...page,
+        items: page.items.map((item) => {
+          const ref = refs.get(item.ref) ?? randomUUID()
+          refs.set(item.ref, ref)
+          ids.set(ref, item.ref)
+          return { ...item, ref }
+        }),
       }
-    return { name, actions: new Map<string, Function>(Object.entries(actions)) }
+    }
+    async function preview(ref: string) {
+      checkPreview()
+      if (!readOnly) return Buffer.from((await client.preview(ref)).png, 'base64')
+      const id = ids.get(ref)
+      if (!id || !opts.readOnlyPreview) throw Error('STALE')
+      return opts.readOnlyPreview(id)
+    }
+    return {
+      name,
+      preview,
+      checkPreview,
+      actions: new Map<string, Function>(
+        Object.entries(readOnly ? { search, model: actions.model } : actions),
+      ),
+    }
   }
   const sessions = new Map([createSession('desktop'), createSession('web')])
   function createSession(id: string): [string, ReturnType<typeof session>] {
@@ -127,11 +157,24 @@ export async function openLab(
   const server = createServer(async (req, res) => {
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; img-src data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
     )
     res.setHeader('Cache-Control', 'no-store')
     try {
       if ('http://' + req.headers.host !== origin) throw Error()
+      if (req.url?.startsWith('/preview/')) {
+        const key = String(req.headers['x-gallery'])
+        const api = sessions.get(key)
+        const ref = req.url.slice('/preview/'.length)
+        const current = () =>
+          sessions.get(key) === api && req.headers['x-scope'] === scope && !stop.signal.aborted
+        if (req.method !== 'GET' || !api || !current() || !/^[a-f0-9-]{36}$/.test(ref)) throw Error()
+        const bytes = await api.preview(ref)
+        if (!current()) throw Error()
+        api.checkPreview()
+        res.setHeader('Content-Type', 'image/png')
+        return res.end(bytes)
+      }
       const file = files.get(req.url ?? '')
       if (file && req.method === 'GET') {
         if (file === 'plugin.js') res.setHeader('Content-Security-Policy', "default-src 'none'")
@@ -194,6 +237,10 @@ export async function openLab(
       if (sessions.get(String(req.headers['x-gallery'])) !== api) throw Error('STALE')
       res.end(JSON.stringify({ value }))
     } catch (e) {
+      if (req.url?.startsWith('/preview/')) {
+        res.statusCode = 403
+        return res.end()
+      }
       res.end(
         JSON.stringify({
           error: e instanceof Error && /^[A-Z_]+$/.test(e.message) ? e.message : 'UNAVAILABLE',
@@ -213,7 +260,22 @@ export async function openLab(
   function close() {
     return (closing ??= shutdown())
   }
+  let starting = true,
+    interrupted = false
+  function requestClose() {
+    if (starting) interrupted = true
+    else
+      void close().catch((error) => {
+        console.error(error)
+        process.exitCode = 1
+      })
+  }
+  function checkStart() {
+    if (interrupted || child?.exitCode != null || child?.signalCode != null) throw Error('CLOSED')
+  }
   async function shutdown() {
+    process.off('SIGINT', requestClose)
+    process.off('SIGTERM', requestClose)
     unsubscribe()
     stop.abort()
     const closed = new Promise<void>((done) => server.close(() => done()))
@@ -239,15 +301,29 @@ export async function openLab(
       CFFIXED_USER_HOME: home,
       GALLERY_START: urls[0],
     }
+    if (opts.visible) {
+      process.once('SIGINT', requestClose)
+      process.once('SIGTERM', requestClose)
+    }
     app = await _electron.launch({
       args: ['--user-data-dir=' + join(home, 'profile'), resolve('electron.cjs')],
       env,
     })
     child = app.process()
+    if (opts.visible) app.once('close', requestClose)
+    checkStart()
     const desktop = await app.firstWindow()
-    browser = await chromium.launch({ channel: 'chrome', headless: !opts.visible })
+    checkStart()
+    browser = await chromium.launch({
+      channel: 'chrome',
+      headless: !opts.visible,
+    })
+    if (opts.visible) browser.once('disconnected', requestClose)
+    checkStart()
     const web = await browser.newPage()
     await web.goto(urls[1])
+    checkStart()
+    starting = false
     warming = !!gemma
     const ready = gemma
       ? host
@@ -260,12 +336,6 @@ export async function openLab(
             warming = false
           })
       : Promise.resolve(false)
-    if (opts.visible) {
-      app.on('close', close)
-      browser.on('disconnected', close)
-      process.once('SIGINT', close)
-      process.once('SIGTERM', close)
-    }
     return {
       host,
       ready,

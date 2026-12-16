@@ -10,10 +10,61 @@ function element(tag, text = '') {
   el.textContent = text
   return el
 }
-function image(item) {
+let gridLoads = new AbortController()
+async function loadImage(img, ref, signal) {
+  try {
+    const blob = await rpc.preview(ref, signal)
+    if (!img.isConnected || signal?.aborted) return
+    const url = URL.createObjectURL(blob)
+    try {
+      img.src = url
+      await img.decode()
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  } catch {
+    if (!img.isConnected || signal?.aborted) return
+    const retry = element('button', '预览失败，重试')
+    retry.className = 'retry-preview'
+    retry.onclick = () => {
+      img.removeAttribute('src')
+      retry.replaceWith(img)
+      void loadImage(img, ref, signal)
+    }
+    img.replaceWith(retry)
+  }
+}
+const visible = new IntersectionObserver(
+  (entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !target.isConnected) continue
+      visible.unobserve(target)
+      void loadImage(target, target.dataset.ref, gridLoads.signal)
+    }
+  },
+  { root: $('grid'), rootMargin: '160px' },
+)
+function resetImages() {
+  visible.disconnect()
+  gridLoads.abort()
+  gridLoads = new AbortController()
+}
+function thumbnail(item) {
   const img = element('img')
-  img.src = 'data:image/png;base64,' + item.png
+  img.decoding = 'async'
   img.alt = item.name
+  return img
+}
+function image(item) {
+  const img = thumbnail(item)
+  if (item.png) img.src = 'data:image/png;base64,' + item.png
+  else void loadImage(img, item.ref)
+  return img
+}
+function gridImage(item) {
+  const img = thumbnail(item)
+  img.dataset.ref = item.ref
+  visible.observe(img)
   return img
 }
 const selected = new Map()
@@ -81,11 +132,15 @@ function tile(item) {
   const dot = element('i')
   dot.style.backgroundColor = item.color
   dot.title = item.color
-  folder.prepend(dot)
-  title.append(file, folder, element('small', 'v' + item.version))
+  folder.replaceChildren(dot, element('span', item.folder))
+  folder.title = item.folder
+  title.append(file, element('small', 'v' + item.version))
   const evidence = element('span', item.reason === '全部' ? '' : item.reason)
   evidence.title = item.reason
-  caption.append(title, evidence)
+  const meta = element('div')
+  meta.className = 'meta'
+  meta.append(folder, evidence)
+  caption.append(title, meta)
   if (item.prompt) caption.append(element('p', item.prompt))
   if (item.revision) caption.append(element('p', '修改建议 · ' + item.revision))
   for (const [field, source] of Object.entries(item.origins ?? {})) {
@@ -106,7 +161,7 @@ function tile(item) {
     }
     caption.append(info)
   }
-  card.append(image(item), box, caption)
+  card.append(gridImage(item), box, caption)
   return card
 }
 const held = new Set()
@@ -120,6 +175,7 @@ function invalidate() {
   displayed = null
   lastCoverage = ''
   held.clear()
+  resetImages()
   $('grid').replaceChildren()
   layout()
 }
@@ -154,6 +210,7 @@ async function search() {
     return
   }
   displayed = criteria
+  resetImages()
   $('grid').replaceChildren(...page.items.map(tile))
   layout()
   $('grid').scrollTop = 0
@@ -169,7 +226,7 @@ async function search() {
         '文字 ' +
         page.scope +
         ' 张') +
-    (page.total ? '' : ' · 无匹配')
+    (page.total ? '' : !page.scope && !$('folder').value ? ' · 资料库为空' : ' · 无匹配')
 }
 $('grid').onpointerdown = (e) => hold(e.pointerId)
 $('grid').onkeydown = (e) => {
@@ -196,10 +253,30 @@ $('reset').onclick = () => {
   $('folder').value = $('query').value = ''
   search()
 }
-$('toggle').onclick = () => {
-  show('folders', $('folders').hidden)
-  $('toggle').setAttribute('aria-expanded', String(!$('folders').hidden))
+function drawer(open) {
+  show('folders', open)
+  $('toggle').setAttribute('aria-expanded', String(open))
 }
+$('toggle').onclick = () => drawer($('folders').hidden)
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('#toggle') && !$('folders').hidden) drawer(false)
+})
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (
+      event.key === 'Escape' &&
+      !event.isComposing &&
+      !$('folders').hidden &&
+      !document.querySelector('dialog[open]')
+    ) {
+      event.stopImmediatePropagation()
+      drawer(false)
+      $('toggle').focus()
+    }
+  },
+  true,
+)
 $('settings').onclick = () => {
   show('workspace', false)
   show('preferences', true)
@@ -213,6 +290,12 @@ $('return').onclick = () => {
 new ResizeObserver(([entry]) => {
   if (entry.contentRect.height) $('grid').style.setProperty('--dock-height', $('dock').offsetHeight + 'px')
 }).observe($('dock'))
-const syncAttachments = installAssistant({ selected, rpc, element, image, show })
+const syncAttachments = installAssistant({
+  selected,
+  rpc,
+  element,
+  image,
+  show,
+})
 void search()
 installInbox({ rpc, image, element })

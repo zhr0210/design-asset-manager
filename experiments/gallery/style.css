@@ -165,7 +165,9 @@ dialog,
   left: 62px;
   width: 190px;
   padding: 18px;
-  z-index: 1;
+  z-index: 4;
+  max-height: calc(100% - 24px);
+  overflow: auto;
 }
 #folders p {
   color: var(--muted);
@@ -234,9 +236,26 @@ header strong {
   align-content: start;
   scroll-padding-block: 12px calc(var(--dock-height, 64px) + 36px);
 }
+#grid figure {
+  content-visibility: auto;
+  overflow-clip-margin: 9px;
+  contain-intrinsic-size: auto 218px auto 310px;
+}
+#grid.list figure {
+  contain-intrinsic-size: auto none auto 136px;
+}
 figure {
   position: relative;
   min-width: 0;
+}
+figure > .retry-preview {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: 21px;
+  background: var(--surface);
+}
+.list figure > .retry-preview {
+  width: var(--thumbnail, 110px);
 }
 figure img {
   display: block;
@@ -271,10 +290,10 @@ figure input {
   margin: 0;
   width: 23px;
   height: 23px;
-  border: 1.5px solid #ffffffdf;
-  background: #11182724;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  background: rgba(17, 24, 39, 0.36);
   box-shadow: 0 1px 4px #0002;
-  backdrop-filter: blur(8px);
+
   border-radius: 50%;
   cursor: pointer;
   display: grid;
@@ -312,7 +331,8 @@ figcaption b {
   gap: 4px 8px;
 }
 figcaption b span:first-child,
-figcaption > span {
+.folder span,
+.meta > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -323,7 +343,9 @@ figcaption small {
   font-size: 10px;
 }
 .folder {
-  grid-row: 2;
+  min-width: 0;
+  max-width: 55%;
+  flex-shrink: 0;
   display: inline-flex;
   gap: 5px;
   align-items: center;
@@ -341,13 +363,18 @@ figcaption small {
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px var(--border);
 }
-figcaption > span {
-  display: block;
-  margin: -19px 0 0 66px;
+.meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+.meta > span {
   text-align: right;
   line-height: 19px;
 }
-figcaption > span:empty {
+.meta > span:empty {
   display: none;
 }
 figcaption p {
@@ -413,7 +440,7 @@ summary {
     0 0 0 1px var(--border),
     var(--shadow);
 }
-#dock:focus-within {
+#dock:focus-within:not(:has(#query:focus)) {
   box-shadow:
     0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent),
     var(--shadow);

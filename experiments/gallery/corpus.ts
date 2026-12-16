@@ -17,7 +17,7 @@ export async function material(png: Buffer) {
   } = await sharp(png).stats()
   const preview = await sharp(png)
     .resize({ width: 320, height: 400, fit: 'inside', withoutEnlargement: true })
-    .png()
+    .png({ compressionLevel: 9, palette: true, quality: 92 })
     .toBuffer()
   return {
     preview: preview.toString('base64'),
