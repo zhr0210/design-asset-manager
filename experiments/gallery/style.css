@@ -4,8 +4,8 @@
   --glass: #ffffffdc;
   --ink: #1d1d1f;
   --soft: #65656b;
-  --line: #80808036;
   --active: #0063c5;
+  --line: #80808036;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -63,7 +63,7 @@ textarea {
 input[type='checkbox'] {
   width: 21px;
   height: 21px;
-  accent-color: var(--active);
+  accent-color: var(--soft);
 }
 .primary,
 #ask {
@@ -73,7 +73,8 @@ input[type='checkbox'] {
 }
 #workspace {
   display: flex;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
 }
 nav {
   padding: 15px 6px;
@@ -140,9 +141,13 @@ figure img {
   object-fit: contain;
   background: var(--line);
 }
-figure:has(:checked) img {
-  outline: 3px solid var(--active);
-  outline-offset: 2px;
+#query:focus-visible {
+  outline: none;
+  border-color: var(--soft);
+}
+
+header {
+  flex-wrap: wrap;
 }
 figure input {
   position: absolute;
@@ -273,7 +278,7 @@ summary {
   gap: 24px;
 }
 .list figure img {
-  width: 110px;
+  width: var(--thumbnail, 110px);
 }
 #preview img {
   display: block;

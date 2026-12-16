@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
 import { mkdirSync, copyFileSync } from 'node:fs'
 import { Host } from './host.ts'
 import { chromium } from 'playwright'
@@ -101,7 +101,9 @@ try {
     assert.equal(host.review(id, true).state, 'committed')
     const [derived] = (await consumer.search({ query: '派生' })).items
     assert.equal(derived.source, sha)
-    assert.equal((await consumer.preview(ref)).sha, sha)
+    const hash = (data: string) => createHash('sha256').update(Buffer.from(data, 'base64')).digest('hex')
+    assert.equal(hash(png), sha)
+    assert.equal(hash((await consumer.copy(ref)).png), sha)
     const changed = await consumer.preview(derived.ref)
     assert.notEqual(changed.sha, sha)
     console.log(
@@ -144,6 +146,10 @@ try {
       page.setDefaultTimeout(5000)
       await page.getByAltText('MIST').click()
       await page.getByText('已选入临时区').waitFor()
+      await page.getByText('仅本机分析 · Qwen4').click()
+      await page.getByText('提交收录提案').waitFor({ timeout: 310000 })
+      assert.ok(answer.trim())
+      const discarded = answer
       await page.getByText('取消采集').click()
       await page.getByText('已取消').waitFor()
       assert.equal((await consumer.search({ query: '' })).total, 6)
@@ -159,6 +165,7 @@ try {
       console.log(
         JSON.stringify({
           extension: true,
+          discarded,
           temporary: answer,
           before: 6,
           after: (await consumer.search({ query: '' })).total,
@@ -170,7 +177,7 @@ try {
     }
   }
 } finally {
-  server.close()
-  host.close()
+  if (server.listening) await new Promise<void>((done) => server.close(() => done()))
+  await host.close()
   rmSync(home, { recursive: true, force: true })
 }

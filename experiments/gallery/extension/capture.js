@@ -23,10 +23,12 @@ if (sample && location.origin === LAB_ORIGIN) {
     if (!event.isTrusted) return
     const ref = await call('stage', [sample.src.split(',')[1]])
     panel.textContent = '已选入临时区'
-    button('取消采集', async () => {
-      await call('discard', [ref])
-      panel.textContent = '已取消'
-    })
+    const allowDiscard = () =>
+      button('取消采集', async () => {
+        await call('discard', [ref])
+        panel.textContent = '已取消'
+      })
+    allowDiscard()
     button('仅本机分析 · Qwen4', async () => {
       const id = await call('start', [ref])
       panel.textContent = '分析中'
@@ -36,6 +38,7 @@ if (sample && location.origin === LAB_ORIGIN) {
         job = await call('status', [id])
       } while (job.state === 'running')
       panel.textContent = job.output || '失败'
+      allowDiscard()
       if (job.state === 'done')
         button('提交收录提案', async () => {
           await call('offer', [ref])

@@ -32,7 +32,7 @@ test('MCP discovery, preview resource, analysis and proposal use the same revoca
   const id = await call('propose', { ref, prompt: output })
   assert.equal((await call('receipt', { id })).state, 'pending')
   assert.equal(host.review(id, true).state, 'committed')
-  host.switchLibrary('second')
+  host.switchToEmptyLibrary()
   assert.deepEqual(await tools(), [])
   await assert.rejects(agent.readResource({ uri }))
   assert.ok((await agent.callTool({ name: 'search', arguments: { query: '' } })).isError)

@@ -10,9 +10,13 @@ export async function rank(
 ) {
   const q = query.trim().toLowerCase()
   const rows = assets.filter((a) => (!folder || a.folder === folder) && (!color || a.color === color))
+  let degraded = false
   const scores =
     q && similarity && mode !== 'text'
-      ? await similarity(query).catch(() => new Map<string, number>())
+      ? await similarity(query).catch(() => {
+          degraded = true
+          return new Map<string, number>()
+        })
       : new Map<string, number>()
   const candidates: { id: string; similarity: number }[] = []
   let coverage = 0
@@ -63,6 +67,7 @@ export async function rank(
     matches.push({ a, reason, score })
   }
   return {
+    degraded,
     coverage,
     scope: rows.length,
     total: matches.length,

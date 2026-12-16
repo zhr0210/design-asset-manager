@@ -18,11 +18,12 @@ const { scores, ...encoder } = await gemma(
   rows.map((a) => a.png),
   labels.map(([q]) => q),
 )
+let indexed = rows.length
 const host = await Host.open({
   similarity: async (q) =>
-    new Map(scores[labels.findIndex(([key]) => key === q)].map((s, i) => [String(i), s])),
+    new Map(scores[labels.findIndex(([key]) => key === q)].slice(0, indexed).map((s, i) => [String(i), s])),
 })
-const client = host.connect('quality', ['search', 'preview'])
+const client = host.connect('quality', ['search', 'preview', 'propose'])
 const results = []
 for (const mode of ['text', 'rrf', 'guided'] as const) {
   const trials = []
@@ -47,9 +48,28 @@ for (const mode of ['text', 'rrf', 'guided'] as const) {
     mrr: positive.reduce((sum, t) => sum + (t.rank ? 1 / t.rank : 0), 0) / positive.length,
   })
 }
+// Separate scope checks, excluded from the predeclared quality denominator.
+const compact = ({ items, scope, coverage }: Awaited<ReturnType<typeof client.search>>) => ({
+  scope,
+  coverage,
+  items: items.map(({ name, folder, version, reason }) => ({ name, folder, version, reason })),
+})
+const color = compact(await client.search({ query: brief, color: rows[1].color }))
+indexed = 1
+const partial = compact(await client.search({ query: brief }))
+const dew = await client.search({ query: 'dew.png', folder: '夜色', mode: 'text' })
+host.review(client.propose(dew.items[0].ref, '已确认'), true)
+const versions = compact(await client.search({ query: 'dew.png', mode: 'text' }))
 console.log(
   JSON.stringify(
-    { encoder, results, scores, elapsed: performance.now() - start, peakKB: process.resourceUsage().maxRSS },
+    {
+      encoder,
+      results,
+      scores,
+      checks: { color, partial, versions },
+      elapsed: performance.now() - start,
+      peakKB: process.resourceUsage().maxRSS,
+    },
     null,
     2,
   ),

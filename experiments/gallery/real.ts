@@ -8,11 +8,20 @@ const lab = await openLab({ local: true })
 try {
   const [desktop, web] = lab.pages
   desktop.setDefaultTimeout(310000)
+  const external: string[] = []
+  for (const page of lab.pages)
+    page.on('request', (request) => {
+      if (!request.url().startsWith(new URL(page.url()).origin + '/') && !request.url().startsWith('data:'))
+        external.push(new URL(request.url()).protocol)
+    })
   const input = desktop.getByRole('textbox', { name: '搜索素材' })
   await input.fill(brief)
   const before = performance.now()
   await input.press('Enter')
   await desktop.getByText(/图文 6\/6/).waitFor()
+  await desktop.getByRole('checkbox', { name: '勾选 dew.png' }).first().click({ trial: true })
+  const actionableMs = performance.now() - before
+  assert.deepEqual(external, [])
   for (const name of ['dew', 'mist'])
     await desktop
       .getByRole('checkbox', { name: '勾选 ' + name + '.png', exact: true })
@@ -36,7 +45,13 @@ try {
   await web.reload()
   await web.getByText(draft, { exact: true }).waitFor()
   await web.screenshot({ path: dir + '/local-readback.png' })
-  console.log(JSON.stringify({ searchMs, inferenceMs, draft, peer: true }, null, 2))
+  console.log(
+    JSON.stringify(
+      { actionableMs, searchMs, inferenceMs, draft, peer: true, externalRequests: external.length },
+      null,
+      2,
+    ),
+  )
 } finally {
   await lab.close()
 }

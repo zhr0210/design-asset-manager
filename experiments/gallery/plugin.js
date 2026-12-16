@@ -11,6 +11,14 @@ let selection = [],
   sequence = 0
 onmessage = ({ data }) => {
   switch (data.type) {
+    case 'layout':
+      postMessage({
+        type: 'rows',
+        epoch: data.epoch,
+        thumbnail: 96,
+        labels: Array.from({ length: data.count }, (_, i) => '第 ' + (i + 1) + ' 张'),
+      })
+      break
     case 'selection':
       if (data.sequence <= sequence) return
       sequence = data.sequence

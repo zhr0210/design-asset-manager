@@ -3,13 +3,27 @@ export function install({ selected, image, element }) {
   const grid = $('grid')
   let popup,
     worker,
+    epoch = 0,
     sequence = 0,
     refs = new Map(),
     timeout
+  function layout() {
+    if (worker && grid.classList.contains('list')) {
+      clearTimeout(timeout)
+      timeout = setTimeout(clear, 1500)
+      worker.postMessage({ type: 'layout', epoch: ++epoch, count: grid.children.length })
+    }
+  }
   function list(active) {
+    if (!active) {
+      ++epoch
+      clearTimeout(timeout)
+      grid.querySelectorAll('.row-label').forEach((el) => el.remove())
+    }
     grid.classList.toggle('list', active)
     grid.setAttribute('role', active ? 'list' : 'region')
     grid.setAttribute('aria-label', active ? '清单视图' : '素材')
+    layout()
   }
   function clear() {
     clearTimeout(timeout)
@@ -58,6 +72,27 @@ export function install({ selected, image, element }) {
         update()
         return
       }
+      if (data.type === 'rows') {
+        if (data.epoch !== epoch || !grid.classList.contains('list')) return
+        if (
+          !Array.isArray(data.labels) ||
+          data.labels.length !== grid.children.length ||
+          data.labels.some((s) => typeof s !== 'string' || s.length > 20) ||
+          !Number.isInteger(data.thumbnail) ||
+          data.thumbnail < 60 ||
+          data.thumbnail > 140
+        )
+          return clear()
+        clearTimeout(timeout)
+        grid.style.setProperty('--thumbnail', data.thumbnail + 'px')
+        Array.from(grid.children).forEach((row, i) => {
+          row.querySelector('.row-label')?.remove()
+          const label = element('small', data.labels[i])
+          label.className = 'row-label'
+          row.querySelector('figcaption').prepend(label)
+        })
+        return
+      }
       if (data.sequence !== sequence) return
       if (data.type === 'available')
         $('separate').hidden = $('contribution').hidden = !(data.enabled && refs.size)
@@ -84,8 +119,13 @@ export function install({ selected, image, element }) {
   $('contribution').onclick = () => worker?.postMessage({ type: 'invoke' })
   $('choose').onclick = () => list(true)
   $('builtin').onclick = () => list(false)
-  $('disable').onclick = $('uninstall').onclick = clear
+  $('disable').onclick = clear
+  $('uninstall').onclick = () => {
+    clear()
+    $('enable').hidden = true
+    $('pluginStatus').textContent = '已卸载参考插件'
+  }
   $('crash').onclick = () => worker?.postMessage({ type: 'crash' })
   window.addEventListener('pagehide', clear)
-  return update
+  return { update, layout }
 }

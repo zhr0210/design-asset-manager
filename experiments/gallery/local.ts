@@ -47,6 +47,14 @@ export async function gemma(images: string[], queries: string[], signal = AbortS
     await rm(home, { recursive: true, force: true })
   }
 }
+export function assistantLimit(directory = profile) {
+  const runtime = localSplash(directory)
+  return runtime &&
+    capability(process.platform, runtime).ready &&
+    runtime.repository.includes('Qwen4-35B-A3B')
+    ? Math.min(2, runtime.maxImages)
+    : 0
+}
 export const infer: Infer = async (images, question, stop) => {
   const home = await mkdtemp(join(tmpdir(), 'dam-vision-'))
   const signal = AbortSignal.any([stop, AbortSignal.timeout(300000)])

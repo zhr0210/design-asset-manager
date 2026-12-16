@@ -32,7 +32,7 @@ try {
     if (job.state !== 'done') throw Error(job.state)
     output = job.output
   }
-  const id = await call('propose', { ref: refs[0], prompt: output })
+  const id = await call('propose', { ref: refs[0], companion: refs[1], prompt: output })
   console.log(
     JSON.stringify(
       {

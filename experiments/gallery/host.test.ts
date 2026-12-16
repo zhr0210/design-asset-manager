@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Host } from './host.ts'
+import sharp from 'sharp'
+import { createHash } from 'node:crypto'
 
 test('offline search scopes evidence to a folder and keeps same-name versions distinct', async (t) => {
   const host = await Host.open()
@@ -35,7 +37,7 @@ test('grants limit operations, session, lifetime and library, including outstand
   await assert.rejects(timed.search({ query: '' }), /EXPIRED/)
   host.revoke('plugin')
   assert.deepEqual(read.discover(), [])
-  host.switchLibrary('second')
+  host.switchToEmptyLibrary()
   await assert.rejects(owner.preview(ref), /EXPIRED/)
   assert.equal((await host.connect('web', ['search']).search({ query: '' })).total, 0)
 })
@@ -154,6 +156,9 @@ test('public preview is reduced, cannot recover full copies or private notes wit
   await assert.rejects(client.copy(item.ref), /DENIED/)
   const design = host.connect('design', ['search', 'copy'])
   const original = await design.copy((await design.search({ query: 'mist' })).items[0].ref)
+  const meta = await sharp(Buffer.from(thumb.png, 'base64')).metadata()
+  assert.deepEqual([meta.width, meta.height], [320, 400])
+  assert.equal(createHash('sha256').update(Buffer.from(original.png, 'base64')).digest('hex'), thumb.sha)
   assert.notEqual(thumb.png, original.png)
   assert.equal(thumb.sha, original.sha)
 })
@@ -176,4 +181,52 @@ test('all adapters share the two-image limit', async (t) => {
   const agent = host.connect('agent', ['search', 'analyze'])
   const refs = (await agent.search({ query: '' })).items.slice(0, 3).map((x) => x.ref)
   assert.throws(() => agent.start(refs, '分析', true), /INVALID/)
+})
+
+test('reconnecting never revives a revoked proposal as pending', async (t) => {
+  const host = await Host.open()
+  t.after(() => host.close())
+  const c = host.connect('external', ['search', 'propose'])
+  const id = c.propose((await c.search({ query: 'mist' })).items[0].ref, '草稿')
+  host.revoke('external')
+  assert.equal(host.connect('external', ['receipt']).receipt(id).state, 'unknown')
+})
+test('concurrent temporary intake respects the eight-item allowance', async (t) => {
+  const host = await Host.open()
+  t.after(() => host.close())
+  const c = host.connect('extension', ['stage', 'search', 'copy'])
+  const { png } = await c.copy((await c.search({ query: 'mist' })).items[0].ref)
+  const attempts = await Promise.allSettled(
+    Array.from({ length: 9 }, () => c.stage(png, { source: 'https://example.org' })),
+  )
+  assert.equal(attempts.filter((a) => a.status === 'fulfilled').length, 8)
+})
+test('closing waits for a cancelled runner to release its resources', async () => {
+  let released = false
+  const host = await Host.open({
+    infer: async (_, __, signal) =>
+      new Promise((resolve) =>
+        signal.addEventListener('abort', () =>
+          setImmediate(() => {
+            released = true
+            resolve('late')
+          }),
+        ),
+      ),
+  })
+  const c = host.connect('desktop', ['search', 'analyze'])
+  c.start([(await c.search({ query: 'mist' })).items[0].ref], '描述', true)
+  await host.close()
+  assert.ok(released)
+})
+
+test('reviewing a revision preserves the confirmed prompt and private note', async (t) => {
+  const host = await Host.open()
+  t.after(() => host.close())
+  const c = host.connect('author', ['search', 'propose', 'details'])
+  const read = async () => (await c.search({ query: 'mist' })).items[0]
+  host.review(c.propose((await read()).ref, '提示词'), true)
+  host.review(c.propose((await read()).ref, '建议', undefined, 'revision'), true)
+  const saved = await read()
+  assert.deepEqual([saved.prompt, saved.revision, saved.note], ['提示词', '建议', '保留笔记'])
 })

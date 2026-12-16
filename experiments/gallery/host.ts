@@ -23,6 +23,8 @@ interface Library {
   receipts: Record<string, { caller: string; result: Receipt }>
 }
 interface Proposal {
+  companion?: Asset
+  field?: 'prompt' | 'revision'
   addition?: Asset
   caller: string
   base: Asset
@@ -31,6 +33,15 @@ interface Proposal {
 }
 export class Host {
   private grants = new Set<{ caller: string; stop: () => void }>()
+  private inFlight = new Set<Promise<unknown>>()
+  private async track<T>(operation: Promise<T>) {
+    this.inFlight.add(operation)
+    try {
+      return await operation
+    } finally {
+      this.inFlight.delete(operation)
+    }
+  }
   private pending = new Map<string, Proposal>()
   private constructor(
     private library: Library,
@@ -51,14 +62,15 @@ export class Host {
     }
     return new Host(library, options)
   }
-  close() {
+  async close() {
     for (const g of this.grants) g.stop()
     this.pending.clear()
+    await Promise.allSettled(this.inFlight)
   }
   revoke(caller: string) {
     for (const g of this.grants) if (g.caller === caller) g.stop()
   }
-  switchLibrary(name: 'second') {
+  switchToEmptyLibrary() {
     this.close()
     this.options = { ...this.options, dir: undefined }
     this.library = { assets: [], receipts: {} }
@@ -71,17 +83,20 @@ export class Host {
     const { assets, receipts } = this.library
     const current = assets.find((a) => a.id === p.base.id)
     if (!current && !p.addition) throw Error('STALE')
+    const field = p.field ?? 'prompt'
     const result: Receipt = !accept
       ? { state: 'rejected' }
-      : current && current !== p.base
-        ? { state: 'conflict', current: current.prompt, draft: p.prompt }
-        : { state: 'committed' }
+      : p.companion && !assets.includes(p.companion)
+        ? { state: 'conflict', staleAttachment: true, draft: p.prompt }
+        : current && current !== p.base
+          ? { state: 'conflict', current: current[field] ?? '', draft: p.prompt }
+          : { state: 'committed' }
     const next = {
       assets:
         result.state === 'committed'
           ? p.addition
             ? [...assets, p.addition]
-            : assets.map((a) => (a === current ? { ...a, prompt: p.prompt, version: a.version + 1 } : a))
+            : assets.map((a) => (a === current ? { ...a, [field]: p.prompt, version: a.version + 1 } : a))
           : assets,
       receipts: { ...receipts, [id]: { caller: p.caller, result } },
     }
@@ -107,6 +122,7 @@ export class Host {
       caller,
       stop: () => {
         this.grants.delete(grant)
+        for (const [id, proposal] of this.pending) if (proposal.active === active) this.pending.delete(id)
         refs.clear()
         temps.clear()
         handles.clear()
@@ -134,9 +150,11 @@ export class Host {
         if (!parent && !/^https?:\/\/[^?#@]{1,256}$/.test(source)) throw Error('SOURCE')
         const bytes = Buffer.from(png, 'base64')
         if (!bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw Error('PNG')
-        const clean = await sharp(bytes, { limitInputPixels: 4000000 }).png().toBuffer()
-        const data = await material(clean)
+        const data = await host.track(
+          sharp(bytes, { limitInputPixels: 4000000 }).png().toBuffer().then(material),
+        )
         check('stage')
+        if (temps.size >= 8) throw Error('LIMIT')
         const ref = randomUUID()
         temps.set(ref, {
           parent,
@@ -198,23 +216,27 @@ export class Host {
           controller = new AbortController()
         const job: { controller: AbortController; result: Job } = { controller, result: { state: 'running' } }
         jobs.set(id, job)
-        infer(
-          images.map(({ name, png }) => ({ name, png })),
-          question,
-          controller.signal,
-        ).then(
-          (output) => {
-            if (!controller.signal.aborted && active())
-              job.result = images.every(
-                (a) => host.library.assets.includes(a) || [...temps.values()].some((t) => t.asset === a),
-              )
-                ? { state: 'done', output }
-                : { state: 'failed' }
-          },
-          () => {
-            if (!controller.signal.aborted) job.result = { state: 'failed' }
-          },
-        )
+        host
+          .track(
+            infer(
+              images.map(({ name, png }) => ({ name, png })),
+              question,
+              controller.signal,
+            ),
+          )
+          .then(
+            (output) => {
+              if (!controller.signal.aborted && active())
+                job.result = images.every(
+                  (a) => host.library.assets.includes(a) || [...temps.values()].some((t) => t.asset === a),
+                )
+                  ? { state: 'done', output }
+                  : { state: 'failed' }
+            },
+            () => {
+              if (!controller.signal.aborted) job.result = { state: 'failed' }
+            },
+          )
         return id
       },
       status(id) {
@@ -235,7 +257,7 @@ export class Host {
       async search(input) {
         check('search')
         const assets = host.library.assets
-        const { matches, ...page } = await rank(assets, input, host.options.similarity)
+        const { matches, ...page } = await host.track(rank(assets, input, host.options.similarity))
         check('search')
         if (assets !== host.library.assets) throw Error('STALE')
         const items = []
@@ -250,7 +272,9 @@ export class Host {
             folder: a.folder,
             color: a.color,
             reason,
-            ...(allowed.has('details') ? { prompt: a.prompt, note: a.note, source: a.source } : {}),
+            ...(allowed.has('details')
+              ? { prompt: a.prompt, revision: a.revision, note: a.note, source: a.source }
+              : {}),
           })
         }
         return { items, ...page }
@@ -265,13 +289,16 @@ export class Host {
         const a = resolve(ref)
         return { png: a.png, sha: a.sha }
       },
-      propose(ref, prompt) {
+      propose(ref, prompt, companionRef, field = 'prompt') {
+        if (field !== 'prompt' && field !== 'revision') throw Error('INVALID')
         check('propose')
         if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4096) throw Error('INVALID')
         const id = randomUUID()
         const base = refs.get(ref)
         if (!base) throw Error('STALE')
-        host.pending.set(id, { caller, base, prompt, active })
+        const companion = companionRef === undefined ? undefined : refs.get(companionRef)
+        if (companionRef !== undefined && !companion) throw Error('STALE')
+        host.pending.set(id, { caller, base, companion, prompt, active, field })
         return id
       },
       receipt(id) {
@@ -283,7 +310,8 @@ export class Host {
             return { state: 'conflict', draft: result.draft }
           return { ...result }
         }
-        return { state: host.pending.get(id)?.caller === caller ? 'pending' : 'unknown' }
+        const proposal = host.pending.get(id)
+        return { state: proposal?.caller === caller && proposal.active() ? 'pending' : 'unknown' }
       },
     }
   }

@@ -61,7 +61,7 @@
               placeholder="一起看这几张图 · 回车只编辑"
             />
             <button hidden id="send" class="primary">确认发送</button
-            ><button id="cancel" hidden>取消任务</button>
+            ><button id="resume" hidden>核对任务</button><button id="cancel" hidden>取消任务</button>
           </div>
           <div role="alert" id="error"></div>
         </div>
@@ -69,6 +69,10 @@
     </div>
     <dialog id="inspector">
       <h2>检查器</h2>
+      <select aria-label="保存字段" id="field">
+        <option value="prompt">推演提示词</option>
+        <option value="revision">修改建议</option>
+      </select>
       <p id="target"></p>
       <textarea rows="5" aria-label="推演提示词" id="draft" maxlength="4096"></textarea>
       <p id="receipt" role="status"></p>

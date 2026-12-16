@@ -14,12 +14,13 @@ export interface Hit {
   folder: string
   reason: string
   color: string
+  revision?: string
   prompt?: string
   note?: string
 }
 export type Receipt =
   | { state: 'pending' | 'unknown' | 'committed' | 'rejected' }
-  | { state: 'conflict'; current?: string; draft: string }
+  | { state: 'conflict'; current?: string; staleAttachment?: boolean; draft: string }
 export type Job = { state: 'running' | 'cancelled' | 'failed' } | { state: 'done'; output: string }
 export interface Client {
   stage(png: string, origin: { parent: string } | { source: string }): Promise<string>
@@ -29,14 +30,19 @@ export interface Client {
   status(id: string): Job
   cancel(id: string): void
   discover(): Right[]
-  search(input: Query): Promise<{ items: Hit[]; scope: number; coverage: number; total: number }>
+  search(
+    input: Query,
+  ): Promise<{ items: Hit[]; degraded: boolean; scope: number; coverage: number; total: number }>
   copy(ref: string): Promise<{ png: string; sha: string }>
   preview(ref: string): Promise<{ png: string; sha: string }>
-  propose(ref: string, prompt: string): string
+  propose(ref: string, prompt: string, companion?: string, field?: 'revision' | 'prompt'): string
   receipt(id: string): Receipt
 }
 export type PluginEvent =
-  { type: 'selection'; sequence: number; refs: string[] } | { type: 'invoke' } | { type: 'crash' }
+  | { type: 'selection'; sequence: number; refs: string[] }
+  | { type: 'layout'; epoch: number; count: number }
+  | { type: 'invoke' }
+  | { type: 'crash' }
 export type Contribution =
   | {
       type: 'register'
@@ -46,5 +52,6 @@ export type Contribution =
       command: 'preview'
       when: 'selected'
     }
+  | { type: 'rows'; epoch: number; labels: string[]; thumbnail: number }
   | { type: 'available'; sequence: number; enabled: boolean }
   | { type: 'preview'; sequence: number; ref: string }

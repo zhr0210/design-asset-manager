@@ -51,4 +51,4 @@ export async function corpus() {
     }),
   )
 }
-export type Asset = Awaited<ReturnType<typeof corpus>>[number] & { source?: string }
+export type Asset = Awaited<ReturnType<typeof corpus>>[number] & { source?: string; revision?: string }

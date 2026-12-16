@@ -31,8 +31,10 @@ export async function serve(client: Client, transport: Transport) {
       client.cancel(a.id)
       return client.status(a.id)
     }),
-    propose: tool('propose', z.strictObject({ ref: z.uuid(), prompt: z.string() }), (a) =>
-      client.propose(a.ref, a.prompt),
+    propose: tool(
+      'propose',
+      z.strictObject({ ref: z.uuid(), prompt: z.string(), companion: z.uuid().optional() }),
+      (a) => client.propose(a.ref, a.prompt, a.companion),
     ),
     receipt: tool('receipt', id, (a) => client.receipt(a.id)),
   }

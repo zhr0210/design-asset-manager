@@ -33,20 +33,34 @@ export async function openLab(
   function session(name: string) {
     const client = host.connect(name, ['search', 'preview', 'analyze', 'propose', 'receipt', 'details'])
     const actions = {
-      async search(query: string, folder: string, mode: 'text' | 'rrf' | 'guided') {
+      async search(query: string, folder: string, mode: 'text' | 'rrf' | 'guided', selection: string[]) {
         const page = await client.search({ query, folder, mode })
+        const stale = []
+        for (const ref of selection) {
+          try {
+            await client.preview(ref)
+          } catch (e) {
+            if (!(e instanceof Error) || e.message !== 'STALE') throw e
+            stale.push(ref)
+          }
+        }
         return {
+          stale,
           ...page,
           items: await Promise.all(
             page.items.map(async (a) => ({ ...a, png: (await client.preview(a.ref)).png })),
           ),
         }
       },
-      model: () => (local ? 'Qwen4-35B-A3B · Splash' : opts.infer ? '测试替身' : '未配置本机助手'),
+      model: () => {
+        const limit = local ? local.assistantLimit() : opts.infer ? 2 : 0
+        return { limit, name: !limit ? '未配置本机助手' : local ? 'Qwen4-35B-A3B · Splash' : '测试替身' }
+      },
       start: client.start,
       status: client.status,
       cancel: client.cancel,
-      propose: client.propose,
+      propose: (refs: string[], draft: string, field: 'prompt' | 'revision') =>
+        client.propose(refs[0], draft, refs[1], field),
       receipt: client.receipt,
       review: (id: string, accept: boolean) => {
         if (client.receipt(id).state === 'unknown') throw Error('DENIED')
@@ -55,8 +69,8 @@ export async function openLab(
     }
     return new Map<string, Function>(Object.entries(actions))
   }
-  const sessions = new Map([name('desktop'), name('web')])
-  function name(id: string): [string, ReturnType<typeof session>] {
+  const sessions = new Map([createSession('desktop'), createSession('web')])
+  function createSession(id: string): [string, ReturnType<typeof session>] {
     return [randomUUID(), session(id)]
   }
   const files = new Map([
@@ -91,6 +105,7 @@ export async function openLab(
       if (req.url !== '/rpc' || req.method !== 'POST' || req.headers.origin !== origin) throw Error()
       const api = sessions.get(String(req.headers['x-gallery']))
       if (!api) throw Error()
+      req.setEncoding('utf8')
       let raw = ''
       for await (const chunk of req) {
         raw += chunk
@@ -120,11 +135,10 @@ export async function openLab(
   async function close() {
     if (closing) return
     closing = true
-    host.close()
     stop.abort()
-    server.close()
+    const closed = new Promise<void>((done) => server.close(() => done()))
     server.closeAllConnections()
-    await Promise.allSettled([browser?.close(), app?.close()])
+    await Promise.allSettled([host.close(), closed, browser?.close(), app?.close()])
     if (!opts.home) rmSync(home, { recursive: true, force: true })
   }
   try {
