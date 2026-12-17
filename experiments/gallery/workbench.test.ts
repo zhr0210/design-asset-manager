@@ -699,7 +699,7 @@ test('a delayed request from the expired transport cannot use the replacement gr
   await p.getByText(/6\/6 张/).waitFor()
   const replay = await p.request.post(new URL('/rpc', p.url()).toString(), {
     headers: await headers.promise,
-    data: { method: 'search', args: ['', '', 'text', []] },
+    data: { method: 'search', args: [{ query: '', folder: '', mode: 'text' }, []] },
   })
   assert.equal((await replay.json()).value === undefined, true)
 })
@@ -1410,5 +1410,177 @@ for (const scenario of ['empty', 'filtered', 'moved']) {
     assert.ok(await p.locator('#assetDetails').isHidden())
     const focused = scenario === 'moved' ? p.locator('#settings') : p.locator('figure').first()
     assert.ok(await focused.evaluate((el) => el === document.activeElement))
+  })
+}
+
+test('empty focus, blur, unchanged input and clearing a submitted search preserve the gallery', async (t) => {
+  const lab = await openLab({})
+  t.after(() => lab.close())
+  for (const p of lab.pages) {
+    p.setDefaultTimeout(4000)
+    await p.setViewportSize({ width: 1280, height: 1040 })
+    const q = p.locator('#query')
+    const images = p.locator('#grid img:visible')
+    await images.nth(5).waitFor()
+    await images.evaluateAll((imgs) => Promise.all(imgs.map((i) => (i as HTMLImageElement).decode())))
+    await q.click()
+    assert.equal(await images.count(), 6)
+    assert.ok(
+      await images.evaluateAll((imgs) =>
+        imgs.every((i) => {
+          const rect = i.getBoundingClientRect()
+          return rect.top >= 0 && rect.bottom <= document.querySelector('#dock')!.getBoundingClientRect().top
+        }),
+      ),
+    )
+    await p.locator('#coverage').click()
+    assert.equal(await images.count(), 6)
+    await q.click()
+    await q.dispatchEvent('input')
+    assert.equal(await images.count(), 6)
+    await q.fill('mist')
+    assert.equal(await images.count(), 6)
+    assert.equal(await p.getByRole('checkbox').count(), 0)
+    await q.press('Enter')
+    await p.getByText(/1\/1 张/).waitFor()
+    await q.fill('')
+    await images.nth(5).waitFor()
+    await q.press('Enter')
+    await p.getByText(/6\/6 张/).waitFor()
+    assert.equal(await p.getByRole('checkbox').count(), 6)
+  }
+})
+
+test('palette segments copy, chips filter by secondary color and clear on narrow screens', async (t) => {
+  const lab = await openLab({})
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(4000)
+  await p.setViewportSize({ width: 420, height: 720 })
+  await p.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(value: string) {
+          document.title = value
+        },
+      },
+    }),
+  )
+  await p.locator('figure b').first().click()
+  const strip = p.locator('#assetPalette button[title^="复制颜色"]')
+  const chips = p.locator('#assetPalette button[title^="按颜色"]')
+  await chips.nth(5).waitFor()
+  assert.equal(await strip.count(), 6)
+  assert.match(await chips.nth(2).innerText(), /#[A-F0-9]{6}\s*\d+%/)
+  await strip.first().click()
+  assert.match(await p.title(), /^#[A-F0-9]{6}$/)
+  await p.getByText(/已复制 #/).waitFor()
+  await chips.nth(2).click()
+  await p.getByText(/1\/1 张/).waitFor()
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await p.locator('figure b').first().click()
+  await chips.nth(2).click()
+  await p.getByText(/6\/6 张/).waitFor()
+  await p.locator('figure b').first().click()
+  await chips.nth(4).click()
+  await p.locator('#colorFilter').click()
+  await p.getByText(/6\/6 张/).waitFor()
+})
+
+test('unchanged submit preserves the current page and clearing a failed query recovers without losing images', async (t) => {
+  const lab = await openLab({ size: 10000 })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(6500)
+  const q = p.locator('#query')
+  await p.getByText('1 / 100', { exact: true }).waitFor()
+  const first = p.locator('#grid input').first()
+  const ref = await first.inputValue()
+  await p.locator('#nextPage').click()
+  await p.getByText('2 / 100', { exact: true }).waitFor()
+  assert.notEqual(await first.inputValue(), ref)
+  const original = await first.elementHandle()
+  assert.ok(original)
+  let requests = 0
+  p.on('request', (r) => {
+    if (r.url().endsWith('/rpc') && r.postDataJSON().method === 'search') requests++
+  })
+  await q.press('Enter')
+  await p.locator('#search').click()
+  assert.equal(requests, 0)
+  assert.ok(await original.evaluate((el) => el.isConnected))
+  await p.locator('#prevPage').click()
+  await p.getByText('1 / 100', { exact: true }).waitFor()
+  assert.equal(await first.inputValue(), ref)
+  assert.ok(!(await original.evaluate((el) => el.isConnected)))
+  await q.fill('mist.png')
+  await q.press('Enter')
+  await p.getByText(/100\/1667 张/).waitFor()
+  await p.route(
+    '**/rpc',
+    (route) => (route.request().postDataJSON().method === 'search' ? route.abort() : route.continue()),
+    { times: 1 },
+  )
+  await q.fill('')
+  await p.getByText(/查询失败/).waitFor()
+  assert.equal(await p.locator('#grid img').count(), 100)
+  assert.equal(await p.getByRole('checkbox').count(), 0)
+  await q.press('Enter')
+  await p.getByText(/100\/10000 张/).waitFor()
+  assert.equal(await p.getByRole('checkbox').count(), 100)
+})
+
+for (const action of ['typing', 'paging']) {
+  test('delayed tag update cannot submit drafts or cancel navigation · ' + action, async (t) => {
+    const lab = await openLab({ size: 101 })
+    t.after(() => lab.close())
+    const p = lab.pages[1]
+    p.setDefaultTimeout(5000)
+    await p.getByText('1 / 2', { exact: true }).waitFor()
+    const saved = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>()
+    const searched = Promise.withResolvers<void>(),
+      deliver = Promise.withResolvers<void>()
+    let searches = 0
+    await p.route('**/rpc', async (r) => {
+      const { method } = r.request().postDataJSON()
+      if (method === 'applyTags') {
+        const response = await r.fetch()
+        saved.resolve()
+        await release.promise
+        return r.fulfill({ response })
+      }
+      if (method === 'search') {
+        searches++
+        searched.resolve()
+        await deliver.promise
+      }
+      return r.continue()
+    })
+    try {
+      await p.locator('figure input').first().check()
+      await p.locator('figure b').first().click()
+      await p.getByLabel('新标签').fill('苔绿')
+      await p.locator('#addTag button').click()
+      await saved.promise
+      await p.keyboard.press('Escape')
+      if (action === 'paging') {
+        await p.locator('#nextPage').click()
+        await searched.promise
+      } else await p.locator('#query').fill('mist')
+      release.resolve()
+      await p.locator('#count').waitFor({ state: 'hidden' })
+      deliver.resolve()
+      if (action === 'paging') await p.getByText('2 / 2', { exact: true }).waitFor()
+      else {
+        await p.getByText('回车搜索', { exact: true }).waitFor()
+        assert.equal(searches, 0)
+        await p.locator('#query').fill('')
+        await p.locator('figure').first().getByText('v2').waitFor()
+      }
+    } finally {
+      release.resolve()
+      deliver.resolve()
+    }
   })
 }

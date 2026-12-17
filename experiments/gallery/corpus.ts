@@ -1,3 +1,4 @@
+import { measurePalette } from './palette.ts'
 import sharp from 'sharp'
 import { createHash } from 'node:crypto'
 
@@ -23,6 +24,7 @@ export async function material(png: Buffer) {
     preview: preview.toString('base64'),
     png: png.toString('base64'),
     sha: digest(png),
+    palette: await measurePalette(png),
     color: '#' + Buffer.from([r, g, b]).toString('hex'),
   }
 }

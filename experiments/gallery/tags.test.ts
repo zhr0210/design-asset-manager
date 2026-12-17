@@ -20,7 +20,12 @@ test('schema fails closed for truncation, malformed tags, extra fields and overs
     payload(['']),
     payload(['123456789']),
     payload([1]),
-    payload(['a', 'b', 'c', 'd', 'e']),
+    payload(['一', '二', '三', '四', '五', '六', '七', '八', '九']),
+    payload(['abc']),
+    payload([' 玻璃 ']),
+    payload(['一二三四五六七八 ']),
+    payload(['123']),
+    payload(['一二三四五六七八九']),
     payload('a'),
     { choices: [{ finish_reason: 'stop', message: { content: '{"tags":[],"other":1}' } }] },
   ])
@@ -148,4 +153,20 @@ test('third-party details do not implicitly grant a copy of originals', async ()
   const ref = await first(c)
   assert.equal(c.detail(ref).width, 400)
   assert.throws(() => c.fullImage(ref), /DENIED/)
+})
+
+test('six to eight structured suggestions can be reviewed without auto-confirming', async (t) => {
+  const words = ['瓶身', '玻璃', '滴管', '水珠', '墨绿', '高光', '倒影', '居中']
+  for (const n of [6, 7, 8])
+    assert.deepEqual(parseTags(payload(words.slice(0, n)), 1).tags, words.slice(0, n))
+  const h = await Host.open({ tagger: async () => parseTags(payload(words), 1) })
+  t.after(() => h.close())
+  const c = h.workbench('web'),
+    ref = await first(c)
+  await c.inferTags(ref, true)
+  assert.deepEqual(
+    c.detail(ref).pendingTags.map((t) => t.tag),
+    words,
+  )
+  assert.equal((await c.search({ query: '倒影' })).total, 0)
 })

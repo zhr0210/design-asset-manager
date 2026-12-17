@@ -26,11 +26,16 @@ export function selectSemanticCandidates(scores: Map<string, number>, mode: 'rrf
 export type Similarity = (query: string, assets: readonly SimilarityAsset[]) => Promise<Map<string, number>>
 export async function rank(
   assets: Asset[],
-  { query, folder, mode = 'guided', color }: Query,
+  { query, folder, mode = 'guided', color, offset = 0 }: Query,
   similarity?: Similarity,
 ) {
+  if (!Number.isSafeInteger(offset) || offset < 0) throw Error('INVALID')
   const q = query.trim().toLowerCase()
-  const rows = assets.filter((a) => (!folder || a.folder === folder) && (!color || a.color === color))
+  const hex = color?.toLowerCase()
+  const rows = assets.filter(
+    (a) =>
+      (!folder || a.folder === folder) && (!hex || a.color === hex || a.palette.some((s) => s.hex === hex)),
+  )
   let degraded = false
   const scores =
     q && similarity && mode !== 'text'
@@ -84,7 +89,11 @@ export async function rank(
     const text = hit?.text
     const vector = semantic.get(a.id)
     if (!text && !vector) continue
-    const reason = [text, vector && 'EmbeddingGemma 2 ' + vector.value.toFixed(3), color && '主色 ' + color]
+    const reason = [
+      text,
+      vector && 'EmbeddingGemma 2 ' + vector.value.toFixed(3),
+      color && (a.color === hex ? '主色 ' : '配色 ') + color,
+    ]
       .filter(Boolean)
       .join(' · ')
     const exact = mode === 'guided' && [a.name, ...confirmed(a)].some((v) => v.toLowerCase() === q)
@@ -97,6 +106,6 @@ export async function rank(
     coverage,
     scope: rows.length,
     total: matches.length,
-    matches: matches.sort((a, b) => b.score - a.score).slice(0, 100),
+    matches: matches.sort((a, b) => b.score - a.score).slice(offset, offset + 100),
   }
 }

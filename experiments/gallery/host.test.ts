@@ -538,3 +538,22 @@ test('decimal median at 0.45 activates the high background gate', () => {
   assert.equal(pick(0.469000001), 0)
   assert.equal(pick(0.468999999), 4)
 })
+
+test('six measured palettes are normalized, detached and searchable outside the list payload', async (t) => {
+  const h = await Host.open()
+  t.after(() => h.close())
+  const c = h.workbench('web')
+  const { items } = await c.search({ query: '' })
+  assert.equal(items.length, 6)
+  for (const item of items) {
+    assert.ok(!('palette' in item))
+    const { palette } = c.detail(item.ref)
+    assert.equal(new Set(palette.map((c) => c.hex)).size, 6)
+    assert.ok(Math.abs(palette.reduce((s, c) => s + c.ratio, 0) - 1) < 1e-6)
+    const hex = palette[3].hex
+    palette[3].hex = '#ffffff'
+    const match = await c.search({ query: '', color: hex.toUpperCase() })
+    assert.ok(match.items.some((i) => i.ref === item.ref))
+    assert.equal(c.detail(item.ref).palette[3].hex, hex)
+  }
+})

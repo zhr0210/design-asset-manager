@@ -1,5 +1,5 @@
 import { installLightbox } from './lightbox.js'
-export function installDetails({ rpc, element, loadImage, search, replace }) {
+export function installDetails({ rpc, element, loadImage, search, filterColor, replace }) {
   const $ = (id) => document.getElementById(id)
   const panel = $('assetDetails'),
     status = $('detailStatus'),
@@ -52,6 +52,40 @@ export function installDetails({ rpc, element, loadImage, search, replace }) {
       (ctx.request
         ? '本机标签模型不可用，请核对权重、引擎与设备资源后重试。'
         : '无法确认结果，请重新查询后核对。')
+  }
+  function renderPalette(ctx, colors) {
+    const palette = $('assetPalette')
+    const strip = element('div')
+    const values = element('div')
+    palette.replaceChildren(element('h3', '配色与占比 · 像素采样'), strip, values)
+    if (!colors.length) {
+      palette.append(element('small', '没有可测量的颜色'))
+      return
+    }
+    for (const { hex, ratio } of colors) {
+      const code = hex.toUpperCase()
+      const percent = ratio < 0.005 ? '<1%' : Math.round(ratio * 100) + '%'
+      const copy = button('', async () => {
+        try {
+          await navigator.clipboard.writeText(code)
+          if (ctx === current) status.textContent = '已复制 ' + code
+        } catch {
+          if (ctx === current) status.textContent = '请手动复制 ' + code
+        }
+      })
+      copy.title = '复制颜色 ' + code + ' · ' + percent
+      copy.setAttribute('aria-label', copy.title)
+      copy.style.backgroundColor = hex
+      copy.style.flex = String(ratio)
+      strip.append(copy)
+      const chip = button('', () => filterColor(hex))
+      const dot = element('i')
+      dot.style.backgroundColor = hex
+      chip.title = '按颜色筛选 ' + code
+      chip.append(dot, element('span', code), element('small', percent))
+      values.append(chip)
+    }
+    palette.append(element('small', '点击色带复制色值 · 点击色值筛选'))
   }
   function busy(on) {
     for (const b of panel.querySelectorAll('section button,section input'))
@@ -176,18 +210,7 @@ export function installDetails({ rpc, element, loadImage, search, replace }) {
       }
       retry.onclick()
       preview.onclick = () => open(item, preview)
-      const palette = $('assetPalette'),
-        swatch = element('i')
-      swatch.style.background = d.color
-      palette.replaceChildren(swatch, element('b', d.color.toUpperCase()), element('small', '复制主色'))
-      palette.onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(d.color)
-          if (ctx === current) status.textContent = '已复制主色'
-        } catch {
-          if (ctx === current) status.textContent = '请手动复制 ' + d.color
-        }
-      }
+      renderPalette(ctx, d.palette)
       $('assetMetadata').replaceChildren(
         ...[
           d.folder,

@@ -5,12 +5,20 @@ try {
   const [desktop, p] = lab.pages
   const shot = async (name: string) =>
     p.screenshot({ animations: 'disabled', path: '../../.scratch/gallery/' + name + '.png' })
-  await p.setViewportSize({ width: 1440, height: 1060 })
+  await desktop.setViewportSize({ width: 1280, height: 1040 })
+  await desktop.locator('figure img').nth(5).waitFor()
+  await desktop
+    .locator('figure img')
+    .evaluateAll((imgs) => Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())))
+  await desktop.locator('#query').click()
+  await desktop.screenshot({ animations: 'disabled', path: '../../.scratch/gallery/gallery.png' })
+  await p.setViewportSize({ width: 1440, height: 1320 })
   await p.locator('figure img').first().click()
   await p.locator('#runTags').click()
   await p.getByText('全部采纳').waitFor({ timeout: 120000 })
   assert.equal(await lab.ready, true)
   await p.mouse.move(1, 1)
+  assert.ok((await p.locator('#tagSuggestions span').count()) >= 6)
   await shot('details-panel')
   await p.locator('#assetDetailsPreview').click()
   await p.locator('#zoomLevel').filter({ hasText: '%' }).waitFor()

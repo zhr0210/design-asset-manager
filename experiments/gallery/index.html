@@ -24,7 +24,8 @@
       </nav>
       <main>
         <header>
-          <strong>画廊</strong><span id="coverage" role="status"></span>
+          <strong>画廊</strong><button id="colorFilter" title="清除颜色筛选" hidden></button><span id="coverage" role="status"></span>
+          <div id="pager" hidden><button id="prevPage" aria-label="上一页">‹</button><span></span><button id="nextPage" aria-label="下一页">›</button></div>
           <div class="actions">
             <button id="contribution" hidden>预览所选</button><button id="separate" hidden>独立预览</button
             ><button id="refresh" title="重新查询"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" /></svg
@@ -80,7 +81,7 @@
         <div id="detailBody" hidden>
           <button id="assetDetailsPreview" aria-label="查看大图"></button>
           <button id="previewRetry" hidden>预览失败，重试</button>
-          <button id="assetPalette"  title="复制主色"></button>
+          <section id="assetPalette" aria-label="配色与占比"></section>
           <div id="assetMetadata"></div>
           <section><h3>已确认标签</h3><div id="assetTags"></div>
             <form id="addTag"><input aria-label="新标签" placeholder="添加标签" maxlength="32" required /><button>添加</button></form>

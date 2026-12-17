@@ -1,6 +1,8 @@
 export const version = '0.2-experimental'
 export type Right = 'search' | 'preview' | 'propose' | 'receipt' | 'analyze' | 'stage' | 'details' | 'copy'
+export const maxTagCount = 8
 export interface Query {
+  offset?: number
   query: string
   folder?: string
   color?: string
@@ -127,6 +129,7 @@ export interface Detail {
   folder: string
   version: number
   color: string
+  palette: { hex: string; ratio: number }[]
   width: number
   height: number
   bytes: number

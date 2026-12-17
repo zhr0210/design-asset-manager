@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { _electron, chromium, type Browser, type ElectronApplication } from 'playwright'
 import { Host, type Infer } from './host.ts'
 import { aborted } from 'node:util'
-import { version } from './sdk.ts'
+import { version, type Query } from './sdk.ts'
 
 export async function openLab(
   opts: {
@@ -24,7 +24,7 @@ export async function openLab(
     local?: boolean
     visible?: boolean
     dir?: string
-    size?: 10000
+    size?: 101 | 10000
     home?: string
   } = {},
 ) {
@@ -57,8 +57,8 @@ export async function openLab(
     const client = host.workbench(name)
     const actions = {
       warming: () => warming,
-      async search(query: string, folder: string, mode: 'text' | 'rrf' | 'guided', selection: string[]) {
-        const page = await client.search({ query, folder, mode })
+      async search(criteria: Query, selection: string[]) {
+        const page = await client.search(criteria)
         const stale = []
         for (const ref of selection) {
           try {
@@ -113,12 +113,13 @@ export async function openLab(
     function checkPreview() {
       if (!client.discover().includes('preview')) throw Error('EXPIRED')
     }
-    async function search(query: string) {
+    async function search({ query }: Query) {
       checkPreview()
       const page = await readOnly!(query)
       checkPreview()
       return {
         ...page,
+        readOnly: true,
         items: page.items.map((item) => {
           const ref = refs.get(item.ref) ?? randomUUID()
           refs.set(item.ref, ref)

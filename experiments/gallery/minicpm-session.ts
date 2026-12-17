@@ -11,20 +11,45 @@ import { prepareFiles } from '../../scripts/test-support/retrieval-packages'
 import { miniCpmEngine } from '../../src/main/services/ai-runtime/managed-gguf-packages'
 import type { VisualAdmission } from '../../src/main/visual-ai/visual-admission'
 import type { TagResult } from './sdk.ts'
+import budgetConfig from './tag-budget.json' with { type: 'json' }
+import { maxTagCount } from './sdk.ts'
 export const tagModel = 'MiniCPM-V 4.7 1B · Q4_K_M'
+const generic = new Set([
+  '背景',
+  '图片',
+  '文字',
+  '标签',
+  '构图',
+  '主题',
+  '主题元素',
+  '元素',
+  '画面',
+  '无',
+  '色彩',
+  '设计',
+  '图像',
+])
 const prompt =
-  '输出图片中主要视觉主体、材质或场景的简体中文短名词标签（1到4个，每词不超过8字，不重复，不要复读图中文字；若画面空白无法识别返回空数组）。只输出JSON。'
+  '为设计师检索素材提取8个简体中文短标签（每词2到8字）。描述看得见的主体物件、局部细节、材质纹理、具体色调与氛围、光影效果、构图方式和主题元素。使用具体名词或形容词短语，不要照抄图中文字或数字，不猜气味用途，不重复，不用背景、图片等空泛词。纯色空白返回空数组。仅输出中文JSON。'
 const schema = {
   type: 'object',
   required: ['tags'],
   additionalProperties: false,
   properties: {
-    tags: { type: 'array', minItems: 0, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 8 } },
+    tags: {
+      type: 'array',
+      minItems: 0,
+      maxItems: maxTagCount,
+      items: { type: 'string', minLength: 1, maxLength: 8, pattern: '^[一-鿿]{1,8}$' },
+    },
   },
 }
-export function parseTags(payload: unknown, elapsedMs: number): TagResult {
+const validTag = new RegExp(schema.properties.tags.items.pattern)
+type Observe = (raw: string) => void
+export function parseTags(payload: unknown, elapsedMs: number, observe?: Observe): TagResult {
   const choice = (payload as { choices?: { finish_reason: string; message?: { content: string } }[] })
     ?.choices?.[0]
+  if (typeof choice?.message?.content === 'string') observe?.(choice.message.content)
   if (choice?.finish_reason === 'length') throw Error('TRUNCATED')
   const raw = choice?.message?.content
   if (choice?.finish_reason !== 'stop' || typeof raw !== 'string') throw Error('FORMAT')
@@ -34,14 +59,16 @@ export function parseTags(payload: unknown, elapsedMs: number): TagResult {
   } catch {
     throw Error('FORMAT')
   }
-  if (!Array.isArray(value?.tags) || Object.keys(value).length !== 1 || value.tags.length > 4)
+  if (
+    !Array.isArray(value?.tags) ||
+    Object.keys(value).length !== 1 ||
+    value.tags.length > schema.properties.tags.maxItems
+  )
     throw Error('FORMAT')
   const tags = new Set<string>()
   for (const word of value.tags) {
-    if (typeof word !== 'string') throw Error('FORMAT')
-    const tag = word.normalize('NFKC').trim()
-    if (!tag || [...tag].length > 8 || /[\p{Cc}]/u.test(tag)) throw Error('FORMAT')
-    tags.add(tag)
+    if (typeof word !== 'string' || !validTag.test(word)) throw Error('FORMAT')
+    tags.add(word)
   }
   return { tags: [...tags], model: tagModel, elapsedMs, rawLength: raw.length, formatValid: true }
 }
@@ -67,8 +94,8 @@ export function tagQueue(start: (signal: AbortSignal) => Promise<Worker>) {
   function run(
     png: string | undefined,
     request: AbortSignal,
-    budget = 48,
-    observe?: (raw: TagResult) => void,
+    budget = budgetConfig.maxTokens,
+    observe?: Observe,
   ) {
     const signal = AbortSignal.any([request, shutdown.signal, AbortSignal.timeout(120000)])
     const operation = tail.then(async () => {
@@ -88,14 +115,13 @@ export function tagQueue(start: (signal: AbortSignal) => Promise<Worker>) {
         const t = performance.now()
         const result = await active.invoke(png, budget, signal)
         signal.throwIfAborted()
-        const parsed = parseTags(result, Math.round(performance.now() - t))
-        observe?.(structuredClone(parsed))
+        const parsed = parseTags(result, Math.round(performance.now() - t), observe)
         const { channels } = await sharp(Buffer.from(png, 'base64')).stats()
         signal.throwIfAborted()
         return {
           ...parsed,
           elapsedMs: Math.round(performance.now() - t),
-          tags: channels.every((c) => c.max === c.min) ? [] : parsed.tags,
+          tags: channels.every((c) => c.max === c.min) ? [] : parsed.tags.filter((tag) => !generic.has(tag)),
         }
       } catch (error) {
         if (!(error instanceof Error && ['FORMAT', 'TRUNCATED'].includes(error.message))) await retire(active)
@@ -110,7 +136,7 @@ export function tagQueue(start: (signal: AbortSignal) => Promise<Worker>) {
   }
   return {
     warm: () => run(undefined, shutdown.signal),
-    infer: async (png: string, signal: AbortSignal, budget = 48, observe?: (raw: TagResult) => void) => {
+    infer: async (png: string, signal: AbortSignal, budget?: number, observe?: Observe) => {
       return (await run(png, signal, budget, observe))!
     },
     close() {

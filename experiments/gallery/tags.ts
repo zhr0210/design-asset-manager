@@ -1,5 +1,5 @@
 import type { Asset } from './corpus.ts'
-import type { Detail, TagAction, TagResult } from './sdk.ts'
+import { maxTagCount, type Detail, type TagAction, type TagResult } from './sdk.ts'
 export type Tagger = (png: string, signal: AbortSignal) => Promise<TagResult>
 export function confirmed(a: Asset) {
   return a.tags ?? (a.tag ? [a.tag] : [])
@@ -13,6 +13,7 @@ export function detail(a: Asset): Detail {
     folder,
     version,
     color,
+    palette: a.palette,
     sha,
     description,
     ocr,
@@ -28,7 +29,7 @@ export function detail(a: Asset): Detail {
   })
 }
 export function suggestions(a: Asset, result: TagResult, at: number) {
-  if (!result.formatValid || !Array.isArray(result.tags) || result.tags.length > 4) throw Error('FORMAT')
+  if (!result.formatValid || !Array.isArray(result.tags) || result.tags.length > maxTagCount) throw Error('FORMAT')
   const pending = new Map(a.pendingTags?.map((t) => [t.tag, t]))
   for (const tag of result.tags) {
     if (typeof tag !== 'string' || !tag.trim() || tag !== tag.trim() || [...tag].length > 8)

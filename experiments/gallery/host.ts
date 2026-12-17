@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import { measurePalette } from './palette.ts'
 import { rank, type Similarity, type SimilarityAsset } from './ranking.ts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
@@ -16,7 +17,7 @@ import { detail, editTags, suggestions, type Tagger } from './tags.ts'
 import type { TagResult } from './sdk.ts'
 interface Options {
   tagger?: Tagger
-  size?: 10000
+  size?: 101 | 10000
   similarity?: Similarity
   model?: string
   infer?: Infer
@@ -60,6 +61,9 @@ export class Host {
       file && existsSync(file)
         ? JSON.parse(readFileSync(file, 'utf8'))
         : { assets: await corpus(), receipts: {} }
+    for (const asset of library.assets) {
+      asset.palette ??= await measurePalette(Buffer.from(asset.png, 'base64'))
+    }
     if (options.size) {
       const originals = library.assets
       library.assets = Array.from({ length: options.size }, (_, i) => ({

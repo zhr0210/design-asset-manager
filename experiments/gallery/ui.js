@@ -182,10 +182,12 @@ const details = installDetails({
   element,
   loadImage,
   search,
+  filterColor,
   replace(card, ref, item, action, preservePanel = false) {
-    generation++
+    const pendingSearch = $('grid').inert
+    if (!pendingSearch) generation++
     removeStale([ref])
-    if ($('query').value.trim() && (action.add || action.accept || action.remove)) {
+    if (!pendingSearch && $('query').value.trim() && (action.add || action.accept || action.remove)) {
       if (!preservePanel) {
         void search({ previousCard: card, updatedRef: item.ref })
         return null
@@ -193,7 +195,7 @@ const details = installDetails({
       item = { ...item, reason: '标签已更新，请重新查询' }
       lastCoverage = '结果可能已变化，请重新查询。'
     }
-    $('coverage').textContent = lastCoverage
+    if (!pendingSearch) $('coverage').textContent = lastCoverage
     const updated = tile(item)
     const restore = card === document.activeElement
     card.replaceWith(updated)
@@ -209,26 +211,47 @@ function invalidate() {
   lastCoverage = ''
   held.clear()
   resetImages()
+  $('pager').hidden = true
   $('grid').replaceChildren()
   layout()
 }
-async function search({ previousCard, updatedRef } = {}) {
-  const criteria = JSON.stringify([$('query').value, $('folder').value, $('mode').value])
-  if (displayed !== criteria) invalidate()
+let color,
+  offset = 0
+function criteria() {
+  return { query: $('query').value.trim(), folder: $('folder').value, mode: $('mode').value, color }
+}
+function criteriaKey() {
+  return JSON.stringify(criteria())
+}
+function filterColor(hex) {
+  color = hex === color ? undefined : hex
+  $('colorFilter').hidden = !color
+  $('colorFilter').textContent = color ? color.toUpperCase() + ' ×' : ''
+  $('colorFilter').style.borderColor = color || ''
+  search()
+}
+$('colorFilter').onclick = () => filterColor()
+async function search({ previousCard, updatedRef, start = 0 } = {}) {
+  const input = criteria()
+  const key = JSON.stringify(input)
+  if (displayed !== key || start !== offset) {
+    details.reset()
+    suspendGrid(true)
+  }
   const token = ++generation
   const before = interaction
-  const q = $('query').value
+  const q = input.query
   $('coverage').textContent = '本机查询中…'
   let page
   try {
-    if (q.trim() && $('mode').value !== 'text' && document.documentElement.hasAttribute('data-local')) {
+    if (q && input.mode !== 'text' && document.documentElement.hasAttribute('data-local')) {
       const warming = await rpc('warming')
       if (token !== generation) return
       if (warming) $('coverage').textContent = '正在加载本机 EmbeddingGemma 2 索引（首次冷启动）…'
     }
     const visibleRefs = Array.from($('grid').querySelectorAll('input'), (box) => box.value)
     const check = new Set([...selected.keys(), ...visibleRefs])
-    page = await rpc('search', q, $('folder').value, $('mode').value, [...check])
+    page = await rpc('search', { ...input, offset: start }, [...check])
   } catch {
     if (token === generation)
       $('coverage').textContent =
@@ -237,12 +260,18 @@ async function search({ previousCard, updatedRef } = {}) {
   }
   if (token !== generation) return
   removeStale(page.stale)
-  if ((held.size || before !== interaction) && displayed === criteria) {
+  if ((held.size || before !== interaction) && displayed === key && !$('grid').inert) {
     $('coverage').textContent =
       (page.stale.length ? '已取消换版素材勾选 · ' : '') + '保留当前顺序，请重新查询以更新。'
     return
   }
-  displayed = criteria
+  suspendGrid(false)
+  displayed = key
+  offset = start
+  $('pager').hidden = !!page.readOnly || (!offset && page.items.length >= page.total)
+  $('prevPage').disabled = !offset
+  $('nextPage').disabled = offset + page.items.length >= page.total
+  $('pager').querySelector('span').textContent = 1 + offset / 100 + ' / ' + Math.ceil(page.total / 100)
   const restore = previousCard && previousCard === document.activeElement
   details.reset()
   resetImages()
@@ -276,14 +305,31 @@ window.addEventListener('keyup', (e) => held.delete(e.key))
 window.addEventListener('blur', () => held.clear())
 for (const event of ['pointerup', 'pointercancel'])
   window.addEventListener(event, (e) => held.delete(e.pointerId))
-$('folder').onchange = $('mode').onchange = $('refresh').onclick = $('search').onclick = search
+$('prevPage').onclick = () => search({ start: Math.max(0, offset - 100) })
+$('nextPage').onclick = () => search({ start: offset + 100 })
+$('folder').onchange = $('mode').onchange = $('refresh').onclick = search
+function submitQuery() {
+  if (criteriaKey() !== displayed || $('grid').inert) search()
+}
+$('search').onclick = submitQuery
 $('query').onkeydown = (e) => {
-  if (e.key === 'Enter' && !e.isComposing && !e.repeat && e.keyCode !== 229) search()
+  if (e.key === 'Enter' && !e.isComposing && !e.repeat && e.keyCode !== 229) submitQuery()
 }
-$('query').oninput = () => {
-  invalidate()
-  $('coverage').textContent = '回车搜索'
+function suspendGrid(stale) {
+  $('pager').inert = stale
+  $('grid').inert = stale
+  $('grid').setAttribute('aria-hidden', String(stale))
 }
+function editQuery(e) {
+  if (criteriaKey() === displayed && !$('grid').inert) return
+  if (!e.isComposing && !$('query').value.trim() && criteriaKey() !== displayed) return search()
+  generation++
+  details.reset()
+  suspendGrid(criteriaKey() !== displayed)
+  $('coverage').textContent = $('grid').inert ? '回车搜索' : lastCoverage
+}
+$('query').oninput = editQuery
+$('query').oncompositionend = editQuery
 $('clear').onclick = () => {
   selected.clear()
   for (const box of $('grid').querySelectorAll('input')) box.checked = false
@@ -291,7 +337,7 @@ $('clear').onclick = () => {
 }
 $('reset').onclick = () => {
   $('folder').value = $('query').value = ''
-  search()
+  filterColor()
 }
 function drawer(open) {
   show('folders', open)
