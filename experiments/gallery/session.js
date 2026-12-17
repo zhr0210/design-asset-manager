@@ -15,6 +15,7 @@ export function installSession({ expired, changed }) {
   }
   const headers = { 'x-gallery': key, 'x-scope': scope }
   async function rpc(method, ...args) {
+    const localFeedback = ['detail', 'inferTags', 'applyTags', 'cancelTags'].includes(method)
     try {
       const response = await fetch('/rpc', {
         method: 'POST',
@@ -23,7 +24,7 @@ export function installSession({ expired, changed }) {
       })
       const result = await response.json()
       if (result.error) throw Object.assign(Error(result.error), { code: result.error })
-      if (method !== 'search') $('error').textContent = ''
+      if (!localFeedback && method !== 'search') $('error').textContent = ''
       return result.value
     } catch (e) {
       if (e.code === 'EXPIRED') {
@@ -35,7 +36,7 @@ export function installSession({ expired, changed }) {
         $('error').textContent = '会话已到期，请重新申请并核对素材。'
         throw e
       }
-      if (method !== 'search')
+      if (!localFeedback && method !== 'search')
         $('error').textContent =
           e.message === 'STALE'
             ? '素材已换版，请重新查询并确认附件。'
@@ -94,10 +95,15 @@ export function installSession({ expired, changed }) {
 
   const renewing = sessionStorage.getItem('renewing')
   if (renewing) void checkRenewal(renewing)
-  rpc.preview = async (ref, signal) => {
-    const response = await fetch('/preview/' + encodeURIComponent(ref), { headers, signal })
+  async function readImage(route, ref, signal) {
+    const response = await fetch(route + encodeURIComponent(ref), {
+      headers,
+      signal,
+    })
     if (!response.ok || response.headers.get('content-type') !== 'image/png') throw Error('PREVIEW')
     return response.blob()
   }
+  rpc.preview = (ref, signal) => readImage('/preview/', ref, signal)
+  rpc.fullImage = (ref, signal) => readImage('/asset/', ref, signal)
   return rpc
 }

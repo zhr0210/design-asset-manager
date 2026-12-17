@@ -187,6 +187,8 @@ export async function corpus() {
   )
 }
 export type Asset = Awaited<ReturnType<typeof corpus>>[number] & {
+  tags?: string[]
+  pendingTags?: import('./sdk.ts').PendingTag[]
   source?: string
   revision?: string
   origins?: import('./sdk.ts').Origins

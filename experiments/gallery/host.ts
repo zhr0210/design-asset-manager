@@ -12,7 +12,10 @@ export type Infer = (
   signal: AbortSignal,
   onProgress?: (event: Progress) => void,
 ) => Promise<string>
+import { detail, editTags, suggestions, type Tagger } from './tags.ts'
+import type { TagResult } from './sdk.ts'
 interface Options {
+  tagger?: Tagger
   size?: 10000
   similarity?: Similarity
   model?: string
@@ -163,16 +166,30 @@ export class Host {
         [id]: { caller: p.caller, target: p.base.name + ' · v' + p.base.version, result },
       },
     }
+    this.persist(next)
+    this.library = next
+    this.pending.delete(id)
+    return { ...result }
+  }
+  private persist(next: Library) {
     if (this.options.dir) {
       const file = join(this.options.dir, 'gallery.json')
       writeFileSync(file + '.tmp', JSON.stringify(next), { mode: 0o600, flush: true })
       renameSync(file + '.tmp', file)
     }
-    this.library = next
-    this.pending.delete(id)
-    return { ...result }
   }
-  connect(caller: string, rights: Right[], ttl = 3600000): Client {
+  connect(caller: string, rights: Right[], ttl = 3600000) {
+    return this.issue(caller, rights, ttl, false)
+  }
+  workbench(caller: 'desktop' | 'web') {
+    return this.issue(
+      caller,
+      ['search', 'preview', 'analyze', 'propose', 'receipt', 'details', 'copy'],
+      3600000,
+      true,
+    )
+  }
+  private issue(caller: string, rights: Right[], ttl: number, trusted: boolean): Client {
     const host = this
     const clock = this.options.clock ?? Date.now
     const expires = clock() + ttl
@@ -190,6 +207,15 @@ export class Host {
       inputs: Origin['inputs']
       question: string
     }
+    const requests = new Map<
+      string,
+      { ref: string; controller: AbortController; promise: Promise<TagResult> }
+    >()
+    const edits = new Map<string, { key: string; result: { ref: string; version: number } }>()
+    const cancelled = new Set<string>()
+    function validId(id: string) {
+      if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw Error('INVALID')
+    }
     const jobs = new Map<string, Analysis>()
     const grant = {
       caller,
@@ -201,6 +227,10 @@ export class Host {
           if (grant.expired()) this.expired.set(id, caller)
           this.pending.delete(id)
         }
+        for (const entry of requests.values()) entry.controller.abort()
+        requests.clear()
+        edits.clear()
+        cancelled.clear()
         refs.clear()
         temps.clear()
         handles.clear()
@@ -217,7 +247,7 @@ export class Host {
       if (!allowed.has(right)) throw Error('DENIED')
     }
     function checkSubmission(id: string, request: string) {
-      if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw Error('INVALID')
+      validId(id)
       if (submissions.get(id) === null) throw Error('STALE')
       if (submissions.get(id) === request) return 'repeat'
       if (host.pending.has(id) || host.library.receipts[id] || host.expired.has(id) || submissions.has(id))
@@ -236,6 +266,79 @@ export class Host {
       return ref
     }
     return {
+      detail(ref) {
+        check('details')
+        return detail(resolve(ref))
+      },
+      fullImage(ref) {
+        check('details')
+        check('copy')
+        return Buffer.from(resolve(ref).png, 'base64')
+      },
+      async inferTags(ref, consent, id: string = randomUUID()) {
+        check('analyze')
+        if (consent !== true) throw Error('CONSENT')
+        validId(id)
+        const existing = requests.get(id)
+        if (cancelled.has(id)) throw Error('CANCELLED')
+        if ((existing && existing.ref !== ref) || edits.has(id)) throw Error('INVALID')
+        const a = resolve(ref)
+        const tagger = host.options.tagger
+        if (!tagger) throw Error('UNAVAILABLE')
+        if (!existing) {
+          const controller = new AbortController()
+          const promise = host.track(
+            Promise.resolve().then(async () => {
+              controller.signal.throwIfAborted()
+              const output = await tagger(a.png, controller.signal)
+              check('analyze')
+              controller.signal.throwIfAborted()
+              if (resolve(ref) !== a) throw Error('STALE')
+              const pendingTags = suggestions(a, output, clock())
+              host.persist({
+                ...host.library,
+                assets: host.library.assets.map((row) => (row === a ? { ...row, pendingTags } : row)),
+              })
+              a.pendingTags = pendingTags
+              return output
+            }),
+          )
+          requests.set(id, { ref, controller, promise })
+        }
+        const output = await requests.get(id)!.promise
+        check('analyze')
+        resolve(ref)
+        return structuredClone(output)
+      },
+      cancelTags(id) {
+        check('analyze')
+        validId(id)
+        cancelled.add(id)
+        requests.get(id)?.controller.abort()
+      },
+      applyTags(ref, action) {
+        check('propose')
+        if (!trusted) throw Error('DENIED')
+        const id = action.requestId ?? randomUUID()
+        validId(id)
+        const key = JSON.stringify([ref, action])
+        const old = edits.get(id)
+        if (requests.has(id) || (old && old.key !== key)) throw Error('INVALID')
+        if (old) return { ...old.result }
+        const a = refs.get(ref)
+        if (!a) throw Error('STALE')
+        if (!host.library.assets.includes(a)) throw Error('CONFLICT')
+        const updated = editTags(a, action)
+        const next = {
+          ...host.library,
+          assets: host.library.assets.map((row) => (row === a ? updated : row)),
+        }
+        host.persist(next)
+        host.library = next
+        const result = { ref: reference(updated), version: updated.version }
+        edits.set(id, { key, result })
+        return { ...result }
+      },
       latest(ref) {
         check('details')
         check('search')

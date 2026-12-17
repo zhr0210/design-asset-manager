@@ -1,5 +1,6 @@
 import { projectAssetDiscovery } from '../../src/shared/workflows/asset-discovery.workflow'
 import { reciprocalRank, insertCandidate } from '../../src/main/retrieval-workspace/ranking'
+import { confirmed } from './tags.ts'
 import type { Asset } from './corpus.ts'
 import type { Query } from './sdk.ts'
 export type SimilarityAsset = Pick<Asset, 'id' | 'version' | 'sha' | 'png'>
@@ -51,7 +52,7 @@ export async function rank(
   const fields = rows.map((a) => ({
     id: a.id,
     fileName: a.name,
-    tags: [a.tag],
+    tags: confirmed(a),
     aiCaption: a.description,
     aiOcrText: a.ocr,
     aiPrompt: a.prompt,
@@ -86,7 +87,7 @@ export async function rank(
     const reason = [text, vector && 'EmbeddingGemma 2 ' + vector.value.toFixed(3), color && '主色 ' + color]
       .filter(Boolean)
       .join(' · ')
-    const exact = mode === 'guided' && [a.name, a.tag].some((v) => v.toLowerCase() === q)
+    const exact = mode === 'guided' && [a.name, ...confirmed(a)].some((v) => v.toLowerCase() === q)
     const score =
       (exact ? 1 : 0) + (hit ? reciprocalRank(hit.rank) : 0) + (vector ? reciprocalRank(vector.rank) : 0)
     matches.push({ a, reason, score })

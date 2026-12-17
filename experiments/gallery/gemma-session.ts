@@ -249,14 +249,31 @@ export function gemmaSession(
       worker = runner(home, directory, resident, metrics, signal)
       metrics.starts++
       await worker.loaded
+      compute.release()
+      compute = undefined
+      resident.setPhase('idle')
       const encode = worker.encode
       return {
         exited: worker.exited,
         close: release,
         encode: async (req: ProbeRequest) => {
-          const rows = await encode(req)
-          metrics[req.kind] += rows.length
-          return rows
+          const permit = await admission.reserveLocalWork(
+            'retrieval',
+            RETRIEVAL_COMPUTE_BYTES,
+            AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+          )
+          try {
+            resident!.setPhase('executing')
+            const rows = await encode(req)
+            metrics[req.kind] += rows.length
+            resident!.setPhase('idle')
+            return rows
+          } catch (error) {
+            await release()
+            throw error
+          } finally {
+            permit.release()
+          }
         },
       }
     } catch (error) {

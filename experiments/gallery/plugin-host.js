@@ -180,7 +180,7 @@ export function install({ selected, image, element, readPreview, registerPreview
           worker.postMessage({ type: 'reread' })
         }
         $('preview').replaceChildren(image(item), reload, close)
-        if (!$('preview').open) $('preview').showModal()
+        if (!document.querySelector('dialog[open]')) $('preview').showModal()
       }
     }
   }

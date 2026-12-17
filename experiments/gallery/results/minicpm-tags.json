@@ -1,0 +1,426 @@
+{
+  "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+  "originalShaVerified": true,
+  "coldMs": 6444,
+  "results": [
+    {
+      "budget": 32,
+      "p50": 320.5,
+      "max": 464,
+      "valid": 0.8333333333333334,
+      "truncated": 0.16666666666666666,
+      "rows": [
+        {
+          "id": "0",
+          "name": "dew.png",
+          "rawTags": [
+            "瓶身",
+            "滴管",
+            "绿色",
+            "液体"
+          ],
+          "tags": [
+            "瓶身",
+            "滴管",
+            "绿色",
+            "液体"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 464,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "1",
+          "name": "mist.png",
+          "rawTags": [
+            "瓶身",
+            "喷雾",
+            "液体",
+            "背景"
+          ],
+          "tags": [
+            "瓶身",
+            "喷雾",
+            "液体",
+            "背景"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 319,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "2",
+          "name": "dew.png",
+          "elapsedMs": 372,
+          "formatValid": false,
+          "error": "TRUNCATED"
+        },
+        {
+          "id": "3",
+          "name": "orbit.png",
+          "rawTags": [
+            "行星",
+            "轨道",
+            "星空",
+            "蓝色球体"
+          ],
+          "tags": [
+            "行星",
+            "轨道",
+            "星空",
+            "蓝色球体"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 322,
+          "rawLength": 36,
+          "formatValid": true
+        },
+        {
+          "id": "4",
+          "name": "sun.png",
+          "rawTags": [
+            "太阳",
+            "海面",
+            "天空",
+            "光影"
+          ],
+          "tags": [
+            "太阳",
+            "海面",
+            "天空",
+            "光影"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 316,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "5",
+          "name": "moon.png",
+          "rawTags": [
+            "月亮",
+            "星空",
+            "月相",
+            "文字"
+          ],
+          "tags": [
+            "月亮",
+            "星空",
+            "月相",
+            "文字"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 316,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "blank",
+          "name": "white.png",
+          "rawTags": [
+            "空白",
+            "无主体",
+            "无材质",
+            "无场景"
+          ],
+          "tags": [],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 307,
+          "rawLength": 37,
+          "formatValid": true
+        }
+      ]
+    },
+    {
+      "budget": 48,
+      "p50": 321,
+      "max": 398,
+      "valid": 1,
+      "truncated": 0,
+      "rows": [
+        {
+          "id": "0",
+          "name": "dew.png",
+          "rawTags": [
+            "瓶身",
+            "滴管",
+            "绿色",
+            "液体"
+          ],
+          "tags": [
+            "瓶身",
+            "滴管",
+            "绿色",
+            "液体"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 321,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "1",
+          "name": "mist.png",
+          "rawTags": [
+            "瓶身",
+            "喷雾",
+            "液体",
+            "背景"
+          ],
+          "tags": [
+            "瓶身",
+            "喷雾",
+            "液体",
+            "背景"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 321,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "2",
+          "name": "dew.png",
+          "rawTags": [
+            "香水瓶",
+            "玻璃瓶",
+            "棕色瓶盖",
+            "粉色背景"
+          ],
+          "tags": [
+            "香水瓶",
+            "玻璃瓶",
+            "棕色瓶盖",
+            "粉色背景"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 398,
+          "rawLength": 64,
+          "formatValid": true
+        },
+        {
+          "id": "3",
+          "name": "orbit.png",
+          "rawTags": [
+            "行星",
+            "轨道",
+            "星空",
+            "蓝色球体"
+          ],
+          "tags": [
+            "行星",
+            "轨道",
+            "星空",
+            "蓝色球体"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 324,
+          "rawLength": 36,
+          "formatValid": true
+        },
+        {
+          "id": "4",
+          "name": "sun.png",
+          "rawTags": [
+            "太阳",
+            "海面",
+            "天空",
+            "光影"
+          ],
+          "tags": [
+            "太阳",
+            "海面",
+            "天空",
+            "光影"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 318,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "5",
+          "name": "moon.png",
+          "rawTags": [
+            "月亮",
+            "星空",
+            "月相",
+            "文字"
+          ],
+          "tags": [
+            "月亮",
+            "星空",
+            "月相",
+            "文字"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 318,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "blank",
+          "name": "white.png",
+          "rawTags": [
+            "空白",
+            "无主体",
+            "无材质",
+            "无场景"
+          ],
+          "tags": [],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 300,
+          "rawLength": 37,
+          "formatValid": true
+        }
+      ]
+    },
+    {
+      "budget": 64,
+      "p50": 323,
+      "max": 397,
+      "valid": 1,
+      "truncated": 0,
+      "rows": [
+        {
+          "id": "0",
+          "name": "dew.png",
+          "rawTags": [
+            "瓶身",
+            "滴管",
+            "绿色",
+            "液体"
+          ],
+          "tags": [
+            "瓶身",
+            "滴管",
+            "绿色",
+            "液体"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 321,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "1",
+          "name": "mist.png",
+          "rawTags": [
+            "瓶身",
+            "喷雾",
+            "液体",
+            "背景"
+          ],
+          "tags": [
+            "瓶身",
+            "喷雾",
+            "液体",
+            "背景"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 319,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "2",
+          "name": "dew.png",
+          "rawTags": [
+            "香水瓶",
+            "玻璃瓶",
+            "棕色瓶盖",
+            "粉色背景"
+          ],
+          "tags": [
+            "香水瓶",
+            "玻璃瓶",
+            "棕色瓶盖",
+            "粉色背景"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 397,
+          "rawLength": 64,
+          "formatValid": true
+        },
+        {
+          "id": "3",
+          "name": "orbit.png",
+          "rawTags": [
+            "行星",
+            "轨道",
+            "星空",
+            "蓝色球体"
+          ],
+          "tags": [
+            "行星",
+            "轨道",
+            "星空",
+            "蓝色球体"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 319,
+          "rawLength": 36,
+          "formatValid": true
+        },
+        {
+          "id": "4",
+          "name": "sun.png",
+          "rawTags": [
+            "太阳",
+            "海面",
+            "天空",
+            "光影"
+          ],
+          "tags": [
+            "太阳",
+            "海面",
+            "天空",
+            "光影"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 325,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "5",
+          "name": "moon.png",
+          "rawTags": [
+            "月亮",
+            "星空",
+            "月相",
+            "文字"
+          ],
+          "tags": [
+            "月亮",
+            "星空",
+            "月相",
+            "文字"
+          ],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 325,
+          "rawLength": 34,
+          "formatValid": true
+        },
+        {
+          "id": "blank",
+          "name": "white.png",
+          "rawTags": [
+            "空白",
+            "无主体",
+            "无材质",
+            "无场景"
+          ],
+          "tags": [],
+          "model": "MiniCPM-V 4.7 1B · Q4_K_M",
+          "elapsedMs": 302,
+          "rawLength": 37,
+          "formatValid": true
+        }
+      ]
+    }
+  ]
+}

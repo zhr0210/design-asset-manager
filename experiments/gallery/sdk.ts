@@ -46,6 +46,11 @@ export interface Progress {
 export type Job = Progress &
   ({ state: 'running' | 'cancelled' | 'failed' } | { state: 'done'; output: string })
 export interface Client {
+  detail(ref: AssetRef): Detail
+  fullImage(ref: AssetRef): Buffer
+  inferTags(ref: AssetRef, consent: true, requestId?: string): Promise<TagResult>
+  cancelTags(id: string): void
+  applyTags(ref: AssetRef, action: TagAction): { ref: AssetRef; version: number }
   stage(png: string, origin: { parent: AssetRef } | { source: string }): Promise<TemporaryRef>
   discard(ref: TemporaryRef): void
   offer(temp: TemporaryRef, requestId?: ProposalId): ProposalId
@@ -95,3 +100,43 @@ export type Contribution =
   | { type: 'rows'; epoch: number; labels: string[]; thumbnail: number }
   | { type: 'available'; sequence: number; enabled: boolean }
   | { type: 'preview'; sequence: number; ref: string }
+
+export interface TagResult {
+  tags: string[]
+  model: string
+  elapsedMs: number
+  rawLength: number
+  formatValid: boolean
+}
+export type PendingTag = Pick<TagResult, 'model' | 'elapsedMs'> & {
+  tag: string
+  at: number
+  inputVersion: number
+}
+export interface TagAction {
+  accept?: string[]
+  reject?: string[]
+  add?: string[]
+  remove?: string[]
+  expectedVersion: number
+  requestId?: string
+}
+export interface Detail {
+  id: string
+  name: string
+  folder: string
+  version: number
+  color: string
+  width: number
+  height: number
+  bytes: number
+  sha: string
+  tags: string[]
+  pendingTags: PendingTag[]
+  description: string
+  ocr: string
+  prompt: string
+  revision?: string
+  promptSource?: Origin
+  revisionSource?: Origin
+}

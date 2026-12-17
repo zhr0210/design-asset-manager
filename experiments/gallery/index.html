@@ -75,6 +75,26 @@
           <div role="alert" id="error"></div>
         </div>
       </main>
+      <aside id="assetDetails" aria-label="素材检查器" hidden>
+        <div class="bar"><strong id="assetTitle"></strong><small id="assetVersion"></small><button id="assetDetailsClose" aria-label="关闭素材检查器">×</button></div>
+        <div id="detailBody" hidden>
+          <button id="assetDetailsPreview" aria-label="查看大图"></button>
+          <button id="previewRetry" hidden>预览失败，重试</button>
+          <button id="assetPalette"  title="复制主色"></button>
+          <div id="assetMetadata"></div>
+          <section><h3>已确认标签</h3><div id="assetTags"></div>
+            <form id="addTag"><input aria-label="新标签" placeholder="添加标签" maxlength="32" required /><button>添加</button></form>
+          </section>
+          <section id="tagInference"><h3>AI 标签建议</h3>
+            <small></small>
+            <button id="runTags">AI 反推标签</button>
+            <div id="tagSuggestions"></div>
+          </section>
+          <section><h3>画面描述</h3><p id="assetDescription"></p><h3>OCR</h3><p id="assetOcr"></p></section>
+          <section id="assetCreative"></section>
+        </div>
+        <div id="detailStatus" role="status"></div>
+      </aside>
     </div>
     <button id="renew" hidden>重新申请会话</button>
     <dialog id="inspector">
@@ -133,5 +153,10 @@
         <p>实验协议 0.2 · 未启用云端</p>
       </details>
     </section>
+    <dialog id="lightbox" aria-label="图片放大预览">
+      <div class="bar"><strong id="lightboxTitle"></strong><button id="lightboxClose" aria-label="关闭大图">×</button></div>
+      <div id="zoomCanvas"><img alt="" id="lightboxImage" /><span id="zoomError" role="alert"></span></div>
+      <div class="zoomBar"><button id="zoomOut" aria-label="缩小">−</button><output id="zoomLevel"></output><button id="zoomIn" aria-label="放大">+</button><button id="zoomFit">适应窗口</button><button id="zoomReset">100%</button></div>
+    </dialog>
   </body>
 </html>

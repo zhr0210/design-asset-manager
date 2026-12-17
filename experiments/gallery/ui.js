@@ -1,3 +1,4 @@
+import { installDetails } from './details.js'
 import { installCommands } from './commands.js'
 import { installInbox } from './inbox.js'
 import { installSession } from './session.js'
@@ -11,7 +12,7 @@ function element(tag, text = '') {
   return el
 }
 let gridLoads = new AbortController()
-async function loadImage(img, ref, signal) {
+async function loadImage(img, ref, signal, onError) {
   try {
     const blob = await rpc.preview(ref, signal)
     if (!img.isConnected || signal?.aborted) return
@@ -24,6 +25,7 @@ async function loadImage(img, ref, signal) {
     }
   } catch {
     if (!img.isConnected || signal?.aborted) return
+    if (onError) return onError()
     const retry = element('button', '预览失败，重试')
     retry.className = 'retry-preview'
     retry.onclick = () => {
@@ -72,7 +74,10 @@ let generation = 0,
   displayed,
   lastCoverage = ''
 const rpc = installSession({
-  changed: () => invalidateLibrary(),
+  changed: () => {
+    details.reset()
+    invalidateLibrary()
+  },
   expired: () => {
     invalidateLibrary()
     invalidate()
@@ -161,7 +166,9 @@ function tile(item) {
     }
     caption.append(info)
   }
-  card.append(gridImage(item), box, caption)
+  const img = gridImage(item)
+  card.append(img, box, caption)
+  details.attach(card, item, img, box)
   return card
 }
 const held = new Set()
@@ -170,7 +177,33 @@ function hold(key) {
   held.add(key)
   interaction++
 }
+const details = installDetails({
+  rpc,
+  element,
+  loadImage,
+  search,
+  replace(card, ref, item, action, preservePanel = false) {
+    generation++
+    removeStale([ref])
+    if ($('query').value.trim() && (action.add || action.accept || action.remove)) {
+      if (!preservePanel) {
+        void search({ previousCard: card, updatedRef: item.ref })
+        return null
+      }
+      item = { ...item, reason: '标签已更新，请重新查询' }
+      lastCoverage = '结果可能已变化，请重新查询。'
+    }
+    $('coverage').textContent = lastCoverage
+    const updated = tile(item)
+    const restore = card === document.activeElement
+    card.replaceWith(updated)
+    if (restore) updated.focus({ preventScroll: true })
+    layout()
+    return updated
+  },
+})
 function invalidate() {
+  details.reset()
   generation++
   displayed = null
   lastCoverage = ''
@@ -179,7 +212,7 @@ function invalidate() {
   $('grid').replaceChildren()
   layout()
 }
-async function search() {
+async function search({ previousCard, updatedRef } = {}) {
   const criteria = JSON.stringify([$('query').value, $('folder').value, $('mode').value])
   if (displayed !== criteria) invalidate()
   const token = ++generation
@@ -210,10 +243,17 @@ async function search() {
     return
   }
   displayed = criteria
+  const restore = previousCard && previousCard === document.activeElement
+  details.reset()
   resetImages()
-  $('grid').replaceChildren(...page.items.map(tile))
+  const cards = page.items.map(tile)
+  $('grid').replaceChildren(...cards)
   layout()
   $('grid').scrollTop = 0
+  if (restore) {
+    const next = cards[page.items.findIndex((item) => item.ref === updatedRef)]
+    ;(next ?? $('query')).focus()
+  }
   lastCoverage = $('coverage').textContent =
     (page.stale.length ? '已取消换版素材勾选 · ' : '') +
     page.items.length +
@@ -288,7 +328,8 @@ $('return').onclick = () => {
   $('settings').focus()
 }
 new ResizeObserver(([entry]) => {
-  if (entry.contentRect.height) $('grid').style.setProperty('--dock-height', $('dock').offsetHeight + 'px')
+  if (entry.contentRect.height)
+    $('workspace').style.setProperty('--dock-height', $('dock').offsetHeight + 'px')
 }).observe($('dock'))
 const syncAttachments = installAssistant({
   selected,

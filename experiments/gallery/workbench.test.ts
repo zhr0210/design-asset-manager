@@ -1179,3 +1179,236 @@ test('closing the desktop during Chrome startup drains the late browser', async 
   )
   assert.equal(late?.isConnected(), false)
 })
+test('original images require the issuing session, live version and library scope', async (t) => {
+  let clock = 0
+  const lab = await openLab({ clock: () => clock })
+  t.after(() => lab.close())
+  const [desktop, web] = lab.pages
+  const ref = await web.getByRole('checkbox', { name: '勾选 mist.png' }).inputValue()
+  const read = (page: typeof web, id: string, authorized = true) =>
+    page.evaluate(
+      async ({ id, authorized }) => {
+        const response = await fetch('/asset/' + id, {
+          headers: authorized
+            ? {
+                'x-gallery': sessionStorage.getItem('gallery-session')!,
+                'x-scope': document.documentElement.dataset.scope!,
+              }
+            : {},
+        })
+        return [
+          response.status,
+          response.headers.get('cache-control'),
+          response.headers.get('content-type'),
+          ...new Uint8Array(await response.arrayBuffer()).slice(0, 4),
+        ]
+      },
+      { id, authorized },
+    )
+  assert.deepEqual(await read(web, ref), [200, 'no-store', 'image/png', 137, 80, 78, 71])
+  assert.equal((await read(web, ref, false))[0], 403)
+  assert.equal((await read(desktop, ref))[0], 403)
+  const peer = lab.host.connect('other', ['search', 'propose'])
+  lab.host.review(peer.propose((await peer.search({ query: 'mist' })).items[0].ref, '另端修改'), true)
+  assert.equal((await read(web, ref))[0], 403)
+  const other = await web.getByRole('checkbox').first().inputValue()
+  assert.equal((await read(web, other))[0], 200)
+  lab.host.revoke('web')
+  assert.equal((await read(web, other))[0], 403)
+  const old = await desktop.getByRole('checkbox').first().inputValue()
+  clock = 3600001
+  assert.equal((await read(desktop, old))[0], 403)
+  const reloaded = desktop.waitForEvent('domcontentloaded', { timeout: 5000 })
+  lab.host.switchToEmptyLibrary()
+  await reloaded
+  await desktop.getByText(/0\/0 张/).waitFor({ timeout: 5000 })
+  assert.match(await desktop.locator('#coverage').innerText(), /资料库为空/)
+  assert.equal((await read(desktop, old))[0], 403)
+})
+
+test('details preserve scroll, frozen attachments and selection, and fit dark narrow and zoom', async (t) => {
+  const lab = await openLab({ infer: async () => 'test' })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(3500)
+  await p.setViewportSize({ width: 1100, height: 640 })
+  await p.locator('figure input').first().check()
+  assert.equal(await p.locator('#assetDetails').isVisible(), false)
+  await p.locator('#ask').click()
+  const frozen = await p.locator('#attachments').innerText()
+  await p.locator('#grid').evaluate((el) => (el.scrollTop = 60))
+  const top = await p.locator('#grid').evaluate((el) => el.scrollTop)
+  const rect = await p.locator('figure img').first().boundingBox()
+  assert.ok(rect)
+  await p.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  await p.locator('#assetMetadata').getByText('400 × 500').waitFor()
+  assert.equal(await p.locator('#grid').evaluate((el) => el.scrollTop), top)
+  assert.equal(await p.locator('#attachments').innerText(), frozen)
+  assert.equal(await p.getByRole('checkbox').count(), 6)
+  assert.equal(await p.locator('input:checked').count(), 1)
+  assert.match(await p.locator('#assetPalette').innerText(), /#[0-9A-F]{6}/)
+  assert.match(await p.locator('#assetTags').innerText(), /护肤/)
+  assert.equal(await p.locator('#assetOcr').innerText(), 'DEW')
+  assert.equal(await p.locator('#assetDescription').innerText(), brief)
+  await p.locator('#back').click()
+  await p.emulateMedia({ colorScheme: 'dark' })
+  for (const width of [420, 640]) {
+    await p.setViewportSize({ width, height: 720 })
+    await p.evaluate((w) => (document.body.style.zoom = w === 420 ? '1' : '1.25'), width)
+    await p.waitForFunction(
+      () =>
+        document.querySelector('#assetDetails')!.getBoundingClientRect().bottom <=
+        document.querySelector('#dock')!.getBoundingClientRect().top,
+    )
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    for (const id of ['toggle', 'settings', 'ask']) await p.locator('#' + id).click({ trial: true })
+  }
+})
+test('single image double click, keyboard zoom and layered escape restore the initiating control', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(3500)
+  await p.locator('figure img').first().dblclick()
+  const percent = p.locator('#zoomLevel')
+  await percent.filter({ hasText: '%' }).waitFor()
+  assert.equal(await p.getByRole('dialog').count(), 1)
+  assert.equal(await p.locator('#lightboxImage').evaluate((el) => (el as HTMLImageElement).naturalWidth), 400)
+  await p.keyboard.press('0')
+  await p.keyboard.press('=')
+  assert.equal(await percent.innerText(), '110%')
+  await p.keyboard.press('-')
+  assert.equal(await percent.innerText(), '100%')
+  await p.keyboard.press('f')
+  await p.keyboard.press('Escape')
+  await p.locator('#assetDetailsPreview').click()
+  await percent.filter({ hasText: '%' }).waitFor()
+  await p.keyboard.press('Escape')
+  await p.locator('#assetDetailsPreview:focus').waitFor()
+  await p.keyboard.press('Escape')
+  await p.locator('figure:focus').waitFor()
+  assert.equal(await p.locator('#assetDetails').isVisible(), false)
+})
+test('tag review writes only accepted suggestions and stale peer cannot overwrite', async (t) => {
+  const lab = await openLab({
+    tagger: async () => ({
+      model: 'stub',
+      formatValid: true,
+      rawLength: 10,
+      elapsedMs: 42,
+      tags: ['露珠', '精华液'],
+    }),
+  })
+  t.after(() => lab.close())
+  const [d, w] = lab.pages
+  for (const p of lab.pages) p.setDefaultTimeout(4000)
+  await w.locator('figure b').first().click()
+  await w.locator('#runTags').click()
+  await w.locator('#tagSuggestions').getByText('露珠').waitFor()
+  assert.equal((await lab.measure.search({ query: '露珠' })).total, 0)
+  await d.locator('figure img').first().click()
+  await d.getByText('全部采纳').waitFor()
+  await w.getByText('采纳', { exact: true }).first().click()
+  await w.locator('#assetTags').getByText('露珠').waitFor()
+  assert.equal(await w.locator('#assetVersion').innerText(), 'v2')
+  await d.getByText('全部采纳').click()
+  await d.getByText(/另一端已换版/).waitFor()
+  await d.reload()
+  await d.locator('#query').fill('露珠')
+  await d.locator('#search').click()
+  await d.getByText(/1\/1 张/).waitFor()
+  await d.locator('figure img').click()
+  await d.locator('#assetTags').getByText('露珠').waitFor()
+  await d.getByText('忽略', { exact: true }).click()
+  await d.locator('#assetVersion').getByText('v3').waitFor()
+  assert.equal((await lab.measure.search({ query: '精华液' })).total, 0)
+})
+test('rightmost image double click survives sidebar reflow and narrow overlay', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(2000)
+  for (const width of [420, 1280]) {
+    await p.setViewportSize({ width, height: 740 })
+    const img = p.locator('figure img').nth(width === 420 ? 1 : 3)
+    await img.dblclick()
+    await p
+      .locator('#lightboxTitle')
+      .filter({ hasText: (await img.getAttribute('alt'))! })
+      .waitFor()
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+  }
+})
+test('unconfigured tagger and failed panel preview recover independently of original viewer', async (t) => {
+  const lab = await openLab()
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(3000)
+  const img = p.locator('figure img').first()
+  await p.waitForFunction(() => document.querySelector('figure img')?.getAttribute('src'))
+  await p.route('**/preview/*', (r) => r.abort(), { times: 1 })
+  await img.click()
+  await p.locator('#previewRetry').click()
+  await p.waitForFunction(() => document.querySelector('#assetDetailsPreview img')?.getAttribute('src'))
+  assert.equal(await p.locator('dialog[open]').count(), 0)
+  assert.ok(await p.locator('#runTags').isDisabled())
+  assert.match(await p.locator('#tagInference').innerText(), /未启用/)
+})
+test('cancelled inference does not leak a global error to next asset, manual tag deletion refreshes matches', async (t) => {
+  const lab = await openLab({
+    tagger: (_, signal) =>
+      new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('CANCELLED')))),
+  })
+  t.after(() => lab.close())
+  const p = lab.pages[1]
+  p.setDefaultTimeout(4000)
+  await p.locator('figure b').first().click()
+  await p.locator('#runTags').click()
+  const cancelled = p.waitForResponse((r) => r.request().postData()?.includes('cancelTags') ?? false)
+  await p.locator('figure b').nth(1).click()
+  await cancelled
+  await p.getByLabel('新标签').fill('晴蓝')
+  await p.locator('#addTag button').click()
+  await p.locator('#assetTags').getByText('晴蓝').click()
+  await p.getByText(/1\/1 张/).waitFor()
+  await p.locator('figure b').click()
+  await p.getByLabel('删除标签 晴蓝').click()
+  await p.getByText(/无匹配/).waitFor()
+  assert.equal(await p.locator('#error').innerText(), '')
+})
+for (const scenario of ['empty', 'filtered', 'moved']) {
+  test('late tag acknowledgement after Escape respects focus and selection · ' + scenario, async (t) => {
+    const lab = await openLab()
+    t.after(() => lab.close())
+    const p = lab.pages[1]
+    p.setDefaultTimeout(4000)
+    if (scenario !== 'empty') {
+      await p.locator('#query').fill('mist')
+      await p.locator('#search').click()
+      await p.getByText(/1\/1 张/).waitFor()
+    }
+    const received = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>()
+    await p.route('**/rpc', async (r) => {
+      if (r.request().postDataJSON().method !== 'applyTags') return r.continue()
+      const response = await r.fetch()
+      received.resolve()
+      await release.promise
+      await r.fulfill({ response })
+    })
+    await p.locator('figure input').first().check()
+    await p.locator('figure b').first().click()
+    await p.getByLabel('新标签').fill('薄荷')
+    await p.locator('#addTag button').click()
+    await received.promise
+    await p.keyboard.press('Escape')
+    if (scenario === 'moved') await p.locator('#settings').focus()
+    release.resolve()
+    await p.locator('figure').first().getByText('v2').waitFor()
+    assert.equal(await p.locator('input:checked').count(), 0)
+    assert.ok(await p.locator('#assetDetails').isHidden())
+    const focused = scenario === 'moved' ? p.locator('#settings') : p.locator('figure').first()
+    assert.ok(await focused.evaluate((el) => el === document.activeElement))
+  })
+}

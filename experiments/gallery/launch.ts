@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { _electron, chromium, type Browser, type ElectronApplication } from 'playwright'
 import { Host, type Infer } from './host.ts'
+import { aborted } from 'node:util'
 import { version } from './sdk.ts'
 
 export async function openLab(
@@ -18,6 +19,7 @@ export async function openLab(
     }>
     readOnlyPreview?: (id: string) => Promise<Uint8Array>
     clock?: () => number
+    tagger?: import('./tags.ts').Tagger
     infer?: Infer
     local?: boolean
     visible?: boolean
@@ -30,10 +32,20 @@ export async function openLab(
   const local = opts.local ? await import('./local.ts') : null
   const stop = new AbortController()
   let gemma = local?.createLocalGemmaSession(opts.dir ?? home, stop.signal)
+  let tags = local?.createTagSession()
+  const startup = Promise.withResolvers<boolean>()
+  const ready = startup.promise
   let warming = false
   const retiring: Promise<void>[] = []
   const modelName = 'Qwen4-35B-A3B · Splash'
   const host = await Host.open({
+    tagger: local
+      ? async (png, signal) => {
+          await Promise.race([ready, aborted(signal, signal)])
+          signal.throwIfAborted()
+          return tags!.infer(png, signal)
+        }
+      : opts.tagger,
     clock: opts.clock,
     size: opts.size,
     dir: opts.dir ?? home,
@@ -41,8 +53,8 @@ export async function openLab(
     infer: local?.infer ?? opts.infer,
     similarity: local ? (query, assets) => gemma!.similarity(query, assets) : undefined,
   })
-  function session(name: string) {
-    const client = host.connect(name, ['search', 'preview', 'analyze', 'propose', 'receipt', 'details'])
+  function session(name: 'desktop' | 'web') {
+    const client = host.workbench(name)
     const actions = {
       warming: () => warming,
       async search(query: string, folder: string, mode: 'text' | 'rrf' | 'guided', selection: string[]) {
@@ -75,6 +87,13 @@ export async function openLab(
         if (!host.inbox().some((item) => item.id === id)) throw Error('STALE')
         return host.review(id, accept)
       },
+      detail: (ref: string) => ({
+        ...client.detail(ref),
+        tagModel: local ? local.tagModel : opts.tagger ? '测试替身' : null,
+      }),
+      applyTags: client.applyTags,
+      inferTags: client.inferTags,
+      cancelTags: client.cancelTags,
       preview: client.preview,
       latest: client.latest,
       start: client.start,
@@ -118,6 +137,7 @@ export async function openLab(
     return {
       name,
       preview,
+      fullImage: client.fullImage,
       checkPreview,
       actions: new Map<string, Function>(
         Object.entries(readOnly ? { search, model: actions.model } : actions),
@@ -125,12 +145,16 @@ export async function openLab(
     }
   }
   const sessions = new Map([createSession('desktop'), createSession('web')])
-  function createSession(id: string): [string, ReturnType<typeof session>] {
+  function createSession(id: 'desktop' | 'web'): [string, ReturnType<typeof session>] {
     return [randomUUID(), session(id)]
   }
   let scope = randomUUID()
   const watchers = new Set<import('node:http').ServerResponse>()
   const unsubscribe = host.onSwitch(() => {
+    if (tags) {
+      retiring.push(tags.close())
+      tags = local!.createTagSession()
+    }
     if (gemma) {
       retiring.push(gemma.close())
       gemma = local!.createLocalGemmaSession(undefined, stop.signal)
@@ -144,6 +168,8 @@ export async function openLab(
   const files = new Map([
     ['/', 'index.html'],
     ['/ui.js', 'ui.js'],
+    ['/details.js', 'details.js'],
+    ['/lightbox.js', 'lightbox.js'],
     ['/commands.js', 'commands.js'],
     ['/assistant.js', 'assistant.js'],
     ['/session.js', 'session.js'],
@@ -162,14 +188,14 @@ export async function openLab(
     res.setHeader('Cache-Control', 'no-store')
     try {
       if ('http://' + req.headers.host !== origin) throw Error()
-      if (req.url?.startsWith('/preview/')) {
+      if (req.url?.startsWith('/preview/') || req.url?.startsWith('/asset/')) {
         const key = String(req.headers['x-gallery'])
         const api = sessions.get(key)
-        const ref = req.url.slice('/preview/'.length)
+        const ref = req.url.split('/').slice(2).join('/')
         const current = () =>
           sessions.get(key) === api && req.headers['x-scope'] === scope && !stop.signal.aborted
         if (req.method !== 'GET' || !api || !current() || !/^[a-f0-9-]{36}$/.test(ref)) throw Error()
-        const bytes = await api.preview(ref)
+        const bytes = req.url.startsWith('/asset/') ? api.fullImage(ref) : await api.preview(ref)
         if (!current()) throw Error()
         api.checkPreview()
         res.setHeader('Content-Type', 'image/png')
@@ -237,7 +263,7 @@ export async function openLab(
       if (sessions.get(String(req.headers['x-gallery'])) !== api) throw Error('STALE')
       res.end(JSON.stringify({ value }))
     } catch (e) {
-      if (req.url?.startsWith('/preview/')) {
+      if (req.url?.startsWith('/preview/') || req.url?.startsWith('/asset/')) {
         res.statusCode = 403
         return res.end()
       }
@@ -278,10 +304,12 @@ export async function openLab(
     process.off('SIGTERM', requestClose)
     unsubscribe()
     stop.abort()
+    startup.resolve(false)
     const closed = new Promise<void>((done) => server.close(() => done()))
     server.closeAllConnections()
     const outcomes = await Promise.allSettled([
       host.close(),
+      tags?.close(),
       gemma?.close(),
       ...retiring,
       closed,
@@ -325,17 +353,19 @@ export async function openLab(
     checkStart()
     starting = false
     warming = !!gemma
-    const ready = gemma
-      ? host
-          .warm(gemma.warm)
-          .then(
-            () => true,
-            () => false,
-          )
-          .finally(() => {
-            warming = false
-          })
-      : Promise.resolve(false)
+    startup.resolve(
+      gemma
+        ? host
+            .warm(gemma.warm)
+            .then(
+              () => true,
+              () => false,
+            )
+            .finally(() => {
+              warming = false
+            })
+        : Promise.resolve(false),
+    )
     return {
       host,
       ready,

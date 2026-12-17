@@ -69,3 +69,14 @@ export const infer: Infer = async (images, question, stop, onProgress) => {
     await rm(home, { recursive: true, force: true })
   }
 }
+
+import { miniCpmSession } from './minicpm-session.ts'
+export function createTagSession() {
+  return miniCpmSession(admission, async () => {
+    await sampler.refresh()
+    if (!sampler.read().some((d) => d.id === '0:METAL' && d.state === 'known' && d.topology === 'shared'))
+      throw Error('METAL')
+  })
+}
+
+export { tagModel } from './minicpm-session.ts'
