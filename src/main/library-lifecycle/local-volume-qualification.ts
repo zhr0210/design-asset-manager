@@ -12,7 +12,12 @@ export function isQualifiedWindowsVolumeEvidence(evidence: {type?: unknown; form
 
 // Query the volume containing the directory, including volumes mounted below a drive root.
 // The directory is passed as data in the child environment; it never becomes PowerShell source.
+// Automatic module discovery scans every installed module on first use. Large ones such as Az take longer than
+// the timeout below, so discovery stays off and the one module this query needs is loaded by its system path.
 const windowsVolumeCommand = String.raw`
+$ErrorActionPreference = 'Stop'
+$PSModuleAutoLoadingPreference = 'None'
+Import-Module "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;
