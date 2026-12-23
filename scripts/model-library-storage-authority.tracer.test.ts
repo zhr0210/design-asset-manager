@@ -555,6 +555,11 @@ async function readOnlyInternalWriteBoundariesAreRejectedBeforeOpen(): Promise<v
         error: { code: 'STORAGE_READ_ONLY', retry: 'after-user-action' }
       })
     } finally {
+      if (fixture === 'model-staging-read-only') {
+        // Windows refuses to delete a read-only directory.
+        await fs.chmod(path.join(rootDirectory, '.model-library', 'staging'), 0o700)
+          .catch(() => undefined)
+      }
       await fs.rm(rootDirectory, { recursive: true, force: true })
     }
   }
