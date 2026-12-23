@@ -152,7 +152,7 @@ await test('keyboard tag decisions keep a correction separate until reviewed, pr
     assert.deepEqual((await read()).writes,['plan:2','plan:3','plan:4','plan:5'])
     for (const width of [720,1024]) {
       await page.setViewportSize({width,height:620})
-      const last=button('加入工作窗口')
+      const last=button('图片笔记')
       await last.focus()
       await readyForKeyboard(last)
       const geometry=await page.evaluate(()=>{
