@@ -35,6 +35,13 @@ Phase 8A adds a GitHub Actions workflow for cross-platform governance checks.
 
 The workflow is validation-only. It must not download models, install CUDA, install runtime packages, start a real AI Worker, call a real external inference endpoint, publish releases, sign packages, notarize packages, migrate paths, or modify user data.
 
+The one Python install allowed is `ai-service/requirements-test.txt`: exact
+versions of the small libraries that `npm run test-model-acquisition-local-only`
+imports, from prebuilt wheels only. Model stacks such as torch, transformers and
+ONNX stay out because those tests stub them. `test-ci-governance` rejects any
+other pip command, unpinned entries and those stacks. `PY_PYTHON3` makes `py -3`
+on Windows use the same Python that received the packages.
+
 The workflow sets these guardrail environment variables:
 
 - `DAM_CI_SAFE=true`
