@@ -48,6 +48,7 @@ export function installDetails({ rpc, element, loadImage, search, filterColor, r
         TRUNCATED: '输出已截断，没有添加建议。',
         FORMAT: '标签格式异常，没有添加建议。',
         INVALID: '请核对标签，避免重复或留空。',
+        PARTIAL: '只保存了一部分，请重新查询后核对。',
       }[e.code] ??
       (ctx.request
         ? '本机标签模型不可用，请核对权重、引擎与设备资源后重试。'
@@ -109,10 +110,16 @@ export function installDetails({ rpc, element, loadImage, search, filterColor, r
   function apply(ctx, action) {
     return perform(ctx, async () => {
       const id = crypto.randomUUID()
+      let partial = false
       const result = await rpc('applyTags', ctx.item.ref, {
         ...action,
         expectedVersion: ctx.item.version,
         requestId: id,
+      }).catch(async (error) => {
+        if (error.code !== 'PARTIAL') throw error
+        partial = true
+        const { ref, version } = await rpc('latest', ctx.item.ref)
+        return { ref, version }
       })
       if (current !== ctx) {
         if (ctx.card.isConnected) {
@@ -121,11 +128,13 @@ export function installDetails({ rpc, element, loadImage, search, filterColor, r
         }
         return
       }
-      if (action.add) $('addTag').reset()
+      if (action.add && !partial) $('addTag').reset()
       const item = { ...ctx.item, ...result }
       const card = replace(ctx.card, ctx.item.ref, item, action)
       if (card) await show(item, card, true)
       else close(false)
+      if (partial && current?.item === item && !$('detailBody').hidden)
+        status.textContent = '只保存了一部分，下面是素材库里的现状。请核对后继续。'
     })
   }
   function infer(ctx) {
@@ -144,7 +153,14 @@ export function installDetails({ rpc, element, loadImage, search, filterColor, r
       if (ctx !== current) return
       renderPending(ctx, data.pendingTags)
       status.textContent =
-        '本机完成 · ' + result.elapsedMs + ' ms' + (!result.tags.length ? ' · 无可识别标签' : '')
+        '本机完成 · ' +
+        result.elapsedMs +
+        ' ms' +
+        (!result.tags.length
+          ? ' · 无可识别标签'
+          : !data.pendingTags.length
+            ? ' · 没有新建议，识别到的标签都已确认或忽略'
+            : '')
     })
   }
   function renderPending(ctx, rows) {
@@ -153,14 +169,14 @@ export function installDetails({ rpc, element, loadImage, search, filterColor, r
     for (const row of rows) {
       const line = element('div')
       const tag = element('span', row.tag)
-      tag.title =
-        row.model +
-        ' · ' +
-        row.elapsedMs +
-        ' ms · v' +
-        row.inputVersion +
-        ' · ' +
-        new Date(row.at).toLocaleString()
+      tag.title = [
+        row.model,
+        row.elapsedMs !== undefined && row.elapsedMs + ' ms',
+        row.inputVersion !== undefined && 'v' + row.inputVersion,
+        new Date(row.at).toLocaleString(),
+      ]
+        .filter(Boolean)
+        .join(' · ')
       if (!list.lastElementChild || list.lastElementChild.dataset.group !== tag.title)
         list.append(element('small', tag.title))
       line.dataset.group = tag.title

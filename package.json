@@ -386,6 +386,7 @@
     "test-library-canvas-electron": "node scripts/library-canvas-electron.e2e.test.mjs",
     "test-library-canvas-state": "node scripts/run-ts-test.mjs scripts/library-canvas-state.test.tsx",
     "preview:library-canvas": "node scripts/preview-library-canvas.mjs",
+    "test-gallery-formal-tags": "node scripts/run-electron-node-test.mjs scripts/gallery-formal-tags.test.ts",
     "test-gallery-parity": "node scripts/check-gallery-parity.mjs",
     "design:check": "node scripts/sync-gallery-tokens.mjs --check",
     "test-asset-notebook": "node scripts/run-electron-node-test.mjs scripts/asset-notebook.test.ts",

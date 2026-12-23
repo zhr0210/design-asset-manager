@@ -20,6 +20,8 @@ export async function openLab(
     readOnlyPreview?: (id: string) => Promise<Uint8Array>
     clock?: () => number
     tagger?: import('./tags.ts').Tagger
+    /** The lab takes over this store and closes it after its last write. */
+    tagStore?: import('./tags.ts').TagStore
     infer?: Infer
     local?: boolean
     visible?: boolean
@@ -46,12 +48,16 @@ export async function openLab(
           return tags!.infer(png, signal)
         }
       : opts.tagger,
+    tagStore: opts.tagStore,
     clock: opts.clock,
     size: opts.size,
     dir: opts.dir ?? home,
     model: local ? modelName : undefined,
     infer: local?.infer ?? opts.infer,
     similarity: local ? (query, assets) => gemma!.similarity(query, assets) : undefined,
+  }).catch(async (error) => {
+    await opts.tagStore?.close()
+    throw error
   })
   function session(name: 'desktop' | 'web') {
     const client = host.workbench(name)
@@ -91,7 +97,7 @@ export async function openLab(
         ...client.detail(ref),
         tagModel: local ? local.tagModel : opts.tagger ? '测试替身' : null,
       }),
-      applyTags: client.applyTags,
+      applyTags: (ref: string, action: import('./sdk.ts').TagAction) => client.editTags(ref, action),
       inferTags: client.inferTags,
       cancelTags: client.cancelTags,
       preview: client.preview,
@@ -309,7 +315,7 @@ export async function openLab(
     const closed = new Promise<void>((done) => server.close(() => done()))
     server.closeAllConnections()
     const outcomes = await Promise.allSettled([
-      host.close(),
+      host.close().finally(() => opts.tagStore?.close()),
       tags?.close(),
       gemma?.close(),
       ...retiring,
