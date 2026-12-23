@@ -401,54 +401,57 @@ try {
     await temp.clear(receipt.id)
   })
 
-  await test('desktop main window opens and drags only its own verified copy, the web client has no drag port', async()=>{
+  await test('native open and drag deliver only a verified original copy while the requesting window is current', async()=>{
     const calls:string[]=[]
-    const registered=new Map<string,MainIpcHandler>()
     const controller=createWorkMediaController({host,files,changed:()=>{},drag:{
-      icon:async file=>Buffer.from('icon'),
+      icon:async()=>Buffer.from('icon'),
       start:(owner,file)=>calls.push(owner+' '+file)
     }})
-    const sender={} as Parameters<MainIpcHandler>[0]
     let current=true
-    registerWorkMediaIpc({controller,isMain:()=>current,handle:(channel,fn)=>{registered.set(channel,fn)},owner:()=>actor})
-    const invoke=async(channel:string,...args:unknown[])=>registered.get(channel)!(sender,...args)
-    const transport={invoke,on:()=>{},removeListener:()=>{}}
-    assert.equal(createWorkspaceClient(transport).workSets.nativeFiles,undefined)
-    const desk=createWorkspaceClient({...transport,nativeFiles:true}).workSets.nativeFiles
-    assert.ok(desk)
+    const guard=()=>{if(!current)throw Error('Window is no longer current')}
+    const open=(id:string)=>controller.openFile(actor,{id},guard)
+    const drag=(id:string)=>controller.dragFile(actor,{id},guard)
     const initial=openCalls
-    assert.equal((await desk.open(alphaOriginal.id)).success,true)
+    assert.equal((await open(alphaOriginal.id)).success,true)
     assert.equal(openCalls,initial+1)
-    assert.equal((await desk.drag(alphaOriginal.id)).success,true)
+    assert.equal((await drag(alphaOriginal.id)).success,true)
     assert.equal(calls.length,1)
     assert.ok(calls[0].endsWith(alphaOriginal.fileName))
-    assert.equal((await desk.drag(frameAHandoff.id)).success,false)
-    assert.equal((await desk.open(frameAHandoff.id)).success,false)
+    assert.equal((await drag(frameAHandoff.id)).success,false)
+    assert.equal((await open(frameAHandoff.id)).success,false)
     current=false
-    assert.equal((await desk.open(alphaOriginal.id)).success,false)
-    assert.equal((await desk.drag(alphaOriginal.id)).success,false)
-    current=true
-    const browser={kind:'browser-client' as const,id:'local',role:'workspace' as const}
-    const reviewRequest={...alphaScope,kind:'processed-image' as const,action:'prepare' as const,expectedSources:[{assetId:alpha.id,revision:alpha.revision}],
-      imageTransform:{quality:95,format:'png' as const,stripMetadata:true,rotation:90 as const}}
-    const browserWork=createWorkspaceClient({...transport,invoke:async(channel:string,...args:unknown[])=>registered.get(channel)!(browser,...args)}).workSets
-    const review=await browserWork.reviewImage(reviewRequest)
+    assert.equal((await open(alphaOriginal.id)).success,false)
+    assert.equal((await drag(alphaOriginal.id)).success,false)
+    const review=await controller.reviewImage(actor,{...alphaScope,kind:'processed-image',action:'prepare',expectedSources:[{assetId:alpha.id,revision:alpha.revision}],
+      imageTransform:{quality:95,format:'png',stripMetadata:true,rotation:90}})
     assert.equal(review.success,true)
     if(!review.success)throw Error('Missing image review')
     assert.equal(review.value.image.width,32)
     assert.equal(review.value.image.height,40)
-    assert.equal((await browserWork.reviewImage({...reviewRequest,action:'open'})).success,false)
-    current=false
-    assert.equal((await browserWork.reviewImage(reviewRequest)).success,false)
-    current=true
-    const fromBrowser=await registered.get('work-files:handoff')!(browser,{...alphaScope,kind:'original',action:'open'}) as {success:boolean}
-    assert.equal(fromBrowser.success,false,'browser cannot request a native open by creating a fresh handoff')
-    for(const name of ['open-existing','drag']){
-      const result=await registered.get('work-files:'+name)!(browser,{id:alphaOriginal.id}) as {success:boolean}
-      assert.equal(result.success,false)
-    }
     assert.equal(calls.length,1)
     assert.equal(openCalls,initial+1)
+  })
+
+  // ADR 0495: only video storage preparation remains reachable from a client.
+  await test('retired work-file channels stay unreachable and video preparation rejects untrusted senders', async()=>{
+    const registered=new Map<string,MainIpcHandler>()
+    let trusted=true
+    registerWorkMediaIpc({host,isMain:()=>trusted,handle:(channel,fn)=>{registered.set(channel,fn)}})
+    assert.deepEqual([...registered.keys()].sort(),['work-media:enable','work-media:status'])
+    const sender={} as Parameters<MainIpcHandler>[0]
+    const transport={invoke:async(channel:string,...args:unknown[])=>registered.get(channel)!(sender,...args),on:()=>{},removeListener:()=>{}}
+    for(const nativeFiles of [false,true])assert.ok(!('workSets' in createWorkspaceClient({...transport,nativeFiles})))
+    const {videoImport}=createWorkspaceClient(transport)
+    const scope={libraryIdentity:alphaScope.libraryIdentity,generation:alphaScope.generation}
+    const status=await videoImport.mediaStatus(scope)
+    assert.equal(status.success,true)
+    if(!status.success)throw Error('Missing video storage status')
+    trusted=false
+    for(const refused of [await videoImport.mediaStatus(scope),await videoImport.mediaEnable({...scope,sessionToken:status.value.sessionToken,
+      expectedSchemaVersion:status.value.schemaVersion,allowUpgrade:true})]){
+      assert.equal(refused.success,false)
+      assert.equal((refused as {code?:string}).code,'UNTRUSTED_SENDER')
+    }
   })
 
   await test('unavailable managed copies can be cleaned up explicitly without reading them back for delivery',async()=>{
