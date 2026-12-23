@@ -22,6 +22,9 @@
     "settings-migration-tests",
     "tests"
   ],
+  "allowedWorkflowCommands": [
+    "python -m pip install --disable-pip-version-check --only-binary=:all: -r ai-service/requirements-test.txt"
+  ],
   "workflowForbiddenPatterns": [
     "\\bcuda\\b",
     "\\bnotarize\\b",

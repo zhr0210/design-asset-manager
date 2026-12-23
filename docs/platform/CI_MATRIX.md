@@ -39,7 +39,8 @@ The one Python install allowed is `ai-service/requirements-test.txt`: exact
 versions of the small libraries that `npm run test-model-acquisition-local-only`
 imports, from prebuilt wheels only. Model stacks such as torch, transformers and
 ONNX stay out because those tests stub them. `test-ci-governance` rejects any
-other pip command, unpinned entries and those stacks. `PY_PYTHON3` makes `py -3`
+other pip command, unpinned entries and those stacks, and `test-ci-hygiene` exempts
+only the exact command listed in `.codeindex/ci-artifact-denylist.json`. `PY_PYTHON3` makes `py -3`
 on Windows use the same Python that received the packages.
 
 The workflow sets these guardrail environment variables:

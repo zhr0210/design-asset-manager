@@ -53,9 +53,13 @@ assert.doesNotMatch(executableSurface, /\b(curl|wget)\b/i)
 // The Python unit tests need a few small libraries. That one pinned file is the only pip install allowed here.
 const testRequirementsPath = 'ai-service/requirements-test.txt'
 const pipCommands = executableSurface.split('\n').filter((line) => /\bpip3?\b/i.test(line)).map((line) => line.trim())
-assert.deepEqual(pipCommands, [
+const { allowedWorkflowCommands } = JSON.parse(await fs.readFile('.codeindex/ci-artifact-denylist.json', 'utf8')) as {
+  allowedWorkflowCommands: string[]
+}
+assert.deepEqual(allowedWorkflowCommands, [
   `python -m pip install --disable-pip-version-check --only-binary=:all: -r ${testRequirementsPath}`
 ])
+assert.deepEqual(pipCommands, allowedWorkflowCommands)
 const testRequirements = (await fs.readFile(testRequirementsPath, 'utf8')).split(/\r?\n/)
   .map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
 assert.ok(testRequirements.length > 0)
