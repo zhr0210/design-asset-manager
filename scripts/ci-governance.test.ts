@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
+import yaml from 'js-yaml'
 
 const workflowPath = '.github/workflows/cross-platform-governance.yml'
 const ciDocPath = 'docs/platform/CI_MATRIX.md'
@@ -12,6 +13,10 @@ const doctorCi = await fs.readFile(doctorCiPath, 'utf8')
 const packageJson = JSON.parse(await fs.readFile(packageJsonPath, 'utf8')) as {
   scripts?: Record<string, string>
 }
+
+// GitHub ignores the whole workflow when it is not valid YAML.
+const parsed = yaml.load(workflow) as { jobs: { governance: { steps: unknown[] } } }
+assert.ok(parsed.jobs.governance.steps.length > 0)
 
 assert.match(workflow, /windows-2022/)
 assert.match(workflow, /macos-latest/)
@@ -49,7 +54,7 @@ assert.doesNotMatch(executableSurface, /\b(curl|wget)\b/i)
 const testRequirementsPath = 'ai-service/requirements-test.txt'
 const pipCommands = executableSurface.split('\n').filter((line) => /\bpip3?\b/i.test(line)).map((line) => line.trim())
 assert.deepEqual(pipCommands, [
-  `run: python -m pip install --disable-pip-version-check --only-binary=:all: -r ${testRequirementsPath}`
+  `python -m pip install --disable-pip-version-check --only-binary=:all: -r ${testRequirementsPath}`
 ])
 const testRequirements = (await fs.readFile(testRequirementsPath, 'utf8')).split(/\r?\n/)
   .map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
