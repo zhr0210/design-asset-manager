@@ -63,7 +63,7 @@ export function createLibraryTools(host: Host) {
         ...(folderId ? { folderId } : {}),
         ...(input.color ? { color: { hex: input.color, tolerance: 30, minimumPercentage: 8 } } : {}),
       }
-      const found = query ? await host.searchSemanticPage({ ...request, mode: 'hybrid' }, owner)
+      const found = query ? await host.searchSemanticPage({ ...request, mode: 'hybrid', patient: true }, owner)
         : await host.searchAssetPage({ ...request, retainSnapshot: false })
       if (query && !found.total) {
         const near = await host.searchSemanticPage({ ...request, mode: 'semantic', nearest: true }, owner)

@@ -32,7 +32,7 @@ function textFallbackReason(error:unknown) {
     case 'RETRIEVAL_RUNTIME_UNAVAILABLE':case 'RETRIEVAL_PYTHON_REQUIRED':
     case 'RETRIEVAL_RUNTIME_EXITED':case 'RETRIEVAL_STREAM_FAILED':case 'RETRIEVAL_RUNTIME_FAILED':
     case 'RETRIEVAL_LOAD_TIMEOUT':case 'RETRIEVAL_EXECUTION_FAILED':
-      return '本机图文模型或运行器不可用，请核对模型。'
+      return '搜索模型暂时不可用，请在“AI 与模型”里核对。'
     case 'RETRIEVAL_RUNTIME_BUSY':case 'AI_MEMORY_WAIT':case 'LOCAL_OOM':case 'RETRIEVAL_RESOURCE_ESTIMATE_EXCEEDED':
       return '图文运行器忙或可用资源不足。'
     case 'RETRIEVAL_HOST_UNREACHABLE':
@@ -51,6 +51,7 @@ function answerSoon<T>(work:Promise<T>,impatient:boolean):Promise<T>{
   work.catch(()=>{})
   return Promise.race([work,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('RETRIEVAL_WARMING_UP')),1500)})]).finally(()=>clearTimeout(timer))
 }
+const BASELINE_RECIPE='everyday-words-24-mean-v1'
 const imageAsset=(a:ActiveLibraryAssetProjection)=>a.fileType?.toLowerCase()!=='mp4'
 const vectorBytes=(vector:number[])=>{const bytes=Buffer.alloc(768*4);vector.forEach((v,i)=>bytes.writeFloatLE(v,i*4));return bytes}
 interface Registry {version:1;identity:string;storeId:string;canonical:string;index:string}
@@ -121,6 +122,21 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
   if(!index!){try{index=open(owned(registry!.index,'asset-vector-index'),0x44414d49,false);indexGeneration=String(index.prepare("SELECT value FROM meta WHERE key='generation'").pluck().get())}
     catch(e){const fresh=freshIndex();index=fresh.db;indexGeneration=fresh.epoch;error='向量索引暂不可用，持久向量已保留，可重建索引。';saveRegistry({...registry!,index:fresh.filename})}}
   canonical.exec("UPDATE jobs SET state='interrupted',error='RETRIEVAL_GENERATION_INTERRUPTED' WHERE state='running'; UPDATE items SET state='pending' WHERE state='running'; CREATE TEMP TABLE hits(snapshot TEXT NOT NULL,id TEXT NOT NULL,view TEXT NOT NULL,rank REAL NOT NULL,similarity REAL,lexical TEXT,PRIMARY KEY(snapshot,id)); CREATE INDEX hit_order ON hits(snapshot,rank DESC,id)")
+  canonical.exec('CREATE TABLE IF NOT EXISTS text_baselines(space TEXT PRIMARY KEY,recipe TEXT NOT NULL,vector BLOB NOT NULL)')
+  /** The average vector of the baseline words. Subtracting it from a query scores each picture above its own average. */
+  async function textBaseline(runtime:RetrievalRuntimePort,space:string,words:readonly string[],signal:AbortSignal):Promise<number[]>{
+    const saved=canonical.prepare('SELECT vector FROM text_baselines WHERE space=? AND recipe=?').pluck().get(space,BASELINE_RECIPE) as Buffer|undefined
+    if(saved?.length===768*4)return Array.from({length:768},(_,i)=>saved.readFloatLE(i*4))
+    const mean=Array<number>(768).fill(0)
+    for(let i=0;i<words.length;i+=8){
+      const batch=words.slice(i,i+8),result=await runtime.embedTexts([...batch],signal,'foreground',space)
+      migration.assertResponse(space,result.space);validateRetrievalVectors(result.vectors,batch.length)
+      for(const vector of result.vectors)for(let n=0;n<768;n++)mean[n]+=vector[n]/words.length
+    }
+    signal.throwIfAborted();d.assertAuthority()
+    canonical.prepare('INSERT INTO text_baselines VALUES(?,?,?) ON CONFLICT(space) DO UPDATE SET recipe=excluded.recipe,vector=excluded.vector').run(space,BASELINE_RECIPE,vectorBytes(mean))
+    return mean
+  }
   const activeSpace=()=>String(canonical.prepare("SELECT value FROM meta WHERE key='active'").pluck().get()??'')
   const interruptions=new Map<string,string>()
   const jobs=():Job[]=>{
@@ -349,7 +365,8 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           assertImageSource(snapshot.imageSource)
         }else{
           if(snapshots.size>=16)throw Error('RETRIEVAL_QUERY_BUSY')
-          let embedded:{vectors:number[][];space:RetrievalQualification}
+          let embedded:{vectors:number[][];space:RetrievalQualification},baseline:number[]|undefined
+          const relevant=input.mode==='image'?undefined:retrievalEncoder(selected.imageRecipe).relevant
           let imageSource:QueryImageSource|undefined
           if(input.mode==='image'){
             if(input.imageAssetId){
@@ -372,7 +389,11 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               embedded=await runtime.embedImages([external],controller.signal,'foreground',space)
             }
           }else{
-            try{embedded=await answerSoon(runtime.embedTexts([input.query],controller.signal,'foreground',space),input.mode==='hybrid'&&!input.smartFilter)}
+            const embedQuery=async()=>{
+              const result=await runtime.embedTexts([input.query],controller.signal,'foreground',space)
+              return {result,baseline:relevant&&await textBaseline(runtime,space,relevant.baseline,controller.signal)}
+            }
+            try{({result:embedded,baseline}=await answerSoon(embedQuery(),input.mode==='hybrid'&&!input.smartFilter&&!input.patient))}
             catch(error){
               const reason=textFallbackReason(error)
               if(!reason||input.smartFilter)throw error
@@ -386,7 +407,8 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           const sourceIndex=index,epoch=indexGeneration;readers.set(sourceIndex,(readers.get(sourceIndex)??0)+1)
           let permit:{release():void}|undefined
           snapshotId=randomUUID()
-          const candidates:Array<{id:string;view:string;similarity:number}>=[]
+          const candidates:Array<{id:string;view:string;similarity:number;cosine:number}>=[]
+          const probe=baseline?embedded.vectors[0].map((value,i)=>value-baseline[i]):embedded.vectors[0]
           try{
             if(input.mode==='hybrid'){
               let cursor:string|undefined,rank=0
@@ -406,19 +428,18 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               for(const row of valid){const asset=source.get(row.id)!
                 if(!members.has(row.id)||input.color&&!colors?.has(row.id))continue
                 if(!projectAssetDiscovery({...input,assets:[asset],query:''}).matches.length)continue
-                const similarity=cosine(embedded.vectors[0],decodeVector(row.vector)),candidate={id:asset.id,view:row.view,similarity}
+                const vector=decodeVector(row.vector),candidate={id:asset.id,view:row.view,similarity:cosine(probe,vector),cosine:cosine(embedded.vectors[0],vector)}
                 insertCandidate(candidates,candidate)
               }
               await new Promise<void>(resolve=>setImmediate(resolve))
             }
-            const relevant=retrievalEncoder(selected.imageRecipe).relevant
-            if(relevant&&input.mode!=='image'){
-              const least=Math.max(input.nearest?0:relevant.floor,(candidates[0]?.similarity??0)-relevant.window)
+            if(relevant){
+              const least=Math.max(input.nearest?-1:relevant.floor,(candidates[0]?.similarity??0)-relevant.window)
               while(candidates.length&&candidates.at(-1)!.similarity<least)candidates.pop()
             }
             // RRF v1 fuses independent ranks, never adds cosine and lexical scores.
             canonical.transaction(()=>{const add=canonical.prepare('INSERT INTO hits VALUES(?,?,?,?,?,?) ON CONFLICT(snapshot,id) DO UPDATE SET rank=rank+excluded.rank,similarity=excluded.similarity,view=excluded.view')
-              for(const [i,row] of candidates.entries())add.run(snapshotId,row.id,row.view,reciprocalRank(i+1),row.similarity,null)})()
+              for(const [i,row] of candidates.entries())add.run(snapshotId,row.id,row.view,reciprocalRank(i+1),row.cosine,null)})()
             const count=Number(canonical.prepare('SELECT COUNT(*) FROM hits WHERE snapshot=?').pluck().get(snapshotId))
             snapshots.set(snapshotId,{owner,key,expires:Date.now()+300000,total:count,space,mode:input.mode,indexGeneration:epoch,imageSource})
           }finally{permit?.release();const n=(readers.get(sourceIndex)??1)-1;if(n)readers.set(sourceIndex,n);else readers.delete(sourceIndex);if(!n&&retired.has(sourceIndex)){sourceIndex.close();retired.delete(sourceIndex)}}

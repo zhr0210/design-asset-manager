@@ -297,6 +297,7 @@
     "test-vector-worker": "node scripts/run-ts-test.mjs scripts/vector-worker.test.ts",
     "measure-vector-trace": "node scripts/measure-vector-trace.mjs",
     "test-asset-export": "node scripts/run-electron-node-test.mjs scripts/asset-export.test.ts",
+    "test-external-tools": "node scripts/run-electron-node-test.mjs scripts/external-tools.test.ts",
     "test-image-tools-integration": "node scripts/run-electron-node-test.mjs scripts/image-tools.integration.test.ts",
     "test-active-library-electron-e2e": "node scripts/active-library-electron.e2e.test.mjs",
     "test-legacy-readonly-workspace": "node scripts/run-electron-node-test.mjs scripts/legacy-readonly-workspace.test.ts",

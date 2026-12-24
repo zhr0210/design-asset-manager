@@ -18,6 +18,8 @@ html.app-design .settings-screen nav .ui-input { flex: none; min-height: 32px; h
 .settings-screen nav button:hover { background: var(--accent-soft); }
 .settings-screen nav button[aria-pressed=true] { background: var(--accent-soft); font-weight: 600; }
 .settings-screen nav button[aria-pressed=true] svg { color: var(--ink); }
+.settings-count { display: grid; place-items: center; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--on-accent); background: var(--accent); }
+.settings-count { margin-left: auto; }
 .settings-application-actions { display: grid; gap: 2px; margin-top: auto; padding-top: 14px; }
 .settings-screen nav :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 

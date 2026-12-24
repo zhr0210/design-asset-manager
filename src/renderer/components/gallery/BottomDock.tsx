@@ -99,7 +99,7 @@ export function BottomDock(p: Props) {
         <button aria-label="未标签" aria-pressed={quick.includes('untagged')} onClick={() => p.toggleQuick('untagged')}><Tags />未标签</button>
         <button aria-label="未分类" disabled={Boolean(p.unclassifiedUnavailable)} title={p.unclassifiedUnavailable} aria-pressed={quick.includes('unclassified')} onClick={() => p.toggleQuick('unclassified')}><Folder />未分类</button></div>
       <h3>标签 <small>同时符合所选标签</small></h3><div className="tags">{p.tags.map(tag => <button key={tag} aria-pressed={chosen.includes(tag)} onClick={() => p.toggleTag(tag)}>{tag}</button>)}
-        {!p.tags.length && <p className="subtle">还没有标签</p>}</div>
+        {!p.tags.length && <p className="subtle">还没有已确认的标签。在“查找方式”里可以把 AI 建议也算进来。</p>}</div>
       <button className="wide" onClick={() => close(true)}>完成</button></section>}
     {searchControl && <section id="retrieval-popover" data-dock-popup hidden={popup !== 'search'} className="dock-popover retrieval-popover glass" role="dialog" aria-label="检索与索引维护">
       <header><h3>查找方式与筛选</h3><button className="icon" aria-label="收起检索设置" onClick={() => close(true)}><X /></button></header>{searchControl}</section>}

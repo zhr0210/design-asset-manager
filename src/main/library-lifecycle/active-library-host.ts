@@ -971,9 +971,10 @@ function refreshTagUsage(database: Database.Database, tagIds: readonly string[])
 
 function readTrash(database: Database.Database): readonly ActiveLibraryTrashEntryProjection[] {
   return database.prepare(`
-    SELECT l.design_asset_identity AS id, l.revision, l.lifecycle_state AS state,
+    SELECT l.design_asset_identity AS id, COALESCE(NULLIF(TRIM(a.title), ''), '未命名素材') AS title, l.revision, l.lifecycle_state AS state,
       l.ownership, l.trashed_at AS trashedAt, c.grid_thumbnail_ref AS thumbnailRef
     FROM asset_lifecycle l
+    LEFT JOIN assets a ON a.id = l.design_asset_identity
     LEFT JOIN promotion_links p ON p.design_asset_identity = l.design_asset_identity
     LEFT JOIN asset_candidates c ON c.candidate_identity = p.candidate_identity
     WHERE l.lifecycle_state = 'trash'

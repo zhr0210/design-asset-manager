@@ -5,12 +5,16 @@ export interface RetrievalLanguageEvidence {
   correct:number
   total:number
 }
-interface Encoder {image:string;text:string;name:string;related:number;group:number;relevant?:{floor:number;window:number}}
+interface Encoder {image:string;text:string;name:string;related:number;group:number;relevant?:{baseline:readonly string[];floor:number;window:number}}
+/** Changing these words needs a new recipe name in `asset-retrieval-store`, because their average is stored with the vectors. */
+const baselineWords=['图片','文字','一件物品','风景','人物','动物','建筑','交通工具','食品','文件','a photo','a document','an object','a place','a person','abstract',
+  '科技','自然','运动','音乐','家具','衣服','节日','颜色'] as const
 /** Each encoder's exact input recipes, its name, and the image-to-image cosine at which its results count as related or grouped.
- * `relevant` drops text matches that are only nearest neighbours: below the floor, or further than the window behind the best one. */
+ * `relevant` drops text matches that are only nearest neighbours. Some pictures sit close to every query, so scores are taken
+ * above each picture's average for the everyday `baseline` words; a match needs `floor` and may trail the best one by `window`. */
 export const retrievalEncoders=[
   {image:'siglip2-rgb-224-v1',text:'siglip2-original-text-64-v1',name:'SigLIP2',related:.65,group:.90},
-  {image:'embeddinggemma2-rgb-1024-white-v1',text:'embeddinggemma2-search-query-v1',name:'EmbeddingGemma 2',related:.80,group:.94,relevant:{floor:.60,window:.06}}
+  {image:'embeddinggemma2-rgb-1024-white-v1',text:'embeddinggemma2-search-query-v1',name:'EmbeddingGemma 2',related:.80,group:.94,relevant:{baseline:baselineWords,floor:.03,window:.06}}
 ] as const satisfies readonly Encoder[]
 export type RetrievalEncoder=typeof retrievalEncoders[number]
 export const retrievalEncoder=(imageRecipe:string):Encoder=>retrievalEncoders.find(e=>e.image===imageRecipe)??retrievalEncoders[0]
@@ -113,6 +117,8 @@ export interface AssetSemanticSearchRequest extends AssetSearchRequest {
   externalGrant?:string
   /** For an agent that judges relevance itself: keeps the closest pictures even when none is a clear match. */
   nearest?:boolean
+  /** Waits for a sleeping model instead of answering by words first. */
+  patient?:boolean
 }
 export const SIMILARITY_LIMIT = 80
 export interface SimilarityReviewRequest {
@@ -155,9 +161,9 @@ export function parseRetrievalGeneration(value:unknown):RetrievalGenerationReque
 }
 export function parseAssetSemanticSearch(value:unknown):AssetSemanticSearchRequest {
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('RETRIEVAL_QUERY_INVALID')
-  const {mode,queryId,imageAssetId,imageRevision,externalGrant,nearest,...lexical}=value as AssetSemanticSearchRequest
+  const {mode,queryId,imageAssetId,imageRevision,externalGrant,nearest,patient,...lexical}=value as AssetSemanticSearchRequest
   validateAssetSearchRequest(lexical)
-  if(nearest!==undefined&&typeof nearest!=='boolean'||lexical.sort && lexical.sort!=='relevance'||!['semantic','hybrid','image'].includes(mode)||queryId!==undefined&&!validId(queryId)||imageAssetId!==undefined&&!validId(imageAssetId)||
+  if([nearest,patient].some(flag=>flag!==undefined&&typeof flag!=='boolean')||lexical.sort && lexical.sort!=='relevance'||!['semantic','hybrid','image'].includes(mode)||queryId!==undefined&&!validId(queryId)||imageAssetId!==undefined&&!validId(imageAssetId)||
     imageRevision!==undefined&&(!imageAssetId||typeof imageRevision!=='string'||!imageRevision.trim()||imageRevision.length>256||/[\\/\0\r\n]/u.test(imageRevision))||
     externalGrant!==undefined&&(typeof externalGrant!=='string'||!/^query-file:[a-f0-9-]{36}$/.test(externalGrant))||
     mode==='image'&&Boolean(imageAssetId)===Boolean(externalGrant)||mode!=='image'&&(imageAssetId!==undefined||externalGrant!==undefined||!lexical.query.trim()))throw Error('RETRIEVAL_QUERY_INVALID')

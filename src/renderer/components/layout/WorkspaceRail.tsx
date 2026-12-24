@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { Folder, Images, LibraryBig, Moon, PanelLeft, Palette, Settings2, Sun, Trash2 } from 'lucide-react'
 import { appPath } from '../../../shared/workflows/app-navigation.workflow'
 import { useUIStore } from '../../stores/ui.store'
+import { useExternalTools } from '../settings/useExternalTools'
 import '../../styles/workbench.css'
 
 type Destination = 'all' | 'folders' | 'trash'
@@ -19,6 +20,7 @@ export default function WorkspaceRail({ destination, onDestination, onManage, fo
   pins?: RailAction[]; onPin?(id: string): void
 }) {
   const navigate = useNavigate()
+  const waiting = useExternalTools().tools?.proposals.length ?? 0
   const { theme, toggleTheme } = useUIStore()
   const [expanded, setExpanded] = useState(() => { try { return localStorage.getItem('dam-nav') === 'open' } catch { return false } })
   const resize = () => setExpanded(open => { try { localStorage.setItem('dam-nav', open ? 'closed' : 'open') } catch { /* this window only */ } return !open })
@@ -39,7 +41,8 @@ export default function WorkspaceRail({ destination, onDestination, onManage, fo
         event.preventDefault(); if (onManage) onManage(); else navigate('/library', { state: { libraryManage: true } })
       }}><LibraryBig /><span>资料库</span></a>
       <button type="button" className="rail-item" aria-label="切换明暗外观" onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}<span>{theme === 'dark' ? '浅色' : '深色'}</span></button>
-      <NavLink to={appPath('settings')} aria-label="打开设置" className="rail-item"><Settings2 /><span>设置</span></NavLink>
+      <NavLink to={waiting ? appPath('settings') + '?section=tools' : appPath('settings')} aria-label="打开设置" title={waiting ? `${waiting} 条外部工具的建议等你确认` : undefined} className="rail-item">
+        <Settings2 /><span>设置</span>{waiting > 0 && <b className="rail-count" aria-hidden="true">{waiting}</b>}</NavLink>
     </div>
   </aside>
 }

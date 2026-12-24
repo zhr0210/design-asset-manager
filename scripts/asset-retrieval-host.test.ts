@@ -238,16 +238,17 @@ await test('Host canonical image vectors support filtered multilingual fixture q
 
 await test('text search keeps only relevant pictures and answers with text matches while the encoder is still loading',async()=>{
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-retrieval-relevance-'))),library=path.join(root,'library')
-  const shades={near:.82,close:.78,far:.70,unrelated:.30},names=Object.keys(shades) as Array<keyof typeof shades>
+  // [closeness to the query, closeness to the everyday baseline words]: 'unrelated' is close to everything and has the highest raw score.
+  const shades={near:[.66,.54],close:[.62,.55],far:[.56,.55],unrelated:[.68,.68]},names=Object.keys(shades) as Array<keyof typeof shades>
   for(const [i,name] of names.entries())await sharp({create:{width:40+i,height:40,channels:3,background:'#888'}}).png().toFile(path.join(root,name+'.png'))
   const gemma:RetrievalQualification={...space,imageRecipe:'embeddinggemma2-rgb-1024-white-v1',textRecipe:'embeddinggemma2-search-query-v1'}
   const admission=createVisualAdmission({policy:{mode:'quiet',reserveFraction:.1},memory:()=>({free:16*1024**3,total:24*1024**3})})
-  let slow=false,release=()=>{}
+  let slow=false,release=()=>{},baselineCalls=0
   const runtime={currentSpace:()=>gemma,
-    // Each picture is recognised by its width and placed at a chosen cosine distance from the query axis.
+    // Each picture is recognised by its width and placed at chosen distances from the query and baseline axes.
     embedImages:async(images:Uint8Array[])=>({space:gemma,vectors:await Promise.all(images.map(async bytes=>{
-      const cosine=shades[names[(await sharp(bytes).metadata()).width!-40]],value=vector(0);value[0]=cosine;value[1]=Math.sqrt(1-cosine**2);return value}))}),
-    embedTexts:async(texts:string[])=>{if(slow)await new Promise<void>(resolve=>{release=resolve});return{space:gemma,vectors:texts.map(()=>vector(0))}}}
+      const [query,usual]=shades[names[(await sharp(bytes).metadata()).width!-40]],value=vector(0);value[0]=query;value[1]=usual;value[2]=Math.sqrt(1-query**2-usual**2);return value}))}),
+    embedTexts:async(texts:string[])=>{assert.ok(texts.length<=8);if(texts.length>1){baselineCalls++;return{space:gemma,vectors:texts.map(()=>vector(1))}}if(slow)await new Promise<void>(resolve=>{release=resolve});return{space:gemma,vectors:texts.map(()=>vector(0))}}}
   const host=createActiveLibraryHost(createProductionActiveLibraryHostDependencies({selectLibraryDirectory:async()=>({kind:'selected',directory:library}),
     selectLocalFiles:async()=>({kind:'selected',files:names.map(name=>({filePath:path.join(root,name+'.png')}))})},{retrievalRuntime:()=>runtime,admission}))
   const scope=()=>({libraryIdentity:host.inspect().identity!,generation:host.inspect().generation!})
@@ -265,7 +266,11 @@ await test('text search keeps only relevant pictures and answers with text match
     assert.ok(performance.now()-started<4000)
     assert.deepEqual(waiting.matches.map(m=>m.asset.title),['far'])
     assert.ok(waiting.retryAfterMs&&waiting.notice)
-    slow=false;release()
+    const patient=host.searchSemanticPage({...scope(),query:'意图',mode:'hybrid',patient:true,tagScope:'includes-pending',limit:10})
+    setTimeout(()=>{slow=false;release()},1800)
+    assert.deepEqual((await patient).matches.map(m=>m.asset.title),['near','close'],'an agent waits for the encoder instead of being told nothing matches')
+    assert.match((await search('意图','semantic')).matches[0].explanation!.evidence.at(-1)!.label,/cosine 0\.660/)
+    assert.equal(baselineCalls,3,'the baseline words are encoded once and kept')
     const settled=await search('far','hybrid')
     assert.equal(settled.retryAfterMs,undefined);assert.equal(settled.matches.length,3)
   }finally{release();await host.close();await fs.rm(root,{recursive:true,force:true})}

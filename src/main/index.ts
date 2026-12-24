@@ -93,6 +93,9 @@ import { EVENT_VISUAL_AI_UPDATED } from '../shared/contracts/visual-ai.contract'
 import { createAssetExport, type AssetExport } from './asset-export/asset-export'
 import { registerAssetExportIpc, ASSET_EXPORT_DESKTOP } from './ipc/asset-export.ipc'
 import { EXPORT_PROGRESS } from '../shared/contracts/asset-export.contract'
+import { createExternalTools, type ExternalToolsService } from './external-tools/external-tools'
+import { registerExternalToolsIpc, EXTERNAL_TOOLS_ACTIONS } from './ipc/external-tools.ipc'
+import { EXTERNAL_TOOLS_CHANGED } from '../shared/contracts/external-tools.contract'
 import { createLegacyReadOnlyRuntime } from './legacy-readonly-workspace/legacy-readonly-runtime'
 
 protocol.registerSchemesAsPrivileged([
@@ -227,7 +230,8 @@ const workspaceTransitions = createWorkspaceTransitions({
 })
 const workspaceHandlers = new Map<string, MainIpcHandler>()
 let assetExport: AssetExport | undefined
-const browserDeniedChannels = new Set([...ASSET_EXPORT_DESKTOP.map(action => 'asset-export:' + action),'assistant-window:read','assistant-window:act','app:prepare-browser-entry','asset-card:inspect','asset-card:action'])
+let externalTools: ExternalToolsService | undefined
+const browserDeniedChannels = new Set([...ASSET_EXPORT_DESKTOP.map(action => 'asset-export:' + action),...EXTERNAL_TOOLS_ACTIONS.map(action => 'external-tools:' + action),'assistant-window:read','assistant-window:act','app:prepare-browser-entry','asset-card:inspect','asset-card:action'])
 const nativeDraftChannels = new Set(['drafts:put', 'drafts:remove', 'workspace:ready', 'workspace:flush-ack'])
 const nativeCardChannels = new Set([
   'asset-card:inspect', 'asset-card:action', 'tag-decision:prepare', 'tag-decision:confirm', 'tag-decision:discard',
@@ -591,6 +595,7 @@ const shutdownCoordinator = new ShutdownCoordinator({
     fileSelection.cancelAll()
     await workspaceDrafts?.flush()
     inferenceHost?.close()
+    await externalTools?.close()
     await autoIndex?.close()
     await managedModels?.drain()
     await retrievalModels?.drain()
@@ -879,6 +884,13 @@ function setupIpcHandlers() {
     onSaved: scope => {
     publishWorkspaceEvent('image-tools:saved', scope)
   } })
+  externalTools = createExternalTools({
+    database: appStorage.database, host: activeLibraryHost, library: libraryTools, version: app.getVersion(),
+    changed: () => publishWorkspaceEvent(EXTERNAL_TOOLS_CHANGED),
+    applied: () => { void assetCard?.refresh(); publishWorkspaceEvent('workspace:changed', activeLibraryHost?.inspect()) }
+  })
+  registerExternalToolsIpc({ service: externalTools, handle: registerWorkspaceCommand })
+  void externalTools.resume().catch(() => {})
   const nativeWindow = () => {
     if (!mainWindow || mainWindow.isDestroyed()) throw Error('请先打开桌面窗口。')
     return mainWindow

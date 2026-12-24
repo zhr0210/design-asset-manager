@@ -1,0 +1,38 @@
+.tool-address { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; user-select: text; }
+.tool-proposals { margin-bottom: 28px; }
+.tool-proposals > h2 { margin: 0 4px 8px; font-size: 13px; font-weight: 600; }
+.tool-proposals > h2 span { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; font-size: 11px; color: var(--on-accent); background: var(--accent); }
+.tool-proposal { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px; padding: 16px; border-radius: 16px; background: var(--surface); }
+.tool-proposal + .tool-proposal { margin-top: 10px; }
+.tool-proposal > img { width: 132px; max-height: 170px; border-radius: 10px; object-fit: contain; object-position: top; }
+.tool-proposal > div { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.tool-proposal header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
+.tool-proposal header strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.tool-proposal :is(small, .tool-reason) { font-size: 12px; color: var(--muted); }
+.tool-proposal label, .tool-form label { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; }
+.tool-proposal label input, .tool-form label input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+.tool-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tool-tags button { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 3px 12px; border-radius: 999px; font-size: 12px; color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; }
+.tool-tags button[aria-pressed=true] { color: var(--ink); background: var(--accent-soft); box-shadow: none; }
+.tool-tags svg { width: 12px; height: 12px; }
+.tool-compare { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; font-size: 12px; line-height: 1.6; background: var(--surface-soft); overflow-wrap: anywhere; white-space: pre-wrap; }
+.tool-compare del { color: var(--muted); }
+.tool-compare ins { text-decoration: none; }
+.tool-proposal footer { display: flex; justify-content: flex-end; gap: 8px; }
+.tool-form { display: grid; gap: 14px; padding: 14px 16px 16px; }
+.tool-form fieldset { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }
+.tool-form legend { margin-bottom: 8px; padding: 0; font-size: 12px; color: var(--muted); }
+.tool-form label small { display: block; font-size: 12px; color: var(--muted); }
+.tool-form > button { justify-self: end; }
+.tool-issued > h2:focus { outline: none; }
+.tool-setup { display: grid; gap: 12px; padding: 14px 16px 16px; }
+.tool-issued pre { margin: 0; padding: 12px 14px; border-radius: 10px; overflow-x: auto; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-soft); user-select: text; }
+.tool-tabs { display: flex; gap: 2px; width: fit-content; padding: 3px; border-radius: 11px; background: var(--surface-soft); }
+.tool-tabs button { min-height: 28px; padding: 3px 13px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+.tool-tabs button[aria-pressed=true] { font-weight: 600; background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+html.dark .tool-tabs button[aria-pressed=true] { background: color-mix(in srgb, var(--ink) 18%, var(--surface)); }
+.tool-issued-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tool-issued-actions small { flex: 1 1 200px; font-size: 12px; color: var(--muted); }
+.external-tools :is(button, input, pre):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 560px) { .tool-proposal { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) { .external-tools button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; } }

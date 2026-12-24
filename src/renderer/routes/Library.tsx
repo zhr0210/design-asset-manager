@@ -363,6 +363,7 @@ export default function Library() {
     partial&&<p key="coverage">图文覆盖 {hostedSearch.coverage!.indexed}/{hostedSearch.coverage!.total}，其余图片暂时只按文字查找</p>,
     hostedSearch.cancelNotice&&<p key="cancel">{hostedSearch.cancelNotice}</p>,
     hostedSearch.ready&&hostedSearch.notice&&<p key="notice">{hostedSearch.notice}</p>,
+    hostedSearch.nearest&&hostedSearch.matches.length>0&&<p key="nearest">没有明确匹配，以下是画面最接近的素材</p>,
     hostedSearch.renewed&&<p key="renewed">上次结果已到期，已重新查询并从第一页显示。</p>,
     hostedSearch.hasUpdates&&<p key="updates">内容已更新，当前结果顺序保留；重新查询可更新排序。</p>,
     hostedSearch.error&&<p key="error" role="alert">{hostedSearch.error}</p>,
@@ -382,7 +383,7 @@ export default function Library() {
       suggestedColor={suggestedColor} dismissColor={()=>setSuggestedColor(undefined)}
       smart={{open:smartOpen,show:()=>setSmartOpen(true),close:()=>setSmartOpen(false),detach:detachSmart,coverage:hostedSearch.coverage,
         changed:id=>{if(searchOptions.smartFilter?.id===id)hostedSearch.reload()}}}
-      browse={{hasUpdates:hostedSearch.hasUpdates,resultVersion:hostedSearch.resultVersion,site:filterSite,options:searchOptions,ready:hostedSearch.ready,canceled:Boolean(hostedSearch.cancelNotice),error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
+      browse={{showNearest:hostedSearch.showNearest,hasUpdates:hostedSearch.hasUpdates,resultVersion:hostedSearch.resultVersion,site:filterSite,options:searchOptions,ready:hostedSearch.ready,canceled:Boolean(hostedSearch.cancelNotice),error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
         restore:saved=>{
           useAssetStore.setState({searchQuery:saved.query,filterSite:saved.site,filterTag:'',activeTagSearchQueries:saved.tags})
           setSearchOptions(saved.options)

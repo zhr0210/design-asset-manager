@@ -118,6 +118,7 @@ export interface ActiveLibraryTagProjection {
 
 export interface ActiveLibraryTrashEntryProjection {
   id: string
+  title: string
   revision: string
   state: 'active' | 'trash'
   ownership: 'managed' | 'referenced'

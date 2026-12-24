@@ -45,6 +45,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   const queryTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
   const resultKey=(conditions:SearchOptions)=>JSON.stringify([authority.identity,authority.generation,query,site,tags,conditions])
   const key=resultKey(options)
+  const [nearestKey,setNearestKey]=useState(''),nearest=nearestKey===key
   const interacted=useRef(0)
   const restoring=useRef('')
   const returnable=Boolean(recoverExample&&options.example&&!options.smartFilter&&accepted.current&&
@@ -194,7 +195,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       sort:(mode==='lexical')&&!options.example?options.sort:undefined,tagQueries:tags,
       tagScope:options.includePending||options.fields?.includes('ai-tags')?'includes-pending':'confirmed-only',color:options.color,fields:options.fields,limit:80}
     const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||mode!=='lexical'&&query.trim()?{...lexical,
-      mode:options.example?'image':mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
+      mode:options.example?'image':nearest?'semantic':mode as 'semantic'|'hybrid',...(nearest?{nearest}:{}),queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
     const beforeInteraction=interacted.current
     const typed=current.current?.query??''
     const delay='mode' in request&&typed!==query?180:textSearchDelay(typed,query)
@@ -241,7 +242,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     queryTimer.current=timer
     return()=>{clearTimeout(timer);if(pendingSearch.current===run)pendingSearch.current=null;if(queryTimer.current===timer)queryTimer.current=null;const active=current.current
       if(active&&'mode' in active&&active.queryId)void requireWorkspaceClient().retrieval.cancel(active,active.queryId).catch(()=>{});epoch.current++}
-  },[key,authority.state,refresh])
+  },[key,authority.state,refresh,nearest])
   // Result membership/rank is a query snapshot. Source notifications refresh
   // only the rows already displayed; they never run another embedding query or
   // throw away a user's later pages. Library revocation still clears everything.
@@ -352,7 +353,8 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       recoverExample?.(options.example,'pause')
   }
   const ready=acceptedKey===key&&authority.state==='ready'
-  return {invalidateSimilarity,similarity:ready&&!busy&&!error?similarity:null,resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
+  const canShowNearest=ready&&!busy&&!total&&!nearest&&(lane==='hybrid'||lane==='semantic')&&!options.smartFilter
+  return {nearest:nearest&&ready,showNearest:canShowNearest?()=>setNearestKey(key):undefined,invalidateSimilarity,similarity:ready&&!busy&&!error?similarity:null,resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
 function searchError(error:unknown,smart=false){const message=error instanceof Error?error.message:String(error)
   const reasons:Record<string,string>={

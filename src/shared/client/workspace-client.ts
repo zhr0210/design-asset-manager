@@ -1,3 +1,4 @@
+import { EXTERNAL_TOOLS_CHANGED, type ExternalToolsApi } from '../contracts/external-tools.contract'
 import { EXPORT_PROGRESS, type AssetExportApi } from '../contracts/asset-export.contract'
 import type { VectorApi } from '../contracts/vector-trace.contract'
 import type { AiResourcePolicy } from '../contracts/local-ai-resources.contract'
@@ -236,6 +237,18 @@ return Object.freeze({
     exportStored: input => transport.invoke('vectors:export-stored',input),
     cancel: requestId => transport.invoke('vectors:cancel',requestId)
   } satisfies VectorApi,
+  externalTools: {
+    read: () => transport.invoke('external-tools:read'),
+    enable: enabled => transport.invoke('external-tools:enable', enabled),
+    grant: input => transport.invoke('external-tools:grant', input),
+    revoke: id => transport.invoke('external-tools:revoke', id),
+    decide: input => transport.invoke('external-tools:decide', input),
+    onChanged: listener => {
+      const receive = () => listener()
+      transport.on(EXTERNAL_TOOLS_CHANGED, receive)
+      return () => transport.removeListener(EXTERNAL_TOOLS_CHANGED, receive)
+    }
+  } satisfies ExternalToolsApi,
   assetExport: {
     save: input => transport.invoke('asset-export:save', input),
     download: input => transport.invoke('asset-export:download', input),

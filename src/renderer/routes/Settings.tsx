@@ -2,13 +2,15 @@ import { getWorkspaceClient } from '../workspace-client'
 import {appPath, getAppNavigationItem, AI_SECTION_ROUTES} from '../../shared/workflows/app-navigation.workflow'
 import React, { useEffect, useState } from 'react'
 import { Link, Outlet, useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, FolderOpen, HardDrive, Palette, Save, Sparkles, ShieldCheck, Keyboard, Tags, LayoutDashboard, Archive, HelpCircle, History, LogOut } from 'lucide-react'
+import { ChevronLeft, FolderOpen, HardDrive, Palette, Save, Sparkles, ShieldCheck, Keyboard, Tags, LayoutDashboard, Archive, HelpCircle, History, LogOut, Cable } from 'lucide-react'
 import { useSettingsStore } from '../stores/settings.store'
 import { useUIStore } from '../stores/ui.store'
 import { Button, Notice, ReviewSheet } from '../components/ui/WorkspacePrimitives'
 import { useTransientWorkspaceEdit } from '../workspace-edit-guards'
 import { workspaceMutationErrorMessage } from '../../shared/client/workspace-connection-error'
 import BrowserEntryPanel from '../components/settings/BrowserEntryPanel'
+import ExternalToolsPanel from '../components/settings/ExternalToolsPanel'
+import { useExternalTools } from '../components/settings/useExternalTools'
 import { Group, Row } from '../components/ui/Group'
 import '../styles/settings.css'
 
@@ -18,6 +20,7 @@ const groups = [
     { id: 'library', label: '资料库', Icon: HardDrive, target: '/settings?section=library' },
     { id: 'ai', label: 'AI 与模型', Icon: Sparkles, target: appPath('ai-console') },
     { id: 'tags', label: '标签管理', Icon: Tags, target: appPath('tag-manager') },
+    { id: 'tools', label: '外部工具', Icon: Cable, target: '/settings?section=tools' },
     { id: 'shortcuts', label: '快捷键', Icon: Keyboard, target: '/settings?section=shortcuts' }
   ],
   [
@@ -49,8 +52,9 @@ export default function Settings() {
   const location = useLocation(), navigate = useNavigate()
   const routeId = getAppNavigationItem(location.pathname)?.id
   const nested = location.pathname !== '/settings'
-  const section = nested ? (routeId && AI_SECTION_ROUTES.includes(routeId) ? 'ai' : routeId === 'tag-manager' ? 'tags' : routeId === 'dashboard' ? 'overview' : routeId === 'legacy-library' ? 'legacy' : 'about') : ['appearance','library','shortcuts','advanced'].includes(params.get('section') || '') ? params.get('section')! : 'appearance'
+  const section = nested ? (routeId && AI_SECTION_ROUTES.includes(routeId) ? 'ai' : routeId === 'tag-manager' ? 'tags' : routeId === 'dashboard' ? 'overview' : routeId === 'legacy-library' ? 'legacy' : 'about') : ['appearance','library','tools','shortcuts','advanced'].includes(params.get('section') || '') ? params.get('section')! : 'appearance'
   useEffect(() => { if (!nested && params.get('section') === 'ai') navigate(appPath('ai-console'), { replace: true }) }, [nested, params, navigate])
+  const waiting = useExternalTools().tools?.proposals.length ?? 0
   const [query, setQuery] = useState('')
   const [saving, setSaving] = useState(false)
   const [choosing, setChoosing] = useState(false)
@@ -144,7 +148,7 @@ export default function Settings() {
       <input className="ui-input" aria-label="搜索设置分类" placeholder="搜索设置" value={query} onChange={event => setQuery(event.target.value)} />
       {groups.map((group, index) => <div className="settings-nav-group" key={index}>
         {group.filter(item => item.label.includes(query)).map(({ id, label, Icon, target }) =>
-          <button key={id} type="button" aria-pressed={section === id} onClick={() => navigate(target)}><Icon size={17} />{label}</button>)}
+          <button key={id} type="button" aria-pressed={section === id} onClick={() => navigate(target)}><Icon size={17} />{label}{id === 'tools' && waiting > 0 && <span className="settings-count" aria-label={`${waiting} 条建议等你确认`}>{waiting}</span>}</button>)}
       </div>)}
       {query && !sections.some(item => item.label.includes(query)) && <p className="ui-meta">没有匹配的分类</p>}
       <div className="settings-application-actions">
@@ -183,6 +187,7 @@ export default function Settings() {
         </section>
       </form>
       <section hidden={nested || section !== 'shortcuts'}><Group>{shortcuts.map(([label, shortcut]) => <Row key={label} label={label}><kbd>{shortcut}</kbd></Row>)}</Group></section>
+      {!nested && section === 'tools' && <ExternalToolsPanel />}
       {!nested && section === 'advanced' && <section>
         <BrowserEntryPanel />
         <Group title="检查与诊断">
