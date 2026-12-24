@@ -27,6 +27,8 @@ await test('companion metadata declares a distinct background launcher with an e
   assert.match(plist, /<key>CFBundleExecutable<\/key>\s*<string>launch-browser<\/string>/)
   assert.match(plist, /<key>LSUIElement<\/key>\s*<true\/>/)
   assert.match(plist, /<key>CFBundlePackageType<\/key>\s*<string>APPL<\/string>/)
+  assert.match(plist, /<key>CFBundleIconFile<\/key>\s*<string>icon<\/string>/)
+  assert.deepEqual(await fs.readFile(`${bundlePath}/Contents/Resources/icon.icns`), await fs.readFile('build/icon.icns'), 'both applications show the same icon')
   assert.match(launcher, /^#!\/bin\/sh\n/)
   assert.doesNotMatch(launcher, /\r/, 'the executable template requires POSIX line endings')
 })

@@ -20,6 +20,8 @@ macOS 安装验收从只读挂载卷记录 DMG 和应用归档摘要，复制到
 
 macOS 按主程序的 UUID 记住「本地网络」权限，而同一版 Electron 打出的应用 UUID 都相同，用户的允许会记到别的应用上，DAM 则不再询问、直接被拒。[after-pack.mjs](../../scripts/after-pack.mjs) 在签名前按应用 ID 写入 DAM 自己的 UUID，正式签名和本地安装包都适用；同一架构的各次构建取值相同。安装冒烟会核对它。开发构建仍使用 Electron 自己的身份。
 
+应用图标由 [icon.svg](../../build/icon/icon.svg) 经 `node scripts/make-app-icon.mjs` 生成，改图后在 macOS 上重跑并一起提交。electron-builder 自动取用 `build/icon.icns` 与 `build/icon.ico`。它们供本地安装包使用；正式发布仍须有人批准图标并填写 `release-branding.json`。
+
 ## 失败、取消与兼容保护
 
 声明版本、锁版本、实际依赖与受测产物分清；缺资源/签名/信任输入明确拒绝。不能手工改摘要伪造闭包或把本地tag当发布成功。CI/交叉编译只证明各自检查，安装、系统权限/凭据、真实模型必须独立证据。
