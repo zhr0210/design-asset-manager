@@ -139,6 +139,7 @@
         }
       ]
     },
+    "afterPack": "scripts/adhoc-sign.mjs",
     "afterSign": "scripts/notarize.js",
     "publish": null
   },

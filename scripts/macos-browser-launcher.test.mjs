@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { test } from 'node:test'
+import { needsAdhocSeal } from './adhoc-sign.mjs'
 
 const execute = promisify(execFile)
 const bundlePath = 'build/macos/DAM 浏览器版.app'
@@ -46,6 +47,16 @@ await test('DMG retains the main application and Applications drag target beside
   assert.equal(config.build.afterSign, 'scripts/notarize.js')
 })
 
+await test('only an unsigned macOS package gets the ad-hoc seal', () => {
+  assert.equal(config.build.afterPack, 'scripts/adhoc-sign.mjs')
+  const mac = { electronPlatformName: 'darwin', identity: null }
+  assert.equal(needsAdhocSeal(mac, 'darwin'), true)
+  assert.equal(needsAdhocSeal({ ...mac, identity: 'null' }, 'darwin'), true)
+  assert.equal(needsAdhocSeal({ ...mac, identity: 'Developer ID Application' }, 'darwin'), false)
+  assert.equal(needsAdhocSeal({ ...mac, electronPlatformName: 'win32' }, 'darwin'), false)
+  assert.equal(needsAdhocSeal(mac, 'win32'), false)
+})
+
 await test('launcher presents only the fixed installed Host with Browser arguments and no installer/download action', () => {
   assert.match(launcher, /exec \/usr\/bin\/open -n "\$bundle" --args --dam-browser/)
   assert.doesNotMatch(launcher, /\b(curl|wget|sudo|npm|codesign|spctl|eval)\b|https?:\/\//)
@@ -53,7 +64,7 @@ await test('launcher presents only the fixed installed Host with Browser argumen
 })
 
 async function fixture(locations) {
-  const temporary = path.resolve(os.tmpdir())
+  const temporary = await fs.realpath(os.tmpdir())
   const root = await fs.mkdtemp(path.join(temporary, 'dam-macos-browser-launcher-'))
   const adjacent = path.join(root, '含空格 入口'), global = path.join(root, 'global Applications'), user = path.join(root, 'user Applications')
   const copiedBundle = path.join(adjacent, 'DAM 浏览器版.app'), executable = path.join(copiedBundle, 'Contents', 'MacOS', 'launch-browser')
