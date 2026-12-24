@@ -62,7 +62,7 @@ export function LibraryDetails({exportAsset,findColor,ocrAssetIds,analysis,tools
   <div className="inspector-scroll" data-inspector-scroll="true">
    {libraryScope&&asset.fileType?.toLowerCase()==='mp4'
      ?<InspectorVideo key={asset.id+asset.revision} asset={asset} scope={libraryScope}/>
-     :<div className="inspector-preview" draggable={Boolean(libraryScope)&&onDesktop()} onDragStart={e=>{e.preventDefault();if(libraryScope)void dragOut(libraryScope,[asset.id]).catch(error=>setStatus(error.message))}}><LibraryMedia asset={asset}/></div>}
+     :<div className="inspector-preview" draggable={Boolean(libraryScope)&&onDesktop()} onDragStart={e=>{e.preventDefault();if(libraryScope)void dragOut(libraryScope,[asset.id],setStatus)}}><LibraryMedia asset={asset}/></div>}
    <div className="inspector-heading">
     <h2>{asset.title}</h2>
     <p>{[asset.width&&asset.height?`${asset.width} × ${asset.height}`:'',asset.fileType?.toUpperCase(),display.fileSizeLabel].filter(Boolean).join(' · ')}</p>

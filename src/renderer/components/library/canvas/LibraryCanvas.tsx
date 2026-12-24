@@ -67,7 +67,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  currentScope.current=p.scope
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;trashEpoch.current++}},[])
  const desktop=onDesktop(),dragFiles=(id:string)=>{
-   if(p.authority.identity&&p.authority.generation)void dragOut({libraryIdentity:p.authority.identity,generation:p.authority.generation},p.bulkIds.includes(id)?p.bulkIds:[id]).catch(error=>setNotice(error instanceof Error?error.message:'没有拖出文件，请重试。'))
+   if(p.authority.identity&&p.authority.generation)void dragOut({libraryIdentity:p.authority.identity,generation:p.authority.generation},p.bulkIds.includes(id)?p.bulkIds:[id],setNotice)
  }
  const inspect=(a:Asset)=>{setAnchor(captureGridAnchor(a.id));p.pick(a)}
  const folders=p.organization?.snapshot?.folders||[],currentFolder=folders.find(f=>f.id===location.folder),palettePage=currentFolder?.kind==='palette'

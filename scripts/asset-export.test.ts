@@ -117,6 +117,20 @@ await test('dragging and copying hand over real files and pixels', async () => {
   assert.equal((await sharp(seen.copied!).metadata()).format, 'png')
 })
 
+await test('a drag names what it could not hand over, and waits until old copies are gone', async () => {
+  const partial = createAssetExport({ desktop, dragDirectory: path.join(root, 'drag'), progress: () => {}, host: {
+    inspect: () => host.inspect(), readAssetContext: list => host.readAssetContext(list),
+    readOriginalFile: request => request.assetId === ids[1] ? Promise.reject(Error('原件不可用')) : host.readOriginalFile(request) } })
+  const clearing = partial.clearDragged()
+  const result = await partial.drag('native:1', { ...scope, assetIds: ids, format: 'original' })
+  await clearing
+  assert.deepEqual([result.count, result.failed.length], [2, 1])
+  assert.equal(result.failed[0].title, assets.find(asset => asset.id === ids[1])!.title, 'an unreadable original is still named')
+  assert.ok(result.failed[0].reason)
+  for (const file of seen.dragged) await fs.stat(file)
+  await assert.rejects(partial.drag('native:1', { ...scope, assetIds: [ids[1]], format: 'original' }))
+})
+
 await test('a browser receives one file or one archive, and a new download replaces the last', async () => {
   const one = await exports.download('client:a', { ...scope, assetIds: [ids[0]], format: 'original' })
   const held = exports.readDownload(one.reference.split('/').pop()!)

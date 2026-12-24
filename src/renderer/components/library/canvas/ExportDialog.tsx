@@ -83,7 +83,7 @@ export default function ExportDialog({ scope, ids, assets, close }: {
         <button className="icon" aria-label="关闭导出" disabled={busy} onClick={close}><X size={16} /></button></header>
       <div className="export-stack" data-count={Math.min(known.length, 4)} draggable={desktop && !busy}
         title={desktop ? '拖到其他应用或文件夹，直接放下原件' : undefined}
-        onDragStart={event => { event.preventDefault(); void dragOut(scope, ids).catch(reason => setError(reason.message)) }}>
+        onDragStart={event => { event.preventDefault(); setError(''); void dragOut(scope, ids, setError) }}>
         {known.slice(0, 4).map(asset => <LibraryMedia key={asset.id} asset={asset} />)}
       </div>
       {single && <p className="export-name">{single.title}</p>}

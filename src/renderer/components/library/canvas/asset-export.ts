@@ -12,8 +12,14 @@ export function valueOf<T>(answer: ExportAnswer<T>): T {
   return answer.value
 }
 
-export async function dragOut(scope: WorkScope, assetIds: string[]) {
-  return valueOf(await exportApi().drag({ ...scope, assetIds, format: 'original' }))
+/** Calls `tell` only when files were left out, because it often shares its place with messages of other actions. */
+export async function dragOut(scope: WorkScope, assetIds: string[], tell: (message: string) => void) {
+  try {
+    const { count, failed } = valueOf(await exportApi().drag({ ...scope, assetIds, format: 'original' }))
+    if (!failed.length) return
+    const named = failed.slice(0, 3).map(item => `${item.title}（${item.reason.replace(/。$/, '')}）`).join('、')
+    tell(`只拖出了 ${count} 份，${failed.length} 份没有拖出：${named}${failed.length > 3 ? ' 等' : ''}。`)
+  } catch (error) { tell(error instanceof Error ? error.message : '没有拖出文件，请重试。') }
 }
 
 export async function startDownload(request: ExportRequest) {

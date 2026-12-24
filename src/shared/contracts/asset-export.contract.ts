@@ -29,7 +29,7 @@ export interface ExportDownload { reference: string; fileName: string; failed: E
 export interface AssetExportApi {
   save(request: ExportRequest): Promise<ExportAnswer<ExportResult>>
   download(request: ExportRequest): Promise<ExportAnswer<ExportDownload>>
-  drag(request: ExportRequest): Promise<ExportAnswer<{ count: number }>>
+  drag(request: ExportRequest): Promise<ExportAnswer<{ count: number; failed: ExportFailure[] }>>
   copy(request: ExportRequest): Promise<ExportAnswer<{ width: number; height: number }>>
   reveal(receipt: string): Promise<ExportAnswer<null>>
   cancel(): Promise<ExportAnswer<null>>
