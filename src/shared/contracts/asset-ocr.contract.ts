@@ -1,14 +1,28 @@
 /** A dedicated recognition result. Empty recognition is valid; failure is never represented as empty. */
 export interface OcrBlock {text:string;confidence:number;polygon:Array<[number,number]>}
-export interface OcrObservation {
+interface BoxedText {
  engine:'rapidocr-onnxruntime';version:'1.4.4';recipe:'rapidocr-preview-v1'
  modelSha256:{det:string;cls:string;rec:string}
  width:number;height:number;elapsedMs:number;threshold:number;blocks:OcrBlock[]
 }
+/** Text read by a vision model. It reports no positions and no confidence, so none are shown or invented. */
+export interface PlainText {
+ engine:'vision-model';version:string;recipe:'host-text-v1';modelSha256:string
+ width:number;height:number;elapsedMs:number;blocks:Array<{text:string}>
+}
+export type OcrObservation=BoxedText|PlainText
+function validatePlainText(r:PlainText):PlainText {
+ const size=(n:number)=>Number.isInteger(n)&&n>0&&n<=1600
+ const text=Array.isArray(r.blocks)&&r.blocks.length<=500&&r.blocks.every(b=>typeof b?.text==='string'&&b.text.trim()&&b.text.length<=2000)
+ if(r.recipe!=='host-text-v1'||typeof r.version!=='string'||!/^[\w./:-]{1,200}$/.test(r.version)||typeof r.modelSha256!=='string'||!/^[a-f0-9]{64}$/.test(r.modelSha256)||
+   !size(r.width)||!size(r.height)||!Number.isFinite(r.elapsedMs)||r.elapsedMs<0||!text||r.blocks.reduce((n,b)=>n+b.text.length,0)>16000)throw Error('OCR_RESULT_INVALID')
+ return {engine:r.engine,version:r.version,recipe:r.recipe,modelSha256:r.modelSha256,width:r.width,height:r.height,elapsedMs:r.elapsedMs,blocks:r.blocks.map(b=>({text:b.text}))}
+}
 export function validateOcrObservation(input:unknown):OcrObservation {
  const fail=():never=>{throw Error('OCR_RESULT_INVALID')}
  if(!input||typeof input!=='object'||Array.isArray(input))return fail()
- const r=input as OcrObservation
+ if((input as OcrObservation).engine==='vision-model')return validatePlainText(input as PlainText)
+ const r=input as BoxedText
  if(r.engine!=='rapidocr-onnxruntime'||r.version!=='1.4.4'||r.recipe!=='rapidocr-preview-v1'||
    !Number.isInteger(r.width)||!Number.isInteger(r.height)||r.width<1||r.height<1||r.width>1600||r.height>1600||
    !Number.isFinite(r.elapsedMs)||r.elapsedMs<0||r.elapsedMs>120000||r.threshold!==.5||
@@ -24,7 +38,7 @@ export function validateOcrObservation(input:unknown):OcrObservation {
  })
  return{engine:r.engine,version:r.version,recipe:r.recipe,modelSha256:{det:r.modelSha256.det,cls:r.modelSha256.cls,rec:r.modelSha256.rec},width:r.width,height:r.height,elapsedMs:r.elapsedMs,threshold:.5,blocks}
 }
-export const ocrText=(result:OcrObservation)=>result.blocks.map(b=>b.text).join('\n')
+export const ocrText=(result:OcrObservation)=>result.blocks.map((b:{text:string})=>b.text).join('\n')
 
 export interface OcrScope {libraryIdentity:string;generation:string;assetId:string}
 export interface OcrEvidence {id:string;assetId:string;assetRevision:string;sourceRef:string;inputSha256:string;createdAt:string;observation:OcrObservation}
@@ -50,9 +64,9 @@ export interface OcrSupplement {
 }
 export interface OcrPreparation extends Omit<OcrScope,'assetId'> {assetIds:string[];region?:OcrRegion}
 export interface OcrJob {supplement?:OcrSupplement;id:string;libraryIdentity:string;generation:string;state:'running'|'completed'|'partial'|'failed'|'cancelled';items:Array<{assetId:string;state:'queued'|'running'|'completed'|'failed'|'cancelled';error?:string}>}
-export interface OcrReview {region?:OcrRegion;assetRevision?:string;receipt:string;count:number;requiresUpgrade:boolean;runtimeLabel:string}
+export interface OcrReview {region?:OcrRegion;assetRevision?:string;receipt:string;count:number;requiresUpgrade:boolean;runtimeLabel:string;remote:boolean}
 export type OcrResponse<T>={ok:true;value:T}|{ok:false;error:string}
-export interface OcrStatus {configured:boolean;label:string;job:OcrJob|null}
+export interface OcrStatus {configured:boolean;remote:boolean;label:string;job:OcrJob|null}
 export interface OcrApi {
  status():Promise<OcrResponse<OcrStatus>>
  configure():Promise<OcrResponse<OcrStatus>>

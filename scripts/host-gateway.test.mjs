@@ -8,7 +8,7 @@ import { createGateway, readConfig } from '../host-inference/gateway.mjs'
 
 const key = 'synthetic-key-for-tests'
 const sha = value => createHash('sha256').update(value).digest('hex')
-let folder, gateway, base
+let folder, gateway, base, memory = () => 999
 
 const chat = `
 import { createServer } from 'node:http'
@@ -58,7 +58,7 @@ before(async () => {
     analysis: model('small', 'chat.mjs', { idleSeconds: 1, defaults: { top_k: 1 } }),
     assistant: model('large', 'chat.mjs', { memoryBytes: 1000 }),
     embeddings: model('vectors', 'embed.mjs'),
-  } }, { availableBytes: async () => 999 })
+  } }, { availableBytes: async () => memory() })
   base = 'http://127.0.0.1:' + (await gateway.listen()).port
 })
 after(async () => {
@@ -130,4 +130,20 @@ test('names only known models and routes', async () => {
   assert.equal((await call('/v1/chat/completions', { model: 'vectors' })).status, 404)
   assert.equal((await call('/v1/other')).status, 404)
   assert.deepEqual((await (await call('/v1/models')).json()).data.map(m => m.id), ['small', 'large', 'vectors'])
+})
+
+test('a large model may use the memory of idle models, never of busy ones', async () => {
+  const embeddings = async () => (await status('embeddings')).state
+  await call('/v1/embeddings', { model: 'vectors', input: [{ type: 'query', value: 'a' }] })
+  let looks = 0
+  memory = () => ++looks > 1 ? 1000 : 999
+  try {
+    const slow = call('/v1/chat/completions', { model: 'small', wait: 400 })
+    await until(async () => (await status('analysis')).active === 1)
+    looks = 0
+    assert.equal((await call('/v1/chat/completions', { model: 'large' })).status, 200)
+    assert.equal(await embeddings(), 'idle')
+    assert.equal((await slow).status, 200)
+    assert.equal((await call('/v1/embeddings', { model: 'vectors', input: [{ type: 'query', value: 'a' }] })).status, 200)
+  } finally { memory = () => 999 }
 })

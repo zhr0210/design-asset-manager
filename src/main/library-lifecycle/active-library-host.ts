@@ -107,6 +107,7 @@ import type {
 import { AssetTrashError } from './asset-trash'
 import { observeLibraryFilesystemRoles } from './library-filesystem.tracer'
 import { isInsideDirectory } from '../platform/path-normalizer'
+import type { LastLibrary } from '../local-host/last-library'
 import { assertExistingDirectoryInsideManagedRoot } from '../platform/filesystem-guard'
 import type { LibraryManifestDeclaration } from './library-manifest.tracer'
 
@@ -136,6 +137,7 @@ export interface ActiveLibraryHostDependencies extends LibraryDirectorySelection
   schemaMaintenanceStorage?: HostMaintenanceStorage
   resourceAdmission?: VisualAdmission
   retrievalRuntime?:()=>RetrievalRuntimePort|undefined
+  lastLibrary?: Pick<LastLibrary, 'directory' | 'opened'>
 }
 
 interface CreationPlanRecord {
@@ -173,7 +175,7 @@ export function createActiveLibraryHost(
 ): ActiveLibraryHost {
   let state: ActiveLibraryHostProjection = { state: 'unopened', identity: null, generation: null }
   let binding: Binding | undefined
-  let selectedDirectory: string | undefined
+  let selectedDirectory: string | undefined = dependencies.lastLibrary?.directory()
   let creationPlan: CreationPlanRecord | undefined
   const inFlight = new Set<Promise<unknown>>()
   const capturePlanGenerations = new Map<string, string>()
@@ -890,6 +892,7 @@ export function createActiveLibraryHost(
         if(recovered.kind!=='completed')throw hostError('library-lock-invalid')
         binding = { notebookSession:randomUUID(), manifestDeclaration:declaration, root, control, managed, staging, previews, identity: declaration.libraryIdentity, generation: store.generation, database, lock: acquired.lock, session, capture, trash }
         selectedDirectory = root
+        dependencies.lastLibrary?.opened(root)
         state = { state: 'ready', identity: declaration.libraryIdentity, generation: store.generation }
         return { identity: declaration.libraryIdentity, generation: store.generation }
       } catch (error) {

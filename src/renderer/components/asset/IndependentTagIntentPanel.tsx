@@ -70,7 +70,7 @@ export default function IndependentTagIntentPanel({scope,assetId,backendId,model
     const r=await api.confirm(review.receipt);if(!valid())return
     if(r.ok){setReview(null);await refresh(valid)}else setError(r.error)
    })}>确认保存任务</button></div></div>}
-  {runReview&&<div className="visual-ai-review" role="region" aria-label="确认标签执行范围"><strong>{runReview.alreadySucceeded?'结果已保存':runReview.location==='external'?'确认发送到外部服务':'确认独立标签分析'}</strong><p>{runReview.backendName} · {runReview.providerOrigin}</p><p>{runReview.model}</p><p>{runReview.inputDescription}</p><p>{runReview.storageNotice}</p>
+  {runReview&&<div className="visual-ai-review" role="region" aria-label="确认标签执行范围"><strong>{runReview.alreadySucceeded?'结果已保存':runReview.location==='external'?`确认发送到${runReview.backendName==='推理主机'?'推理主机':'外部服务'}`:'确认独立标签分析'}</strong><p>{runReview.backendName} · {runReview.providerOrigin}</p><p>{runReview.model}</p><p>{runReview.inputDescription}</p><p>{runReview.storageNotice}</p>
    <div className="visual-ai-actions"><button type="button" disabled={busy} onClick={()=>{const receipt=runReview.receipt;executionReceipt.current=null;setRunReview(null);void execution?.discardReview(receipt).catch(()=>{})}}>取消运行</button><button type="button" disabled={busy} onClick={()=>void operate(async valid=>{
     const r=await execution!.run(runReview.receipt);if(!valid())return
     if(r.ok){executionReceipt.current=null;setJob(r.value);setRunReview(null);if(r.value.state==='succeeded')await refresh(valid)}else setError(r.error)

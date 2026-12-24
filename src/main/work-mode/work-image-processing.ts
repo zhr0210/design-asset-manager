@@ -128,7 +128,7 @@ export async function readWorkImagePositions(
     if (!evidence || editedText!==null || evidence.assetId!==scope.assetId || evidence.assetRevision!==asset.revision ||
         evidence.sourceRef!==asset.thumbnailRef) return
     const observation=validateOcrObservation(evidence.observation)
-    if (!observation.blocks.length) return
+    if (observation.engine==='vision-model' || !observation.blocks.length) return
     const raw=await host.readPreview(scope.assetId)
     const preview=digest(raw)===evidence.inputSha256?raw:await prepareOcrPreview(raw)
     if (digest(preview)!==evidence.inputSha256) return

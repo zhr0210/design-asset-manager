@@ -75,7 +75,10 @@ export function createModel(role, options, env = {}) {
     clearTimeout(force)
   }
   async function start() {
-    if (await available() < options.memoryBytes) throw new Refusal(503, 'HOST_MEMORY_LOW')
+    if (await available() < options.memoryBytes) {
+      await env.makeRoom?.()
+      if (await available() < options.memoryBytes) throw new Refusal(503, 'HOST_MEMORY_LOW')
+    }
     const home = await mkdtemp(join(tmpdir(), 'dam-host-'))
     const socket = join(home, 'model.sock')
     const [file, ...args] = options.command.map(a => a.replaceAll('{socket}', socket).replaceAll('{home}', home))
@@ -167,6 +170,10 @@ export function createModel(role, options, env = {}) {
       } finally {
         release()
       }
+    },
+    /** Gives the memory back when nobody is using the model. The next call starts it again. */
+    async rest() {
+      if (state === 'ready' && !active && !waiting.length) await stop()
     },
     close() {
       stopped = true
@@ -268,7 +275,8 @@ function forward(owned, body, res, signal) {
 export function createGateway(input, env) {
   const config = readConfig(input)
   const expected = Buffer.from(config.keySha256, 'hex')
-  const models = Object.entries(config.models).map(([role, options]) => createModel(role, options, env))
+  const models = Object.entries(config.models).map(([role, options]) => createModel(role, options, { ...env,
+    makeRoom: () => Promise.all(models.filter(m => m.role !== role).map(m => m.rest())) }))
   const named = (name, roles) => {
     const model = models.find(m => m.options.name === name && roles.includes(m.role))
     if (!model) throw new Refusal(404, 'MODEL_NOT_FOUND')

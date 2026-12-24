@@ -18,6 +18,8 @@ const mount = (exercise:(page:Page)=>Promise<void>)=>withLibraryRoute(async page
     const status=()=>({policy:{...s.policy},sample:{kind:'unknown'},materialBytes:0,computeBytes:0,
       residentBytes:0,waiting:0,computeThreads:2,concurrency:1,activity:'idle'})
     Object.assign(w.damClient,{
+      inferenceHost:{read:async()=>({configured:false,address:null,state:'unconfigured',models:[],checkedAt:null}),onChanged:()=>()=>{}},
+      assistant:undefined,
       managedVision:{status:async()=>{
         if(s.modelsFail)throw Error('private vision path')
         return {enabled:false,state:'unconfigured',configured:false,measurementModel:'旧模型的测量',measurementFingerprint:'old',

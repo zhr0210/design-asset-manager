@@ -3,7 +3,7 @@ import type {CanvasLocation} from './canvas-session'
 import type {SearchOptions} from './useHostAssetSearch'
 import type {Asset} from '../../../stores/asset.store'
 import type {AssetMediaType} from '../../../../shared/contracts/asset-search.contract'
-import type {RetrievalCoverage} from '../../../../shared/contracts/retrieval-workspace.contract'
+import {canSearchByImage,type RetrievalCoverage} from '../../../../shared/contracts/retrieval-workspace.contract'
 
 export const mediaByCategory:Record<string,AssetMediaType|undefined> = {
   图片:'image',视频:'video',文字:'text',字体:'font',文档:'document'
@@ -17,7 +17,8 @@ export function currentCriteria(query:string,site:string,tags:string[],options:S
   assets:ReadonlyMap<string,Asset>,coverage?:RetrievalCoverage|null):SmartCriteria{
   const {example,fields,folderId,aiFolderId,untagged,unclassified,mediaType,color}=options
   if(example&&(!example.assetId||example.grant))throw Error('外部例图不能保存。请先独立收录素材，再使用库内例图。')
-  const mode=example?'image':options.mode
+  const dated=options.sort&&options.sort!=='relevance'
+  const mode=example?'image':options.mode!=='auto'?options.mode:query.trim()&&!dated&&canSearchByImage(coverage)?'hybrid':'lexical'
   const spaceId=mode!=='lexical'?coverage?.spaceId:undefined
   const serving=coverage?.spaces?.find(row=>row.spaceId===spaceId)
   if(mode!=='lexical'&&(!spaceId||!coverage||!(coverage.spaces?serving?.runnerAvailable:spaceId===coverage.selectedSpaceId)))throw Error('当前图文检索空间未准备好，请先检查索引或改用文字。')
@@ -41,7 +42,7 @@ export function filterLocation(item:SmartFilter):CanvasLocation {
   const {folderId,aiFolderId}=c
   return {destination:folderId||aiFolderId?'folders':'all',folder:folderId,ai:aiFolderId,bookmark:{
     query:c.query,site:c.sourceSiteId??'',tags:[...(c.tagQueries??[])],
-    options:{mode:c.mode==='image'?'lexical':c.mode,includePending:c.tagScope==='includes-pending',sort:c.sort,
+    options:{mode:c.mode==='image'?'auto':c.mode,includePending:c.tagScope==='includes-pending',sort:c.sort,
       fields:c.fields,color:c.color,example:c.imageAssetId?{assetId:c.imageAssetId}:undefined,
       smartFilter:{id:item.id,revision:item.revision,name:item.name}},
     category:mediaName(c.mediaType),quick:[...(c.untagged?['untagged']:[]),...(c.unclassified?['unclassified']:[])],

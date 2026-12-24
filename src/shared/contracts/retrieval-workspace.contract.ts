@@ -5,13 +5,15 @@ export interface RetrievalLanguageEvidence {
   correct:number
   total:number
 }
-/** Each encoder's exact input recipes, its name, and the image-to-image cosine at which its results count as related or grouped. */
+interface Encoder {image:string;text:string;name:string;related:number;group:number;relevant?:{floor:number;window:number}}
+/** Each encoder's exact input recipes, its name, and the image-to-image cosine at which its results count as related or grouped.
+ * `relevant` drops text matches that are only nearest neighbours: below the floor, or further than the window behind the best one. */
 export const retrievalEncoders=[
   {image:'siglip2-rgb-224-v1',text:'siglip2-original-text-64-v1',name:'SigLIP2',related:.65,group:.90},
-  {image:'embeddinggemma2-rgb-1024-white-v1',text:'embeddinggemma2-search-query-v1',name:'EmbeddingGemma 2',related:.80,group:.94}
-] as const
+  {image:'embeddinggemma2-rgb-1024-white-v1',text:'embeddinggemma2-search-query-v1',name:'EmbeddingGemma 2',related:.80,group:.94,relevant:{floor:.60,window:.06}}
+] as const satisfies readonly Encoder[]
 export type RetrievalEncoder=typeof retrievalEncoders[number]
-export const retrievalEncoder=(imageRecipe:string)=>retrievalEncoders.find(e=>e.image===imageRecipe)??retrievalEncoders[0]
+export const retrievalEncoder=(imageRecipe:string):Encoder=>retrievalEncoders.find(e=>e.image===imageRecipe)??retrievalEncoders[0]
 export interface RetrievalQualification {
   fingerprint:string
   spaceId:string
@@ -136,6 +138,8 @@ export interface AssetSemanticSearchPage extends AssetSearchPage {
   mode:'semantic'|'hybrid'|'image'|'lexical-only'
   coverage:RetrievalCoverage
   notice:string|null
+  /** The model was still starting. Asking again after this long is expected to include pictures. */
+  retryAfterMs?:number
 }
 const validId=(value:unknown)=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(value)
 export function parseRetrievalGeneration(value:unknown):RetrievalGenerationRequest {

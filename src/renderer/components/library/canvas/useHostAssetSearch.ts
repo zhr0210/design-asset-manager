@@ -6,7 +6,9 @@ import type { AssetSearchIndexStatus, AssetSearchPage, AssetSearchRequest,AssetC
 import {refreshAssetDiscoveryMatch,type AssetDiscoveryMatch} from '../../../../shared/workflows/asset-discovery.workflow'
 import type { ActiveLibraryHostProjection } from '../../../../shared/contracts/active-library.contract'
 import type {AssetSemanticSearchRequest,AssetSemanticSearchPage,RetrievalCoverage} from '../../../../shared/contracts/retrieval-workspace.contract'
-export interface SearchOptions extends AssetSearchScope {smartFilter?:{id:string;revision:number;name:string};mode:'lexical'|'semantic'|'hybrid';includePending?:boolean;sort?:AssetSearchRequest['sort'];example?:{assetId?:string;revision?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
+/** `auto` adds pictures that match the meaning whenever the image index can answer, and is plain text search otherwise. */
+export type SearchMode='auto'|'lexical'|'semantic'|'hybrid'
+export interface SearchOptions extends AssetSearchScope {smartFilter?:{id:string;revision:number;name:string};mode:SearchMode;includePending?:boolean;sort?:AssetSearchRequest['sort'];example?:{assetId?:string;revision?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
 
 function textSearchDelay(previous:string,query:string){
   if(!query.trim())return 0
@@ -22,7 +24,7 @@ function imageResponseUnavailable(request:AssetSearchRequest|AssetSemanticSearch
 }
 
 export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query: string, site: string,
-  tags: string[], sourceChange: readonly Asset[],options:SearchOptions={mode:'lexical'},
+  tags: string[], sourceChange: readonly Asset[],options:SearchOptions={mode:'auto'},
   recoverExample?:(example:NonNullable<SearchOptions['example']>,action:'restore'|'pause')=>void) {
   const [matches,setMatches]=useState<AssetDiscoveryMatch<Asset>[]>([]),[index,setIndex]=useState<AssetSearchIndexStatus|null>(null)
   const [total,setTotal]=useState(0),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
@@ -49,6 +51,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     acceptedKey===resultKey({...options,example:undefined}))
   const accept=(page:Awaited<ReturnType<ReturnType<typeof requireWorkspaceClient>['searchAssetsPage']>>|AssetSemanticSearchPage)=>{
     setCancelNotice('');setIndex(page.index);setTotal(page.total);setCursor(page.nextCursor);setColors(page.colors??null)
+    setRetryAt('retryAfterMs' in page&&page.retryAfterMs?{after:page.retryAfterMs}:null)
     if('coverage' in page){setCoverage(page.coverage);setNotice(page.notice);setLane(page.mode)}else{setNotice(null);setCoverage(null);setLane('lexical-only')}
   }
   const discardResults=()=>{
@@ -66,6 +69,25 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     setHasUpdates(false)
     setRenewed(false)
   }
+  const imageSearchReady=useRef(false)
+  useEffect(()=>{
+    imageSearchReady.current=false
+    if(authority.state!=='ready'||!authority.identity||!authority.generation)return
+    const scope={libraryIdentity:authority.identity,generation:authority.generation},api=getWorkspaceClient()?.retrieval
+    let live=true,timer:ReturnType<typeof setTimeout>|undefined
+    const check=()=>{void api?.coverage(scope).then(value=>{if(live)imageSearchReady.current=canSearchByImage(value)},()=>{})
+      .finally(()=>{if(live)timer=setTimeout(check,imageSearchReady.current?60000:5000)})}
+    check()
+    return()=>{live=false;clearTimeout(timer)}
+  },[authority.state,authority.identity,authority.generation])
+  const [retryAt,setRetryAt]=useState<{after:number}|null>(null)
+  useEffect(()=>{
+    if(!retryAt)return
+    const seq=epoch.current,touched=interacted.current
+    // Only a list nobody has started using may be replaced on its own.
+    const timer=setTimeout(()=>{if(seq===epoch.current&&touched===interacted.current&&connected.current)setRefresh(value=>value+1)},retryAt.after)
+    return()=>clearTimeout(timer)
+  },[retryAt])
   const serving=useRef<{scope:string;generation:number;unavailable:boolean}|null>(null)
   const unavailable='图文运行器当前不可用，已保留查询和勾选。请核对模型或改用文字查找。'
   const discardSwitchedSpace=(message='图文空间已切换，已保留查询与勾选。请重新查询以查看新结果。')=>{
@@ -164,13 +186,15 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     }
     const scopeKey=JSON.stringify([authority.identity,authority.generation])
     if(lastScope.current!==scopeKey){lastScope.current=scopeKey;accepted.current=null;setMatches([]);setCursor(null);setColors(null);setCoverage(null);setIndex(null);setTotal(0)}
+    const dated=options.sort&&options.sort!=='relevance'
+    const mode=options.mode==='auto'?query.trim()&&!dated&&imageSearchReady.current?'hybrid':'lexical':options.mode
     const lexical:AssetSearchRequest={...(options.smartFilter?{smartFilter:{id:options.smartFilter.id,revision:options.smartFilter.revision}}:{}),
       libraryIdentity:authority.identity,generation:authority.generation,query,
       sourceSiteId:site||undefined,folderId:options.folderId,aiFolderId:options.aiFolderId,untagged:options.untagged,unclassified:options.unclassified,mediaType:options.mediaType,
-      sort:options.mode==='lexical'&&!options.example?options.sort:undefined,tagQueries:tags,
+      sort:(mode==='lexical')&&!options.example?options.sort:undefined,tagQueries:tags,
       tagScope:options.includePending||options.fields?.includes('ai-tags')?'includes-pending':'confirmed-only',color:options.color,fields:options.fields,limit:80}
-    const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||options.mode!=='lexical'&&query.trim()?{...lexical,
-      mode:options.example?'image':options.mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
+    const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||mode!=='lexical'&&query.trim()?{...lexical,
+      mode:options.example?'image':mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
     const beforeInteraction=interacted.current
     const delay='mode' in request ? 180 : textSearchDelay(current.current?.query??'',query)
     current.current=request

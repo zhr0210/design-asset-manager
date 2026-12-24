@@ -33,7 +33,7 @@ export function readAssets(database: Database.Database, ids?: readonly string[])
     ? "(SELECT e.evidence_json FROM visual_ai_evidence e WHERE e.asset_id=a.id AND e.asset_revision=l.revision AND e.preview_generation=c.grid_thumbnail_ref ORDER BY e.created_at DESC,e.id DESC LIMIT 1)"
     : "NULL"
   const captionSourceProjection = isKnownLibrarySchemaVersion(Number(database.pragma('user_version', { simple: true })),14)
-    ? "(SELECT 'AI · ' || r.model_name || CASE r.location WHEN 'local' THEN ' · 本机' ELSE ' · 外部服务' END FROM basic_analysis_current s JOIN basic_analysis_requests r ON r.request_id=s.request_id JOIN basic_analysis_evidence e ON e.id=s.evidence_id AND e.request_id=r.request_id WHERE s.asset_id=a.id AND s.capability='caption' AND r.asset_revision=l.revision AND r.preview_generation=c.grid_thumbnail_ref)"
+    ? "(SELECT 'AI · ' || r.model_name || CASE WHEN r.location='local' THEN ' · 本机' WHEN r.backend_id='dam-inference-host' THEN ' · 推理主机' ELSE ' · 外部服务' END FROM basic_analysis_current s JOIN basic_analysis_requests r ON r.request_id=s.request_id JOIN basic_analysis_evidence e ON e.id=s.evidence_id AND e.request_id=r.request_id WHERE s.asset_id=a.id AND s.capability='caption' AND r.asset_revision=l.revision AND r.preview_generation=c.grid_thumbnail_ref)"
     : "NULL"
   const rows = database.prepare(`
     SELECT a.id, a.title, a.file_name AS fileName, a.source_site_id AS sourceSiteId,

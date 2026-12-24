@@ -39,7 +39,7 @@ import {
 } from "../visual-ai/visual-admission";
 import type { VisionProvider } from "../visual-ai/openai-vision.provider";
 import type { createTagExecutionController } from "../independent-tags/tag-execution-controller";
-import { OCR_HOST_RESERVE_BYTES, type createOcrController } from "../ocr/ocr-controller";
+import { OCR_HOST_RESERVE_BYTES, ocrBinding, type createOcrController } from "../ocr/ocr-controller";
 import type { OcrRuntime } from "../ocr/ocr-runtime";
 
 type Task = {
@@ -117,20 +117,9 @@ export function createBasicAnalysisController(d: {
     ): Promise<BackgroundExecutionRule> {
       if (capability === "ocr") {
         const r = await d.ocrRuntime.current();
-        if (
-          !r?.qualification ||
-          r.qualification.runtimeFingerprint !== r.fingerprint
-        )
+        if (!r || (!r.remote && r.qualification?.runtimeFingerprint !== r.fingerprint))
           throw Error("OCR_RUNTIME_UNAVAILABLE");
-        return {
-          capability,
-          enabled: true,
-          backendId: "local-ocr",
-          model: r.label,
-          bindingSha256: r.fingerprint,
-          location: "local",
-          recipe: "rapidocr-onnxruntime-1.4.4",
-        };
+        return { capability, enabled: true, ...ocrBinding(r) };
       }
       const choice =
           d.settings().aiTaskModels?.[
@@ -183,7 +172,7 @@ export function createBasicAnalysisController(d: {
           ready: false,
           reason:
             rule.capability === "ocr"
-              ? "请验证本地 OCR 环境。"
+              ? d.ocrRuntime.unavailabilityReason?.() || "请连接推理主机，或验证本地 OCR 环境。"
               : "请启用并验证当前图像模型。",
         };
       }
@@ -231,7 +220,7 @@ export function createBasicAnalysisController(d: {
         notices.push(
           `${capability === "tags" ? "标签" : capability === "caption" ? "短描述" : "OCR"}：${rule.model} · ${processingPlace(rule.location, rule.backendId)}${capability !== "ocr" ? " · " + reasoningNotice(backend(rule.backendId).reasoning) : ""}`,
         );
-        if (rule.location === 'external') {
+        if (rule.location === 'external' && capability !== 'ocr') {
           const service = backend(rule.backendId)
           notices.push(new URL(service.baseUrl).origin + ' · ' + executionCostNotice(service, input.assetIds.length))
         }

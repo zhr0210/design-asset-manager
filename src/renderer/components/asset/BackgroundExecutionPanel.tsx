@@ -1,3 +1,4 @@
+import { processingPlace } from '../../../shared/contracts/inference-host.contract'
 import { useEffect, useRef, useState } from 'react'
 import { useTransientWorkspaceEdit } from '../../workspace-edit-guards'
 import { useBackgroundReviewFocus } from './useBackgroundReviewFocus'
@@ -105,7 +106,7 @@ function SessionSettings(props: Props & { policy: BackgroundExecutionPolicy }) {
             .filter(rule => rule.enabled)
             .map(rule => (
               <p key={rule.capability}>
-                {names[rule.capability]} · {rule.location === 'local' ? '本机' : '外部'} · {rule.backendId} /{' '}
+                {names[rule.capability]} · {processingPlace(rule.location, rule.backendId)} · {rule.backendId} /{' '}
                 {rule.model}
               </p>
             ))}
@@ -328,7 +329,7 @@ function ExecutionSettings({
               {backendId && unavailable && <option value={backendId}>{backendId} · 待核对</option>}
               {backends.map(b => (
                 <option key={b.id} value={b.id}>
-                  {b.name} · {b.location === 'local' ? '本机' : '外部'}
+                  {b.name} · {processingPlace(b.location, b.id)}
                 </option>
               ))}
             </select>
@@ -339,7 +340,7 @@ function ExecutionSettings({
             <div>
               <p role="status">
                 {listStatus === 'failed' ? '未能读取模型服务。' : '模型服务暂不可用。'}
-                可先暂停持续执行，或单独选择已就绪的本机 OCR。
+                可先暂停持续执行，或单独选择已就绪的文字识别。
               </p>
               <button disabled={locked} onClick={() => setRetry(n => n + 1)}>
                 重新读取模型服务
@@ -440,7 +441,7 @@ function ExecutionSettings({
         </div>
       )}
       <p>
-        今日云端已预留 {view.execution?.budgetUsed ?? 0}/{p.dailyCallLimit} 次调用；本机 OCR 使用独立文字识别环境。
+        今日云端已预留 {view.execution?.budgetUsed ?? 0}/{p.dailyCallLimit} 次调用；推理主机和本机不占用这个次数。
       </p>
       {view.capabilityReadiness?.map(r => (
         <p key={r.capability}>
@@ -499,7 +500,7 @@ function ExecutionSettings({
           </p>
           {recovery.action === 'rerun' && targetRule && (
             <p>
-              {targetRule.location === 'local' ? '本机' : '外部服务'} · {targetRule.backendId} / {targetRule.model}
+              {processingPlace(targetRule.location, targetRule.backendId)} · {targetRule.backendId} / {targetRule.model}
             </p>
           )}
           <p>

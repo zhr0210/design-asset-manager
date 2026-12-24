@@ -42,7 +42,7 @@ async function setup(page:Page,mode='ready'){
       if(state.mode.startsWith('RETRIEVAL_'))throw Error(state.mode)
       if(state.mode==='stale')throw Error('RETRIEVAL_REVIEW_EXPIRED')
       const related=state.mode==='outside'?'D':'B'
-      return {compared:state.mode==='partial'?1:3,spaceId:'a'.repeat(64),...state.mode==='partial'
+      return {related:.65,group:.9,compared:state.mode==='partial'?1:3,spaceId:'a'.repeat(64),...state.mode==='partial'
         ?{recommendations:[],groups:[]}:{recommendations:[
           {id:'A',relatedId:related,similarity:.933},{id:'B',relatedId:'A',similarity:.933},{id:'C',relatedId:'B',similarity:.721}],
           groups:[['A',related]]}}

@@ -16,6 +16,7 @@ export interface ProductionLibraryPlatformOptions {
   admission?: VisualAdmission
   retrievalRuntime?:import('./active-library-host').ActiveLibraryHostDependencies['retrievalRuntime']
   backupBundleDirectory?: string
+  lastLibrary?: ActiveLibraryHostDependencies['lastLibrary']
 }
 
 /** Shared production dependencies; only the Main dialog adapter is replaceable in tests. */
@@ -28,6 +29,7 @@ export function createProductionActiveLibraryHostDependencies(dialog: Production
     targetPlatform,
     resourceAdmission: platform.admission,
     retrievalRuntime:platform.retrievalRuntime,
+    lastLibrary: platform.lastLibrary,
     schemaMaintenanceStorage: process.platform === 'win32' ? createWindowsSchemaMaintenanceStorage({
       admission: platform.admission ?? createVisualAdmission(), bundleDirectory: platform.backupBundleDirectory
     }) : undefined,

@@ -187,7 +187,7 @@ export function writeExecutionConfiguration(
         rule.recipe,
         rule.capability,
       );
-  // The explicit execution review also establishes collection for future imports only.
+  // The explicit execution review also establishes collection for future imports.
   a.database
     .prepare(
       "UPDATE background_analysis_policy SET enabled=?,revision=revision+1 WHERE singleton=1 AND revision=?",
@@ -199,6 +199,23 @@ export function writeExecutionConfiguration(
         "UPDATE background_analysis_capabilities SET enabled=? WHERE capability=?",
       )
       .run(rule.enabled ? 1 : 0, rule.capability);
+  if (r.policy.enabled && r.includeExisting) enrollExisting(a.database);
+}
+/** Same plan rows the enrollment trigger writes for a new item. Items already planned keep their history. */
+function enrollExisting(database: TagIntentBinding["database"]) {
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO background_analysis_intents
+ SELECT 'bga:'||lower(hex(randomblob(16))),l.design_asset_identity,r.source_generation,c.preview_generation_identity,k.capability,'baseline-overview-v1','active',1,?
+ FROM asset_lifecycle l JOIN promotion_links p ON p.design_asset_identity=l.design_asset_identity
+ JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity
+ JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity
+ JOIN assets a ON a.id=l.design_asset_identity
+ CROSS JOIN background_analysis_capabilities k
+ WHERE l.lifecycle_state='active' AND l.ownership='managed' AND a.file_type!='mp4'
+ AND c.lifecycle_state='promoted' AND c.preview_generation_identity IS NOT NULL AND k.enabled=1`,
+    )
+    .run(new Date().toISOString());
 }
 function eligible(a: ExecutionBinding, id: string) {
   return a.database
@@ -482,10 +499,10 @@ export function recoverBackground(
         receipt.backend_id === row.backend_id &&
         receipt.model_name === row.model_name &&
         receipt.binding_sha256 === row.binding_sha256 &&
-        receipt.recipe ===
-          (intent.capability === "caption"
-            ? "caption-v1"
-            : "rapidocr-onnxruntime-1.4.4")
+        (intent.capability === "caption"
+          ? ["caption-v1"]
+          : ["rapidocr-onnxruntime-1.4.4", "host-text-v1"]
+        ).includes(receipt.recipe)
       ) {
         effectId = receipt.effect_id;
         payload = receipt.payload_sha256;

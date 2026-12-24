@@ -992,3 +992,25 @@ await test('recovering memory and a foreground encoder do not consume a backgrou
     assert.equal(c.ocrCalls(),1)
   }finally{await c.close();await f.close()}
 })
+
+await test("existing items join the plan once when the owner includes them", async () => {
+  const f = await fixture();
+  try {
+    const configure = async (includeExisting: boolean, enabled: string[]) => {
+      const plan = await f.host.readBackgroundAnalysis(f.scope), execution = await f.host.readBackgroundExecution(f.scope);
+      await f.host.configureBackgroundExecution({
+        ...f.scope, sessionToken: f.session.sessionToken, expectedRevision: execution.policy.revision, expectedPlanRevision: plan.policy.revision, allowUpgrade: false, includeExisting,
+        policy: { enabled: true, dailyCallLimit: 24, rules: BASIC_CAPABILITIES.map(capability => ({ capability, enabled: enabled.includes(capability), backendId: "generated-test", model: "test-model", bindingSha256: "a".repeat(64), recipe: "caption-v1", location: "local" as const })) },
+      });
+      return (await f.host.readBackgroundAnalysis({ ...f.scope, assetId: f.id })).intents.map(i => [i.id, i.capability]);
+    };
+    assert.deepEqual(await configure(false, ["caption"]), []);
+    const first = await configure(true, ["caption"]);
+    assert.deepEqual(first.map(i => i[1]), ["caption"]);
+    const claim = await f.host.claimBackgroundExecution({ ...f.scope, sessionToken: f.session.sessionToken, capability: "caption" });
+    assert.equal(claim?.assetId, f.id);
+    const second = await configure(true, ["caption", "tags"]);
+    assert.deepEqual(second.map(i => i[1]).sort(), ["caption", "tags"]);
+    assert.ok(second.some(i => i[0] === first[0][0]), "the planned item keeps its history");
+  } finally { await f.close(); }
+});

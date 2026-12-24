@@ -42,7 +42,7 @@ export function createHostEmbeddingRuntime(d: {
       signal.throwIfAborted()
       if (stop.signal.aborted) throw Error('RETRIEVAL_CANCELLED')
       const code = error instanceof Error ? error.message : ''
-      throw Error(code === 'HOST_MODEL_CHANGED' ? 'LOCAL_MODEL_CHANGED' : code === 'HOST_BUSY' ? 'RETRIEVAL_RUNTIME_BUSY' :
+      throw Error(code === 'HOST_MODEL_CHANGED' ? 'LOCAL_MODEL_CHANGED' : ['HOST_BUSY', 'HOST_MEMORY_LOW'].includes(code) ? 'RETRIEVAL_RUNTIME_BUSY' :
         code.startsWith('RETRIEVAL_') ? code : 'RETRIEVAL_HOST_UNREACHABLE', { cause: error })
     } finally {
       calls.delete(stop)

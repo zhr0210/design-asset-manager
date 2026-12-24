@@ -12,11 +12,11 @@ export interface BackgroundReview {receipt:string;notice:string;requiresUpgrade:
 export interface BackgroundExecutionRule {capability:BasicCapability;enabled:boolean;backendId:string;model:string;bindingSha256:string;location:'local'|'external';recipe:string}
 export interface BackgroundExecutionPolicy {enabled:boolean;revision:number;dailyCallLimit:number;rules:BackgroundExecutionRule[]}
 export interface BackgroundExecutionItem {intentId:string;assetId:string;assetTitle?:string;capability:BasicCapability;attemptId:string;attemptEpoch:number;state:string;requestId:string|null;effectId:string|null;updatedAt:string;interrupted:boolean}
-export interface BackgroundExecutionConfiguration extends BackgroundScope {sessionToken:string;expectedRevision:number;expectedPlanRevision:number;policy:Omit<BackgroundExecutionPolicy,'revision'>;allowUpgrade:boolean}
+export interface BackgroundExecutionConfiguration extends BackgroundScope {sessionToken:string;expectedRevision:number;expectedPlanRevision:number;policy:Omit<BackgroundExecutionPolicy,'revision'>;allowUpgrade:boolean;includeExisting?:boolean}
 /** Host-private claim. Stored sessions and attempt ids are audit, never bearer authority. */
 export interface BackgroundExecutionClaim extends BackgroundScope {assetId:string;sessionToken:string;token:string;intentId:string;attemptId:string;attemptEpoch:number;intentRevision:number;policyRevision:number;assetRevision:string;previewGeneration:string;rule:BackgroundExecutionRule}
 export interface BackgroundExecutionSnapshot {policy:BackgroundExecutionPolicy;items:BackgroundExecutionItem[];history?:BackgroundExecutionItem[];budgetUsed:number}
-export interface BackgroundExecutionPrepare extends BackgroundScope {sessionToken:string;expectedPlanRevision:number;enabled:boolean;capabilities:Record<BasicCapability,boolean>;backendId?:string;model?:string;dailyCallLimit:number;expectedRevision:number}
+export interface BackgroundExecutionPrepare extends BackgroundScope {sessionToken:string;expectedPlanRevision:number;enabled:boolean;capabilities:Record<BasicCapability,boolean>;backendId?:string;model?:string;dailyCallLimit:number;expectedRevision:number;/** Also plan items that are already in the library. */includeExisting?:boolean}
 export type BackgroundRecoveryDecision = BackgroundScope & {
   sessionToken:string
   intentId:string

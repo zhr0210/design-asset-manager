@@ -11,7 +11,7 @@ import type {
   BackgroundSnapshot,
 } from "../../shared/contracts/background-analysis.contract";
 import type { VisualAdmission } from "../visual-ai/visual-admission";
-import { processingPlace } from "../../shared/contracts/inference-host.contract";
+import { INFERENCE_HOST_ID, processingPlace } from "../../shared/contracts/inference-host.contract";
 import {
   backgroundResourceWait,
   reservedCalls,
@@ -30,9 +30,15 @@ import {
 
 const capabilityNames = { tags: "标签", caption: "短描述", ocr: "OCR" };
 
-function describeRule(rule: BackgroundExecutionRule) {
-  const where = processingPlace(rule.location, rule.backendId);
-  return `${capabilityNames[rule.capability]} · ${where} · ${rule.backendId} / ${rule.model}`;
+/** One line per place and model, so three jobs on the same machine read as one decision. */
+function describeRules(rules: BackgroundExecutionRule[]) {
+  const lines = new Map<string, string[]>();
+  for (const rule of rules) {
+    const own = rule.backendId === INFERENCE_HOST_ID;
+    const where = `${processingPlace(rule.location, rule.backendId)} · ${own ? "" : rule.backendId + " / "}${rule.model}`;
+    lines.set(where, [...(lines.get(where) ?? []), capabilityNames[rule.capability]]);
+  }
+  return [...lines].map(([where, names]) => `${names.join("、")} · ${where}`).join("\n");
 }
 
 export function createBackgroundAnalysisController(deps: {
@@ -144,6 +150,7 @@ export function createBackgroundAnalysisController(deps: {
       version = epoch,
       abort = new AbortController();
     workAbort = abort;
+    let progressed = false;
     work = (async () => {
       await deps.flush?.(scope);
       const session = await deps.host.readVisualSession(scope),
@@ -167,6 +174,7 @@ export function createBackgroundAnalysisController(deps: {
         if (!claim) continue;
         try {
           await deps.basic!.runBackground(claim, abort.signal);
+          progressed = true;
         } catch (e) {
           try {
             await deps.host.finishBackgroundExecution(
@@ -189,7 +197,8 @@ export function createBackgroundAnalysisController(deps: {
       .finally(() => {
         work = undefined;
         if (workAbort === abort) workAbort = undefined;
-        enqueue();
+        // Keep going while there is work; look again at the usual pace after a wait or a failure.
+        enqueue(progressed ? 50 : 2000);
       });
     return work;
   };
@@ -218,9 +227,11 @@ export function createBackgroundAnalysisController(deps: {
               "dailyCallLimit",
               "expectedPlanRevision",
               "expectedRevision",
+              "includeExisting",
             ].includes(k),
         ) ||
         typeof input.enabled !== "boolean" ||
+        (input.includeExisting !== undefined && typeof input.includeExisting !== "boolean") ||
         !Number.isSafeInteger(input.dailyCallLimit) ||
         input.dailyCallLimit < 1 ||
         input.dailyCallLimit > 1000 ||
@@ -288,6 +299,7 @@ export function createBackgroundAnalysisController(deps: {
           expectedRevision: input.expectedRevision,
           expectedPlanRevision: input.expectedPlanRevision,
           allowUpgrade: true,
+          includeExisting: input.enabled && input.includeExisting === true,
           policy: {
             enabled: input.enabled,
             dailyCallLimit,
@@ -299,13 +311,19 @@ export function createBackgroundAnalysisController(deps: {
         receipt,
         requiresUpgrade: s.schemaVersion < 14,
         notice:
-          (s.schemaVersion < 14 ? "将备份并升级至 v14；旧版不能打开。\n" : "") +
+          (s.schemaVersion < 14 ? "将先备份素材库，再升级到 v14；旧版应用不能打开升级后的库。\n" : "") +
           (input.enabled
-            ? "仅处理启用后新入库的适用素材以及此前明确保存的计划。规则在重开库后继续生效，每次执行仍复核新会话、模型与资源。不会整库回填或生成反推提示词。\n" +
-              rules.filter(r => r.enabled).map(describeRule).join("\n") +
-              (rules.some(r => r.enabled && r.location === "external")
+            ? (input.includeExisting
+                ? "会处理库中已有的图片，之后新收录的也会自动处理。"
+                : "只处理之后新收录的图片，以及此前保存的计划。") +
+              "重新打开素材库后继续生效。结果只作为建议，不覆盖你确认的标签和写的描述。\n" +
+              describeRules(rules.filter(r => r.enabled)) +
+              (rules.some(r => r.enabled && r.location === "external" && r.backendId === INFERENCE_HOST_ID)
+                ? "\n会把图片预览发送到你的推理主机，不产生服务费用。"
+                : "") +
+              (rules.some(r => r.enabled && reservedCalls(r) > 0)
                 ? `\n将发送受控预览到外部服务。每天最多预留 ${dailyCallLimit} 次调用，每项预留 2 次。可能计费，取消后远端仍可能完成计算。`
-                : "\n所选能力只在本机处理。")
+                : rules.every(r => !r.enabled || r.location === "local") ? "\n所选能力只在本机处理。" : "")
             : "暂停收集新计划与派发任务，并取消本次正在执行的后台任务。保留原有服务、模型、调用上限、结果和待核对记录。"),
       };
     },
@@ -451,8 +469,8 @@ export function createBackgroundAnalysisController(deps: {
           (input.enabled ? "只为新入库的素材收集计划，不补扫历史库。" : "停止为新入库的素材收集计划。") +
           (applicable.length
             ? "已授权的持续规则可继续处理相应计划，包括此前暂停的计划。" +
-              applicable.map(describeRule).join("、") +
-              (applicable.some(r => r.location === "external")
+              describeRules(applicable).replaceAll("\n", "、") +
+              (applicable.some(r => reservedCalls(r) > 0)
                 ? `。会发送受控预览到外部服务，可能计费。每日调用上限 ${execution.policy.dailyCallLimit} 次。`
                 : "。")
             : "此设置不授予模型执行权限。"),

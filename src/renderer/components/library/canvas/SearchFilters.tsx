@@ -30,7 +30,7 @@ export default function SearchFilters(p:{suggestedColor?:{hex:string};options:Se
     checked={Boolean(p.options.includePending||p.options.fields?.includes('ai-tags'))}
     disabled={p.options.fields?.includes('ai-tags')}
     onChange={e=>p.setOptions({...p.options,includePending:e.target.checked})}/> 包含待确认的 AI 建议标签</label>
-  {p.options.mode==='lexical'&&!p.options.example&&<label>结果排序<select aria-label="结果排序" value={p.options.sort??'relevance'}
+  {['auto','lexical'].includes(p.options.mode)&&!p.options.example&&<label>结果排序<select aria-label="结果排序" value={p.options.sort??'relevance'}
     onChange={e=>p.setOptions({...p.options,sort:e.target.value as SearchOptions['sort']})}>
     <option value="relevance">相关程度</option><option value="newest">最新收录</option><option value="oldest">最早收录</option>
   </select></label>}

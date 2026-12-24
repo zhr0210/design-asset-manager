@@ -9,6 +9,7 @@ import type {ActiveLibraryHost} from '../../shared/contracts/active-library.cont
 import {validateOcrObservation,transcriptionId,ocrText,type OcrRegion,type OcrPreparation,type OcrSupplement} from '../../shared/contracts/asset-ocr.contract'
 import type {OcrScope,OcrCommit,OcrJob,OcrReview,OcrSnapshot,OcrCorrection} from '../../shared/contracts/asset-ocr.contract'
 import type {OcrRuntime,OcrRuntimeHandle} from './ocr-runtime'
+import {hostErrorMessage} from '../../shared/contracts/inference-host.contract'
 type Scope=Omit<OcrScope,'assetId'>
 type Host=Pick<ActiveLibraryHost,'inspect'|'readAssetContext'|'readPreview'|'readOcr'|'commitOcr'|'correctOcr'>
 // Host-side decode/codec/frozen/transport/result upper accounting reserve; not a model peak estimate.
@@ -17,6 +18,10 @@ type Host=Pick<ActiveLibraryHost,'inspect'|'readAssetContext'|'readPreview'|'rea
 // this larger allocation instead of relaxing qualification or input limits.
 export const OCR_WORKER_RESERVE_BYTES=(process.platform==='darwin'?1280:1024)*1024**2
 export const OCR_HOST_RESERVE_BYTES=2*32*1048576+4*40000000+3*16*1048576+2*1048576+128*1048576+OCR_WORKER_RESERVE_BYTES
+/** How a runtime is named in saved requests. */
+export const ocrBinding=(runtime:OcrRuntimeHandle)=>({backendId:runtime.remote?.backendId??'local-ocr',model:runtime.label,bindingSha256:runtime.fingerprint,
+ recipe:runtime.remote?.recipe??'rapidocr-onnxruntime-1.4.4',location:runtime.remote?'external' as const:'local' as const})
+const reserveBytes=(runtime:OcrRuntimeHandle)=>runtime.remote?.reserveBytes??OCR_HOST_RESERVE_BYTES
 interface Reservation{owner:string;release():void;timer?:ReturnType<typeof setTimeout>;scope:Scope;expires:number;epoch:number;runtime:OcrRuntimeHandle}
 interface RegionPlan extends Reservation {
  region:OcrRegion;assetId:string;assetRevision:string;sourceRef:string;snapshot:OcrSnapshot;evidenceId:string
@@ -24,7 +29,8 @@ interface RegionPlan extends Reservation {
 interface Plan extends Reservation {items:Array<{assetId:string;assetRevision:string;sourceRef:string;inputSha256:string;preview:Uint8Array;snapshot:OcrSnapshot;request?:BasicRequest}>}
 export const ocrMessage=(error:unknown)=>{
  const code=error instanceof Error?error.message:''
- const messages:Record<string,string>={OCR_EDIT_UPGRADE_REQUIRED:'保存视觉文字修订前，请先核对素材库升级。',OCR_TEXT_INVALID:'文字内容无效或超过 16000 字。',OCR_SCOPE_EXPIRED:'素材库已变化，请重新选择素材。',OCR_RESULT_CONFLICT:'OCR 已在其他位置更新，草稿已保留，请重新载入后核对。',OCR_SOURCE_CHANGED:'素材预览已变化，本次结果没有保存。',OCR_RUNTIME_UNAVAILABLE:'本地 OCR 环境不可用，请先选择已安装的环境。',OCR_TIMEOUT:'文字识别超时，本次没有保存结果。',OCR_CANCELLED:'文字识别已取消。',OCR_PROCESS_EXIT_UNCONFIRMED:'尚未确认 OCR 进程退出，已阻止新的识别与维护操作。',OCR_DRAIN_BLOCKED:'OCR 尚未安全停止，请稍后重试关闭。',OCR_UPGRADE_REQUIRED:'请先确认 OCR 存储升级。',OCR_MODEL_CHANGED:'OCR 模型文件已变化，请重新配置并确认。',OCR_EDITED_SOURCE_CHANGED:'已有修订属于旧预览，结果保留，请先检查素材版本。'}
+ if(code.startsWith('HOST_'))return hostErrorMessage(error)
+ const messages:Record<string,string>={OCR_EDIT_UPGRADE_REQUIRED:'保存视觉文字修订前，请先核对素材库升级。',OCR_TEXT_INVALID:'文字内容无效或超过 16000 字。',OCR_SCOPE_EXPIRED:'素材库已变化，请重新选择素材。',OCR_RESULT_INVALID:'这次识别的内容不完整，没有保存，可以重试。',OCR_RESULT_INCOMPLETE:'画面文字过多，没有读完，本次没有保存。可以框选局部补读。',OCR_RESULT_CONFLICT:'OCR 已在其他位置更新，草稿已保留，请重新载入后核对。',OCR_SOURCE_CHANGED:'素材预览已变化，本次结果没有保存。',OCR_RUNTIME_UNAVAILABLE:'还不能识别文字。请在设置中连接推理主机，或选择本地 OCR 环境。',OCR_TIMEOUT:'文字识别超时，本次没有保存结果。',OCR_CANCELLED:'文字识别已取消。',OCR_PROCESS_EXIT_UNCONFIRMED:'尚未确认 OCR 进程退出，已阻止新的识别与维护操作。',OCR_DRAIN_BLOCKED:'OCR 尚未安全停止，请稍后重试关闭。',OCR_UPGRADE_REQUIRED:'请先确认 OCR 存储升级。',OCR_MODEL_CHANGED:'OCR 模型文件已变化，请重新配置并确认。',OCR_EDITED_SOURCE_CHANGED:'已有修订属于旧预览，结果保留，请先检查素材版本。'}
  if(code==='OCR_ACK_UNCERTAIN')return '保存回执未确认，请核对库中当前文字和保留的修订草稿。'
  if(code==='OCR_REGION_UNSUPPORTED')return '仅可补读单帧 PNG、JPEG 和 WebP 受管原件。'
  if(code==='OCR_REGION_BASE_REQUIRED')return '请先识别整张预览，或核对已有视觉文字，再补读局部。'
@@ -56,7 +62,7 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
  const suspend=()=>{suspended=true;invalidate()}
  const assertAdmission=()=>{if(unreleased.size)throw Error('OCR_PROCESS_EXIT_UNCONFIRMED');if(suspended||maintenanceHolds||preparing||busy())throw Error('OCR_BUSY')}
  return{
-  async status(){const runtime=await deps.runtime.current();return{configured:!!runtime,label:runtime?.label||deps.runtime.unavailabilityReason?.()||'尚未选择本地 OCR 环境',job:active&&!active.partial&&matches(active.job)?structuredClone(active.job):null}},
+  async status(){const runtime=await deps.runtime.current();return{configured:!!runtime,remote:Boolean(runtime?.remote),label:runtime?.label||deps.runtime.unavailabilityReason?.()||'尚未选择本地 OCR 环境',job:active&&!active.partial&&matches(active.job)?structuredClone(active.job):null}},
   holdForMaintenance(){if(suspended||busy()||preparing)throw Error('OCR_BUSY');maintenanceHolds++;epoch++;clearPlans();let held=true;return()=>{if(held){held=false;maintenanceHolds--}}},
   async configure(){assertAdmission();const finish=beginPreparation();try{clearPlans();const before=deps.runtimeChanged?await deps.runtime.current():null;await deps.runtime.configure(preparationAbort!.signal);if(deps.runtimeChanged&&(await deps.runtime.current())?.fingerprint!==before?.fingerprint)deps.runtimeChanged()}finally{finish()}},
   async deactivate(){await this.suspendAndDrain();try{await deps.runtime.deactivate?.();deps.runtimeChanged?.()}finally{this.resume()}},
@@ -82,7 +88,7 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
     const runtime=await deps.runtime.current()
     if(!runtime)throw Error('OCR_RUNTIME_UNAVAILABLE')
     // Reserve another oriented RGBA decode for a crop, or frozen previews for a batch.
-    permit=await reserve(OCR_HOST_RESERVE_BYTES+(region?4*40_000_000:(input.assetIds.length-1)*16*1048576),signal)
+    permit=await reserve(reserveBytes(runtime)+(region?4*40_000_000:(input.assetIds.length-1)*16*1048576),signal)
     if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED')
     const common={owner,release:()=>permit!.release(),scope,epoch:version,expires:Date.now()+300000,runtime}
     let plan:Plan|RegionPlan,review:OcrReview
@@ -93,12 +99,12 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
      const snapshot=await deps.host.readOcr({...scope,assetId}),evidenceId=transcriptionId(snapshot)
      if(!evidenceId)throw Error('OCR_REGION_BASE_REQUIRED')
      plan={...common,region,assetId,assetRevision:asset.revision,sourceRef:asset.thumbnailRef,snapshot,evidenceId}
-     review={receipt,count:1,requiresUpgrade:false,region:{...region},runtimeLabel:runtime.label,assetRevision:asset.revision}
+     review={receipt,count:1,requiresUpgrade:false,region:{...region},runtimeLabel:runtime.label,remote:Boolean(runtime.remote),assetRevision:asset.revision}
     }else{
      const items:Plan['items']=[]
      for(const id of input.assetIds){if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED');items.push(await freezeItem(scope,id))}
      plan={...common,items}
-     review={receipt,count:items.length,requiresUpgrade:items.some(i=>i.snapshot.requiresUpgrade),runtimeLabel:runtime.label}
+     review={receipt,count:items.length,requiresUpgrade:items.some(i=>i.snapshot.requiresUpgrade),runtimeLabel:runtime.label,remote:Boolean(runtime.remote)}
     }
     requireScope(scope)
     if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED')
@@ -128,7 +134,7 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
     if('items' in plan&&(await deps.host.readAssetContext([])).schemaVersion>=14){
      for(const item of plan.items){
       check()
-      item.request={...plan.scope,assetId:item.assetId,sessionToken:item.snapshot.sessionToken,requestId:randomUUID(),capability:'ocr',assetRevision:item.assetRevision,previewGeneration:item.sourceRef,backendId:'local-ocr',model:runtime.label,bindingSha256:runtime.fingerprint,recipe:'rapidocr-onnxruntime-1.4.4',location:'local'}
+      item.request={...plan.scope,assetId:item.assetId,sessionToken:item.snapshot.sessionToken,requestId:randomUUID(),capability:'ocr',assetRevision:item.assetRevision,previewGeneration:item.sourceRef,...ocrBinding(runtime)}
       await deps.host.beginBasicRequest!(item.request)
      }
     }
@@ -153,8 +159,9 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
    const finish=beginPreparation(),abort=preparationAbort!,cancel=()=>abort.abort();signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel()
    let permit:{release():void}|undefined,claim:BasicClaim|undefined,unknown=false,sent=false,responded=false
    try{
-    permit=await reserve(OCR_HOST_RESERVE_BYTES,abort.signal,priority);abort.signal.throwIfAborted()
     const runtime=await deps.runtime.current();if(!runtime||runtime.fingerprint!==request.bindingSha256)throw Error('OCR_MODEL_CHANGED')
+    permit=await reserve(reserveBytes(runtime),abort.signal,priority);abort.signal.throwIfAborted()
+    if((await deps.runtime.current())?.fingerprint!==runtime.fingerprint)throw Error('OCR_MODEL_CHANGED')
     const input=await freezeItem(request,request.assetId);abort.signal.throwIfAborted()
     claim=await deps.host.claimBasicAnalysis!({...request,inputSha256:input.inputSha256})
     await deps.host.markBasicAnalysisSent!(claim,background);sent=true;abort.signal.throwIfAborted()

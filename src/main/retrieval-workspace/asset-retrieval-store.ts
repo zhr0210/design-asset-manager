@@ -37,10 +37,19 @@ function textFallbackReason(error:unknown) {
       return '图文运行器忙或可用资源不足。'
     case 'RETRIEVAL_HOST_UNREACHABLE':
       return '推理主机暂时连不上，先按文字查找。'
+    case 'RETRIEVAL_WARMING_UP':
+      return '搜索模型正在启动，先按文字查找。'
     case 'RETRIEVAL_QUERY_TOO_LONG':
       return '搜索词超出图文模型可处理的长度。'
   }
   return undefined
+}
+/** A sleeping model takes seconds to load. The request keeps running to wake it; the words are answered meanwhile. */
+function answerSoon<T>(work:Promise<T>,impatient:boolean):Promise<T>{
+  if(!impatient)return work
+  let timer:ReturnType<typeof setTimeout>|undefined
+  work.catch(()=>{})
+  return Promise.race([work,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('RETRIEVAL_WARMING_UP')),1500)})]).finally(()=>clearTimeout(timer))
 }
 const imageAsset=(a:ActiveLibraryAssetProjection)=>a.fileType?.toLowerCase()!=='mp4'
 const vectorBytes=(vector:number[])=>{const bytes=Buffer.alloc(768*4);vector.forEach((v,i)=>bytes.writeFloatLE(v,i*4));return bytes}
@@ -363,11 +372,12 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               embedded=await runtime.embedImages([external],controller.signal,'foreground',space)
             }
           }else{
-            try{embedded=await runtime.embedTexts([input.query],controller.signal,'foreground',space)}
+            try{embedded=await answerSoon(runtime.embedTexts([input.query],controller.signal,'foreground',space),input.mode==='hybrid'&&!input.smartFilter)}
             catch(error){
               const reason=textFallbackReason(error)
               if(!reason||input.smartFilter)throw error
-              return await textPage(reason)
+              const page=await textPage(reason)
+              return publicCode(error)==='RETRIEVAL_WARMING_UP'?{...page,notice:reason,retryAfterMs:2500}:page
             }
           }
           migration.assertResponse(space,embedded.space)
@@ -400,6 +410,11 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
                 insertCandidate(candidates,candidate)
               }
               await new Promise<void>(resolve=>setImmediate(resolve))
+            }
+            const relevant=retrievalEncoder(selected.imageRecipe).relevant
+            if(relevant&&input.mode!=='image'){
+              const least=Math.max(relevant.floor,(candidates[0]?.similarity??0)-relevant.window)
+              while(candidates.length&&candidates.at(-1)!.similarity<least)candidates.pop()
             }
             // RRF v1 fuses independent ranks, never adds cosine and lexical scores.
             canonical.transaction(()=>{const add=canonical.prepare('INSERT INTO hits VALUES(?,?,?,?,?,?) ON CONFLICT(snapshot,id) DO UPDATE SET rank=rank+excluded.rank,similarity=excluded.similarity,view=excluded.view')

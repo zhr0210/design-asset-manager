@@ -135,7 +135,7 @@ export default function RetrievalSearchControls(p:{observeCoverage:(coverage:Ret
   return <section aria-label="图文检索与覆盖" className="retrieval-search-controls">
     <div className="retrieval-search-row">
       <label>查找方式 <select aria-label="素材查找方式" value={p.options.mode} onChange={e=>{setFile(null);p.setOptions({...p.options,mode:e.target.value as SearchOptions['mode'],example:undefined})}}>
-        <option value="lexical">文字与标签</option><option value="semantic">画面含义 · 中英文</option><option value="hybrid">文字＋画面含义</option></select></label>
+        <option value="auto">自动</option><option value="lexical">文字与标签</option><option value="semantic">画面含义 · 中英文</option><option value="hybrid">文字＋画面含义</option></select></label>
       <button disabled={!available||!p.selectedAsset||busy} onClick={useSelected}>查找当前素材的相似图</button>
       <button disabled={!available||busy} onClick={()=>void chooseFile()}>选择一张图找相似</button>
       {!available&&!readFailed&&<p>以图查找不可用。请先验证本机图文模型，并为要查找的图片准备向量。原查询和筛选保持不变。</p>}

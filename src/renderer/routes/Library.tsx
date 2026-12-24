@@ -167,7 +167,7 @@ export default function Library() {
   const [smartOpen,setSmartOpen]=useState(false)
   const scope=view.scope??'unopened'
   const resume=useMemo(()=>readCanvasSession(scope),[scope])
-  const [searchOptions,setSearchOptions]=useState<SearchOptions>(()=>resume?.history[resume.cursor]?.bookmark?.options??{mode:'lexical'})
+  const [searchOptions,setSearchOptions]=useState<SearchOptions>(()=>resume?.history[resume.cursor]?.bookmark?.options??{mode:'auto'})
   const [searchFolderScope,setSearchFolderScope]=useState<import('../../shared/contracts/asset-search.contract').AssetSearchScope>({}),[referencedAssets,setReferencedAssets]=useState<Asset[]>([])
   const detachSmart=()=>setSearchOptions(previous=>previous.smartFilter?{...previous,smartFilter:undefined}:previous)
   const searchTag=(query:string)=>{detachSmart();addActiveTagSearchQuery(query)}
@@ -175,7 +175,7 @@ export default function Library() {
   useEffect(()=>{
     setSmartOpen(false)
     setSuggestedColor(undefined)
-    setSearchOptions(resume?.history[resume.cursor]?.bookmark?.options??{mode:'lexical'})
+    setSearchOptions(resume?.history[resume.cursor]?.bookmark?.options??{mode:'auto'})
   },[scope,resume])
   const pauseExternalExample=()=>setSearchOptions(previous=>previous.example?.grant?{...previous,example:{}}:previous)
   useEffect(()=>getWorkspaceClient()?.onConnectionChanged?.(state=>{
@@ -189,7 +189,7 @@ export default function Library() {
   const displayAssets = useMemo(()=>[...new Map([...referencedAssets,...assets,...hostedSearch.matches.map(m=>m.asset)].map(a=>[a.id,a])).values()],[assets,hostedSearch.matches,referencedAssets])
 
   const handleClearFilters = () => {
-    setSearchOptions({mode:'lexical'})
+    setSearchOptions({mode:'auto'})
     setSearchQuery('')
     setFilterSite('')
     setFilterTag('')
@@ -373,7 +373,7 @@ export default function Library() {
           hostedSearch.reload()
         }}}
       filtersActive={Boolean(searchOptions.color||searchOptions.example||searchOptions.fields||searchOptions.includePending)}
-      includePending={searchOptions.includePending||searchOptions.fields?.includes('ai-tags')} submitSearch={hostedSearch.submit} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} searchMethodLabel={searchOptions.example?'以图查找':searchOptions.mode==='semantic'?'画面含义':searchOptions.mode==='hybrid'?'文字＋画面':'文字与标签'}
+      includePending={searchOptions.includePending||searchOptions.fields?.includes('ai-tags')} submitSearch={hostedSearch.submit} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} searchMethodLabel={searchOptions.example?'以图查找':searchOptions.mode==='semantic'?'画面含义':searchOptions.mode==='hybrid'?'文字＋画面':searchOptions.mode==='lexical'?'文字与标签':'自动'}
       searchControl={libraryProjection.state==='ready'&&<section aria-label="检索控件" className="retrieval-options">
         <SearchFilters key={scope} suggestedColor={suggestedColor} options={searchOptions} setOptions={editOptions} colors={hostedSearch.colors}/>
         <RetrievalSearchControls observeCoverage={hostedSearch.observeCoverage} assets={assets} key={'retrieval:'+scope} onStatus={setRetrievalFeedback} scope={{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}} options={searchOptions} setOptions={editOptions} selectedIds={bulkSelectedAssetIds} selectedAsset={bulkSelectedAssetIds.length===1?displayAssets.find(a=>a.id===bulkSelectedAssetIds[0]):selectedAsset}/>

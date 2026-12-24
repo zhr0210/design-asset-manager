@@ -68,7 +68,9 @@ function message(error: unknown) {
     case 'HOST_UNREACHABLE':
       return '连不上推理主机，问题已保留。请确认主机在线后重试。'
     case 'HOST_BUSY':
-      return '推理主机正忙或内存不足，请稍后重试。'
+      return '推理主机正忙，请稍后重试。'
+    case 'HOST_MEMORY_LOW':
+      return '推理主机的可用内存不够加载助手模型。请在主机上关闭一些占内存的应用后重试，问题已保留。'
     case 'HOST_KEY_REJECTED':
       return '推理主机拒绝了访问密钥，请在设置中重新连接。'
     case 'HOST_MODEL_CHANGED':

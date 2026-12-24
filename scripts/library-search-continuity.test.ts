@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import type {Page} from 'playwright'
-import {withLibraryRoute} from './test-support/library-route'
+import {searchByTextOnly,withLibraryRoute} from './test-support/library-route'
 
 const run=(exercise:(page:Page)=>Promise<void>)=>withLibraryRoute(exercise,{withSmartFilters:true})
 async function setup(page:Page,behavior:'fallback'|'delayed'|'error'|'hybrid'){
@@ -167,6 +167,7 @@ await test('canceling an automatic return to page two leaves page one open witho
     const button=(name:string)=>page.getByRole('button',{name,exact:true})
     await button('查看 Blue poster').waitFor()
     await page.evaluate(()=>{(window as any).__libraryQA.smart.pageSize=1})
+    await searchByTextOnly(page)
     const search=page.getByRole('textbox',{name:'搜索素材'})
     await search.fill('e')
     await search.press('Enter')
@@ -276,6 +277,7 @@ await test('removing and restoring the only hit invalidates the count without a 
   page.setDefaultTimeout(4000)
   const status=page.getByRole('region',{name:'检索状态'})
   const search=page.getByRole('textbox',{name:'搜索素材'})
+  await searchByTextOnly(page)
   await search.fill('Blue')
   await search.press('Enter')
   await status.getByText('已显示 1/1').waitFor()

@@ -1,3 +1,4 @@
+import { processingPlace } from '../../../shared/contracts/inference-host.contract'
 import { useEffect, useRef, useState } from "react";
 import { getWorkspaceClient } from "../../workspace-client";
 import type {
@@ -286,7 +287,7 @@ export default function BasicAnalysisPanel({
       {captions.slice(0, 3).map((c) => (
         <article className="visual-ai-result" key={c.id}>
           <small>
-            {c.model} · {c.location === "external" ? "外部服务" : "本机"} ·{" "}
+            {c.model} · {processingPlace(c.location, c.backendId)} ·{" "}
             {new Date(c.createdAt).toLocaleString()}
             {c.historicalOnly ? " · 历史结果" : " · 当前 AI 描述"}
           </small>

@@ -124,7 +124,7 @@ export function createInferenceHost(d: {
       const receipt = randomUUID(), expires = now() + 300000
       reviews.set(receipt, { record: { origin, models }, key: key.trim(), expires })
       return { receipt, address: origin, models, expiresAt: expires,
-        notice: '确认后，分析、搜索和提问用到的图片预览与文字会发送到 ' + origin + '。这台主机由你自己管理，不产生服务费用。原图不会发送。' +
+        notice: '确认后，分析、搜索和提问用到的图片预览与文字会发送到 ' + origin + '。这台主机由你自己管理，不产生服务费用。原始文件不会发送；只有你框选补读文字时，才会发送那一块画面。' +
           (origin.startsWith('http:') ? '连接未加密，同一网络中能监听流量的设备可能看到内容，请只在可信的私有网络中使用。' : '') }
     },
     async confirm(receipt: unknown): Promise<InferenceHostStatus> {
@@ -189,7 +189,8 @@ export function createInferenceHost(d: {
           throw Error('HOST_UNREACHABLE', { cause: error })
         }
         if (!response.ok) {
-          await response.body?.cancel()
+          const code = await response.text().then(text => JSON.parse(text)?.error?.code, () => undefined).catch(() => undefined)
+          if (code === 'HOST_MEMORY_LOW') throw Error('HOST_MEMORY_LOW')
           if ([401, 403].includes(response.status)) throw Error('HOST_KEY_REJECTED')
           if (response.status === 409) throw Error('HOST_MODEL_CHANGED')
           throw Error([429, 503].includes(response.status) ? 'HOST_BUSY' : 'HOST_REQUEST_FAILED')

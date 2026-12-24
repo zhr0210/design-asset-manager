@@ -235,3 +235,38 @@ await test('Host canonical image vectors support filtered multilingual fixture q
     }finally{lock.release();await pendingResult}
   }finally{await host.close();admission.invalidate();assert.deepEqual(await Promise.all(sources.map(f=>fs.readFile(f))),originals);await fs.rm(root,{recursive:true,force:true})}
 })
+
+await test('text search keeps only relevant pictures and answers with text matches while the encoder is still loading',async()=>{
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-retrieval-relevance-'))),library=path.join(root,'library')
+  const shades={near:.82,close:.78,far:.70,unrelated:.30},names=Object.keys(shades) as Array<keyof typeof shades>
+  for(const [i,name] of names.entries())await sharp({create:{width:40+i,height:40,channels:3,background:'#888'}}).png().toFile(path.join(root,name+'.png'))
+  const gemma:RetrievalQualification={...space,imageRecipe:'embeddinggemma2-rgb-1024-white-v1',textRecipe:'embeddinggemma2-search-query-v1'}
+  const admission=createVisualAdmission({policy:{mode:'quiet',reserveFraction:.1},memory:()=>({free:16*1024**3,total:24*1024**3})})
+  let slow=false,release=()=>{}
+  const runtime={currentSpace:()=>gemma,
+    // Each picture is recognised by its width and placed at a chosen cosine distance from the query axis.
+    embedImages:async(images:Uint8Array[])=>({space:gemma,vectors:await Promise.all(images.map(async bytes=>{
+      const cosine=shades[names[(await sharp(bytes).metadata()).width!-40]],value=vector(0);value[0]=cosine;value[1]=Math.sqrt(1-cosine**2);return value}))}),
+    embedTexts:async(texts:string[])=>{if(slow)await new Promise<void>(resolve=>{release=resolve});return{space:gemma,vectors:texts.map(()=>vector(0))}}}
+  const host=createActiveLibraryHost(createProductionActiveLibraryHostDependencies({selectLibraryDirectory:async()=>({kind:'selected',directory:library}),
+    selectLocalFiles:async()=>({kind:'selected',files:names.map(name=>({filePath:path.join(root,name+'.png')}))})},{retrievalRuntime:()=>runtime,admission}))
+  const scope=()=>({libraryIdentity:host.inspect().identity!,generation:host.inspect().generation!})
+  const search=(query:string,mode:'semantic'|'hybrid')=>host.searchSemanticPage({...scope(),query,mode,tagScope:'includes-pending',limit:10})
+  try{
+    const plan=await host.prepareCreate();if(plan.kind!=='planned')throw Error('fixture');await host.confirmCreate(plan.plan.receipt)
+    const add=await host.prepareAddAssets();if(add.kind!=='planned')throw Error('fixture');await host.dispatchAddAssets(add.plan.receipt)
+    await host.startRetrievalGeneration({...scope(),selection:'whole-library'})
+    for(let i=0;i<300&&(await host.readRetrievalCoverage()).jobs[0]?.state!=='complete';i++)await new Promise(r=>setTimeout(r,10))
+    assert.deepEqual((await search('意图','semantic')).matches.map(m=>m.asset.title),['near','close'])
+    const both=(await search('unrelated','hybrid')).matches.map(m=>m.asset.title)
+    assert.deepEqual([...both].sort(),['close','near','unrelated'],'a file name match stays even when the picture is not similar')
+    slow=true
+    const started=performance.now(),waiting=await search('far','hybrid')
+    assert.ok(performance.now()-started<4000)
+    assert.deepEqual(waiting.matches.map(m=>m.asset.title),['far'])
+    assert.ok(waiting.retryAfterMs&&waiting.notice)
+    slow=false;release()
+    const settled=await search('far','hybrid')
+    assert.equal(settled.retryAfterMs,undefined);assert.equal(settled.matches.length,3)
+  }finally{release();await host.close();await fs.rm(root,{recursive:true,force:true})}
+})

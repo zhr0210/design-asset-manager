@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import Database from 'better-sqlite3'
+import sharp from 'sharp'
 import { createAiConnectionService } from '../src/main/ai-gateway/ai-connection-service'
 import { backendLocation, executionCostNotice, localComputeBytes } from '../src/main/ai-gateway/backend-binding'
 import { createHostAssistant } from '../src/main/assistant/host-assistant-runtime'
@@ -12,6 +13,7 @@ import { reservedCalls } from '../src/main/background-analysis/background-resour
 import { createAutoIndex } from '../src/main/inference-host/auto-index'
 import { hostOrigin } from '../src/main/inference-host/host-address'
 import { structuredTags } from '../src/main/inference-host/host-vision'
+import { createHostOcr, routeOcr } from '../src/main/inference-host/host-ocr'
 import { invokeHostVision } from '../src/main/inference-host/host-vision'
 import { createInferenceHost } from '../src/main/inference-host/inference-host'
 import { parseIndependentTags } from '../src/main/independent-tags/tag-recipe'
@@ -221,4 +223,32 @@ await test('automatic preparation starts once, respects a pause and does not ret
   await auto.check()
   assert.equal(started.length, 3)
   await auto.close()
+})
+
+await test('host text reading keeps useful lines and an owner-installed engine goes first', async () => {
+  const t = await setup()
+  try {
+    const ocr = createHostOcr(t.host)
+    assert.equal(ocr.current(), null)
+    assert.ok(ocr.reason())
+    await connect(t)
+    const image = new Uint8Array(await sharp({ create: { width: 1600, height: 800, channels: 3, background: '#fff' } }).png().toBuffer())
+    const read = (text: object) => { t.state.answer = JSON.stringify({ text }); return ocr.current()!.run(image, AbortSignal.timeout(5000)) }
+    const result = await read({ state: 'read', text: ' 年终盛典 \r\n\n' + '五折\n'.repeat(40) + 'DAM 2026' })
+    assert.deepEqual(result.blocks.map(b => b.text), ['年终盛典', '五折', '五折', '五折', 'DAM 2026'])
+    assert.deepEqual([result.width, result.height, result.version], [1600, 800, 'small'])
+    const sent = t.seen.at(-1)!.body
+    assert.deepEqual(sent.response_format.schema.required, ['text'])
+    const { width, height } = await sharp(Buffer.from(sent.messages[0].content[0].image_url.url.split(',')[1], 'base64')).metadata()
+    assert.ok(Math.max(width!, height!) <= 1024)
+    assert.deepEqual((await read({ state: 'empty', text: '' })).blocks, [])
+    await assert.rejects(read({ state: 'guess', text: 'x' }), /OCR_RESULT_INVALID/)
+
+    const local = { label: 'local' } as any
+    let installed: any = local
+    const routed = routeOcr({ current: async () => installed } as any, ocr)
+    assert.equal(await routed.current(), local)
+    installed = null
+    assert.equal((await routed.current())!.label, 'small')
+  } finally { await t.close() }
 })
