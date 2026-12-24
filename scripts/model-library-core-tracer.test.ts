@@ -13,6 +13,10 @@ import {
   createInMemoryModelCatalogAdmissionTracer,
   type AdmittedModelCatalog
 } from '../src/main/model-library/model-catalog-admission.tracer'
+import {
+  ownerCanWriteDirectory,
+  syncDirectory
+} from '../src/main/model-library/managed-directory.internal'
 import type {
   ModelArtifactAcknowledgement,
   ModelArtifactRevisionRef,
@@ -70,6 +74,7 @@ const artifact: TestManifest = {
 }
 const artifactRef = refFor(artifact)
 
+await managedDirectoryRulesFollowThePlatform()
 await exactReviewedStorageSurvivesReopen()
 await rejectedIntentLeavesTheLibraryUnchanged()
 await sideBySideStoragePreservesBothIdentitiesWithoutActivation()
@@ -77,6 +82,23 @@ await changedDisclosureMakesAnEarlierReviewStale()
 await acknowledgementOrderHasOneCanonicalReview()
 
 console.log('model-library-core-tracer passed')
+
+async function managedDirectoryRulesFollowThePlatform(): Promise<void> {
+  // Node reports 0o666 for a normal Windows directory and 0o444 for a read-only one.
+  assert.equal(ownerCanWriteDirectory(0o666, 'win32'), true)
+  assert.equal(ownerCanWriteDirectory(0o444, 'win32'), false)
+  assert.equal(ownerCanWriteDirectory(0o40700n, 'darwin'), true)
+  assert.equal(ownerCanWriteDirectory(0o40666n, 'darwin'), false)
+  assert.equal(ownerCanWriteDirectory(0o40500n, 'darwin'), false)
+  await withTemporaryRoot('managed-directory', async (root) => {
+    assert.equal(ownerCanWriteDirectory((await fs.lstat(root)).mode), true)
+    await syncDirectory(root)
+    // Only Windows skips the flush; elsewhere a failed flush must stay visible.
+    const missing = path.join(root, 'missing')
+    await syncDirectory(missing, 'win32')
+    await assert.rejects(syncDirectory(missing, 'darwin'), { code: 'ENOENT' })
+  })
+}
 
 async function exactReviewedStorageSurvivesReopen(): Promise<void> {
   await withTemporaryRoot('exact-review', async (controlDirectory) => {

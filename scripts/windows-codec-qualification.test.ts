@@ -7,7 +7,7 @@ import {createHook} from 'node:async_hooks'
 import {prepareVisualJpeg} from '../src/main/visual-ai/visual-preparation'
 import {VISUAL_CODEC_WORKER_SOURCE} from '../src/main/visual-ai/visual-codec.worker'
 import {isVisualCodecRuntimeQualified, requireVisualCodecQualification} from '../src/main/visual-ai/visual-codec-qualification.internal'
-import {readOwnedWindowsProcessPeak,validateOwnedWindowsPeakRecord} from '../src/main/platform/windows-process-memory.internal'
+import {readOwnedWindowsProcessPeak,validateOwnedWindowsPeakRecord,WINDOWS_LAUNCH_CLOCK_ALLOWANCE_MS} from '../src/main/platform/windows-process-memory.internal'
 import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
 import {createRequire} from 'node:module'
 
@@ -82,7 +82,7 @@ await test('fixed worker can be forcibly terminated while waiting for input and 
   const child = spawn(process.execPath, ['-e', VISUAL_CODEC_WORKER_SOURCE, '10', localRequire.resolve('sharp')], {
     env: {ELECTRON_RUN_AS_NODE: '1', SystemRoot: process.env.SystemRoot}, stdio: ['pipe', 'pipe', 'ignore', 'pipe', 'pipe'], windowsHide: true
   })
-  const startedBefore=Date.now()
+  const startedBefore=Date.now()+WINDOWS_LAUNCH_CLOCK_ALLOWANCE_MS
   child.stdin!.write(Buffer.from([1]))
   const pid = child.pid!
   const launch={pid,startedAfter,startedBefore}

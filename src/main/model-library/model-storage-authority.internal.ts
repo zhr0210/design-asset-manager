@@ -20,6 +20,7 @@ import type {
   ModelLibrarySummary,
   ModelLibrarySummaryRequest
 } from './model-library'
+import { ownerCanWriteDirectory } from './managed-directory.internal'
 import {
   type InitializedTransactionalModelLibraryStore,
   openExistingTransactionalModelLibraryTracer,
@@ -825,7 +826,7 @@ async function inspectExistingRoot(rootDirectory: string): Promise<
       !await hasExactRootEntries(rootDirectory)
     ) return { ok: false, result: failure('STORAGE_UNSAFE', 'not-retryable') }
     if (
-      !ownerDirectoryWriteBitsPresent(rootStat.mode) ||
+      !ownerCanWriteDirectory(rootStat.mode) ||
       !ownerWriteBitsPresent(databaseStat.mode)
     ) {
       return { ok: false, result: failure('STORAGE_READ_ONLY', 'after-user-action') }
@@ -909,10 +910,6 @@ function sameManagedRootIdentity(
 
 function ownerWriteBitsPresent(mode: bigint): boolean {
   return (mode & 0o200n) !== 0n
-}
-
-function ownerDirectoryWriteBitsPresent(mode: bigint): boolean {
-  return (mode & 0o300n) === 0o300n
 }
 
 function classifyOpenFailure(error: unknown): ModelStorageAuthorityResult<never> {

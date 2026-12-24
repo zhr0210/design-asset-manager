@@ -5,10 +5,11 @@ const moduleSource = await fs.readFile(
   'src/main/model-library-workspace/official-model-catalog-release-preparation.ts',
   'utf8'
 )
-const cliSource = await fs.readFile(
+// Windows checkouts may use CRLF; the multi-line match below needs LF.
+const cliSource = (await fs.readFile(
   'scripts/prepare-official-model-catalog-release-input.ts',
   'utf8'
-)
+)).replaceAll('\r\n', '\n')
 const wrapperSource = await fs.readFile(
   'scripts/prepare-official-model-catalog-release-input.mjs',
   'utf8'

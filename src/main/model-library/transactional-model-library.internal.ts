@@ -13,6 +13,7 @@ import {
   type AdmittedModelCatalogArtifactRecord,
   type AdmittedModelCatalogFileRecord
 } from './model-catalog-admission.internal'
+import { ownerCanWriteDirectory, syncDirectory } from './managed-directory.internal'
 import { validateModelArtifactPackage } from './model-artifact-format-validation.internal'
 import type {
   InstallReviewedModelArtifactReceipt,
@@ -859,7 +860,7 @@ async function allManagedDirectoriesAreWritable(
 ): Promise<boolean> {
   for (const directory of directories) {
     const stat = await fs.lstat(directory)
-    if ((stat.mode & 0o300) !== 0o300) return false
+    if (!ownerCanWriteDirectory(stat.mode)) return false
     try {
       await fs.access(
         directory,
@@ -1315,15 +1316,6 @@ async function cleanupTransaction(
   await fs.rm(stagingDirectory, { recursive: true, force: true })
   await fs.rm(journalFile, { force: true })
   await fs.rm(`${journalFile}.pending`, { force: true })
-}
-
-async function syncDirectory(directory: string): Promise<void> {
-  const handle = await fs.open(directory, 'r')
-  try {
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
 }
 
 async function pathExists(candidate: string): Promise<boolean> {

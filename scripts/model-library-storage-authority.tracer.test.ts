@@ -91,6 +91,7 @@ if (process.argv[2] === '--child-hold-storage') {
   await replacingTheRootRevokesTheOldCapability()
   await losingAuthorityBeforeSourceEntryNeverTouchesReplacementStorage()
   await losingAuthorityMidInstallStopsBeforeLogicalCommit()
+  await foreignRootEntryMidInstallStopsBeforeLogicalCommit()
   await closeRevokesNewWorkAndDrainsAcceptedInstall()
   await verifiedStorageSurvivesAuthorityCloseAndReopen()
   await blockedRecoveryDoesNotEscapeAsAnOpenedSession()
@@ -555,6 +556,11 @@ async function readOnlyInternalWriteBoundariesAreRejectedBeforeOpen(): Promise<v
         error: { code: 'STORAGE_READ_ONLY', retry: 'after-user-action' }
       })
     } finally {
+      if (fixture === 'model-staging-read-only') {
+        // Windows refuses to delete a read-only directory.
+        await fs.chmod(path.join(rootDirectory, '.model-library', 'staging'), 0o700)
+          .catch(() => undefined)
+      }
       await fs.rm(rootDirectory, { recursive: true, force: true })
     }
   }
@@ -654,7 +660,11 @@ async function replacingTheRootRevokesTheOldCapability(): Promise<void> {
     if (!oldOpened.ok) throw new Error('Expected old root opening.')
     oldSession = oldOpened
 
-    await fs.rename(rootDirectory, displacedRoot)
+    if (await openSessionBlocksReplacement(rootDirectory, displacedRoot)) {
+      const kept = await oldOpened.value.session.library.summarize({ kind: 'library' })
+      assert.equal(kept.ok, true)
+      return
+    }
     await fs.mkdir(rootDirectory)
     const replacementTracer = createTracer(
       rootDirectory,
@@ -739,7 +749,15 @@ async function losingAuthorityMidInstallStopsBeforeLogicalCommit(): Promise<void
     })
     await source.started
 
-    await fs.rename(rootDirectory, displacedRoot)
+    if (await openSessionBlocksReplacement(rootDirectory, displacedRoot)) {
+      source.release()
+      assert.deepEqual(await installing, {
+        ok: false,
+        error: { code: 'ARTIFACT_BYTES_REJECTED', retry: 'after-user-action' }
+      }, 'The interrupted source fails on its own, not through lost authority.')
+      await opened.value.session.close()
+      return
+    }
     await fs.mkdir(rootDirectory)
     const replacementTracer = createModelStorageAuthorityTracer({
       rootDirectory,
@@ -817,6 +835,91 @@ async function losingAuthorityMidInstallStopsBeforeLogicalCommit(): Promise<void
   }
 }
 
+/**
+ * Windows refuses to rename a folder while the session holds a file open inside
+ * it, so replacement cannot happen there. Elsewhere the rename goes through.
+ */
+async function openSessionBlocksReplacement(
+  rootDirectory: string,
+  displacedRoot: string
+): Promise<boolean> {
+  if (process.platform !== 'win32') {
+    await fs.rename(rootDirectory, displacedRoot)
+    return false
+  }
+  await assert.rejects(fs.rename(rootDirectory, displacedRoot), (error) =>
+    ['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')
+  )
+  return true
+}
+
+async function foreignRootEntryMidInstallStopsBeforeLogicalCommit(): Promise<void> {
+  const rootDirectory = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'dam-model-storage-foreign-entry-')
+  )
+  try {
+    const file = syntheticFile(9)
+    const manifestId = 'storage-authority-foreign-entry@2026-08'
+    const source = gatedSource(file)
+    const tracer = createModelStorageAuthorityTracer({
+      rootDirectory,
+      catalog: admitSyntheticCatalog(manifestId, file),
+      byteSource: source.source,
+      createActivityId: () => 'authority-foreign-entry-activity-1',
+      createStorageRecordId: () => 'authority-foreign-entry-storage-1',
+      createStorageIdentity: () => 'model-storage-root:foreign-entry-20260812'
+    })
+    const provisioned = await tracer.authority.provision(tracer.target)
+    assert.equal(provisioned.ok, true)
+    if (!provisioned.ok) throw new Error('Expected foreign-entry root provisioning.')
+    const opened = await tracer.authority.open(provisioned.value.root)
+    assert.equal(opened.ok, true)
+    if (!opened.ok) throw new Error('Expected foreign-entry root opening.')
+    const artifact = { catalogId: 'storage-authority-catalog', manifestId }
+    const before = await opened.value.session.library.summarize({
+      kind: 'artifact',
+      artifact
+    })
+    assert.equal(before.ok, true)
+    if (!before.ok) throw new Error('Expected foreign-entry review.')
+    const review = before.value.artifacts[0].review
+    assert.equal(review.state, 'confirmable')
+    if (review.state !== 'confirmable') throw new Error('Expected confirmable review.')
+    const installing = opened.value.session.library.install({
+      artifact,
+      reviewFingerprint: review.fingerprint,
+      decision: 'install-exact-reviewed-artifact',
+      acceptedAcknowledgements: ['license:storage-authority-synthetic']
+    })
+    await source.started
+
+    const foreignEntry = path.join(rootDirectory, 'foreign.txt')
+    await fs.writeFile(foreignEntry, 'foreign')
+    source.release()
+    assert.deepEqual(await installing, {
+      ok: false,
+      error: { code: 'STORAGE_AUTHORITY_LOST', retry: 'after-user-action' }
+    })
+    await opened.value.session.close()
+
+    await fs.unlink(foreignEntry)
+    const reopened = await tracer.authority.open(provisioned.value.root)
+    assert.equal(reopened.ok, true)
+    if (!reopened.ok) throw new Error('Expected the cleaned root to reopen.')
+    const after = await reopened.value.session.library.summarize({
+      kind: 'artifact',
+      artifact
+    })
+    assert.equal(after.ok, true)
+    if (!after.ok) throw new Error('Expected the reopened summary.')
+    assert.equal(after.value.artifacts[0].lifecycle.kind, 'catalog-only')
+    assert.deepEqual(after.value.activities, [])
+    await reopened.value.session.close()
+  } finally {
+    await fs.rm(rootDirectory, { recursive: true, force: true })
+  }
+}
+
 async function losingAuthorityBeforeSourceEntryNeverTouchesReplacementStorage(): Promise<void> {
   const parent = await fs.mkdtemp(
     path.join(os.tmpdir(), 'dam-model-storage-pre-entry-loss-')
@@ -861,7 +964,12 @@ async function losingAuthorityBeforeSourceEntryNeverTouchesReplacementStorage():
     })
     await source.started
 
-    await fs.rename(rootDirectory, displacedRoot)
+    if (await openSessionBlocksReplacement(rootDirectory, displacedRoot)) {
+      source.release()
+      assert.equal((await installing).ok, true)
+      await opened.value.session.close()
+      return
+    }
     await fs.mkdir(rootDirectory)
     const replacementTracer = createModelStorageAuthorityTracer({
       rootDirectory,
