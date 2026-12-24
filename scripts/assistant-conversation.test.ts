@@ -26,6 +26,27 @@ await test('a question can be answered from the library in several lookups, with
   assert.deepEqual(bodies[0].tools.map((t: any) => t.function.name), ['search_assets', 'get_asset', 'library_overview'])
   assert.deepEqual(said, ['\n\n'])
 })
+await test('an answer that names assets no lookup returned is taken back once and never passes unmarked', async () => {
+  const bodies: any[] = []
+  let shown = ''
+  const known = new Set(['A1'])
+  const run = (replies: ChatResult[]) => converse('m', { question: '深色界面', images: [],
+    history: [{ question: '海报', answer: '有 A1。', lookups: [{ name: 'search_assets', args: { query: '海报' } }] }] }, {
+    signal, delta: async text => { shown += text }, retract: async () => { shown = '' }, known: ref => known.has(ref),
+    library: async () => { known.add('A2'); return '编号 A2' },
+  }, true, async body => { bodies.push(structuredClone(body)); const next = replies.shift()!; shown += next.text; return next })
+  await run([answer('A6：播放器，A7：仪表盘'), answer('', [['search_assets', { query: '深色界面' }]]), answer('找到 A2。')])
+  assert.equal(shown, '找到 A2。')
+  assert.deepEqual(bodies[0].messages.slice(1, 5).map((m: any) => [m.role, m.tool_calls?.[0].function.name]),
+    [['user', undefined], ['assistant', 'search_assets'], ['tool', undefined], ['assistant', undefined]])
+  assert.match(bodies[1].messages.at(-1).content, /A6、A7 不是查到的素材编号/)
+  shown = ''
+  await run([answer('A6、A7 都是深色。'), answer('A6、A7 都是深色。')])
+  assert.match(shown, /（A6、A7 不是查到的素材，请忽略。）$/)
+  shown = ''
+  await run([answer('A4 纸为 210 × 297 毫米。'), answer('国际标准 A4 纸为 210 × 297 毫米。')])
+  assert.equal(shown, '国际标准 A4 纸为 210 × 297 毫米。')
+})
 await test('lookups end after a fixed number of rounds, and without library access no lookup is offered', async () => {
   const bodies: any[] = []
   await converse('m', { question: 'q', images: [] }, { signal, delta: async () => {}, library: async () => '没有' }, true, async (body, allowed) => {
@@ -43,17 +64,18 @@ await test('lookups end after a fixed number of rounds, and without library acce
 await test('library answers name assets by short numbers that stay the same, and never by id, path or file name', async () => {
   const asked: LibraryQuery[] = []
   const library = createAssistantLibrary({
-    search: async (input: LibraryQuery) => { asked.push(input); return { total: 2, assets: [asset('id-one', '海'), asset('id-two', '山')], note: '' } },
+    search: async (input: LibraryQuery) => { asked.push(input); return { total: 2, assets: [asset('id-one', '海'), asset('id-two', '山')], near: [asset('id-near', '湖')], note: '' } },
     read: async (ids: readonly string[]) => ids.map(id => asset(id, '海')),
   } as unknown as LibraryTools, 'assistant:x')
   const steps: string[] = [], step = (line: string) => { steps.push(line) }
   const listed = await library.call('search_assets', { query: '海', tags: ['a', 3], color: '#112233', limit: 99, sql: 'x' }, [], step)
   assert.deepEqual(asked[0], { query: '海', limit: 12, tags: ['a'], color: '#112233' })
   assert.match(listed, /"编号":"A1".*\n.*"编号":"A2"/)
-  assert.doesNotMatch(listed, /id-one|id-two/)
+  assert.match(listed, /未达到匹配标准.*\n.*"编号":"A3"/)
+  assert.doesNotMatch(listed, /id-one|id-two|id-near/)
   await library.call('get_asset', { asset: '图1' }, ['id-two'], step)
   assert.equal(library.resolve('A2'), 'id-two')
-  assert.equal(library.resolve('A3'), undefined)
+  assert.equal(library.resolve('A4'), undefined)
   assert.match(await library.call('get_asset', { asset: 'A9' }, [], step), /没有这个编号/)
   assert.match(await library.call('search_assets', { query: '海', color: 'red' }, [], step), /#RRGGBB/)
   assert.deepEqual(steps, ['查找“海”、标签 a、颜色 #112233，找到 2 项', '查看图 1《海》'])
@@ -67,14 +89,13 @@ await test('a search without a clear match falls back to the closest pictures an
   } as any)
   const result = await tools.search({ query: '安静' }, 'o')
   assert.deepEqual(modes, ['hybrid:false', 'semantic:true'])
-  assert.equal(result.assets.length, 1)
-  assert.match(result.note, /没有明确匹配/)
+  assert.deepEqual([result.total, result.assets.length, result.near.length], [0, 0, 1])
   const closed = createLibraryTools({ inspect: () => ({ state: 'closed' }) } as any)
   await assert.rejects(closed.search({ query: 'x' }, 'o'), /LIBRARY_NOT_OPEN/)
 })
 await test('a conversation keeps its turns, lists named assets, attaches one of them and starts over on request', async () => {
   const library = {
-    search: async () => ({ total: 2, assets: [asset('fixture-red', 'Red cover'), asset('fixture-blue', 'Blue poster')], note: '' }),
+    search: async () => ({ total: 2, assets: [asset('fixture-red', 'Red cover'), asset('fixture-blue', 'Blue poster')], near: [], note: '' }),
     read: async () => [], overview: async () => ({}), scope: () => scope,
   } as unknown as LibraryTools
   const f = await assistantFixture(undefined, library)
@@ -98,7 +119,7 @@ await test('a conversation keeps its turns, lists named assets, attaches one of 
   await assert.rejects(f.act(f.read(), { kind: 'show', ref: 'A7' }), /不在当前素材库/)
   await f.act(f.read(), { kind: 'send', question: '再看看' })
   await waitFor(() => f.read().phase === 'complete')
-  assert.deepEqual(f.sent[1].history, [{ question: '找蓝色', answer: '用 A2 最合适。' }])
+  assert.deepEqual(f.sent[1].history, [{ question: '找蓝色', answer: '用 A2 最合适。', lookups: [{ name: 'search_assets', args: { query: '蓝色' } }] }])
   assert.deepEqual(f.read().turns.map(turn => turn.question), ['找蓝色'])
   await f.act(f.read(), { kind: 'clear', replyId: f.read().reply!.id })
   assert.deepEqual([f.read().turns, f.read().reply, f.read().attachments], [[], null, []])

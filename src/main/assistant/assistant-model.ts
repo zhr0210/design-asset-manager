@@ -12,8 +12,15 @@ import type { ModelResourceCost } from '../../shared/contracts/local-ai-resource
 export interface AssistantRequest {
   question: string
   images: readonly Uint8Array[]
-  /** Earlier turns of this conversation as text, oldest first. */
-  history?: readonly { question: string; answer: string }[]
+  /** Earlier turns of this conversation, oldest first. */
+  history?: readonly PastTurn[]
+}
+export interface LibraryLookup { name: string; args: Record<string, unknown> }
+export interface PastTurn {
+  question: string
+  answer: string
+  /** What was looked up before answering. Without this the model learns to answer without looking. */
+  lookups?: readonly LibraryLookup[]
 }
 export interface AssistantExecution {
   signal: AbortSignal
@@ -22,6 +29,10 @@ export interface AssistantExecution {
   closed: () => void
   /** Runs one library lookup and returns what the model may read. */
   library?: (name: string, args: Record<string, unknown>) => Promise<string>
+  /** Whether a number such as A3 belongs to an asset a lookup has returned. */
+  known?: (ref: string) => boolean
+  /** Takes back the text written so far. */
+  retract?: () => Promise<void>
 }
 export interface AssistantRuntime {
   readonly engine: AssistantEngine

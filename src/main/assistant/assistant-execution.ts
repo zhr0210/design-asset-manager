@@ -8,7 +8,7 @@ import {
   type AssistantLibrary,
   type BoundImage,
 } from './assistant-attachments'
-import type { AssistantRuntime } from './assistant-model'
+import type { AssistantRuntime, PastTurn } from './assistant-model'
 
 interface Execution {
   timing?: { timeoutMs: number; closeMs: number }
@@ -18,8 +18,9 @@ interface Execution {
   binding: BoundLibrary
   images: BoundImage[]
   question: string
-  history: readonly { question: string; answer: string }[]
+  history: readonly PastTurn[]
   library?: (name: string, args: Record<string, unknown>) => Promise<string>
+  known?: (ref: string) => boolean
   signal: AbortSignal
   valid(): boolean
   changed(text: string, loading: boolean): void
@@ -99,6 +100,13 @@ export async function executeAssistant(input: Execution) {
                     return answer
                   },
                 } : {}),
+                ...(input.known ? { known: input.known } : {}),
+                async retract() {
+                  runtimeSignal.throwIfAborted()
+                  live()
+                  text = ''
+                  input.changed(text, false)
+                },
                 signal: runtimeSignal,
                 closed: finish,
                 loaded() {

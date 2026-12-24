@@ -16,7 +16,13 @@ export interface LibraryAsset {
   textInImage: string
 }
 export interface LibraryQuery { query: string; tags?: string[]; folder?: string; color?: string; limit?: number }
-export interface LibrarySearchResult { total: number; assets: LibraryAsset[]; note: string }
+export interface LibrarySearchResult {
+  total: number
+  assets: LibraryAsset[]
+  /** Below the match threshold, added when there are few matches. The caller judges whether they fit. */
+  near: LibraryAsset[]
+  note: string
+}
 export interface LibraryOverview {
   assets: number
   tags: { name: string; count: number }[]
@@ -26,6 +32,9 @@ export interface LibraryOverview {
 type Host = Pick<ActiveLibraryHost, 'inspect' | 'searchSemanticPage' | 'searchAssetPage' | 'readAssetContext' | 'listTags' | 'readOrganization'>
 
 export const librarySearchLimit = 20
+/** With fewer matches than this, the closest other pictures are listed too. */
+const fewMatches = 4
+const nearLimit = 6
 
 function describe(row: ActiveLibraryAssetProjection): LibraryAsset {
   const suggested = row.tagAnalysis?.pendingTags ?? row.visualAi?.pendingTags ?? []
@@ -55,7 +64,7 @@ export function createLibraryTools(host: Host) {
       if (folder) {
         const { folders } = await host.readOrganization(at)
         folderId = folders.find(entry => entry.kind === 'assets' && entry.name.toLocaleLowerCase() === folder.toLocaleLowerCase())?.id
-        if (!folderId) return { total: 0, assets: [], note: `没有名为“${folder}”的文件夹。` }
+        if (!folderId) return { total: 0, assets: [], near: [], note: `没有名为“${folder}”的文件夹。` }
       }
       const request = {
         ...at, query, tagScope: 'includes-pending' as const, limit: Math.min(librarySearchLimit, Math.max(1, input.limit ?? 8)),
@@ -65,13 +74,14 @@ export function createLibraryTools(host: Host) {
       }
       const found = query ? await host.searchSemanticPage({ ...request, mode: 'hybrid', patient: true }, owner)
         : await host.searchAssetPage({ ...request, retainSnapshot: false })
-      if (query && !found.total) {
-        const near = await host.searchSemanticPage({ ...request, mode: 'semantic', nearest: true }, owner)
-        if (near.mode === 'semantic' && near.matches.length)
-          return { total: near.matches.length, assets: near.matches.map(match => describe(match.asset)), note: '没有明确匹配。以下只是最接近的素材，需自行判断是否相关。' }
+      const assets = found.matches.map(match => describe(match.asset))
+      let near: LibraryAsset[] = []
+      if (query && found.total < fewMatches) {
+        const closest = await host.searchSemanticPage({ ...request, limit: assets.length + nearLimit, mode: 'semantic', nearest: true }, owner)
+        const listed = new Set(assets.map(asset => asset.id))
+        if (closest.mode === 'semantic') near = closest.matches.filter(match => !listed.has(match.asset.id)).slice(0, nearLimit).map(match => describe(match.asset))
       }
-      const page = found
-      return { total: page.total, assets: page.matches.map(match => describe(match.asset)), note: ('notice' in page && typeof page.notice === 'string' && page.notice) || '' }
+      return { total: found.total, assets, near, note: ('notice' in found && typeof found.notice === 'string' && found.notice) || '' }
     },
     async read(ids: readonly string[]): Promise<LibraryAsset[]> {
       scope()

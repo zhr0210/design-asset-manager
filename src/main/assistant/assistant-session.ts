@@ -26,7 +26,8 @@ import {
   type AssistantLibrary,
   type BoundLibrary,
 } from './assistant-attachments'
-import { assistantIdentity, capability, type AssistantRuntime } from './assistant-model'
+import { assistantIdentity, capability, type AssistantRuntime, type LibraryLookup, type PastTurn } from './assistant-model'
+import { assetNumbers } from './conversation'
 import { executeAssistant } from './assistant-execution'
 import { createAssistantLibrary, type AssistantLibraryAccess } from './assistant-library'
 import type { LibraryTools } from '../library-tools/library-tools'
@@ -50,6 +51,8 @@ interface Session {
   binding: BoundLibrary
   images: BoundImage[]
   library?: AssistantLibraryAccess
+  /** What each answer looked up, by reply id. Read again by the model in later turns, never shown. */
+  lookups: Map<string, LibraryLookup[]>
   snapshot: AssistantSnapshot
   identity?: string
   runtime?: AssistantRuntime
@@ -91,11 +94,11 @@ function message(error: unknown) {
 const target = ({ assetId, revision }: AssistantTarget) => ({ assetId, revision })
 const maxTurns = 12
 /** Earlier turns the model reads again; the rest stays visible to the user only. */
-function history(turns: readonly AssistantTurn[]) {
-  const kept: { question: string; answer: string }[] = []
+function history(turns: readonly AssistantTurn[], lookups: ReadonlyMap<string, readonly LibraryLookup[]>) {
+  const kept: PastTurn[] = []
   let size = 0
-  for (const { question, text } of turns.slice(-6).reverse()) {
-    const entry = { question: question.slice(0, 1000), answer: text.slice(0, 1500) }
+  for (const { id, question, text } of turns.slice(-6).reverse()) {
+    const entry = { question: question.slice(0, 1000), answer: text.slice(0, 1500), lookups: lookups.get(id) ?? [] }
     size += entry.question.length + entry.answer.length
     if (size > 6000) break
     kept.unshift(entry)
@@ -192,6 +195,7 @@ export function createAssistantSessions(options: Options) {
         identity: assistantIdentity(runtime),
         images: [],
         library: options.library && createAssistantLibrary(options.library, 'assistant:' + owner),
+        lookups: new Map(),
         snapshot: {
           ...scope,
           sessionId: randomUUID(),
@@ -232,7 +236,7 @@ export function createAssistantSessions(options: Options) {
   }
   /** The assets an answer names, or the last search results when it names none. */
   async function mentioned(s: Session, library: AssistantLibraryAccess, text: string, listed: string[]) {
-    const named = [...new Set(text.match(/A[1-9]\d{0,3}(?!\d)/g) ?? [])].flatMap(ref => library.resolve(ref) ?? [])
+    const named = [...new Set(text.match(assetNumbers) ?? [])].flatMap(ref => library.resolve(ref) ?? [])
     const rows = await describeFound(host, s.binding, (named.length ? named : listed.filter(id => !s.images.some(image => image.attachment.assetId === id))).slice(0, 12))
     return rows.map(row => ({ ...row, ref: library.refOf(row.assetId) }))
   }
@@ -268,14 +272,18 @@ export function createAssistantSessions(options: Options) {
       admission: options.admission,
       images,
       question,
-      history: history(v.turns),
+      history: history(v.turns, s.lookups),
       ...(library ? {
-        library: (name: string, args: Record<string, unknown>) => library.call(name, args, reply.order.map(ref => ref.assetId), (line, seen) => {
-          if (!valid() || controller.signal.aborted) return
-          reply.steps.push(line)
-          if (seen.length > 1 || !listed.length) listed = seen
-          publish(s)
-        }),
+        known: (ref: string) => library.resolve(ref) !== undefined,
+        library: (name: string, args: Record<string, unknown>) => {
+          s.lookups.set(reply.id, [...s.lookups.get(reply.id) ?? [], { name, args }])
+          return library.call(name, args, reply.order.map(ref => ref.assetId), (line, seen) => {
+            if (!valid() || controller.signal.aborted) return
+            reply.steps.push(line)
+            if (seen.length > 1 || !listed.length) listed = seen
+            publish(s)
+          })
+        },
       } : {}),
       runtime,
       binding: s.binding,
@@ -370,6 +378,7 @@ export function createAssistantSessions(options: Options) {
         attach(s, [])
         s.review = undefined
         s.library?.reset()
+        s.lookups.clear()
         v.turns = []
         s.runtime = options.runtime()
         s.identity = assistantIdentity(s.runtime)
