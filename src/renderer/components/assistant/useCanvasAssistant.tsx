@@ -42,13 +42,14 @@ export function useCanvasAssistant(p: Props) {
     setShown(false)
   }
   // The entry button sits in the search input, which is back only once the conversation has left.
+  // It is disabled while opening, which drops its focus, so a separate window also hands focus back here.
   useEffect(() => {
-    if (shown || !returning.current) return
+    if (shown || opening || !returning.current) return
     returning.current = false
     const el = trigger.current
     if (el?.isConnected && el.checkVisibility()) el.focus({ preventScroll: true })
     else entry.current?.focus({ preventScroll: true })
-  }, [shown])
+  }, [shown, opening])
   useEffect(() => {
     setSnapshot(undefined)
     setShown(false)
@@ -137,7 +138,7 @@ export function useCanvasAssistant(p: Props) {
       if (result.surface === 'inline') {
         setSnapshot(result.snapshot)
         setShown(true)
-      } else setShown(false)
+      } else close()
     } catch (e) {
       if (current === request.current) p.notice(e instanceof Error ? e.message : '未能打开助手，请重试。')
     } finally {

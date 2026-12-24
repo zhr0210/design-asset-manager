@@ -22,19 +22,20 @@ export async function verifyAssistant({
   const focusBack = locator => locator.evaluate(el => el === document.activeElement)
   const reviewModel = async (page, opener) => {
     await button(opener, '模型设置').click()
-    const card = role(page, 'region', '本机助手模型')
+    const card = role(page, 'region', '助手模型')
     await visible(card)
+    await card.locator('summary', { hasText: '在这台设备上运行的条件' }).click()
     const quant = role(card, 'combobox', '核对量化版本')
     await visible(quant)
     requireThat((await quant.locator('option').count()) === 21, 'Assistant quantization list changed')
     await quant.selectOption('UD-IQ2_S')
     const content = await card.innerText()
     requireThat(
-      content.includes('Splash 1.7.6') && content.includes('未启用') && content.includes('空间待测'),
+      content.includes('Splash 1.7.6') && content.includes('助手尚未启用') && content.includes('空间待测'),
       'Unexpected activation',
     )
     await proof(page, 'assistant-configuration')
-    await card.locator('summary').first().click()
+    await card.locator('summary', { hasText: '文件清单与版本' }).click()
     const details = await card.innerText()
     requireThat(
       details.includes('PLE IQ4_NL') &&
@@ -120,6 +121,8 @@ export async function verifyAssistant({
   }
   const opening = app.waitForEvent('window', { timeout: 12000 })
   await attach(desktop).click()
+  await gated(desktop, ['tidal-july', 'ember'])
+  await button(panel(desktop), '在独立窗口打开').click()
   const windowPage = await opening
   observe(windowPage)
   const win = await app.browserWindow(windowPage)
@@ -155,7 +158,7 @@ export async function verifyAssistant({
   )
   await question(web).fill('请核对两幅图的主色。')
   await button(web, '前移图 2').click()
-  await visible(images(web).first().getByText('ember', { exact: true }))
+  await visible(images(web).first().getByText('ember'))
   await gated(web, ['ember', 'tidal-july'])
   await proof(web, 'assistant-reordered')
   await question(web).press('Escape')

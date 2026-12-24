@@ -394,7 +394,7 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   for (const page of pages) await findJuly(page)
   await button(start,'查看 Tidal').click()
   const details = region(start, '素材详细分析')
-  const tagInput = details.getByPlaceholder('搜索或输入后按回车快速添加标签...')
+  const tagInput = details.getByPlaceholder('添加标签，按回车确认')
   await tagInput.fill('潮汐入选')
   await tagInput.press('Enter')
   await visible(exact(details,'潮汐入选'))

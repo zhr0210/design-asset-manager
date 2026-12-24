@@ -1,4 +1,5 @@
 import {readTraceRecord,vectorHash} from './vector-provenance'
+import { videoDecodeTimeoutMs } from '../work-mode/macos-video-runtime'
 import {validateVectorIntake,verifyVectorInput,checkVectorSource,existingTrace,
   readVectorStatus as vectorStatus, readStoredVector as storedVector} from './vector-library'
 import {readBackgroundOcr as readOcrBackground,claimBackgroundOcr as claimOcrBackground,markBackgroundOcrSent,commitBackgroundOcr as commitOcrBackground,finishBackgroundOcr as finishOcrBackground,releaseBackgroundOcrClaim,type BackgroundOcrAuthority} from '../background-ocr/background-ocr-storage'
@@ -917,7 +918,7 @@ export function createActiveLibraryHost(
       selectLocalFiles: dependencies.selectLocalFiles,
       inspectVideo: async file => {
         if (!dependencies.videoRuntime) return false
-        await dependencies.videoRuntime.probe(file, AbortSignal.timeout(30_000))
+        await dependencies.videoRuntime.probe(file, AbortSignal.timeout(videoDecodeTimeoutMs))
         return true
       },
       generateSystemPreview: preview,

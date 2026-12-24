@@ -7,8 +7,7 @@ export async function verifyTranscription({desktop,web,restartWorkspace,begin,pr
   const read=async(page,word)=>{
     await inspect(page)
     await visible(exact(panel(page),word))
-    await visible(panel(page).getByText(/尚未经专用 OCR 核验/))
-    await visible(panel(page).getByText(/没有可靠文字框/))
+    await visible(panel(page).getByText('来自看图模型的推测，尚未逐字核对'))
     await visible(action(page,'复制文字'))
     requireThat(await action(page,'识别文字').isDisabled(),'Dedicated OCR unexpectedly available')
   }
