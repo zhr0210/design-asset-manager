@@ -19,7 +19,7 @@ function contract(q: RetrievalQualification) {
 }
 
 function qualified(q: RetrievalQualification) {
-  return supportedEncoder(q) && Array.isArray(q.languages) && q.validationRecipe === 'public-subjects-and-colour-report-v1' &&
+  return supportedEncoder(q) && Array.isArray(q.languages) && ['public-subjects-and-colour-report-v1', 'public-subjects-v1'].includes(q.validationRecipe ?? '') &&
     q.imageChecks?.total === 2 && q.imageChecks.correct === 2 &&
     ['zh', 'en', 'mixed'].every(language => q.languages.some(result =>
       result.language === language && result.total === 2 && result.correct === result.total))

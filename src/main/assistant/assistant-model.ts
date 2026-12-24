@@ -28,7 +28,8 @@ export interface AssistantRuntime {
   readonly maxImages: number
   readonly tools: boolean
   readonly controlled: boolean
-  readonly cost: ModelResourceCost
+  /** null when another machine computes, so nothing is reserved here. */
+  readonly cost: ModelResourceCost | null
   run(input: AssistantRequest, execution: AssistantExecution): Promise<readonly unknown[]>
 }
 export function platformEngine(platform: NodeJS.Platform): AssistantEngine | null {
@@ -40,13 +41,13 @@ export function assistantIdentity(runtime?: AssistantRuntime) {
   return JSON.stringify([engine, runtime.localVision, repository, quant, fingerprint, maxImages, tools, controlled, cost])
 }
 export function capability(platform: NodeJS.Platform, runtime?: AssistantRuntime): AssistantCapability {
-  const engine = platformEngine(platform)
+  const engine = runtime?.engine === 'Host' ? runtime.engine : platformEngine(platform)
   if (
     engine &&
     runtime &&
     runtime.engine === engine &&
     (runtime.localVision
-      ? engine === 'Splash' && !runtime.controlled && splashIdentity(runtime.repository, runtime.quant)
+      ? engine !== 'Strata' && !runtime.controlled && splashIdentity(runtime.repository, runtime.quant)
       : runtime.repository === assistantRepository && assistantQuants.includes(runtime.quant as AssistantQuant)) &&
     /^[0-9a-f]{64}$/.test(runtime.fingerprint) &&
     Number.isSafeInteger(runtime.maxImages) &&

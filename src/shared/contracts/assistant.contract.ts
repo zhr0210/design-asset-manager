@@ -27,7 +27,8 @@ export const assistantQuants = [
   'UD-Q8_K_XL',
 ] as const
 export type AssistantQuant = (typeof assistantQuants)[number]
-export type AssistantEngine = 'Splash' | 'Strata'
+/** Splash and Strata run on this computer; Host is the owner's own inference machine. */
+export type AssistantEngine = 'Splash' | 'Strata' | 'Host'
 export function splashIdentity(repository: unknown, quant: unknown) {
   return typeof repository === 'string' && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}$/.test(repository)
     && typeof quant === 'string' && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,47}$/.test(quant)

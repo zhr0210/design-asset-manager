@@ -50,6 +50,13 @@ import {randomUUID} from 'node:crypto'
 import {screen} from 'electron'
 import {createAssistantWindow} from './assistant/assistant-window'
 import {localSplash} from './assistant/splash-runtime'
+import {createHostAssistant} from './assistant/host-assistant-runtime'
+import {createInferenceHost,type InferenceHost} from './inference-host/inference-host'
+import {invokeHostVision} from './inference-host/host-vision'
+import {createAutoIndex} from './inference-host/auto-index'
+import {createHostEmbeddingRuntime,routeRetrieval,type HostEmbeddingRuntime} from './retrieval-workspace/host-embedding-runtime'
+import {prepareVisualJpeg} from './visual-ai/visual-preparation'
+import {INFERENCE_HOST_CHANGED,INFERENCE_HOST_ID} from '../shared/contracts/inference-host.contract'
 import {createAssistantModels} from './assistant/assistant-models'
 import {createAssistantWorkspace} from './assistant/assistant-workspace'
 import {createMacVideoRuntime} from './work-mode/macos-video-runtime'
@@ -145,6 +152,11 @@ let aiDiagnostics:ReturnType<typeof createAiDiagnostics>|undefined
 let managedModels:ManagedModelLibrary|undefined
 let retrievalModels:RetrievalModelLibrary|undefined
 let retrievalRuntime:RetrievalRuntime|undefined
+let inferenceHost:InferenceHost|undefined
+let hostEmbeddings:HostEmbeddingRuntime|undefined
+let hostAssistant:ReturnType<typeof createHostAssistant>|undefined
+let retrievalRoute:ReturnType<typeof routeRetrieval>|undefined
+let autoIndex:ReturnType<typeof createAutoIndex>|undefined
 let queryFileGrants:QueryFileGrants|undefined
 let aiDeviceSampler:ReturnType<typeof createLocalAiDeviceSampler>|undefined
 let aiAcceptance:ReturnType<typeof createAcceptanceService>|undefined
@@ -393,7 +405,7 @@ app.whenReady().then(async () => {
     visualAdmission = createVisualAdmission({memory,devices:()=>aiDeviceSampler?.read()??[],activity:()=>{const idle=powerMonitor.getSystemIdleState(5);return idle==='idle'?'idle':idle==='active'||idle==='locked'?'active':'unknown'}})
     const unbindDevicePower=bindDevicePower(powerMonitor,aiDeviceSampler,visualAdmission)
     const videoRuntime=process.platform==='darwin'?createMacVideoRuntime({admission:visualAdmission}):createWindowsVideoRuntime({directory:join(__dirname,'windows-video'),admission:visualAdmission})
-    const libraryPlatform = {videoRuntime,admission: visualAdmission,retrievalRuntime:()=>retrievalRuntime, backupBundleDirectory: app.isPackaged
+    const libraryPlatform = {videoRuntime,admission: visualAdmission,retrievalRuntime:()=>retrievalRoute??retrievalRuntime, backupBundleDirectory: app.isPackaged
       ? join(process.resourcesPath, 'windows-backup-runtime', 'win32-x64')
       : join(app.getAppPath(), 'build', 'windows-backup-runtime', 'win32-x64')}
     activeLibraryHost = syntheticE2e
@@ -553,7 +565,7 @@ const libraryQuiescence = createLibraryQuiescence({
   current: () => ({
     visualAdmission, activeLibraryHost, assetCard, assistant,
     tagDecisions, tagBatches, tagRecovery, visualAi, tagExecution, tagIntents,
-    imageTools, backgroundAnalysis, basicAnalysis, backgroundOcr, ocr, aiConnections, aiAcceptance, managedVision, retrievalRuntime, queryFileGrants
+    imageTools, backgroundAnalysis, basicAnalysis, backgroundOcr, ocr, aiConnections, aiAcceptance, managedVision, retrievalRuntime, hostEmbeddings, queryFileGrants
   }),
   isShutdownIdle: () => shutdownCoordinator.state === 'idle',
 })
@@ -562,6 +574,8 @@ const shutdownCoordinator = new ShutdownCoordinator({
   drain: async () => {
     fileSelection.cancelAll()
     await workspaceDrafts?.flush()
+    inferenceHost?.close()
+    await autoIndex?.close()
     await managedModels?.drain()
     await retrievalModels?.drain()
     await libraryQuiescence.drainForShutdown()
@@ -647,14 +661,16 @@ function setupIpcHandlers() {
     })
   }
   if (!appStorage || !activeLibraryHost || !legacyRuntime || !visualAdmission) throw new Error('Main application state is unavailable.')
+  const localAssistant=syntheticE2e ? undefined : localSplash(app.getPath('userData'))
   const assistantModels=createAssistantModels({
-    qualified:syntheticE2e ? undefined : localSplash(app.getPath('userData')),
+    runtime:()=>hostAssistant?.()??localAssistant,
     device:()=>({platform:process.platform,arch:process.arch,version:process.getSystemVersion(),
       processor:os.cpus()[0]?.model??'',memory:os.totalmem(),devices:visualAdmission!.resourceStatus().devices}),
     select:()=>selectRuntimePath('核对本机助手文件（只读，不安装或运行）',true)
   })
   const workspaceAssistant = assistant = createAssistantWorkspace({
     host:activeLibraryHost, admission:visualAdmission, platform:process.platform, models:assistantModels, runtime:assistantModels.runtime,
+    hostReadiness:()=>inferenceHost?.readiness('assistant')??{ready:false,reason:'尚未连接推理主机。'},
     createWindow:options=>createAssistantWindow({...options,entryUrl:trustedRendererEntryUrl,preloadPath:join(__dirname,'../preload/assistant-window.cjs')}),
     publish:(owner,channel,payload)=>workspaceTransitions.afterApply(owner+':'+channel,
       ()=>publishToWorkspace(owner,channel,payload)),
@@ -846,8 +862,22 @@ function setupIpcHandlers() {
     onSaved: scope => {
     publishWorkspaceEvent('image-tools:saved', scope)
   } })
-  aiConnections=createAiConnectionService({hostIdentity:createAiHostIdentityStore(join(app.getPath('userData'),'ai-host-identity.v1.json')),managed:managedVision?{owns:id=>id===MANAGED_VISION_ID,prepare:signal=>managedVision!.prepare(signal),invokeOnce:input=>managedVision!.invokeOnce(input),recoverLocal:(error,input)=>managedVision!.recoverLocal(error,input),finishLocalRecovery:(error,outcome)=>managedVision!.finishLocalRecovery(error,outcome)}:undefined,reserveProbe:signal=>visualAdmission!.reservePiProbe(signal),settings:settingsService,vault:createCredentialVault({file:join(app.getPath('userData'),'ai-credentials.v1.json'),protection:syntheticE2e?createSyntheticSecretProtection(app.getPath('userData')):{available:()=>safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'),encrypt:value=>safeStorage.encryptString(value),decrypt:value=>safeStorage.decryptString(value)}}),runtime:createPiRuntimeHost({packaged:app.isPackaged,authorizeRequest:syntheticE2e?(request=>{if(!syntheticFixtures)throw Error('SYNTHETIC_EXECUTION_DENIED');syntheticFixtures.authorizePi(request)}):undefined,root:app.isPackaged?join(process.resourcesPath,'pi-runtime'):join(path.dirname(fileURLToPath(import.meta.url)),'../../pi-runtime')}),changed:()=>{visualAi?.invalidate();tagExecution?.invalidate();tagBatches?.invalidate();tagRecovery?.invalidate();basicAnalysis?.invalidate()}})
+  aiConnections=createAiConnectionService({host:{owns:id=>id===INFERENCE_HOST_ID,invokeOnce:input=>invokeHostVision(inferenceHost!,input)},hostIdentity:createAiHostIdentityStore(join(app.getPath('userData'),'ai-host-identity.v1.json')),managed:managedVision?{owns:id=>id===MANAGED_VISION_ID,prepare:signal=>managedVision!.prepare(signal),invokeOnce:input=>managedVision!.invokeOnce(input),recoverLocal:(error,input)=>managedVision!.recoverLocal(error,input),finishLocalRecovery:(error,outcome)=>managedVision!.finishLocalRecovery(error,outcome)}:undefined,reserveProbe:signal=>visualAdmission!.reservePiProbe(signal),settings:settingsService,vault:createCredentialVault({file:join(app.getPath('userData'),'ai-credentials.v1.json'),protection:syntheticE2e?createSyntheticSecretProtection(app.getPath('userData')):{available:()=>safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'),encrypt:value=>safeStorage.encryptString(value),decrypt:value=>safeStorage.decryptString(value)}}),runtime:createPiRuntimeHost({packaged:app.isPackaged,authorizeRequest:syntheticE2e?(request=>{if(!syntheticFixtures)throw Error('SYNTHETIC_EXECUTION_DENIED');syntheticFixtures.authorizePi(request)}):undefined,root:app.isPackaged?join(process.resourcesPath,'pi-runtime'):join(path.dirname(fileURLToPath(import.meta.url)),'../../pi-runtime')}),changed:()=>{visualAi?.invalidate();tagExecution?.invalidate();tagBatches?.invalidate();tagRecovery?.invalidate();basicAnalysis?.invalidate()}})
   managedVision?.recheck()
+  inferenceHost=createInferenceHost({database:appStorage.database,settings:settingsService,connections:aiConnections,changed:()=>{
+    void workspaceAssistant.recheck();void autoIndex?.check()
+    publishWorkspaceEvent(INFERENCE_HOST_CHANGED);publishWorkspaceEvent('retrieval-models:changed');publishWorkspaceEvent('settings:changed')
+  }})
+  hostAssistant=createHostAssistant(inferenceHost)
+  hostEmbeddings=createHostEmbeddingRuntime({database:appStorage.database,host:inferenceHost,runner:join(app.isPackaged?process.resourcesPath:__dirname,'ai-service/tools/retrieval_worker.py'),
+    prepare:async(image,signal)=>(await prepareVisualJpeg(image,signal)).jpeg,changed:()=>publishWorkspaceEvent('retrieval-models:changed')})
+  retrievalRoute=routeRetrieval(hostEmbeddings,()=>retrievalRuntime)
+  autoIndex=createAutoIndex({host:activeLibraryHost,encoder:hostEmbeddings})
+  registerWorkspaceCommand('inference-host:read',()=>inferenceHost!.status())
+  registerWorkspaceCommand('inference-host:review',(_context,input)=>inferenceHost!.review(input))
+  registerWorkspaceCommand('inference-host:confirm',(_context,receipt)=>inferenceHost!.confirm(receipt))
+  registerWorkspaceCommand('inference-host:refresh',async()=>{await inferenceHost!.refresh();return inferenceHost!.status()})
+  registerWorkspaceCommand('inference-host:disconnect',()=>inferenceHost!.disconnect())
   aiAcceptance=createAcceptanceService({directory:join(app.getPath('userData'),'ai-acceptance'),settings:settingsService,connections:aiConnections,admission:visualAdmission,isSynthetic:Boolean(syntheticE2e)})
   visualAi = createVisualAiController({provider:aiConnections.provider, host: activeLibraryHost, admission:visualAdmission, settings: () => settingsService.getSettings(), onChanged: scope => {
     void assetCard?.refresh()
@@ -873,7 +903,7 @@ function setupIpcHandlers() {
     return sampleBackgroundTelemetry(Boolean(mainWindow&&!mainWindow.isDestroyed()&&mainWindow.isVisible()))
   }})
   basicAnalysis=createBasicAnalysisController({diagnostics:aiDiagnostics.record,host:activeLibraryHost,settings:()=>settingsService.getSettings(),provider:aiConnections.provider,admission:visualAdmission,tags:tagExecution,ocr,ocrRuntime,
-    resourceReadiness:rule=>rule.backendId===MANAGED_VISION_ID?managedVision?.backgroundReadiness():undefined,
+    resourceReadiness:rule=>rule.backendId===INFERENCE_HOST_ID?inferenceHost!.readiness('analysis'):rule.backendId===MANAGED_VISION_ID?managedVision?.backgroundReadiness():undefined,
     upgrade:async(input,signal)=>{if((await activeLibraryHost!.readAssetContext([])).schemaVersion>=14)return;const releaseOcr=ocr!.holdForMaintenance(),release=visualAdmission!.hold();try{await backgroundOcr?.suspendAndDrain();await Promise.all([tagBatches!.suspendAndDrain(),tagExecution!.suspendAndDrain(),visualAi!.suspendAndDrain()]);await activeLibraryHost!.enableBasicAnalysis(input,signal)}finally{tagBatches!.resume();tagExecution!.resume();visualAi!.resume();ocr!.resume();releaseOcr();release()}},
     changed:scope=>{void assetCard?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope);publishWorkspaceEvent(OCR_CHANGED,scope);void tagRecovery?.flush(scope)}})
   backgroundAnalysis=createBackgroundAnalysisController({basic:basicAnalysis,flush:scope=>tagRecovery!.flush(scope),host:activeLibraryHost,admission:visualAdmission,holdOcr:()=>ocr!.holdForMaintenance(),visuals:{suspendAndDrain:async()=>{tagRecovery?.invalidate();await backgroundOcr?.suspendAndDrain();await Promise.all([basicAnalysis!.suspendAndDrain(),tagBatches!.suspendAndDrain(),tagExecution!.suspendAndDrain(),visualAi!.suspendAndDrain()])},resume:()=>{basicAnalysis!.resume();ocr!.resume();tagBatches!.resume();tagExecution!.resume();visualAi!.resume()}}})

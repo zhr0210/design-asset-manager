@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import test from 'node:test'
+import Database from 'better-sqlite3'
+import { createAiConnectionService } from '../src/main/ai-gateway/ai-connection-service'
+import { backendLocation, executionCostNotice, localComputeBytes } from '../src/main/ai-gateway/backend-binding'
+import { createHostAssistant } from '../src/main/assistant/host-assistant-runtime'
+import { capability } from '../src/main/assistant/assistant-model'
+import { reservedCalls } from '../src/main/background-analysis/background-resource-policy'
+import { createAutoIndex } from '../src/main/inference-host/auto-index'
+import { hostOrigin } from '../src/main/inference-host/host-address'
+import { structuredTags } from '../src/main/inference-host/host-vision'
+import { invokeHostVision } from '../src/main/inference-host/host-vision'
+import { createInferenceHost } from '../src/main/inference-host/inference-host'
+import { parseIndependentTags } from '../src/main/independent-tags/tag-recipe'
+import { createHostEmbeddingRuntime, routeRetrieval } from '../src/main/retrieval-workspace/host-embedding-runtime'
+import { supportedEncoder } from '../src/main/retrieval-workspace/vector-storage'
+import { createNewInstallAppSettingsDefaults } from '../src/main/services/settings/settings-defaults.builder'
+import { INFERENCE_HOST_ID } from '../src/shared/contracts/inference-host.contract'
+import { validateCreativeOrigin } from '../src/shared/contracts/creative-notes.contract'
+
+const sha = (value: string) => createHash('sha256').update(value).digest('hex')
+const key = 'synthetic-host-key'
+const axis = (i: number) => Array.from({ length: 768 }, (_, n) => (n === i ? 1 : 0))
+const runner = 'ai-service/tools/retrieval_worker.py'
+
+async function setup() {
+  const names = { analysis: 'small', assistant: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', embeddings: 'vectors' }
+  const seen: Array<{ path: string; body: any; model: string | undefined }> = []
+  const state = { fingerprint: 'one', answer: '{}', stream: [] as string[], refuse: 0 }
+  const server = createServer(async (req, res) => {
+    const reply = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+    if (req.headers.authorization !== 'Bearer ' + key) return reply(401, {})
+    if (req.url === '/v1/dam/status')
+      return reply(200, { service: 'dam-inference', protocol: 1, models: Object.entries(names).map(([role, name]) =>
+        ({ role, name, fingerprint: sha(role + state.fingerprint), state: 'idle', maxImages: role === 'assistant' ? 8 : 1 })) })
+    let text = ''
+    for await (const part of req) text += part
+    const body = JSON.parse(text)
+    seen.push({ path: req.url!, body, model: req.headers['x-dam-model'] as string })
+    if (state.refuse) return reply(state.refuse, {})
+    if (req.url === '/v1/embeddings')
+      return reply(200, { data: body.input.map((item: any, i: number) => ({ embedding: axis(i % 2) })) })
+    if (body.stream) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      for (const line of state.stream) res.write('data: ' + line + '\n\n')
+      return res.end('data: [DONE]\n\n')
+    }
+    reply(200, { choices: [{ finish_reason: 'stop', message: { content: state.answer } }] })
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const address = '127.0.0.1:' + (server.address() as AddressInfo).port
+  let settings = createNewInstallAppSettingsDefaults()
+  const port = { getSettings: () => settings, saveSettings: (next: object) => (settings = { ...settings, ...next }) }
+  const secrets = new Map<string, any>()
+  const vault = {
+    async set(id: string, value: unknown, _r: number, _k: boolean, saved: (r: number) => void) { secrets.set(id, value); saved(1); return {} },
+    async resolve(id: string) { return secrets.get(id) },
+    async status(id: string) { return { configured: secrets.has(id) } },
+    async clear(id: string, saved: (r: number) => void) { secrets.delete(id); saved(2); return {} },
+  }
+  const connections = createAiConnectionService({ settings: port, vault: vault as any, runtime: { inspect: () => ({}) } as any, changed() {} })
+  const database = new Database(':memory:')
+  let changes = 0
+  const host = createInferenceHost({ database, settings: port, connections, changed: () => { changes++ } })
+  return { address, database, host, connections, seen, state, server, secrets, settings: () => settings, changes: () => changes,
+    async close() { host.close(); server.closeAllConnections(); await new Promise(r => server.close(r)) } }
+}
+type Setup = Awaited<ReturnType<typeof setup>>
+const connect = async (t: Setup) => t.host.confirm((await t.host.review({ address: t.address, key })).receipt)
+
+await test('plain http is only for literal private addresses', () => {
+  for (const [input, origin] of [['192.168.64.1:18080', 'http://192.168.64.1:18080'], ['http://10.0.0.4:80/v1/', 'http://10.0.0.4'],
+    ['100.100.1.1:9', 'http://100.100.1.1:9'], ['[fd00::1]:9', 'http://[fd00::1]:9'], ['https://models.example.com', 'https://models.example.com']])
+    assert.equal(hostOrigin(input), origin)
+  for (const input of ['8.8.8.8:80', 'models.example.com', '172.32.0.1', '100.128.0.1', '192.168.64.1.example.com'])
+    assert.throws(() => hostOrigin(input), /HOST_ADDRESS_PUBLIC/)
+  for (const input of ['', 'ftp://10.0.0.1', 'http://user:pass@10.0.0.1', '10.0.0.1/admin', '0.0.0.0:80', '10.0.0.1?x=1', null])
+    assert.throws(() => hostOrigin(input), /HOST_ADDRESS_INVALID/)
+})
+
+await test('nothing is saved until the owner confirms, and the key never leaves Main', async () => {
+  const t = await setup()
+  try {
+    await assert.rejects(t.host.review({ address: t.address, key: 'wrong-key-here' }), /HOST_KEY_REJECTED/)
+    const review = await t.host.review({ address: t.address, key })
+    assert.equal(t.host.status().configured, false)
+    assert.equal(t.secrets.size, 0)
+    assert.ok(!JSON.stringify(review).includes(key))
+    const status = await t.host.confirm(review.receipt)
+    assert.equal(status.state, 'online')
+    assert.ok(!JSON.stringify([status, t.settings()]).includes(key))
+    await assert.rejects(t.host.confirm(review.receipt), /HOST_REVIEW_EXPIRED/)
+    const backend = t.settings().aiBackends!.find(b => b.id === INFERENCE_HOST_ID)!
+    assert.equal(backendLocation(backend), 'external')
+    assert.throws(() => backendLocation({ ...backend, id: 'other' }), /AI_LOCATION_UNCONFIRMED/)
+    assert.match(executionCostNotice(backend, 3), /不产生服务费用/)
+    assert.equal(localComputeBytes(backend), 0)
+    assert.equal(reservedCalls({ location: 'external', backendId: INFERENCE_HOST_ID } as any), 0)
+    assert.equal(reservedCalls({ location: 'external', backendId: 'cloud' } as any), 2)
+    assert.equal(t.settings().aiTaskModels?.tags?.backendId, INFERENCE_HOST_ID)
+    await t.host.disconnect()
+    assert.equal(t.secrets.size, 0)
+    assert.equal(t.settings().aiBackends!.some(b => b.id === INFERENCE_HOST_ID), false)
+    assert.equal(t.settings().aiTaskModels?.tags, undefined)
+    await assert.rejects(t.host.call('analysis', '/v1/chat/completions', {}, AbortSignal.timeout(1000), async () => {}), /HOST_NOT_CONFIGURED/)
+  } finally { await t.close() }
+})
+
+await test('a replaced model or lost host pauses work instead of using it', async () => {
+  const t = await setup()
+  try {
+    await connect(t)
+    assert.equal(t.host.readiness('analysis').ready, true)
+    t.state.fingerprint = 'two'
+    await t.host.refresh()
+    assert.equal(t.host.status().state, 'changed')
+    assert.match(t.host.readiness('analysis').reason, /已更换/)
+    t.state.fingerprint = 'one'
+    await t.host.refresh()
+    assert.equal(t.host.readiness('analysis').ready, true)
+    t.server.closeAllConnections()
+    await new Promise(r => t.server.close(r))
+    await assert.rejects(t.host.call('analysis', '/x', {}, AbortSignal.timeout(2000), async () => {}), /HOST_UNREACHABLE/)
+    assert.equal(t.host.readiness('analysis').ready, false)
+  } finally { t.host.close() }
+})
+
+await test('tags use fixed fields and become a normal tag result', async () => {
+  const t = await setup()
+  try {
+    await connect(t)
+    t.state.answer = JSON.stringify({ object: ['宇航员', '背景', '头盔'], type: '照片', style: ['写实'], color: ['橙色', '橙色'] })
+    const input = { backendId: INFERENCE_HOST_ID, endpoint: '', model: 'small', systemPrompt: 's', userPrompt: 'u', imageDataUrl: 'data:image/jpeg;base64,AA==',
+      temperature: 0.2, maxTokens: 10, signal: AbortSignal.timeout(2000), outputContract: 'tags-nfkc-lower-v1' as const }
+    assert.deepEqual(parseIndependentTags(await invokeHostVision(t.host, input)), ['宇航员', '头盔', '照片', '写实', '橙色'])
+    const sent = t.seen.at(-1)!
+    assert.equal(sent.model, sha('analysisone'))
+    assert.equal(sent.body.messages[0].content[0].type, 'image_url')
+    await invokeHostVision(t.host, { ...input, outputContract: 'caption-v1' })
+    assert.ok(t.seen.at(-1)!.body.response_format.schema.properties.caption)
+    for (const wrong of [null, {}, { object: '人', type: '照片', style: [], color: [] }]) assert.throws(() => structuredTags(wrong), /TAG_OUTPUT_INVALID/)
+    t.state.refuse = 409
+    await assert.rejects(invokeHostVision(t.host, input), /AI_HTTP_HOST_MODEL_CHANGED/)
+    t.state.refuse = 503
+    await assert.rejects(invokeHostVision(t.host, input), /AI_HTTP_HOST_BUSY/)
+  } finally { await t.close() }
+})
+
+await test('the assistant streams from the host and always reports that it ended', async () => {
+  const t = await setup()
+  try {
+    await connect(t)
+    const runtime = createHostAssistant(t.host)
+    const model = runtime()!
+    assert.equal(runtime(), model)
+    assert.deepEqual([model.repository, model.quant, model.cost, model.maxImages], ['local/Qwen4-35B-A3B', 'UD-Q4_K_XL', null, 8])
+    assert.equal(capability('linux', model).ready, true)
+    validateCreativeOrigin({ index: 1, engine: 'Host', repository: model.repository, quant: model.quant, controlled: false, fingerprint: model.fingerprint })
+    const packet = (delta: object, finish: string | null = null) => JSON.stringify({ model: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', choices: [{ index: 0, delta, finish_reason: finish }] })
+    t.state.stream = [packet({ content: '一张' }), packet({ content: '海报' }), packet({}, 'stop')]
+    let text = '', loaded = 0, closed = 0
+    const exec = { signal: AbortSignal.timeout(3000), delta: async (part: string) => { text += part }, loaded: () => { loaded++ }, closed: () => { closed++ } }
+    await model.run({ question: '这是什么', images: [Buffer.from('a'), Buffer.from('b'), Buffer.from('c')] }, exec)
+    assert.deepEqual([text, loaded, closed], ['一张海报', 1, 1])
+    assert.equal(t.seen.at(-1)!.body.tools[0].function.parameters.properties.index.maximum, 3)
+    t.state.stream = [packet({ content: '没有结束' })]
+    await assert.rejects(model.run({ question: 'q', images: [Buffer.from('a')] }, exec))
+    assert.equal(closed, 2)
+  } finally { await t.close() }
+})
+
+await test('the host encoder is checked first, has its own space, and local spaces keep their own encoder', async () => {
+  const t = await setup()
+  try {
+    await connect(t)
+    const encoder = createHostEmbeddingRuntime({ database: t.database, host: t.host, runner, prepare: async image => image, changed() {} })
+    const local = { spaceId: 'local' } as any
+    const route = routeRetrieval(encoder, () => ({ currentSpace: () => local, qualificationForSpace: id => id === 'local' ? local : null,
+      embedImages: async () => ({ vectors: [], space: local }), embedTexts: async () => ({ vectors: [], space: local }) }))
+    assert.equal(route.currentSpace(), local)
+    await encoder.qualify()
+    const space = route.currentSpace()!
+    assert.ok(supportedEncoder(space))
+    assert.equal((await route.embedTexts(['红色'], AbortSignal.timeout(2000), 'foreground', space.spaceId)).space.spaceId, space.spaceId)
+    assert.equal((await route.embedTexts(['红色'], AbortSignal.timeout(2000), 'foreground', 'local')).space, local)
+    t.state.refuse = 503
+    await assert.rejects(encoder.embedTexts(['x'], AbortSignal.timeout(2000)), /RETRIEVAL_RUNTIME_BUSY/)
+    t.state.refuse = 409
+    await assert.rejects(encoder.embedTexts(['x'], AbortSignal.timeout(2000)), /LOCAL_MODEL_CHANGED/)
+    await encoder.suspendAndDrain()
+    assert.equal(encoder.currentSpace(), null)
+  } finally { await t.close() }
+})
+
+await test('automatic preparation starts once, respects a pause and does not retry failures in a loop', async () => {
+  const started: string[] = []
+  const coverage: any = { selectedSpaceId: 'host', spaceId: null, state: 'unprepared', total: 3, jobs: [], spaces: [] }
+  const auto = createAutoIndex({ intervalMs: 1e6,
+    host: { inspect: () => ({ state: 'ready', identity: 'l', generation: 'g' }), readRetrievalCoverage: async () => coverage,
+      startRetrievalGeneration: async (r: any) => { started.push(r.selection) }, resumeRetrievalGeneration: async (_: any, id: string) => { started.push(id) } } as any,
+    encoder: { readiness: () => ({ ready: true, reason: '' }), qualify: async () => {}, qualification: () => ({ spaceId: 'host' }) as any } })
+  await auto.check()
+  assert.deepEqual(started, ['whole-library'])
+  coverage.jobs = [{ id: 'job', spaceId: 'host', state: 'failed' }]
+  await auto.check()
+  assert.equal(started.length, 1)
+  coverage.total = 4
+  await auto.check()
+  assert.equal(started.length, 2)
+  coverage.jobs[0].state = 'paused'
+  coverage.total = 5
+  await auto.check()
+  assert.equal(started.length, 2)
+  coverage.jobs[0].state = 'interrupted'
+  await auto.check()
+  assert.equal(started.at(-1), 'job')
+  coverage.spaceId = 'another-space'
+  await auto.check()
+  assert.equal(started.length, 3)
+  await auto.close()
+})

@@ -50,7 +50,9 @@ export async function executeAssistant(input: Execution) {
       async (bytes, stop) => {
         await verify()
         stop.throwIfAborted()
-        const permit = admission.reserveModel('assistant', runtime.cost, stop)
+        const permit = runtime.cost
+          ? admission.reserveModel('assistant', runtime.cost, stop)
+          : { release() {}, setPhase() {}, markUnconfirmed() {} }
         let closed = false,
           loaded = false,
           text = ''
@@ -133,6 +135,7 @@ export async function executeAssistant(input: Execution) {
           }
         }
       },
+      runtime.cost === null,
     )
   } finally {
     signal.removeEventListener('abort', cancel)

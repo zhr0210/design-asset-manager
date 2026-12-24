@@ -1,7 +1,7 @@
 import React,{useLayoutEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
-import {GROUP_COSINE,RELATED_COSINE,type SimilarityReview,type SimilarityReviewRequest} from '../../../../shared/contracts/retrieval-workspace.contract'
+import {type SimilarityReview,type SimilarityReviewRequest} from '../../../../shared/contracts/retrieval-workspace.contract'
 import {useUIStore} from '../../../stores/ui.store'
 import type {Asset} from '../../../stores/asset.store'
 import {requireWorkspaceClient} from '../../../workspace-client'
@@ -18,7 +18,7 @@ function checkPage(value:SimilarityReview,source:Source) {
     throw Error('RETRIEVAL_REVIEW_EXPIRED')
   for(const {id,relatedId,similarity} of value.recommendations){
     if(!ids.has(id)||!ids.has(relatedId)||id===relatedId||recommendations.has(id)||
-        !Number.isFinite(similarity)||similarity<RELATED_COSINE||similarity>1)throw Error('RETRIEVAL_REVIEW_EXPIRED')
+        !Number.isFinite(similarity)||similarity<value.related||similarity>1)throw Error('RETRIEVAL_REVIEW_EXPIRED')
     recommendations.add(id)
   }
   for(const group of value.groups){
@@ -35,7 +35,7 @@ function checkPage(value:SimilarityReview,source:Source) {
 function Results({result,assets}:{result:SimilarityReview;assets:Asset[]}){
   const [grouped,setGrouped]=useState(false)
   const [item,setItem]=useState(0), [group,setGroup]=useState(0)
-  const {recommendations,groups,compared}=result
+  const {recommendations,groups,compared,related,group:groupLimit}=result
   const byId=new Map(assets.map((a,i)=>[a.id,{asset:a,label:(i+1)+' · '+a.title}]))
   const pair=recommendations[item]
   const ids=grouped?groups[group]:pair?[pair.id,pair.relatedId]:[]
@@ -67,8 +67,8 @@ function Results({result,assets}:{result:SimilarityReview;assets:Asset[]}){
           })}
         </div>
         <p className="similarity-detail">{grouped?
-          <>按原排名依次取组首，与它的余弦相似度至少 {GROUP_COSINE.toFixed(2)} 的未分组图片归入同组。</>:
-          <>余弦相似度 {pair.similarity.toFixed(3)} · 推荐最相近的一张，最低相似度 {RELATED_COSINE.toFixed(2)}。</>}
+          <>按原排名依次取组首，与它的余弦相似度至少 {groupLimit.toFixed(2)} 的未分组图片归入同组。</>:
+          <>余弦相似度 {pair.similarity.toFixed(3)} · 推荐最相近的一张，最低相似度 {related.toFixed(2)}。</>}
         </p>
       </>}
   </>

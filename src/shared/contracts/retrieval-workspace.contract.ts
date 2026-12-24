@@ -5,6 +5,13 @@ export interface RetrievalLanguageEvidence {
   correct:number
   total:number
 }
+/** Each encoder's exact input recipes, its name, and the image-to-image cosine at which its results count as related or grouped. */
+export const retrievalEncoders=[
+  {image:'siglip2-rgb-224-v1',text:'siglip2-original-text-64-v1',name:'SigLIP2',related:.65,group:.90},
+  {image:'embeddinggemma2-rgb-1024-white-v1',text:'embeddinggemma2-search-query-v1',name:'EmbeddingGemma 2',related:.80,group:.94}
+] as const
+export type RetrievalEncoder=typeof retrievalEncoders[number]
+export const retrievalEncoder=(imageRecipe:string)=>retrievalEncoders.find(e=>e.image===imageRecipe)??retrievalEncoders[0]
 export interface RetrievalQualification {
   fingerprint:string
   spaceId:string
@@ -12,10 +19,10 @@ export interface RetrievalQualification {
   encoding:'float32-le'
   normalization:'l2'
   distance:'cosine'
-  imageRecipe:'siglip2-rgb-224-v1'
-  textRecipe:'siglip2-original-text-64-v1'
+  imageRecipe:RetrievalEncoder['image']
+  textRecipe:RetrievalEncoder['text']
   languages:RetrievalLanguageEvidence[]
-  validationRecipe?:'public-subjects-and-colour-report-v1'
+  validationRecipe?:'public-subjects-and-colour-report-v1'|'public-subjects-v1'
   imageChecks?:{correct:number;total:number}
   additionalChecks?:RetrievalLanguageEvidence[]
   testedAt:string
@@ -104,8 +111,6 @@ export interface AssetSemanticSearchRequest extends AssetSearchRequest {
   externalGrant?:string
 }
 export const SIMILARITY_LIMIT = 80
-export const RELATED_COSINE = .65
-export const GROUP_COSINE = .90
 export interface SimilarityReviewRequest {
   search: AssetSemanticSearchRequest
   pageId: string
@@ -113,6 +118,8 @@ export interface SimilarityReviewRequest {
 }
 export interface SimilarityReview {
   spaceId: string
+  related: number
+  group: number
   compared: number
   recommendations: Array<{id:string;relatedId:string;similarity:number}>
   groups: string[][]

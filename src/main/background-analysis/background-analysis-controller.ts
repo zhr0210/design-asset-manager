@@ -11,8 +11,10 @@ import type {
   BackgroundSnapshot,
 } from "../../shared/contracts/background-analysis.contract";
 import type { VisualAdmission } from "../visual-ai/visual-admission";
+import { processingPlace } from "../../shared/contracts/inference-host.contract";
 import {
   backgroundResourceWait,
+  reservedCalls,
   withinDailyBudget,
 } from "./background-resource-policy";
 import type {
@@ -29,7 +31,7 @@ import {
 const capabilityNames = { tags: "标签", caption: "短描述", ocr: "OCR" };
 
 function describeRule(rule: BackgroundExecutionRule) {
-  const where = rule.location === "external" ? "外部服务" : "本机";
+  const where = processingPlace(rule.location, rule.backendId);
   return `${capabilityNames[rule.capability]} · ${where} · ${rule.backendId} / ${rule.model}`;
 }
 
@@ -147,7 +149,6 @@ export function createBackgroundAnalysisController(deps: {
       const session = await deps.host.readVisualSession(scope),
         snapshot = await deps.host.readBackgroundExecution(scope);
       if (version !== epoch || !snapshot.policy.enabled) return;
-      if (backgroundResourceWait(deps.admission.resourceStatus())) return;
       for (let n = 0; n < 3; n++) {
         const cap = BASIC_CAPABILITIES[round++ % 3],
           rule = snapshot.policy.rules.find((r) => r.capability === cap);

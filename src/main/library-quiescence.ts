@@ -33,6 +33,7 @@ export interface LibraryQuiescenceParticipants {
   aiAcceptance?: { drain(): Completion; resume(): void }
   managedVision?: {drain():Completion}
   retrievalRuntime?: ResumableDrainable
+  hostEmbeddings?: ResumableDrainable
   queryFileGrants?:{clear():void}
 }
 
@@ -77,6 +78,7 @@ export function createLibraryQuiescence(dependencies: LibraryQuiescenceDependenc
     current().backgroundOcr?.suspendAndDrain(),
     current().managedVision?.drain(),
     current().retrievalRuntime?.suspendAndDrain(),
+    current().hostEmbeddings?.suspendAndDrain(),
     shutdown ? current().aiConnections?.drain() : current().aiConnections?.drainInference(),
     current().aiAcceptance?.drain()
   ])
@@ -90,6 +92,7 @@ export function createLibraryQuiescence(dependencies: LibraryQuiescenceDependenc
     current().aiConnections?.resume()
     current().aiAcceptance?.resume()
     current().retrievalRuntime?.resume()
+    current().hostEmbeddings?.resume()
     current().assistant?.resume()
   }
 

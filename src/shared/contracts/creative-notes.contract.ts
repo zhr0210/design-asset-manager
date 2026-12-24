@@ -103,9 +103,9 @@ export function validateCreativeSave(value:unknown):CreativeSave{
 export function validateCreativeOrigin(value:unknown):CreativeOrigin{
  const r=workRecord(value,['index','engine','quant','controlled','fingerprint','repository'])
  if(!Number.isSafeInteger(r.index)||Number(r.index)<1||Number(r.index)>assistantLimit||typeof r.controlled!=='boolean'||
- (r.engine!=='Splash'&&r.engine!=='Strata')||
+ (r.engine!=='Splash'&&r.engine!=='Strata'&&r.engine!=='Host')||
  (r.repository===undefined ? !assistantQuants.includes(r.quant as AssistantQuant)
-  : r.engine!=='Splash'||r.controlled||!splashIdentity(r.repository,r.quant))||
+  : r.engine==='Strata'||r.controlled||!splashIdentity(r.repository,r.quant))||
  typeof r.fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(r.fingerprint))invalid()
  return {index:Number(r.index),engine:r.engine,quant:r.quant as string,...(typeof r.repository==='string'?{repository:r.repository}:{}),controlled:r.controlled,fingerprint:r.fingerprint}
 }

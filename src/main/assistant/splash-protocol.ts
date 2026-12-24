@@ -2,7 +2,6 @@ import { request } from 'node:http'
 import type { IncomingMessage } from 'node:http'
 import { join } from 'node:path'
 
-const ordinal = { type: 'integer', minimum: 1, maximum: 2 }
 function tool(name: string, description: string, properties: object) {
   return {
     type: 'function',
@@ -13,7 +12,9 @@ function tool(name: string, description: string, properties: object) {
     },
   }
 }
-export const functions = [
+export const functionsFor = (images: number) => {
+  const ordinal = { type: 'integer', minimum: 1, maximum: Math.max(2, images) }
+  return [
   tool('read', '读取所选图号', { index: ordinal }),
   tool('compare', '按指定图号顺序比较', { index: ordinal, other: ordinal }),
   tool('locate', '定位所选图号', { index: ordinal }),
@@ -22,7 +23,9 @@ export const functions = [
     field: { type: 'string', enum: ['idea', 'prompt'] },
     text: { type: 'string' },
   }),
-]
+  ]
+}
+export const functions = functionsFor(2)
 
 export interface ChatResult {
   text: string

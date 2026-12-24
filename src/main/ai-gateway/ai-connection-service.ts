@@ -19,7 +19,7 @@ import {publicBackend} from '../ai-credentials/public-settings'
 import {requireReasoningConfiguration,reasoningNotice} from '../../shared/workflows/ai-reasoning.workflow'
 import {openAiVisionProvider,type VisionProvider,type VisionInvocation} from '../visual-ai/openai-vision.provider'
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
-export function createAiConnectionService(d:{settings:SettingsServicePort;vault:CredentialVault;runtime:PiRuntimeHost;managed?:{owns(id:string):boolean;prepare(signal:AbortSignal):Promise<void | (() => void)>;invokeOnce(input:VisionInvocation):Promise<unknown>;recoverLocal?:VisionProvider['recoverLocal'];finishLocalRecovery?:VisionProvider['finishLocalRecovery']};changed():void;loginTimeoutMs?:number;hostIdentity?:{getDeviceId():string};admission?:typeof piProviderAdmission;reserveProbe?(signal:AbortSignal):Promise<{release():void}>}){
+export function createAiConnectionService(d:{settings:SettingsServicePort;vault:CredentialVault;runtime:PiRuntimeHost;managed?:{owns(id:string):boolean;prepare(signal:AbortSignal):Promise<void | (() => void)>;invokeOnce(input:VisionInvocation):Promise<unknown>;recoverLocal?:VisionProvider['recoverLocal'];finishLocalRecovery?:VisionProvider['finishLocalRecovery']};host?:{owns(id:string):boolean;invokeOnce(input:VisionInvocation):Promise<unknown>};changed():void;loginTimeoutMs?:number;hostIdentity?:{getDeviceId():string};admission?:typeof piProviderAdmission;reserveProbe?(signal:AbortSignal):Promise<{release():void}>}){
  const admission=d.admission??piProviderAdmission
  const requireAction=(b:AiBackendConfig,action:PiProviderAction)=>{const result=admission(b.providerKind??'openai-compatible',b.authMode??'none',action);if(!result.allowed)throw Error(result.code)}
  const notify=()=>{try{d.changed()}catch{}}
@@ -30,10 +30,10 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
  const revise=(id:string,revision:number,endpoint?:string)=>{const list=d.settings.getSettings().aiBackends??[];d.settings.saveSettings({aiBackends:list.map(b=>b.id===id?{...publicBackend(b),credentialRef:id,credentialRevision:revision,...(endpoint?{baseUrl:endpoint}:{})}:b)})}
  const invalidate=(id?:string)=>{for(const[key,review]of validationReviews)if(!id||review.backend.id===id)validationReviews.delete(key);if(id){for(const a of active.get(id)??[])a.abort()}else for(const jobs of active.values())for(const a of jobs)a.abort();notify()}
  const serialized=<T>(id:string,action:()=>Promise<T>):Promise<T>=>{const p=(tails.get(id)??Promise.resolve()).catch(()=>{}).then(action);tails.set(id,p);void p.finally(()=>{if(tails.get(id)===p)tails.delete(id)}).catch(()=>{});return p}
- const tracked=async<T>(id:string,signal:AbortSignal,action:(signal:AbortSignal)=>Promise<T>):Promise<T>=>{
+ const tracked=async<T>(id:string,signal:AbortSignal,action:(signal:AbortSignal)=>Promise<T>,lane=''):Promise<T>=>{
   if(suspended)throw Error('AI_CONNECTIONS_SUSPENDED');if((active.get(id)?.size??0)>=4||[...active.values()].reduce((sum,jobs)=>sum+jobs.size,0)>=8)throw Error('AI_CONNECTIONS_BUSY')
   const a=new AbortController(),cancel=()=>a.abort();signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel();const jobs=active.get(id)??new Set();jobs.add(a);active.set(id,jobs)
-  try{return await serialized(id,async()=>{a.signal.throwIfAborted();return action(a.signal)})}finally{signal.removeEventListener('abort',cancel);jobs.delete(a);if(!jobs.size)active.delete(id)}
+  try{return await serialized(lane?id+'#'+lane:id,async()=>{a.signal.throwIfAborted();return action(a.signal)})}finally{signal.removeEventListener('abort',cancel);jobs.delete(a);if(!jobs.size)active.delete(id)}
  }
  const validateApiKeySource=(b:AiBackendConfig,key:string)=>{if((b.providerKind==='anthropic'||new URL(b.baseUrl).hostname==='api.anthropic.com')&&key.includes('sk-ant-oat'))throw Error('AI_ANTHROPIC_SUBSCRIPTION_UNAVAILABLE')}
  const credential=async(b:AiBackendConfig)=>{if(b.authMode==='none')return undefined;const c=await d.vault.resolve(b.id,b.credentialRevision??0);if(c){if(c.type==='api_key')validateApiKeySource(b,c.key);if(b.authMode==='oauth'&&c.type!=='oauth'||b.authMode==='api-key'&&c.type!=='api_key')throw Error('AI_AUTH_METHOD_MISMATCH');return c;}if(b.authMode==='oauth'||b.authMode==='api-key')throw Error('AI_CREDENTIAL_REQUIRED');if(b.apiKey&&b.apiKey!=='local'){validateApiKeySource(b,b.apiKey);return{type:'api_key' as const,key:b.apiKey}};return undefined}
@@ -67,6 +67,7 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
    if(b.transport!=='pi'&&b.authMode==='oauth')throw Error('AI_LEGACY_OAUTH_UNSUPPORTED')
    if((b.credentialRevision??0)!==(input.credentialRevision??0))throw Error('AI_CREDENTIAL_CHANGED')
    const expected=new URL(b.baseUrl);expected.pathname=expected.pathname.replace(/\/+$/,'')+'/chat/completions';if(expected.href!==input.endpoint)throw Error('AI_CONNECTION_CHANGED')
+   if(d.host?.owns(b.id))return d.host.invokeOnce(input)
    return tracked(b.id,input.signal,async signal=>{
     if(d.managed?.owns(b.id))return d.managed.invokeOnce({...input,signal})
     if(b.transport!=='pi'){const c=await credential(b);if(c?.type==='oauth')throw Error('AI_LEGACY_OAUTH_UNSUPPORTED');const result=await openAiVisionProvider.invokeOnce({...input,signal,apiKey:c?.key});signal.throwIfAborted();return result}
@@ -82,6 +83,13 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
   suspend(){suspended=true;invalidate()},
   resume(){if(!closing&&!d.runtime.inspect().unknown)suspended=false},
   async setApiKey(input:{backendId:string;key:string}){if(closing)throw Error('AI_CONNECTIONS_SUSPENDED');const b=backend(input.backendId);if(b.transport==='pi'&&!supportsPiAuthentication(b.providerKind??'openai-compatible','api-key'))throw Error('AI_AUTH_UNSUPPORTED');validateApiKeySource(b,input.key);cancelBackend(b.id);invalidate(b.id);const s=await serialized(b.id,()=>d.vault.set(b.id,{type:'api_key',key:input.key.trim()},b.credentialRevision??0,false,revision=>revise(b.id,revision)));return status(b.id)},
+  /** Lends the stored key to one Main-owned call. Lanes keep a slow role from delaying the others; revoking the key aborts them all. */
+  async withKey<T>(id:string,lane:string,signal:AbortSignal,action:(key:string,signal:AbortSignal)=>Promise<T>):Promise<T>{
+   return tracked(id,signal,async stop=>{
+    const b=backend(id),before=hash(b),c=await credential(b);if(c?.type!=='api_key')throw Error('AI_CREDENTIAL_REQUIRED')
+    stop.throwIfAborted();const value=await action(c.key,stop);stop.throwIfAborted();if(hash(backend(id))!==before)throw Error('AI_CONNECTION_CHANGED');return value
+   },lane)
+  },
   async migrate(input:{backendId:string;expectedRevision:number}){if(closing)throw Error('AI_CONNECTIONS_SUSPENDED');const b=backend(input.backendId);if(b.transport==='pi'&&!supportsPiAuthentication(b.providerKind??'openai-compatible','api-key'))throw Error('AI_AUTH_UNSUPPORTED');if(!b.apiKey||b.apiKey==='local')throw Error('AI_NO_LEGACY_CREDENTIAL');validateApiKeySource(b,b.apiKey);cancelBackend(b.id);invalidate(b.id);const s=await serialized(b.id,()=>d.vault.set(b.id,{type:'api_key',key:b.apiKey!},input.expectedRevision,false,revision=>revise(b.id,revision)));return status(b.id)},
   async clear(id:string){if(closing)throw Error('AI_CONNECTIONS_SUSPENDED');const b=backend(id);cancelBackend(id);invalidate(id);const s=await serialized(id,()=>d.vault.clear(id,revision=>revise(id,revision),b.credentialRevision??0));return status(id)},
   async legacyProbe<T>(candidate:AiBackendConfig,action:(config:AiBackendConfig,signal:AbortSignal)=>Promise<T>){

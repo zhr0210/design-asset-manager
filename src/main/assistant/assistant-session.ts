@@ -33,6 +33,8 @@ interface Options {
   admission: VisualAdmission
   platform: NodeJS.Platform
   runtime(): AssistantRuntime | undefined
+  /** Live state of the machine behind a runtime that does not run here. */
+  hostReadiness?(): { ready: boolean; reason: string }
   changed(owner: string): void
   navigate(owner: string, value: AssistantNavigation): void
   windowAction?(owner: string, kind: 'hide' | 'pin' | 'end', pinned: boolean): void
@@ -63,6 +65,14 @@ function message(error: unknown) {
     case 'AI_MEMORY_WAIT':
     case 'AI_RESIDENCY_INVALID':
       return '本机资源不足，请等待其他任务释放后重试。'
+    case 'HOST_UNREACHABLE':
+      return '连不上推理主机，问题已保留。请确认主机在线后重试。'
+    case 'HOST_BUSY':
+      return '推理主机正忙或内存不足，请稍后重试。'
+    case 'HOST_KEY_REJECTED':
+      return '推理主机拒绝了访问密钥，请在设置中重新连接。'
+    case 'HOST_MODEL_CHANGED':
+      return '主机上的模型已更换，请在设置中重新确认。'
     case 'ASSISTANT_STILLS_ONLY':
       return '只能附加图片，请移除视频后重新选择。'
     default:
@@ -91,8 +101,10 @@ export function createAssistantSessions(options: Options) {
     const runtime = options.runtime()
     return s.runtime === runtime && s.identity === assistantIdentity(runtime)
   }
-  function status(): AssistantCapability {
-    return capability(platform, options.runtime())
+  function status(runtime = options.runtime()): AssistantCapability {
+    const value = capability(platform, runtime)
+    const host = value.ready && runtime?.engine === 'Host' ? options.hostReadiness?.() : undefined
+    return host && !host.ready ? { ...value, ready: false, reason: host.reason } : value
   }
   const active = (s: Session) => !suspended && sessions.get(s.owner) === s
   const requireActive = (s: Session) => {
@@ -161,7 +173,7 @@ export function createAssistantSessions(options: Options) {
           sessionId: randomUUID(),
           version: 0,
           attachments: [],
-          capability: capability(platform, runtime),
+          capability: status(runtime),
           phase: 'idle',
           error: '',
           reply: null,
@@ -305,7 +317,7 @@ export function createAssistantSessions(options: Options) {
         s.review = undefined
         s.runtime = options.runtime()
         s.identity = assistantIdentity(s.runtime)
-        v.capability = capability(platform, s.runtime)
+        v.capability = status(s.runtime)
         v.reply = null
         v.error = ''
         if (s.pendingExit) {
@@ -394,7 +406,15 @@ export function createAssistantSessions(options: Options) {
             s.binding,
             await host.readVisualSession({ libraryIdentity: v.libraryIdentity, generation: v.generation }),
           )
-          if (!active(s) || !images.length) return
+          if (!active(s)) return
+          if (locked(s)) {
+            const now = status(s.runtime)
+            if (now.ready !== v.capability.ready || now.reason !== v.capability.reason) {
+              v.capability = now
+              publish(s)
+            }
+          }
+          if (!images.length) return
           const rows = await host.readAssetContext(images.map(i => i.attachment.assetId))
           if (!active(s) || images !== s.images) return
           const invalid = images.filter(
@@ -432,7 +452,7 @@ export function createAssistantSessions(options: Options) {
     authorizeReview:(owner:string,input:CreativeSave)=>track(authorizeReview(owner,input)),
     recheck: () => track(recheck()),
     read,
-    status,
+    status: () => status(),
     release,
     async suspendAndDrain() {
       suspended = true

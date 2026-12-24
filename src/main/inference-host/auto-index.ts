@@ -1,0 +1,46 @@
+import type { ActiveLibraryHost } from '../../shared/contracts/active-library.contract'
+import type { HostEmbeddingRuntime } from '../retrieval-workspace/host-embedding-runtime'
+
+/** Keeps the open library searchable by meaning while the owner's host is online. A job the user paused stays paused. */
+export function createAutoIndex(d: {
+  host: Pick<ActiveLibraryHost, 'inspect' | 'readRetrievalCoverage' | 'startRetrievalGeneration' | 'resumeRetrievalGeneration'>
+  encoder: Pick<HostEmbeddingRuntime, 'qualification' | 'qualify' | 'readiness'>
+  intervalMs?: number
+}) {
+  let running: Promise<void> | undefined, stopped = false, failed = ''
+  async function step() {
+    if (!d.encoder.readiness().ready) return
+    await d.encoder.qualify()
+    const space = d.encoder.qualification()?.spaceId, library = d.host.inspect()
+    if (stopped || !space || library.state !== 'ready' || !library.identity || !library.generation) return
+    const coverage = await d.host.readRetrievalCoverage()
+    if (!coverage || coverage.selectedSpaceId !== space || coverage.spaceId && coverage.spaceId !== space ||
+        ['building', 'recovering'].includes(coverage.state)) return
+    const scope = { libraryIdentity: library.identity, generation: library.generation }
+    const last = coverage.jobs.find(job => job.spaceId === space)
+    if (last?.state === 'paused') return
+    if (last?.state === 'interrupted') {
+      await d.host.resumeRetrievalGeneration(scope, last.id)
+      return
+    }
+    const indexed = coverage.spaces?.find(row => row.spaceId === space)?.indexed ?? 0
+    // Items that could not be read are tried again only when the library changes.
+    const situation = JSON.stringify([library.identity, coverage.total, indexed])
+    if (indexed >= coverage.total || last?.state === 'failed' && failed === situation) return
+    failed = situation
+    await d.host.startRetrievalGeneration({ ...scope, selection: 'whole-library' })
+  }
+  function check() {
+    return running ??= (stopped ? Promise.resolve() : step()).catch(() => {}).finally(() => { running = undefined })
+  }
+  const timer = setInterval(() => void check(), d.intervalMs ?? 10000)
+  timer.unref?.()
+  return {
+    check,
+    async close() {
+      stopped = true
+      clearInterval(timer)
+      await running
+    },
+  }
+}

@@ -274,12 +274,13 @@ export function createVisualAdmission(
         orderedIds: readonly string[],
         signal: AbortSignal,
         action: (images: readonly Uint8Array[], signal: AbortSignal) => Promise<T>,
+        remote = false,
       ): Promise<T> {
         const frozenIds = [...views.keys()];
         if (!orderedIds.length || frozenIds.length !== orderedIds.length ||
           frozenIds.some((id, i) => orderedIds[i] !== id)) throw Error("VISUAL_ASSET_SELECTION_CHANGED");
         const images = [...views.values()];
-        return runRequest(bytesHeld, "assistant", signal, key => action(images, key), 0, 0);
+        return runRequest(bytesHeld, remote ? "combined" : "assistant", signal, key => action(images, key), 0, 0);
       },
       describe(assetId: string) {
         valid();
@@ -340,6 +341,10 @@ export function createVisualAdmission(
       );
       return canAccept() && !governor.exitUnconfirmed() && governor.poolFits(residentBytes + workBytes, afterReleasingOwner) &&
         (!includeExecutionSlots || governor.canExecuteVision());
+    },
+    /** A request that another machine computes: only its bytes and a request slot are held here. */
+    canAdmitRemote() {
+      return canAccept() && governor.fits('tags-only', (p.serializationMultiplier + 1) * p.maxJpegBytes + p.responseBytes)
     },
     canAdmitOcr(bytes: number, priority: AiWorkPriority = 'foreground') {
       return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= p.maxLocalBytes && canAccept() && governor.fits("ocr", bytes, 0, priority);

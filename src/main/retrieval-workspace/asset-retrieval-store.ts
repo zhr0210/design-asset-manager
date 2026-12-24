@@ -13,7 +13,7 @@ import {searchFolderMembers} from '../asset-search/folder-scope'
 import {projectAssetDiscovery,refreshAssetDiscoveryMatch,type AssetDiscoveryExplanation,type AssetDiscoveryEvidence} from '../../shared/workflows/asset-discovery.workflow'
 import type {ActiveLibraryAssetProjection} from '../../shared/contracts/active-library.contract'
 import type {AssetSearchRequest,AssetSearchPage,AssetSearchIndexStatus} from '../../shared/contracts/asset-search.contract'
-import type {RetrievalQualification,RetrievalGenerationRequest,RetrievalCoverage,AssetSemanticSearchRequest,AssetSemanticSearchPage,SimilarityReviewRequest} from '../../shared/contracts/retrieval-workspace.contract'
+import {retrievalEncoder,type RetrievalQualification,type RetrievalGenerationRequest,type RetrievalCoverage,type AssetSemanticSearchRequest,type AssetSemanticSearchPage,type SimilarityReviewRequest} from '../../shared/contracts/retrieval-workspace.contract'
 
 export interface RetrievalRuntimePort {
   subjectImages?():Promise<Uint8Array[]>
@@ -35,6 +35,8 @@ function textFallbackReason(error:unknown) {
       return '本机图文模型或运行器不可用，请核对模型。'
     case 'RETRIEVAL_RUNTIME_BUSY':case 'AI_MEMORY_WAIT':case 'LOCAL_OOM':case 'RETRIEVAL_RESOURCE_ESTIMATE_EXCEEDED':
       return '图文运行器忙或可用资源不足。'
+    case 'RETRIEVAL_HOST_UNREACHABLE':
+      return '推理主机暂时连不上，先按文字查找。'
     case 'RETRIEVAL_QUERY_TOO_LONG':
       return '搜索词超出图文模型可处理的长度。'
   }
@@ -211,7 +213,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           finish(item.id,'complete')
         }catch(e){if(signal.aborted)throw e
           const code=storageCode(e)
-          if(['RETRIEVAL_STORAGE_FULL','AI_MEMORY_WAIT','VISUAL_ADMISSION_SUSPENDED','RETRIEVAL_NOT_QUALIFIED','RETRIEVAL_SPACE_CHANGED','LOCAL_MODEL_CHANGED'].includes(code))throw e
+          if(['RETRIEVAL_STORAGE_FULL','AI_MEMORY_WAIT','VISUAL_ADMISSION_SUSPENDED','RETRIEVAL_NOT_QUALIFIED','RETRIEVAL_SPACE_CHANGED','LOCAL_MODEL_CHANGED','RETRIEVAL_HOST_UNREACHABLE'].includes(code))throw e
           finish(item.id,'failed',code)
         }
         await new Promise<void>(resolve=>setImmediate(resolve))
@@ -423,7 +425,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
             const lexical=row.lexical?projectAssetDiscovery({assets:[asset],query:input.query,tagScope:input.tagScope,tagQueries:input.tagQueries,fields:input.fields}).matches[0]?.explanation??null:null
             if(row.similarity===null){if(lexical){const color=colors?.get(row.id);matches.push({asset,explanation:color?{...lexical,evidence:[color,...lexical.evidence]}:lexical})}continue}
             const color=colors?.get(row.id)
-            matches.push({asset,explanation:{lane:lexical?'hybrid':'semantic',evidence:[...(color?[color]:[]),...(lexical?.evidence??[]).slice(0,2),{kind:input.mode==='image'?'image-example':'semantic',match:'vector',label:`${input.mode==='image'?'以图相似':'画面含义'} · SigLIP2 · cosine ${row.similarity.toFixed(3)}`}],similarity:row.similarity,spaceId:snapshot.space}})
+            matches.push({asset,explanation:{lane:lexical?'hybrid':'semantic',evidence:[...(color?[color]:[]),...(lexical?.evidence??[]).slice(0,2),{kind:input.mode==='image'?'image-example':'semantic',match:'vector',label:`${input.mode==='image'?'以图相似':'画面含义'} · ${retrievalEncoder(selected.imageRecipe).name} · cosine ${row.similarity.toFixed(3)}`}],similarity:row.similarity,spaceId:snapshot.space}})
           }
         }
         controller.signal.throwIfAborted();d.assertAuthority();assertImageSource(snapshot.imageSource);let nextCursor:string|null=null

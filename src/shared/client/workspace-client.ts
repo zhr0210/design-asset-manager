@@ -135,6 +135,7 @@ import { createLegacyReadOnlyWorkspaceClient } from './legacy-readonly-workspace
 type SmartFilterResult = {success:true;value:SmartCatalog} | {success:false;error:string;code:string}
 
 import { assistantClient } from './assistant.client'
+import { inferenceHostClient } from './inference-host.client'
 
 export function createWorkspaceClient(transport: WorkspaceTransport) {
 type Connection = { connected: boolean; reconciling?: boolean }
@@ -145,6 +146,7 @@ const connectionChanged = (_event: ClientEvent, state: Connection) => {
 const legacyClient=createLegacyReadOnlyWorkspaceClient({invoke:(channel,request)=>transport.invoke(channel,request)})
 return Object.freeze({
   assistant: assistantClient(transport),
+  inferenceHost: inferenceHostClient(transport),
   transitions: {
     ready: (input: { draftWriterId: string }) => transport.invoke('workspace:ready', input),
     acknowledge: (request: { id: string; ok: boolean; transient: boolean }) => transport.invoke('workspace:flush-ack', request),
