@@ -60,6 +60,22 @@ await test('a failed first query is not a confirmed 0/0 or a no-results empty st
   assert.equal(await page.getByRole('article').count(),0)
 }))
 
+await test('nothing in the words is not a no-results answer while the picture model wakes up',()=>run(async page=>{
+  const {set,search,callCount}=await setup(page,'hybrid')
+  await page.evaluate(()=>{const api=(window as any).damClient,run=api.retrieval.query
+    api.retrieval.query=async(input:any)=>{const page=await run(input);return (window as any).searchTest.behavior==='waking'
+      ?{...page,matches:[],total:0,nextCursor:null,mode:'lexical-only',notice:'搜索模型正在启动，先按文字查找。',retryAfterMs:1200}:page}})
+  await set('waking')
+  await search.fill('Blue');await search.press('Enter')
+  await page.getByText('正在按画面含义查找…').waitFor()
+  assert.equal(await page.getByText('没有找到匹配素材').count(),0)
+  const before=await callCount()
+  await set('hybrid')
+  await page.getByRole('article').first().waitFor()
+  assert.ok(await callCount()>before)
+  assert.equal(await page.getByText('正在按画面含义查找…').count(),0)
+}))
+
 await test('the retained lexical page stays labelled through a failed retry and cancellation',()=>run(async page=>{
   const {status,button,set,next,waitHeld,release,settle}=await setup(page,'fallback')
   assert.match(await status.innerText(),/仅按文字/)

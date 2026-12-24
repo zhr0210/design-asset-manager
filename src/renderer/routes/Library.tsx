@@ -384,7 +384,7 @@ export default function Library() {
       suggestedColor={suggestedColor} dismissColor={()=>setSuggestedColor(undefined)}
       smart={{open:smartOpen,show:()=>setSmartOpen(true),close:()=>setSmartOpen(false),detach:detachSmart,coverage:hostedSearch.coverage,
         changed:id=>{if(searchOptions.smartFilter?.id===id)hostedSearch.reload()}}}
-      browse={{showNearest:hostedSearch.showNearest,hasUpdates:hostedSearch.hasUpdates,resultVersion:hostedSearch.resultVersion,site:filterSite,options:searchOptions,ready:hostedSearch.ready,canceled:Boolean(hostedSearch.cancelNotice),error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
+      browse={{waking:hostedSearch.waking,showNearest:hostedSearch.showNearest,hasUpdates:hostedSearch.hasUpdates,resultVersion:hostedSearch.resultVersion,site:filterSite,options:searchOptions,ready:hostedSearch.ready,canceled:Boolean(hostedSearch.cancelNotice),error:hostedSearch.error,more:hostedSearch.hasMore,loadMore:hostedSearch.loadMore,
         restore:saved=>{
           useAssetStore.setState({searchQuery:saved.query,filterSite:saved.site,filterTag:'',activeTagSearchQueries:saved.tags})
           setSearchOptions(saved.options)

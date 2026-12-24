@@ -252,7 +252,8 @@ async function smokeInstallDmg() {
     const sourcePresent = await exists(mountedApp)
     if (sourcePresent) {
       await fs.mkdir(installRoot, { recursive: true })
-      await fs.cp(mountedApp, installedApp, { recursive: true, force: true })
+      // Without this the copied links point back into the disk image, and the copy is not an installation.
+      await fs.cp(mountedApp, installedApp, { recursive: true, force: true, verbatimSymlinks: true })
     }
     const installed = sourcePresent && await exists(installedBinary)
     report.checks.push({
@@ -266,6 +267,14 @@ async function smokeInstallDmg() {
       process.exitCode = 1
       return
     }
+
+    const sealed = await runCaptured('/usr/bin/codesign', ['--verify', '--deep', '--strict', installedApp]) === 0
+    report.checks.push({
+      id: 'dmg-installed-seal',
+      status: sealed ? 'passed' : 'failed',
+      detail: sealed ? 'Installed bundle matches its signature; signer and notarization are not checked.' : 'Installed bundle does not match its signature; macOS may call it damaged.'
+    })
+    if (!sealed) process.exitCode = 1
 
     const launched = await launchPackagedBinary(installedBinary, sandboxHome)
     report.checks.push({

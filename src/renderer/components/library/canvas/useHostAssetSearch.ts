@@ -355,7 +355,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   }
   const ready=acceptedKey===key&&authority.state==='ready'
   const canShowNearest=ready&&!busy&&!total&&!nearest&&(lane==='hybrid'||lane==='semantic')&&!options.smartFilter
-  return {nearest:nearest&&ready,showNearest:canShowNearest?()=>setNearestKey(key):undefined,invalidateSimilarity,similarity:ready&&!busy&&!error?similarity:null,resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
+  return {waking:ready&&Boolean(retryAt)&&!error&&!cancelNotice,nearest:nearest&&ready,showNearest:canShowNearest?()=>setNearestKey(key):undefined,invalidateSimilarity,similarity:ready&&!busy&&!error?similarity:null,resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
 function searchError(error:unknown,smart=false){const message=error instanceof Error?error.message:String(error)
   const reasons:Record<string,string>={

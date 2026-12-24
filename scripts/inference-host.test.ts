@@ -19,12 +19,12 @@ import { hostOrigin } from '../src/main/inference-host/host-address'
 import { structuredTags } from '../src/main/inference-host/host-vision'
 import { createHostOcr, routeOcr } from '../src/main/inference-host/host-ocr'
 import { invokeHostVision } from '../src/main/inference-host/host-vision'
-import { createInferenceHost } from '../src/main/inference-host/inference-host'
+import { createInferenceHost, unreachable } from '../src/main/inference-host/inference-host'
 import { parseIndependentTags } from '../src/main/independent-tags/tag-recipe'
 import { createHostEmbeddingRuntime, routeRetrieval } from '../src/main/retrieval-workspace/host-embedding-runtime'
 import { supportedEncoder } from '../src/main/retrieval-workspace/vector-storage'
 import { createNewInstallAppSettingsDefaults } from '../src/main/services/settings/settings-defaults.builder'
-import { INFERENCE_HOST_ID } from '../src/shared/contracts/inference-host.contract'
+import { hostErrorMessage, INFERENCE_HOST_ID } from '../src/shared/contracts/inference-host.contract'
 import { validateCreativeOrigin } from '../src/shared/contracts/creative-notes.contract'
 
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -140,6 +140,15 @@ await test('a host can be connected again after disconnecting, and a key that ca
     assert.equal(t.settings().aiBackends!.some(b => b.id === INFERENCE_HOST_ID), false)
     assert.equal(t.settings().aiTaskModels?.tags, undefined)
   } finally { await t.close() }
+})
+
+await test('macOS withholding the local network is not reported as a stopped host', () => {
+  const failed = (code: string) => Object.assign(TypeError('fetch failed'), { cause: { code } })
+  assert.equal(unreachable(failed('EHOSTUNREACH'), 'darwin'), 'HOST_LOCAL_NETWORK')
+  assert.equal(unreachable(failed('ECONNREFUSED'), 'darwin'), 'HOST_UNREACHABLE')
+  assert.equal(unreachable(failed('EHOSTUNREACH'), 'win32'), 'HOST_UNREACHABLE')
+  assert.equal(unreachable(new Error('timeout'), 'darwin'), 'HOST_UNREACHABLE')
+  assert.match(hostErrorMessage(Error("Error invoking remote method 'x': Error: HOST_LOCAL_NETWORK")), /本地网络/)
 })
 
 await test('a question this app never sent does not make the host look offline', async () => {

@@ -30,14 +30,20 @@ function parseModels(value: unknown): Array<HostModel & { state: HostModelState 
   return models
 }
 
+/** macOS answers "no route" at once until the owner lets this app use the local network, however well the host runs. */
+export function unreachable(error: unknown, platform: NodeJS.Platform = process.platform) {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause
+  return platform === 'darwin' && cause?.code === 'EHOSTUNREACH' ? 'HOST_LOCAL_NETWORK' : 'HOST_UNREACHABLE'
+}
+
 async function readReport(origin: string, key: string, signal: AbortSignal) {
   let response: Response
   try {
     response = await fetch(origin + '/v1/dam/status', { redirect: 'error', headers: { authorization: 'Bearer ' + key },
       signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
-  } catch {
+  } catch (error) {
     signal.throwIfAborted()
-    throw Error('HOST_UNREACHABLE')
+    throw Error(unreachable(error))
   }
   if (!response.ok) {
     await response.body?.cancel()

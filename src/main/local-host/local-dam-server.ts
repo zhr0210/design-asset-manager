@@ -57,6 +57,9 @@ export async function createLocalDamServer(input: LocalDamServerInput) {
       if (context !== session.context && ![...session.streams.values()].includes(context) && Date.now() - (session.seen.get(context.id) ?? 0) > 60_000) releaseClient(session, context)
     }
   }
+  // A browser that crashed sends nothing more, so waiting for its next request would hold a quit up forever.
+  const sweep = setInterval(() => { try { cleanExpired() } catch { /* The next request or sweep releases the rest. */ } }, 15_000)
+  sweep.unref()
   const server = http.createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('X-Content-Type-Options', 'nosniff')
@@ -222,6 +225,7 @@ export async function createLocalDamServer(input: LocalDamServerInput) {
     },
     async close() {
       closed = true
+      clearInterval(sweep)
       authenticated.clear()
       for (const session of sessions.values()) {
         for (const context of session.clients.values()) { input.disconnected?.(context); input.revoked?.(context) }

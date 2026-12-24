@@ -9,6 +9,15 @@ interface Review {
 }
 const cancelled = () => ({ success: false, code: 'TRANSITION_CANCELLED', error: '已取消，所有界面的输入继续保留。' })
 
+const REVIEW_OPEN = '请先完成或取消当前切库或退出审查。'
+/** Why a quit asked for outside a page was refused, or null when a window already shows the open review. */
+export function quitRefusal(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : ''
+  if (message === REVIEW_OPEN) return null
+  if (message.includes('未回应')) return '另一个界面没有回应。如果是已经关掉的网页，请过一分钟再退出；如果它还开着，请回到那里看看。'
+  return /[\u4e00-\u9fa5]/.test(message) ? message : '有内容还没有处理完，请稍后再退出。'
+}
+
 /** Review belongs to its initiating client. Recovery data is kept across transitions. */
 export function createWorkspaceTransitions(input: {
   snapshot(): Promise<Snapshot>
@@ -51,7 +60,7 @@ export function createWorkspaceTransitions(input: {
     /** Other global freeze owners must exclude pending and preparing reviews too. */
     busy: () => Boolean(review) || preparing || applying || stopped,
     async request(owner: string, action: TransitionReview['action'], operation: () => Promise<unknown>) {
-      if (review || preparing || applying || stopped) throw Error('请先完成或取消当前切库或退出审查。')
+      if (review || preparing || applying || stopped) throw Error(REVIEW_OPEN)
       preparing = true
       try {
         await input.flush()
