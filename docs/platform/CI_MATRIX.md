@@ -30,10 +30,20 @@ Phase 8A adds a GitHub Actions workflow for cross-platform governance checks.
   - `npm run typecheck`
   - `npm run build`
   - `npm run ci:governance`
+  - `npm run test-windows-codec-qualification` (Windows only): converts generated
+    images with the real worker and the real process-memory query
 
 ## CI-Safe Policy
 
 The workflow is validation-only. It must not download models, install CUDA, install runtime packages, start a real AI Worker, call a real external inference endpoint, publish releases, sign packages, notarize packages, migrate paths, or modify user data.
+
+The one Python install allowed is `ai-service/requirements-test.txt`: exact
+versions of the small libraries that `npm run test-model-acquisition-local-only`
+imports, from prebuilt wheels only. Model stacks such as torch, transformers and
+ONNX stay out because those tests stub them. `test-ci-governance` rejects any
+other pip command, unpinned entries and those stacks, and `test-ci-hygiene` exempts
+only the exact command listed in `.codeindex/ci-artifact-denylist.json`. `PY_PYTHON3` makes `py -3`
+on Windows use the same Python that received the packages.
 
 The workflow sets these guardrail environment variables:
 

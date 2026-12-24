@@ -28,6 +28,10 @@ const storageRootRegistryImplementationSource = await fs.readFile(
   `${moduleRoot}/model-storage-root-registry.internal.ts`,
   'utf8'
 )
+const managedDirectorySource = await fs.readFile(
+  `${moduleRoot}/managed-directory.internal.ts`,
+  'utf8'
+)
 const formatValidationSource = await fs.readFile(
   `${moduleRoot}/model-artifact-format-validation.internal.ts`,
   'utf8'
@@ -58,7 +62,7 @@ assert.doesNotMatch(
   'Catalog admission must not acquire filesystem, network, process, Runtime, database, Worker, or legacy model authority.'
 )
 assert.doesNotMatch(
-  `${transactionalSource}\n${transactionalImplementationSource}\n${formatValidationSource}`,
+  `${transactionalSource}\n${transactionalImplementationSource}\n${managedDirectorySource}\n${formatValidationSource}`,
   /from ['"](?:node:)?(?:http|https|net|tls|child_process|worker_threads)['"]|from ['"]electron['"]|better-sqlite3|ai-service|runtime-package|services\/ai-models/i,
   'The verified-storage tracer may use local temporary filesystem authority but must not acquire network, process, Runtime, database, Worker, or legacy-model authority.'
 )
@@ -100,6 +104,7 @@ for (const sourcePath of await sourceFilesUnder(moduleRoot)) {
 }
 assert.deepEqual(filesystemImporters.sort(), [
   `${moduleRoot}/gguf-model-artifact.ts`,
+  `${moduleRoot}/managed-directory.internal.ts`,
   `${moduleRoot}/model-artifact-format-validation.internal.ts`,
   `${moduleRoot}/model-storage-authority.internal.ts`,
   `${moduleRoot}/model-storage-root-registry.internal.ts`,

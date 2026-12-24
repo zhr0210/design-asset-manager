@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import Database from 'better-sqlite3'
 
+import { ownerCanWriteDirectory } from './managed-directory.internal'
 import { createModelStorageAuthorityTracer } from
   './model-storage-authority.tracer'
 import {
@@ -652,7 +653,7 @@ async function initializeOrInspectRegistryStore(
         return failure('REGISTRY_INTEGRITY_FAILED', 'not-retryable')
       }
       if (
-        !hasOwnerWriteAndExecute(controlStat.mode) ||
+        !ownerCanWriteDirectory(controlStat.mode) ||
         !hasOwnerWrite(databaseStat.mode)
       ) {
         return failure('REGISTRY_READ_ONLY', 'after-user-action')
@@ -1195,10 +1196,6 @@ async function applyTracerOnlyRegistryState(
 
 function hasOwnerWrite(mode: bigint): boolean {
   return (mode & 0o200n) === 0o200n
-}
-
-function hasOwnerWriteAndExecute(mode: bigint): boolean {
-  return (mode & 0o300n) === 0o300n
 }
 
 function isReadOnlyError(error: unknown): boolean {
