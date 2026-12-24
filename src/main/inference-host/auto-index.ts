@@ -3,7 +3,7 @@ import type { HostEmbeddingRuntime } from '../retrieval-workspace/host-embedding
 
 /** Keeps the open library searchable by meaning while the owner's host is online. A job the user paused stays paused. */
 export function createAutoIndex(d: {
-  host: Pick<ActiveLibraryHost, 'inspect' | 'readRetrievalCoverage' | 'startRetrievalGeneration' | 'resumeRetrievalGeneration'>
+  host: Pick<ActiveLibraryHost, 'inspect' | 'readRetrievalCoverage' | 'startRetrievalGeneration' | 'resumeRetrievalGeneration' | 'refreshRetrievalWords'>
   encoder: Pick<HostEmbeddingRuntime, 'qualification' | 'qualify' | 'readiness'>
   intervalMs?: number
   now?: () => number
@@ -28,9 +28,13 @@ export function createAutoIndex(d: {
     const indexed = coverage.spaces?.find(row => row.spaceId === space)?.indexed ?? 0
     // Items that could not be read are tried again only when the library changes.
     const situation = JSON.stringify([library.identity, coverage.total, indexed])
-    if (indexed >= coverage.total) { waits = 0; return }
+    const unreadable = last?.state === 'failed' && failed === situation && last.error === 'RETRIEVAL_ITEMS_FAILED'
+    if (indexed >= coverage.total || unreadable) {
+      if (indexed >= coverage.total) waits = 0
+      while (!stopped && await d.host.refreshRetrievalWords(scope));
+      return
+    }
     if (last?.state === 'failed' && failed === situation) {
-      if (last.error === 'RETRIEVAL_ITEMS_FAILED') return
       // The host was busy or away, which says nothing about the pictures: continue later, waiting longer each time.
       if (now() < notBefore) return
       notBefore = now() + Math.min(300_000, 15_000 * 2 ** waits++)

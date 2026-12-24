@@ -10,6 +10,8 @@
   <string>DAM 浏览器版</string>
   <key>CFBundleExecutable</key>
   <string>launch-browser</string>
+  <key>CFBundleIconFile</key>
+  <string>icon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleVersion</key>

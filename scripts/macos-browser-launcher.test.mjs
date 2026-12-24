@@ -6,6 +6,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { test } from 'node:test'
 import { needsAdhocSeal } from './adhoc-sign.mjs'
+import { hasAppUuid, setAppUuid } from './macos-app-uuid.mjs'
 
 const execute = promisify(execFile)
 const bundlePath = 'build/macos/DAM 浏览器版.app'
@@ -26,6 +27,8 @@ await test('companion metadata declares a distinct background launcher with an e
   assert.match(plist, /<key>CFBundleExecutable<\/key>\s*<string>launch-browser<\/string>/)
   assert.match(plist, /<key>LSUIElement<\/key>\s*<true\/>/)
   assert.match(plist, /<key>CFBundlePackageType<\/key>\s*<string>APPL<\/string>/)
+  assert.match(plist, /<key>CFBundleIconFile<\/key>\s*<string>icon<\/string>/)
+  assert.deepEqual(await fs.readFile(`${bundlePath}/Contents/Resources/icon.icns`), await fs.readFile('build/icon.icns'), 'both applications show the same icon')
   assert.match(launcher, /^#!\/bin\/sh\n/)
   assert.doesNotMatch(launcher, /\r/, 'the executable template requires POSIX line endings')
 })
@@ -48,13 +51,44 @@ await test('DMG retains the main application and Applications drag target beside
 })
 
 await test('only an unsigned macOS package gets the ad-hoc seal', () => {
-  assert.equal(config.build.afterPack, 'scripts/adhoc-sign.mjs')
   const mac = { electronPlatformName: 'darwin', identity: null }
   assert.equal(needsAdhocSeal(mac, 'darwin'), true)
   assert.equal(needsAdhocSeal({ ...mac, identity: 'null' }, 'darwin'), true)
   assert.equal(needsAdhocSeal({ ...mac, identity: 'Developer ID Application' }, 'darwin'), false)
   assert.equal(needsAdhocSeal({ ...mac, electronPlatformName: 'win32' }, 'darwin'), false)
   assert.equal(needsAdhocSeal(mac, 'win32'), false)
+})
+
+await test('the packaged executable gets a UUID of its own, so macOS does not mix it up with other Electron apps', () => {
+  assert.equal(config.build.afterPack, 'scripts/after-pack.mjs')
+  const thin = cpuType => {
+    const file = Buffer.alloc(96, 7)
+    for (const [value, at] of [[0xfeedfacf, 0], [cpuType, 4], [2, 16], [0x19, 32], [16, 36], [0x1b, 48], [24, 52]]) file.writeUInt32LE(value, at)
+    return file
+  }
+  const uuid = (file, start = 0) => file.subarray(start + 56, start + 72).toString('hex')
+  const arm = thin(0x0100000c), electron = Buffer.from(arm)
+  assert.equal(hasAppUuid(arm, 'dam'), false)
+  setAppUuid(arm, 'dam')
+  assert.equal(hasAppUuid(arm, 'dam'), true)
+  assert.equal(hasAppUuid(arm, 'another-app'), false)
+  assert.notEqual(uuid(arm), uuid(electron))
+  assert.deepEqual([arm.subarray(0, 56), arm.subarray(72)], [electron.subarray(0, 56), electron.subarray(72)], 'nothing else changes')
+  const again = thin(0x0100000c)
+  setAppUuid(again, 'dam')
+  assert.equal(uuid(again), uuid(arm), 'an update keeps the permission')
+
+  const header = Buffer.alloc(48)
+  for (const [value, at] of [[0xcafebabe, 0], [2, 4], [48, 16], [144, 36]]) header.writeUInt32BE(value, at)
+  const universal = Buffer.concat([header, thin(0x0100000c), thin(0x01000007)])
+  setAppUuid(universal, 'dam')
+  assert.equal(uuid(universal, 48), uuid(arm))
+  assert.notEqual(uuid(universal, 144), uuid(arm), 'each architecture has its own')
+
+  const without = thin(0x0100000c)
+  without.writeUInt32LE(0x19, 48)
+  assert.throws(() => setAppUuid(without, 'dam'), /MACOS_EXECUTABLE_UUID_MISSING/)
+  assert.throws(() => setAppUuid(Buffer.alloc(96), 'dam'), /MACOS_EXECUTABLE_UNSUPPORTED/)
 })
 
 await test('launcher presents only the fixed installed Host with Browser arguments and no installer/download action', () => {

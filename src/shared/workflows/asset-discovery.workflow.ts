@@ -250,6 +250,13 @@ function createLexicalFields(
 export function assetDiscoverySearchText(asset: AssetDiscoveryAssetLike, scope: 'confirmed-only' | 'includes-pending'): string {
   return createLexicalFields(asset, scope).map(field => field.normalized).join('\n')
 }
+
+/** What an asset says about itself, for finding it by meaning. Unconfirmed AI tags stay out: they must not steer a search limited to confirmed ones. */
+export function assetMeaningText(asset: AssetDiscoveryAssetLike): string {
+  const caption = asset.aiCaption || asset.visualAi?.caption
+  return [asset.title || asset.fileName, (asset.tags ?? []).join('、'), caption?.slice(0, 600), asset.aiOcrText?.slice(0, 300)]
+    .map(part => part?.trim()).filter(Boolean).join('\n')
+}
 type SearchConditions = Omit<AssetDiscoveryRequest<AssetDiscoveryAssetLike>, 'assets'>
 
 function inScope(asset:AssetDiscoveryAssetLike, request:SearchConditions):boolean {

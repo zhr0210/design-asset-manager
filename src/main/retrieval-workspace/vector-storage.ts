@@ -47,5 +47,10 @@ export function inspectCanonicalVectors(db:Database.Database) {
     decodeVector(row.vector)
     count++
   }
+  if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='documents'").get())
+    for(const row of db.prepare<[],{space:string;digest:string;vector:Buffer}>('SELECT space,digest,vector FROM documents').iterate()){
+      if(!spaces.has(row.space)||!sha(row.digest))throw invalid()
+      decodeVector(row.vector)
+    }
   return count
 }

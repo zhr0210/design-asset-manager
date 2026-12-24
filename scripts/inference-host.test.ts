@@ -258,10 +258,11 @@ await test('the host encoder is checked first, has its own space, and local spac
 await test('automatic preparation starts once, respects a pause and does not retry failures in a loop', async () => {
   const started: string[] = []
   const coverage: any = { selectedSpaceId: 'host', spaceId: null, state: 'unprepared', total: 3, jobs: [], spaces: [] }
-  let time = 0
+  let time = 0, rounds = 0
   const auto = createAutoIndex({ intervalMs: 1e6, now: () => time,
     host: { inspect: () => ({ state: 'ready', identity: 'l', generation: 'g' }), readRetrievalCoverage: async () => coverage,
-      startRetrievalGeneration: async (r: any) => { started.push(r.selection) }, resumeRetrievalGeneration: async (_: any, id: string) => { started.push(id) } } as any,
+      startRetrievalGeneration: async (r: any) => { started.push(r.selection) }, resumeRetrievalGeneration: async (_: any, id: string) => { started.push(id) },
+      refreshRetrievalWords: async () => ++rounds % 3 !== 0 } as any,
     encoder: { readiness: () => ({ ready: true, reason: '' }), qualify: async () => {}, qualification: () => ({ spaceId: 'host' }) as any } })
   await auto.check()
   assert.deepEqual(started, ['whole-library'])
@@ -269,6 +270,7 @@ await test('automatic preparation starts once, respects a pause and does not ret
   time += 1e6
   await auto.check()
   assert.equal(started.length, 1)
+  assert.equal(rounds, 3, 'words are brought up to date until nothing is left, even when a picture cannot be read')
   coverage.jobs[0].error = 'RETRIEVAL_HOST_UNREACHABLE'
   await auto.check()
   await auto.check()
