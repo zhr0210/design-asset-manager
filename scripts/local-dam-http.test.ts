@@ -95,9 +95,10 @@ console.log('Local Browser session: one-use launch, same-origin/CSRF and command
   // The browser is gone and nothing else asks the server for anything.
   const sweeps: Array<() => void> = [], realInterval = globalThis.setInterval, realNow = Date.now
   const released: string[] = []
+  let dropped = (_id: string) => {}
   globalThis.setInterval = ((run: () => void, ms: number) => { if (ms === 15_000) sweeps.push(run); return realInterval(run, ms) }) as typeof setInterval
   const idle = await createLocalDamServer({ rendererDirectory: root, channels: () => [], invoke: async () => null, media: async () => { throw Error('NOT_GRANTED') },
-    revoked: client => { released.push(client.id) } })
+    disconnected: client => dropped(client.id), revoked: client => { released.push(client.id) } })
   globalThis.setInterval = realInterval
   try {
     assert.equal(sweeps.length, 1)
@@ -113,8 +114,9 @@ console.log('Local Browser session: one-use launch, same-origin/CSRF and command
       return { clientId, abort }
     }
     const lost = await open(), kept = await open()
+    const gone = new Promise<string>(resolve => { dropped = resolve })
     lost.abort.abort()
-    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(await gone, lost.clientId)
     sweeps[0]()
     assert.deepEqual(released, [], 'a page that just dropped may still come back')
     Date.now = () => realNow() + 61_000
