@@ -2,7 +2,7 @@ import { isResourcePolicy, sameResourcePolicy, type AiResourcePolicy } from '../
 import os from "node:os";
 import { systemVisualAiClock, type VisualAiClock } from "../visual-ai/visual-ai-clock";
 import type { AiDeviceResourceSample, ModelResourceCost, InferenceKind, AdmissionWaitReason, ResidentPhase, LocalWorkStatus } from '../../shared/contracts/local-ai-resources.contract'
-type Kind = "prepare" | "combined" | "tags-only" | "ocr" | "backup" | "retrieval" | "assistant";
+type Kind = "prepare" | "index" | "combined" | "tags-only" | "ocr" | "backup" | "retrieval" | "assistant";
 type Permit = { release(): void };
 export type AiWorkPriority = "foreground" | "background";
 export type { AiResourcePolicy } from '../../shared/contracts/local-ai-resources.contract'
@@ -174,7 +174,10 @@ export function createLocalAiResourceGovernor(deps: {
     }
     return true
   }
-  const poolFits = (bytes: number, afterReleasingOwner?: string) => {
+  /** Listing and text search take at most a few dozen megabytes and must keep working on a busy
+   * computer, so index work leaves this much free instead of the reserve meant for models. */
+  const indexFloor = 256 * 1024 ** 2;
+  const poolFits = (bytes: number, afterReleasingOwner?: string, index = false) => {
     const m = sample(),
       replacement = afterReleasingOwner ? residents.get(afterReleasingOwner) : undefined;
     // A selection forecast only: it never frees a permit. Actual acquisitions use
@@ -182,8 +185,8 @@ export function createLocalAiResourceGovernor(deps: {
     if (afterReleasingOwner && (!replacement || replacement.unconfirmed ||
       !freshObservation(replacement.sampledAt))) return false;
     const held = residentBytes() + material + computation - (replacement?.bytes ?? 0);
-    if (!m.valid) return false;
-    const reserve = m.reserve;
+    if (!m.valid) return index && !deviceSuspended;
+    const reserve = index ? indexFloor : m.reserve;
     const unobserved =
       material +
       computation +
@@ -219,7 +222,7 @@ export function createLocalAiResourceGovernor(deps: {
     if (heavy && exitUnconfirmed()) return 'exit-unconfirmed'
     if (heavy && active && (heavy !== 'ocr' || priority === 'background' || active === 'ocr')) return 'inference'
     if (heavy && priority === 'background' && ocrRequests) return 'inference'
-    if (!poolFits(bytes + compute)) return lastMemoryValid ? 'memory' : 'memory-unknown'
+    if (!poolFits(bytes + compute, undefined, kind === 'index')) return lastMemoryValid ? 'memory' : 'memory-unknown'
     if (heavy && priority === 'background' && pressure) return 'pressure'
     if (material + bytes > p.maxLocalBytes) return 'capacity'
     if (kind === 'prepare') return preparing < p.preparationSlots ? null : 'capacity'

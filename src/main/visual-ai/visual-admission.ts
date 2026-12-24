@@ -312,7 +312,7 @@ export function createVisualAdmission(
     reserveLocalWork(kind: 'index' | 'retrieval' | 'media', bytes: number, signal: AbortSignal, priority: AiWorkPriority = 'foreground') {
       if (!['index','retrieval','media'].includes(kind) || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > p.maxLocalBytes)
         return Promise.reject(Error('AI_LOCAL_WORK_BUDGET'))
-      return acquire(kind === 'retrieval' ? 'retrieval' : 'combined',bytes,signal,0,priority)
+      return acquire(kind === 'media' ? 'combined' : kind,bytes,signal,0,priority)
     },
     resourceStatus() {const value=governor.resourceStatus();if(value.pressure)clearPreparedCache();return {...value,preparedCache:{bytes:cacheBytes(),entries:preparedCache.size,hits:cacheHits,misses:cacheMisses}}},
     releaseIdleMaterials: clearPreparedCache,

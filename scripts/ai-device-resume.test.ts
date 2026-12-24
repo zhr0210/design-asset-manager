@@ -139,7 +139,7 @@ test('local work queued before the first device observation wakes without a time
   const f = fixture()
   const sample = f.sampler.refresh()
   const detach = bindDevicePower(new EventEmitter(), f.sampler, f.admission)
-  const waiting = f.admission.reserveLocalWork('index', 1024, new AbortController().signal)
+  const waiting = f.admission.reserveLocalWork('media', 1024, new AbortController().signal)
   assert.equal(f.admission.inspect().waiting, 1)
   f.pending.shift()!.resolve(memory(16))
   await sample

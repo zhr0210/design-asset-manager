@@ -196,6 +196,26 @@ await test('vision, retrieval encoding and OCR yield one compute slot to foregro
   assert.equal(after.work.active, null)
 })
 
+await test('listing and text search keep working when memory is short or not yet measured', async () => {
+  let memory = { free: GiB, total: 16 * GiB }
+  const admission = createVisualAdmission({ clock: clock(), memory: () => memory })
+  const signal = new AbortController().signal
+  const media = new AbortController()
+  const waiting = admission.reserveLocalWork('media', 32 * 1024 ** 2, media.signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason, 'memory')
+  media.abort()
+  await assert.rejects(waiting, /CANCELLED/)
+  for (const priority of ['foreground', 'background'] as const) (await admission.reserveLocalWork('index', 32 * 1024 ** 2, signal, priority)).release()
+  memory = { free: 0, total: 0 }
+  ;(await admission.reserveLocalWork('index', 32 * 1024 ** 2, signal)).release()
+  memory = { free: 200 * 1024 ** 2, total: 16 * GiB }
+  const nearlyFull = new AbortController()
+  const held = admission.reserveLocalWork('index', 32 * 1024 ** 2, nearlyFull.signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason, 'memory')
+  nearlyFull.abort()
+  await assert.rejects(held, /CANCELLED/)
+})
+
 await test('uncertain process exit blocks new inference, keeps measured peaks and cannot free a subsequent instance', async () => {
   const timer = clock()
   const admission = createVisualAdmission({ clock: timer, memory: () => ({ free: 24 * GiB, total: 32 * GiB }) })
