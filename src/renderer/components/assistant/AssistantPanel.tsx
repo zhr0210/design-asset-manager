@@ -51,6 +51,7 @@ export default function AssistantPanel({ api, initial, visible = true, close, de
   const thread = useRef<HTMLDivElement>(null)
   const following = useRef(true)
   const mounted = useRef(true)
+  const prepared = useRef(-Infinity)
   const session = useRef(initial?.sessionId)
   const accept = useCallback((snapshot: AssistantSnapshot) => {
     if (!mounted.current || (session.current && session.current !== snapshot.sessionId)) return
@@ -174,6 +175,12 @@ export default function AssistantPanel({ api, initial, visible = true, close, de
     } finally {
       if (mounted.current) setBusy(false)
     }
+  }
+  // A sleeping model takes a while to start, so it is woken when writing begins.
+  const prepare = (value: string) => {
+    if (!view || !value.trim() || blocked || pending || Date.now() - prepared.current < 300000) return
+    prepared.current = Date.now()
+    void api.act({ kind: 'prepare', sessionId: view.sessionId, version: view.version }).catch(() => {})
   }
   const hide = () => (close ? close() : void act({ kind: 'hide' }))
   const pending = !!phase && runningAssistant(phase)
@@ -323,7 +330,10 @@ export default function AssistantPanel({ api, initial, visible = true, close, de
             placeholder={attachments.length ? '想了解这些图片的什么？' : '问问你的素材库，或描述想做的事'}
             ref={editor}
             value={question}
-            onChange={e => write(e.target.value)}
+            onChange={e => {
+              write(e.target.value)
+              prepare(e.target.value)
+            }}
             readOnly={busy}
             onKeyDown={e => {
               if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return

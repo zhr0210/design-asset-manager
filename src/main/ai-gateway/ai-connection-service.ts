@@ -33,7 +33,10 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
  const tracked=async<T>(id:string,signal:AbortSignal,action:(signal:AbortSignal)=>Promise<T>,lane=''):Promise<T>=>{
   if(suspended)throw Error('AI_CONNECTIONS_SUSPENDED');if((active.get(id)?.size??0)>=4||[...active.values()].reduce((sum,jobs)=>sum+jobs.size,0)>=8)throw Error('AI_CONNECTIONS_BUSY')
   const a=new AbortController(),cancel=()=>a.abort();signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel();const jobs=active.get(id)??new Set();jobs.add(a);active.set(id,jobs)
-  try{return await serialized(lane?id+'#'+lane:id,async()=>{a.signal.throwIfAborted();return action(a.signal)})}finally{signal.removeEventListener('abort',cancel);jobs.delete(a);if(!jobs.size)active.delete(id)}
+  let begun=false
+  const work=serialized(lane?id+'#'+lane:id,async()=>{a.signal.throwIfAborted();begun=true;return action(a.signal)})
+  // A cancelled call that still waits its turn gives its place back at once. A running one ends by itself.
+  try{return await new Promise<T>((resolve,reject)=>{work.then(resolve,reject);const leave=()=>{if(!begun)reject(a.signal.reason)};a.signal.addEventListener('abort',leave,{once:true});if(a.signal.aborted)leave()})}finally{signal.removeEventListener('abort',cancel);jobs.delete(a);if(!jobs.size)active.delete(id)}
  }
  const validateApiKeySource=(b:AiBackendConfig,key:string)=>{if((b.providerKind==='anthropic'||new URL(b.baseUrl).hostname==='api.anthropic.com')&&key.includes('sk-ant-oat'))throw Error('AI_ANTHROPIC_SUBSCRIPTION_UNAVAILABLE')}
  const credential=async(b:AiBackendConfig)=>{if(b.authMode==='none')return undefined;const c=await d.vault.resolve(b.id,b.credentialRevision??0);if(c){if(c.type==='api_key')validateApiKeySource(b,c.key);if(b.authMode==='oauth'&&c.type!=='oauth'||b.authMode==='api-key'&&c.type!=='api_key')throw Error('AI_AUTH_METHOD_MISMATCH');return c;}if(b.authMode==='oauth'||b.authMode==='api-key')throw Error('AI_CREDENTIAL_REQUIRED');if(b.apiKey&&b.apiKey!=='local'){validateApiKeySource(b,b.apiKey);return{type:'api_key' as const,key:b.apiKey}};return undefined}

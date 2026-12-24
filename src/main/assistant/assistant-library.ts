@@ -26,7 +26,7 @@ export function createAssistantLibrary(tools: LibraryTools, owner: string) {
     /** The asset behind a number such as A3. */
     resolve: (ref: string) => /^A\d+$/.test(ref) ? refs[Number(ref.slice(1)) - 1] : undefined,
     refOf,
-    /** `attached` are the assets behind 图 1, 图 2…; `step` reports what was done and `seen` which assets came back. */
+    /** `attached` are the assets behind 图 1, 图 2…; `step` reports what was done and `seen` which assets matched. Merely close ones are shown only when the answer names them. */
     async call(name: string, args: Record<string, unknown>, attached: readonly string[], step: (line: string, seen: string[]) => void): Promise<string> {
       if (name === 'library_overview') {
         step('查看素材库概况', [])
@@ -48,7 +48,7 @@ export function createAssistantLibrary(tools: LibraryTools, owner: string) {
       const result = await tools.search({ query, limit, ...(tags.length ? { tags } : {}), ...(folder ? { folder } : {}), ...(color ? { color } : {}) }, owner)
       const about = [query && `“${clip(query, 40)}”`, ...tags.map(tag => '标签 ' + tag), folder && '文件夹 ' + folder, color && '颜色 ' + color].filter(Boolean).join('、') || '全部素材'
       step(`查找${about}，${result.total ? `找到 ${result.total} 项` : result.near.length ? '没有明确匹配，列出最接近的' : '没有找到'}`,
-        (result.assets.length ? result.assets : result.near).map(asset => asset.id))
+        result.assets.map(asset => asset.id))
       return [`共 ${result.total} 项，列出 ${result.assets.length} 项。${result.note}`, ...result.assets.map(asset => summary(asset, false)),
         ...(result.near.length ? ['以下未达到匹配标准，只是画面接近。根据描述判断，符合的可以采用，不符合的不要提：', ...result.near.map(asset => summary(asset, false))] : [])].join('\n')
     },

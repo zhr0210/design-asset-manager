@@ -432,6 +432,8 @@ export function createAssistantSessions(options: Options) {
         publish(s)
       }
       options.windowAction?.(owner, a.kind, v.pinned)
+    } else if (a.kind === 'prepare') {
+      if (!s.inflight && locked(s) && v.capability.ready) s.runtime?.prepare?.()
     } else if (a.kind === 'settings') {
       options.navigate(owner, { libraryIdentity: v.libraryIdentity, generation: v.generation, settings: true })
     } else {

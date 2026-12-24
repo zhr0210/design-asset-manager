@@ -35,17 +35,18 @@ const runner = 'ai-service/tools/retrieval_worker.py'
 async function setup({ real = false } = {}) {
   const names = { analysis: 'small', assistant: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', embeddings: 'vectors' }
   const seen: Array<{ path: string; body: any; model: string | undefined }> = []
-  const state = { fingerprint: 'one', answer: '{}', stream: [] as string[], refuse: 0 }
+  const state = { running: {} as Record<string, string>, fingerprint: 'one', answer: '{}', stream: [] as string[], refuse: 0, hold: undefined as Promise<void> | undefined }
   const server = createServer(async (req, res) => {
     const reply = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
     if (req.headers.authorization !== 'Bearer ' + key) return reply(401, {})
     if (req.url === '/v1/dam/status')
       return reply(200, { service: 'dam-inference', protocol: 1, models: Object.entries(names).map(([role, name]) =>
-        ({ role, name, fingerprint: sha(role + state.fingerprint), state: 'idle', maxImages: role === 'assistant' ? 8 : 1 })) })
+        ({ role, name, fingerprint: sha(role + state.fingerprint), state: state.running[role] ?? 'idle', maxImages: role === 'assistant' ? 8 : 1 })) })
     let text = ''
     for await (const part of req) text += part
     const body = JSON.parse(text)
     seen.push({ path: req.url!, body, model: req.headers['x-dam-model'] as string })
+    await state.hold
     if (state.refuse) return reply(state.refuse, {})
     if (req.url === '/v1/embeddings')
       return reply(200, { data: body.input.map((item: any, i: number) => ({ embedding: axis(i % 2) })) })
@@ -229,6 +230,82 @@ await test('the assistant streams from the host and always reports that it ended
     t.state.stream = [packet({ content: '没有结束' })]
     await assert.rejects(model.run({ question: 'q', images: [Buffer.from('a')] }, exec))
     assert.equal(closed, 2)
+  } finally { await t.close() }
+})
+
+await test('writing a question wakes both models once, and says nothing about the question', async () => {
+  const t = await setup()
+  try {
+    await connect(t)
+    const model = createHostAssistant(t.host)()!, before = t.seen.length
+    const settled = async (count: number) => { for (let n = 0; n < 200 && t.seen.length < before + count; n++) await new Promise(resolve => setTimeout(resolve, 5)); await new Promise(resolve => setTimeout(resolve, 20)) }
+    model.prepare!(); model.prepare!()
+    await settled(2)
+    const sent = t.seen.slice(before)
+    assert.deepEqual(sent.map(s => s.path).sort(), ['/v1/chat/completions', '/v1/embeddings'])
+    const chat = sent.find(s => s.path === '/v1/chat/completions')!.body
+    assert.equal(chat.max_tokens, 1)
+    const packet = (delta: object, finish: string | null = null) => JSON.stringify({ model: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', choices: [{ index: 0, delta, finish_reason: finish }] })
+    t.state.stream = [packet({ content: '没有' }), packet({}, 'stop')]
+    const exec = { signal: AbortSignal.timeout(3000), delta: async () => {}, loaded() {}, closed() {}, library: async () => '' }
+    await model.run({ question: '有海报吗', images: [] }, exec)
+    await settled(4)
+    const asked = t.seen.slice(before + 2)
+    assert.deepEqual(asked.map(s => s.path).sort(), ['/v1/chat/completions', '/v1/embeddings'], 'a question also wakes the search model')
+    const question = asked.find(s => s.path === '/v1/chat/completions')!.body
+    assert.deepEqual([question.messages[0], question.tools], [chat.messages[0], chat.tools], 'the instructions read ahead are the ones used')
+    t.state.refuse = 503
+    model.prepare!()
+    await settled(6)
+    t.state.refuse = 0
+    await model.run({ question: '有海报吗', images: [] }, exec)
+    await settled(8)
+    t.state.running = { assistant: 'ready' }
+    await t.host.refresh()
+    const quiet = t.seen.length
+    model.prepare!()
+    await settled(9)
+    assert.equal(t.seen.length, quiet, 'a running assistant is not put at risk by starting another model')
+  } finally { await t.close() }
+})
+
+await test('waking the models neither delays stopping a question nor takes its place', async () => {
+  const t = await setup()
+  try {
+    await connect(t)
+    const model = createHostAssistant(t.host)()!
+    let open = () => {}
+    t.state.hold = new Promise(resolve => { open = resolve })
+    const seen = async (count: number) => { for (let n = 0; n < 400 && t.seen.length < count; n++) await new Promise(resolve => setTimeout(resolve, 5)) }
+    const start = t.seen.length
+    model.prepare!()
+    await seen(start + 2)
+    const stop = new AbortController()
+    let closed = 0
+    const exec = { signal: stop.signal, delta: async () => {}, loaded() {}, closed() { closed++ }, library: async () => '' }
+    const asked = model.run({ question: '有海报吗', images: [] }, exec)
+    const began = performance.now()
+    stop.abort()
+    await assert.rejects(asked)
+    for (let n = 0; n < 5; n++) {
+      const lookup = new AbortController(), waiting = t.host.call('embeddings', '/v1/embeddings', { input: [{}] }, lookup.signal, async () => {})
+      lookup.abort()
+      await assert.rejects(waiting, { name: 'AbortError' }, 'a stopped lookup gives its place back while the model is loading')
+    }
+    assert.ok(closed === 1 && performance.now() - began < 1000, 'stopping does not wait for the loading model')
+    open()
+    for (let n = 0; n < 400 && t.host.calling('assistant') + t.host.calling('embeddings'); n++) await new Promise(resolve => setTimeout(resolve, 5))
+
+    t.state.hold = new Promise(resolve => { open = resolve })
+    const background = [t.host.call('analysis', '/v1/chat/completions', {}, AbortSignal.timeout(5000), async () => {}),
+      t.host.call('embeddings', '/v1/embeddings', { input: [{}] }, AbortSignal.timeout(5000), async () => {})]
+    model.prepare!()
+    const packet = (delta: object, finish: string | null = null) => JSON.stringify({ model: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', choices: [{ index: 0, delta, finish_reason: finish }] })
+    t.state.stream = [packet({ content: '没有' }), packet({}, 'stop')]
+    const question = model.run({ question: '有海报吗', images: [] }, { ...exec, signal: AbortSignal.timeout(5000) })
+    const more = t.host.call('analysis', '/v1/chat/completions', {}, AbortSignal.timeout(5000), async () => {})
+    open()
+    await Promise.all([...background, question, more])
   } finally { await t.close() }
 })
 

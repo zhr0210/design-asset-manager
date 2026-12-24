@@ -45,6 +45,8 @@ export interface AssistantRuntime {
   readonly controlled: boolean
   /** null when another machine computes, so nothing is reserved here. */
   readonly cost: ModelResourceCost | null
+  /** Wakes sleeping models while a question is being written, so that its answer starts sooner. Never fails. */
+  prepare?(): void
   run(input: AssistantRequest, execution: AssistantExecution): Promise<readonly unknown[]>
 }
 export function platformEngine(platform: NodeJS.Platform): AssistantEngine | null {
