@@ -1,8 +1,10 @@
 import {createHash} from 'node:crypto'
 import type {AiBackendConfig} from '../../shared/types/ai-backend.types'
 import {INFERENCE_HOST_ID} from '../../shared/contracts/inference-host.contract'
-/** Legacy byte identity retained; new connections also freeze transport and credential identity. */
-export function backendExecutionBinding(b:AiBackendConfig,model:string){return createHash('sha256').update(JSON.stringify({baseUrl:b.baseUrl,type:b.type,model,vision:b.capabilities.vision,...(b.transport||b.credentialRef?{transport:b.transport??'legacy',processingLocation:b.processingLocation??null,providerKind:b.providerKind??'openai-compatible',authMode:b.authMode??'none',credentialRef:b.credentialRef??b.id,credentialRevision:b.credentialRevision??0}:b.processingLocation?{processingLocation:b.processingLocation}:{}),...(b.reasoning!==undefined?{reasoning:b.reasoning}:{}),...(b.runtimeFingerprint?{runtimeFingerprint:b.runtimeFingerprint}:{})})).digest('hex')}
+/** Legacy byte identity retained; new connections also freeze transport and credential identity.
+ * An account key decides who pays and who receives the pictures. The owner's host is identified by its address and
+ * model files alone, so entering its key again does not stop work already agreed to. */
+export function backendExecutionBinding(b:AiBackendConfig,model:string){return createHash('sha256').update(JSON.stringify({baseUrl:b.baseUrl,type:b.type,model,vision:b.capabilities.vision,...(b.transport||b.credentialRef?{transport:b.transport??'legacy',processingLocation:b.processingLocation??null,providerKind:b.providerKind??'openai-compatible',authMode:b.authMode??'none',credentialRef:b.credentialRef??b.id,...(b.id===INFERENCE_HOST_ID?{}:{credentialRevision:b.credentialRevision??0})}:b.processingLocation?{processingLocation:b.processingLocation}:{}),...(b.reasoning!==undefined?{reasoning:b.reasoning}:{}),...(b.runtimeFingerprint?{runtimeFingerprint:b.runtimeFingerprint}:{})})).digest('hex')}
 
 export function localEndpoint(url: string): boolean {
   return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)

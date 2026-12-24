@@ -25,6 +25,9 @@ function lines(text: string) {
   return kept
 }
 
+/** Decoding and sending one picture; the reading happens on the host. */
+export const HOST_OCR_RESERVE_BYTES = 160 * 1024 ** 2
+
 export function createHostOcr(host: Pick<InferenceHost, 'model' | 'readiness' | 'call'>): { current(): OcrRuntimeHandle | null; reason(): string } {
   return {
     reason: () => host.readiness('analysis').reason,
@@ -34,7 +37,7 @@ export function createHostOcr(host: Pick<InferenceHost, 'model' | 'readiness' | 
       return {
         label: model.name,
         fingerprint: createHash('sha256').update(JSON.stringify([RECIPE, model.fingerprint])).digest('hex'),
-        remote: { backendId: INFERENCE_HOST_ID, recipe: RECIPE, reserveBytes: 160 * 1024 ** 2 },
+        remote: { backendId: INFERENCE_HOST_ID, recipe: RECIPE, reserveBytes: HOST_OCR_RESERVE_BYTES },
         async run(preview, signal) {
           const started = performance.now(), source = Buffer.from(preview)
           const { width, height } = await sharp(source).metadata()

@@ -177,6 +177,8 @@ export function createLocalAiResourceGovernor(deps: {
   /** Listing and text search take at most a few dozen megabytes and must keep working on a busy
    * computer, so index work leaves this much free instead of the reserve meant for models. */
   const indexFloor = 256 * 1024 ** 2;
+  const indexSlots = 2;
+  let indexing = 0;
   const poolFits = (bytes: number, afterReleasingOwner?: string, index = false) => {
     const m = sample(),
       replacement = afterReleasingOwner ? residents.get(afterReleasingOwner) : undefined;
@@ -226,6 +228,8 @@ export function createLocalAiResourceGovernor(deps: {
     if (heavy && priority === 'background' && pressure) return 'pressure'
     if (material + bytes > p.maxLocalBytes) return 'capacity'
     if (kind === 'prepare') return preparing < p.preparationSlots ? null : 'capacity'
+    // The assistant looks things up while its own answer holds a request slot, so listing and search never wait for one.
+    if (kind === 'index') return indexing < indexSlots ? null : 'capacity'
     if (requests >= (pressure || interactionBusy || policy.mode === 'quiet' ? 1 : p.requestSlots) ||
         kind === 'tags-only' && tags >= p.tagsSlots) return 'capacity'
     return null
@@ -246,6 +250,7 @@ export function createLocalAiResourceGovernor(deps: {
     const ownsSlot = workload && (workload !== 'ocr' || priority === 'background')
     if (ownsSlot) active = workload
     if (kind === "prepare") preparing++;
+    else if (kind === "index") indexing++;
     else {
       requests++;
       if (kind === "tags-only") tags++;
@@ -262,6 +267,7 @@ export function createLocalAiResourceGovernor(deps: {
         if (workload === 'ocr') ocrRequests--
         if (ownsSlot) active = null
         if (kind === "prepare") preparing--;
+        else if (kind === "index") indexing--;
         else {
           requests--;
           if (kind === "tags-only") tags--;

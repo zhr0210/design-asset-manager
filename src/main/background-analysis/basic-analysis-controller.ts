@@ -23,6 +23,7 @@ import {
   executionCostNotice,
   localComputeBytes,
 } from "../ai-gateway/backend-binding";
+import { HOST_OCR_RESERVE_BYTES } from "../inference-host/host-ocr";
 import { INFERENCE_HOST_ID, processingPlace } from "../../shared/contracts/inference-host.contract";
 import { requireBackendInference } from "../../shared/constants/pi-provider-admission";
 import {
@@ -167,7 +168,7 @@ export function createBasicAnalysisController(d: {
         return resourceReadiness(rule);
       } catch (error) {
         if (error instanceof Error && error.message === "BASIC_MODEL_CHANGED")
-          return { ready: false, reason: "模型或配置已变化，请重新核对持续规则。" };
+          return { ready: false, needsReview: true, reason: "模型或配置已变化，请重新核对持续规则。" };
         return {
           ready: false,
           reason:
@@ -465,7 +466,7 @@ export function createBasicAnalysisController(d: {
     if (rule.backendId === INFERENCE_HOST_ID) {
       const host = d.resourceReadiness?.(rule);
       if (host && !host.ready) return host;
-      return d.admission.canAdmitRemote()
+      return d.admission.canAdmitRemote(rule.capability === "ocr" ? HOST_OCR_RESERVE_BYTES : undefined)
         ? { ready: true, reason: "在你的推理主机上运行。" }
         : { ready: false, reason: "等待本机完成图片准备。" };
     }

@@ -83,6 +83,8 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
   suspend(){suspended=true;invalidate()},
   resume(){if(!closing&&!d.runtime.inspect().unknown)suspended=false},
   async setApiKey(input:{backendId:string;key:string}){if(closing)throw Error('AI_CONNECTIONS_SUSPENDED');const b=backend(input.backendId);if(b.transport==='pi'&&!supportsPiAuthentication(b.providerKind??'openai-compatible','api-key'))throw Error('AI_AUTH_UNSUPPORTED');validateApiKeySource(b,input.key);cancelBackend(b.id);invalidate(b.id);const s=await serialized(b.id,()=>d.vault.set(b.id,{type:'api_key',key:input.key.trim()},b.credentialRevision??0,false,revision=>revise(b.id,revision)));return status(b.id)},
+  /** Clearing a key keeps its revision, so a connection added again under the same id must continue from it. */
+  storedRevision:async(id:string)=>(await d.vault.status(id)).revision,
   /** Lends the stored key to one Main-owned call. Lanes keep a slow role from delaying the others; revoking the key aborts them all. */
   async withKey<T>(id:string,lane:string,signal:AbortSignal,action:(key:string,signal:AbortSignal)=>Promise<T>):Promise<T>{
    return tracked(id,signal,async stop=>{

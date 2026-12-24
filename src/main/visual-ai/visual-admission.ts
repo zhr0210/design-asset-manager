@@ -343,8 +343,10 @@ export function createVisualAdmission(
         (!includeExecutionSlots || governor.canExecuteVision());
     },
     /** A request that another machine computes: only its bytes and a request slot are held here. */
-    canAdmitRemote() {
-      return canAccept() && governor.fits('tags-only', (p.serializationMultiplier + 1) * p.maxJpegBytes + p.responseBytes)
+    canAdmitRemote(ocrBytes?: number) {
+      return canAccept() && (ocrBytes === undefined
+        ? governor.fits('tags-only', (p.serializationMultiplier + 1) * p.maxJpegBytes + p.responseBytes)
+        : governor.fits('combined', ocrBytes))
     },
     canAdmitOcr(bytes: number, priority: AiWorkPriority = 'foreground') {
       return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= p.maxLocalBytes && canAccept() && governor.fits("ocr", bytes, 0, priority);
@@ -377,10 +379,13 @@ export function createVisualAdmission(
       bytes: number,
       signal: AbortSignal,
       priority: AiWorkPriority = "foreground",
+      /** Another machine reads the text, so the rules for local inference do not apply. It must not take the only
+       * tags place either: a reading that waits for confirmation keeps its permit. */
+      remote = false,
     ) {
       if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > p.maxLocalBytes)
         return Promise.reject(Error("OCR_RESOURCE_BUDGET"));
-      return acquire("ocr", bytes, signal, 0, priority);
+      return acquire(remote ? "combined" : "ocr", bytes, signal, 0, priority);
     },
     open(
       owner: string,

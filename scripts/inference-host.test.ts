@@ -2,11 +2,15 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import Database from 'better-sqlite3'
 import sharp from 'sharp'
+import { createCredentialVault } from '../src/main/ai-credentials/credential-vault'
 import { createAiConnectionService } from '../src/main/ai-gateway/ai-connection-service'
-import { backendLocation, executionCostNotice, localComputeBytes } from '../src/main/ai-gateway/backend-binding'
+import { backendExecutionBinding, backendLocation, executionCostNotice, localComputeBytes } from '../src/main/ai-gateway/backend-binding'
 import { createHostAssistant } from '../src/main/assistant/host-assistant-runtime'
 import { capability } from '../src/main/assistant/assistant-model'
 import { reservedCalls } from '../src/main/background-analysis/background-resource-policy'
@@ -28,7 +32,7 @@ const key = 'synthetic-host-key'
 const axis = (i: number) => Array.from({ length: 768 }, (_, n) => (n === i ? 1 : 0))
 const runner = 'ai-service/tools/retrieval_worker.py'
 
-async function setup() {
+async function setup({ real = false } = {}) {
   const names = { analysis: 'small', assistant: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', embeddings: 'vectors' }
   const seen: Array<{ path: string; body: any; model: string | undefined }> = []
   const state = { fingerprint: 'one', answer: '{}', stream: [] as string[], refuse: 0 }
@@ -60,15 +64,17 @@ async function setup() {
   const vault = {
     async set(id: string, value: unknown, _r: number, _k: boolean, saved: (r: number) => void) { secrets.set(id, value); saved(1); return {} },
     async resolve(id: string) { return secrets.get(id) },
-    async status(id: string) { return { configured: secrets.has(id) } },
+    async status(id: string) { return { configured: secrets.has(id), revision: 0 } },
     async clear(id: string, saved: (r: number) => void) { secrets.delete(id); saved(2); return {} },
   }
-  const connections = createAiConnectionService({ settings: port, vault: vault as any, runtime: { inspect: () => ({}) } as any, changed() {} })
+  const protection = { on: true }, root = real ? await fs.mkdtemp(path.join(os.tmpdir(), 'dam-host-vault-')) : ''
+  const stored = createCredentialVault({ file: path.join(root, 'vault.json'), protection: { available: () => protection.on, encrypt: v => Buffer.from(v), decrypt: v => v.toString() } })
+  const connections = createAiConnectionService({ settings: port, vault: real ? stored : vault as any, runtime: { inspect: () => ({}) } as any, changed() {} })
   const database = new Database(':memory:')
   let changes = 0
   const host = createInferenceHost({ database, settings: port, connections, changed: () => { changes++ } })
-  return { address, database, host, connections, seen, state, server, secrets, settings: () => settings, changes: () => changes,
-    async close() { host.close(); server.closeAllConnections(); await new Promise(r => server.close(r)) } }
+  return { address, database, host, connections, seen, state, server, secrets, protection, settings: () => settings, changes: () => changes,
+    async close() { host.close(); server.closeAllConnections(); await new Promise(r => server.close(r)); if (root) await fs.rm(root, { recursive: true }) } }
 }
 type Setup = Awaited<ReturnType<typeof setup>>
 const connect = async (t: Setup) => t.host.confirm((await t.host.review({ address: t.address, key })).receipt)
@@ -111,6 +117,46 @@ await test('nothing is saved until the owner confirms, and the key never leaves 
   } finally { await t.close() }
 })
 
+await test('a host can be connected again after disconnecting, and a key that cannot be stored leaves nothing behind', async () => {
+  const t = await setup({ real: true })
+  try {
+    await connect(t)
+    const own = () => t.settings().aiBackends!.find(b => b.id === INFERENCE_HOST_ID)!, agreed = backendExecutionBinding(own(), 'small'), revision = own().credentialRevision
+    await t.host.disconnect()
+    assert.equal((await connect(t)).state, 'online')
+    assert.notEqual(own().credentialRevision, revision)
+    assert.equal(backendExecutionBinding(own(), 'small'), agreed, 'automatic work continues on the same host with the same model')
+    assert.notEqual(backendExecutionBinding({ ...own(), runtimeFingerprint: '0'.repeat(64) }, 'small'), agreed)
+    assert.notEqual(backendExecutionBinding({ ...own(), baseUrl: 'http://192.168.9.9:1/v1' }, 'small'), agreed)
+    assert.equal((await connect(t)).state, 'online', 'replacing without disconnecting')
+    const saved = JSON.stringify(t.settings().aiBackends)
+    t.protection.on = false
+    await assert.rejects(connect(t), /AI_SECRET_STORAGE_UNAVAILABLE/)
+    assert.equal(JSON.stringify(t.settings().aiBackends), saved)
+    t.protection.on = true
+    await t.host.disconnect()
+    t.protection.on = false
+    await assert.rejects(connect(t), /AI_SECRET_STORAGE_UNAVAILABLE/)
+    assert.equal(t.settings().aiBackends!.some(b => b.id === INFERENCE_HOST_ID), false)
+    assert.equal(t.settings().aiTaskModels?.tags, undefined)
+  } finally { await t.close() }
+})
+
+await test('a question this app never sent does not make the host look offline', async () => {
+  const t = await setup()
+  try {
+    await connect(t)
+    const release: Array<() => void> = []
+    const held = ['a', 'b', 'c', 'd'].map(lane => t.connections.withKey(INFERENCE_HOST_ID, lane, AbortSignal.timeout(5000), () => new Promise<void>(done => release.push(done))))
+    await t.host.refresh()
+    assert.equal(t.host.status().state, 'online')
+    assert.equal(t.host.readiness('analysis').ready, true)
+    while (release.length < 4) await new Promise(done => setImmediate(done))
+    release.forEach(done => done())
+    await Promise.all(held)
+  } finally { await t.close() }
+})
+
 await test('a replaced model or lost host pauses work instead of using it', async () => {
   const t = await setup()
   try {
@@ -145,7 +191,10 @@ await test('tags use fixed fields and become a normal tag result', async () => {
     assert.ok(t.seen.at(-1)!.body.response_format.schema.properties.caption)
     for (const wrong of [null, {}, { object: '人', type: '照片', style: [], color: [] }]) assert.throws(() => structuredTags(wrong), /TAG_OUTPUT_INVALID/)
     t.state.refuse = 409
+    const before = t.host.status().checkedAt
     await assert.rejects(invokeHostVision(t.host, input), /AI_HTTP_HOST_MODEL_CHANGED/)
+    for (let n = 0; n < 100 && t.host.status().checkedAt === before; n++) await new Promise(resolve => setTimeout(resolve, 5))
+    assert.notEqual(t.host.status().checkedAt, before, 'a changed model is looked at right away')
     t.state.refuse = 503
     await assert.rejects(invokeHostVision(t.host, input), /AI_HTTP_HOST_BUSY/)
   } finally { await t.close() }
@@ -200,15 +249,24 @@ await test('the host encoder is checked first, has its own space, and local spac
 await test('automatic preparation starts once, respects a pause and does not retry failures in a loop', async () => {
   const started: string[] = []
   const coverage: any = { selectedSpaceId: 'host', spaceId: null, state: 'unprepared', total: 3, jobs: [], spaces: [] }
-  const auto = createAutoIndex({ intervalMs: 1e6,
+  let time = 0
+  const auto = createAutoIndex({ intervalMs: 1e6, now: () => time,
     host: { inspect: () => ({ state: 'ready', identity: 'l', generation: 'g' }), readRetrievalCoverage: async () => coverage,
       startRetrievalGeneration: async (r: any) => { started.push(r.selection) }, resumeRetrievalGeneration: async (_: any, id: string) => { started.push(id) } } as any,
     encoder: { readiness: () => ({ ready: true, reason: '' }), qualify: async () => {}, qualification: () => ({ spaceId: 'host' }) as any } })
   await auto.check()
   assert.deepEqual(started, ['whole-library'])
-  coverage.jobs = [{ id: 'job', spaceId: 'host', state: 'failed' }]
+  coverage.jobs = [{ id: 'job', spaceId: 'host', state: 'failed', error: 'RETRIEVAL_ITEMS_FAILED' }]
+  time += 1e6
   await auto.check()
   assert.equal(started.length, 1)
+  coverage.jobs[0].error = 'RETRIEVAL_HOST_UNREACHABLE'
+  await auto.check()
+  await auto.check()
+  assert.deepEqual(started, ['whole-library', 'job'], 'a host that was away is tried again, but not at once')
+  time += 1e6
+  await auto.check()
+  assert.equal(started.splice(1).length, 2)
   coverage.total = 4
   await auto.check()
   assert.equal(started.length, 2)

@@ -19,7 +19,7 @@ export default function AutomationPanel({ host }: { host: InferenceHostStatus | 
   const [coverage, setCoverage] = useState<RetrievalCoverage | null>(null)
   const [model, setModel] = useState<{ backendId: string; model: string }>()
   const [choices, setChoices] = useState<Choices>()
-  const [existing, setExisting] = useState(true)
+  const [existing, setExisting] = useState<boolean>()
   const [review, setReview] = useState<BackgroundReview | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(''), [readError, setReadError] = useState('')
@@ -57,7 +57,11 @@ export default function AutomationPanel({ host }: { host: InferenceHostStatus | 
   const count = (...state: string[]) => view.counts.filter(row => state.includes(row.state)).reduce((sum, row) => sum + row.count, 0)
   const done = count('succeeded'), left = count('waiting', 'running'), stuck = count('failed', 'unknown')
   const waiting = view.capabilityReadiness?.find(row => saved[row.capability] && !row.ready)?.reason
+  // The owner agreed to another model or address. Nothing runs until they have seen the new one.
+  const outdated = enabled && Boolean(view.capabilityReadiness?.some(row => saved[row.capability] && row.needsReview))
   const changed = enabled && BASIC_CAPABILITIES.some(c => wanted[c] !== saved[c])
+  // Starting covers the whole library unless told otherwise; a later change does not add old pictures by itself.
+  const withExisting = existing ?? !enabled
   const act = async (work: () => Promise<void>) => {
     if (pending.current) return
     pending.current = true; setBusy(true); setError('')
@@ -67,23 +71,23 @@ export default function AutomationPanel({ host }: { host: InferenceHostStatus | 
     const api = requireWorkspaceClient().backgroundAnalysis
     const result = await api.prepareExecution({ ...scope, sessionToken: view.sessionToken, enabled: on, capabilities: wanted,
       expectedPlanRevision: view.policy.revision, expectedRevision: policy?.revision ?? 0, dailyCallLimit: policy?.dailyCallLimit ?? 24,
-      ...(model ?? {}), ...(on ? { includeExisting: existing } : {}) })
+      ...(model ?? {}), ...(on ? { includeExisting: withExisting, keepServices: enabled } : {}) })
     if (!result.ok) { setError(result.error); return }
     // Stopping needs no second question; starting shows what will be sent and where.
     if (on) { setReview(result.value); return }
     const next = await api.confirmExecution(result.value.receipt)
-    if (next.ok) { setView(next.value); setChoices(undefined) } else setError(next.error)
+    if (next.ok) { setView(next.value); setChoices(undefined); setExisting(undefined) } else setError(next.error)
   })
   const confirm = () => act(async () => {
     const next = await requireWorkspaceClient().backgroundAnalysis.confirmExecution(review!.receipt)
     setReview(null)
-    if (next.ok) { setView(next.value); setChoices(undefined) } else setError(next.error)
+    if (next.ok) { setView(next.value); setChoices(undefined); setExisting(undefined) } else setError(next.error)
   })
   const cancel = () => { void requireWorkspaceClient().backgroundAnalysis.discard(review!.receipt).catch(() => {}); setReview(null) }
   // Work pauses for a moment between pictures. Name a reason only once nothing has moved for a while.
   if (moved.current.done !== done) moved.current = { done, at: Date.now() }
   const stalled = Date.now() - moved.current.at > 15000
-  const progress = !enabled ? '已关闭' : waiting && left && stalled ? waiting : left ? `正在整理，已完成 ${done} 项，还剩 ${left} 项` : done ? `已完成 ${done} 项` : '等待新素材'
+  const progress = !enabled ? '已关闭' : outdated ? '已暂停：模型或主机已更换，核对后继续。' : waiting && left && stalled ? waiting : left ? `正在整理，已完成 ${done} 项，还剩 ${left} 项` : done ? `已完成 ${done} 项` : '等待新素材'
   return <Group title="自动整理" aria-label="自动整理" footer="结果都是建议，不会覆盖你确认的标签和写的描述。">
     <Row label="自动整理素材" detail={<span role="status">{progress}{stuck > 0 && <> · <Link to={appPath('ai-background')}>{stuck} 项没有完成</Link></>}</span>}>
       <Switch label="自动整理素材" checked={enabled || Boolean(review)} disabled={busy || !model || !view.canConfigure} onChange={on => review ? cancel() : void prepare(on)} />
@@ -93,12 +97,15 @@ export default function AutomationPanel({ host }: { host: InferenceHostStatus | 
       <Switch label={names[capability]} checked={wanted[capability]} disabled={busy || Boolean(review) || !view.canConfigure}
         onChange={on => setChoices({ ...wanted, [capability]: on })} />
     </Row>)}
-    {model && !enabled && !review && <Row label="也整理库里已有的图片" detail="已经整理过的不会重复处理。">
-      <Switch label="也整理库里已有的图片" checked={existing} disabled={busy} onChange={setExisting} />
+    {model && (!enabled || changed) && !review && <Row label="也整理库里已有的图片" detail="已经整理过的不会重复处理。">
+      <Switch label="也整理库里已有的图片" checked={withExisting} disabled={busy} onChange={setExisting} />
     </Row>}
+    {outdated && !changed && !review && model && <div className="ui-group-form"><div className="ui-actions">
+      <Button variant="primary" disabled={busy || !view.canConfigure} onClick={() => void prepare(true)}>核对并继续</Button>
+    </div></div>}
     {changed && !review && <div className="ui-group-form"><div className="ui-actions">
       <Button variant="primary" disabled={busy || !BASIC_CAPABILITIES.some(c => wanted[c])} onClick={() => void prepare(true)}>应用更改</Button>
-      <Button onClick={() => setChoices(undefined)}>还原</Button>
+      <Button onClick={() => { setChoices(undefined); setExisting(undefined) }}>还原</Button>
     </div></div>}
     {review && <div className="ui-group-form" role="region" aria-label="确认自动整理">
       <p style={{ whiteSpace: 'pre-line' }}>{review.notice}</p>

@@ -18,6 +18,12 @@ const space:RetrievalQualification={fingerprint:'a'.repeat(64),spaceId:'b'.repea
   imageRecipe:'siglip2-rgb-224-v1',textRecipe:'siglip2-original-text-64-v1',testedAt:'2026-10-07T00:00:00Z',peakRamBytes:1000,
   languages:['zh','en','mixed'].map(language=>({language:language as 'zh'|'en'|'mixed',correct:2,total:2}))}
 
+/** Listing and search have two places of their own; a lookup only waits when both are taken. */
+async function holdLookups(admission:ReturnType<typeof createVisualAdmission>){
+  const held=await Promise.all([1,2].map(()=>admission.reserveLocalWork('index',1,new AbortController().signal)))
+  return{release(){for(const permit of held)permit.release()}}
+}
+
 await test('Host canonical image vectors support filtered multilingual fixture queries and stable paging; derived rebuilding and reopening never re-embed',async()=>{
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-retrieval-host-'))),library=path.join(root,'library')
   const sources=['red','blue','green'].map(v=>path.join(root,v+'.png'))
@@ -111,7 +117,7 @@ await test('Host canonical image vectors support filtered multilingual fixture q
     assert.equal(fallback.mode,'lexical-only')
     assert.equal(fallback.total,0,'An unavailable semantic model must not broaden the chosen folder in lexical fallback')
     assert.deepEqual(fallback.matches,[])
-    const fallbackSlot=await admission.reserveLocalWork('index',1,new AbortController().signal)
+    const fallbackSlot=await holdLookups(admission)
     const cancelledFallback=host.searchSemanticPage({...scope(),query:'red',mode:'semantic',tagScope:'includes-pending',limit:100,queryId:'cancelled-fallback'})
     const fallbackSettled=cancelledFallback.then(()=>({returned:true}),()=>({returned:false}))
     let fallbackDeadline:ReturnType<typeof setTimeout>|undefined
@@ -123,6 +129,7 @@ await test('Host canonical image vectors support filtered multilingual fixture q
       assert.equal(outcome.returned,false)
     }finally{clearTimeout(fallbackDeadline);fallbackSlot.release();await fallbackSettled}
     retrievalAvailable=true
+    const otherLookup=await admission.reserveLocalWork('index',1,new AbortController().signal)
     const hybridQuery=host.searchSemanticPage({...scope(),query:'red',mode:'hybrid',tagScope:'includes-pending',limit:100,queryId:'single-slot-hybrid'})
     let queryDeadline:ReturnType<typeof setTimeout>|undefined
     try{
@@ -131,13 +138,14 @@ await test('Host canonical image vectors support filtered multilingual fixture q
       assert.equal(hybrid.matches[0].explanation?.lane,'hybrid')
       assert.equal(admission.resourceStatus().requests,0)
     }finally{
+      otherLookup.release()
       clearTimeout(queryDeadline)
       await host.cancelSemanticQuery(scope(),'single-slot-hybrid')
       await hybridQuery.catch(()=>{})
     }
     const vectorRegistry=path.join(library,'.dam/.dam-asset-retrieval.json')
     const beforeCancelledIndex=JSON.parse(await fs.readFile(vectorRegistry,'utf8')).index
-    const heldSlot=await admission.reserveLocalWork('index',1,new AbortController().signal)
+    const heldSlot=await holdLookups(admission)
     const cancelled=host.searchSemanticPage({...scope(),query:'red',mode:'semantic',tagScope:'includes-pending',limit:100,queryId:'cancelled-index-admission'})
     const settled=cancelled.then(()=>({returned:true}),()=>({returned:false}))
     try{
@@ -217,7 +225,7 @@ await test('Host canonical image vectors support filtered multilingual fixture q
       access.abort()
     }finally{release();await lostReceipt;imageGate=undefined}
 
-    const lock=await admission.reserveLocalWork('index',1,new AbortController().signal)
+    const lock=await holdLookups(admission)
     const pendingImage=host.searchSemanticPage({...imageQuery,queryId:'source-changed-during-ranking'})
     const pendingResult=pendingImage.then(()=>({returned:true,error:''}),error=>({returned:false,error:String(error)}))
     try{

@@ -36,6 +36,7 @@ async function readReport(origin: string, key: string, signal: AbortSignal) {
     response = await fetch(origin + '/v1/dam/status', { redirect: 'error', headers: { authorization: 'Bearer ' + key },
       signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
   } catch {
+    signal.throwIfAborted()
     throw Error('HOST_UNREACHABLE')
   }
   if (!response.ok) {
@@ -51,7 +52,7 @@ async function readReport(origin: string, key: string, signal: AbortSignal) {
 export function createInferenceHost(d: {
   database: Database.Database
   settings: SettingsServicePort
-  connections: Pick<AiConnectionService, 'setApiKey' | 'clear' | 'withKey'>
+  connections: Pick<AiConnectionService, 'setApiKey' | 'clear' | 'withKey' | 'storedRevision'>
   changed(): void
   now?: () => number
 }) {
@@ -85,11 +86,15 @@ export function createInferenceHost(d: {
         state = saved.models.every(matches) ? 'online' : 'changed'
       })
       .catch(error => {
-        live = []
-        state = error?.message === 'HOST_KEY_REJECTED' ? 'rejected' : 'offline'
+        // Our own limits or a library switch stopped the question before the host could answer: what was known still stands.
+        const unasked = error?.name === 'AbortError' || /^AI_CONNECTIONS?_/.test(error?.message ?? '')
+        if (!unasked) {
+          live = []
+          state = error?.message === 'HOST_KEY_REJECTED' ? 'rejected' : 'offline'
+        }
         // A computer waking up or an app just starting often misses once; ask again soon instead of in half a minute.
         clearTimeout(retry)
-        if (state === 'offline' && !closed && misses < 4) {
+        if ((unasked || state === 'offline') && !closed && misses < 4) {
           retry = setTimeout(() => void refresh(), 1500 * 2 ** misses++)
           retry.unref?.()
         }
@@ -145,7 +150,7 @@ export function createInferenceHost(d: {
       const backend: AiBackendConfig = {
         id: INFERENCE_HOST_ID, name: '推理主机', type: 'openai-compatible', enabled: Boolean(analysis), baseUrl: origin + '/v1',
         transport: 'legacy', providerKind: 'openai-compatible', authMode: 'api-key', processingLocation: 'own-host',
-        credentialRef: INFERENCE_HOST_ID, credentialRevision: previous?.credentialRevision ?? 0,
+        credentialRef: INFERENCE_HOST_ID, credentialRevision: previous?.credentialRevision ?? await d.connections.storedRevision(INFERENCE_HOST_ID),
         ...(analysis ? { defaultModel: analysis.name } : {}), timeoutMs: 120000, priority: 0,
         capabilities: { chat: true, vision: Boolean(analysis), embeddings: false, jsonOutput: true, modelList: true, modelManagement: false },
         runtimeFingerprint: createHash('sha256').update(JSON.stringify([analysis?.fingerprint ?? null, HOST_ANALYSIS_RECIPE])).digest('hex'),
@@ -156,7 +161,12 @@ export function createInferenceHost(d: {
       const own = { backendId: INFERENCE_HOST_ID, model: analysis?.name ?? '' }
       d.settings.saveSettings({ aiBackends: [backend, ...others],
         ...(analysis ? { aiTaskModels: { ...chosen, tags: usable(chosen.tags) ? chosen.tags : own, analyze: usable(chosen.analyze) ? chosen.analyze : own } } : {}) })
-      await d.connections.setApiKey({ backendId: INFERENCE_HOST_ID, key: review.key })
+      try { await d.connections.setApiKey({ backendId: INFERENCE_HOST_ID, key: review.key }) } catch (error) {
+        // Without its key the connection is unusable, so the earlier one and its task choices come back.
+        d.settings.saveSettings({ aiTaskModels: chosen,
+          aiBackends: [...(previous ? [previous] : []), ...(d.settings.getSettings().aiBackends ?? []).filter(b => b.id !== INFERENCE_HOST_ID)] })
+        throw error
+      }
       d.database.prepare('INSERT INTO inference_host VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET record=excluded.record').run(JSON.stringify(review.record))
       state = 'checking'
       await checking
@@ -165,8 +175,9 @@ export function createInferenceHost(d: {
       return status()
     },
     async disconnect(): Promise<InferenceHostStatus> {
-      if (record()) {
-        await d.connections.clear(INFERENCE_HOST_ID)
+      const listed = d.settings.getSettings().aiBackends?.some(b => b.id === INFERENCE_HOST_ID)
+      if (record() || listed) {
+        if (listed) await d.connections.clear(INFERENCE_HOST_ID)
         const settings = d.settings.getSettings()
         const keep = (choice?: { backendId: string }) => choice?.backendId !== INFERENCE_HOST_ID
         d.settings.saveSettings({ aiBackends: (settings.aiBackends ?? []).filter(b => b.id !== INFERENCE_HOST_ID),
@@ -198,8 +209,9 @@ export function createInferenceHost(d: {
         if (!response.ok) {
           const code = await response.text().then(text => JSON.parse(text)?.error?.code, () => undefined).catch(() => undefined)
           if (code === 'HOST_MEMORY_LOW') throw Error('HOST_MEMORY_LOW')
-          if ([401, 403].includes(response.status)) throw Error('HOST_KEY_REJECTED')
-          if (response.status === 409) throw Error('HOST_MODEL_CHANGED')
+          const rejected = [401, 403].includes(response.status), changed = response.status === 409 || code === 'MODEL_NOT_FOUND'
+          // Ask at once, so the next piece of work sees the real reason instead of running into the same answer.
+          if (rejected || changed) { void refresh(); throw Error(rejected ? 'HOST_KEY_REJECTED' : 'HOST_MODEL_CHANGED') }
           throw Error([429, 503].includes(response.status) ? 'HOST_BUSY' : 'HOST_REQUEST_FAILED')
         }
         return use(response)

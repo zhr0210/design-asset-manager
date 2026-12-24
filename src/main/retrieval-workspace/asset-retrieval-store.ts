@@ -62,6 +62,8 @@ interface QueryImageSource {id:string;view:string}
 /** Durable canonical results are independent of the replaceable flat cosine
  * index. Small bounded batches keep the Host responsive; no ANN/model output
  * becomes source authority. A space ID always participates in vector lookup. */
+/** Only this reason keeps a job paused. Closing the library or sleeping interrupts it, and automatic preparation picks it up again. */
+const userPause=Error('RETRIEVAL_PAUSED')
 export function createAssetRetrievalStore(d:{database:Database.Database;control:string;identity:string;generation:string;
   runtime():RetrievalRuntimePort|undefined;admission?:VisualAdmission;assertAuthority():void;
   readPreview(asset:ActiveLibraryAssetProjection):Promise<Uint8Array>;lexical(input:AssetSearchRequest,signal?:AbortSignal):Promise<AssetSearchPage>;lexicalStatus():AssetSearchIndexStatus;
@@ -238,7 +240,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           finish(item.id,'complete')
         }catch(e){if(signal.aborted)throw e
           const code=storageCode(e)
-          if(['RETRIEVAL_STORAGE_FULL','AI_MEMORY_WAIT','VISUAL_ADMISSION_SUSPENDED','RETRIEVAL_NOT_QUALIFIED','RETRIEVAL_SPACE_CHANGED','LOCAL_MODEL_CHANGED','RETRIEVAL_HOST_UNREACHABLE'].includes(code))throw e
+          if(['RETRIEVAL_STORAGE_FULL','AI_MEMORY_WAIT','VISUAL_ADMISSION_SUSPENDED','RETRIEVAL_NOT_QUALIFIED','RETRIEVAL_SPACE_CHANGED','LOCAL_MODEL_CHANGED','RETRIEVAL_HOST_UNREACHABLE','RETRIEVAL_RUNTIME_BUSY'].includes(code))throw e
           finish(item.id,'failed',code)
         }
         await new Promise<void>(resolve=>setImmediate(resolve))
@@ -253,7 +255,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       try{
         canonical.transaction(()=>{
           canonical.prepare("UPDATE items SET state='pending' WHERE job=? AND state='running'").run(job.id)
-          canonical.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(signal.aborted?'paused':'failed',signal.aborted?null:code,job.id)
+          canonical.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(!signal.aborted?'failed':signal.reason===userPause?'paused':'interrupted',signal.aborted?signal.reason===userPause?null:'RETRIEVAL_GENERATION_INTERRUPTED':code,job.id)
         })()
       }catch(writeError){
         // A full disk can prevent the failure receipt too. On reopen the same
@@ -296,7 +298,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       })()
       return launch(jobs().find(j=>j.id===id)!)
     },
-    async pause(id:string){if(!running||jobs().find(j=>j.id===id)?.state!=='running')throw Error('RETRIEVAL_TASK_INVALID');jobAbort?.abort();await running;return coverage()},
+    async pause(id:string){if(!running||jobs().find(j=>j.id===id)?.state!=='running')throw Error('RETRIEVAL_TASK_INVALID');jobAbort?.abort(userPause);await running;return coverage()},
     resume(id:string){
       d.assertAuthority()
       if(switching||running||indexBuilding)throw Error('RETRIEVAL_GENERATION_BUSY')
@@ -325,7 +327,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         controller.signal.throwIfAborted()
         d.assertAuthority()
         let nextCursor:string|null=null
-        if(lexical.nextCursor){
+        if(lexical.nextCursor&&input.retainSnapshot!==false){
           if(textPages.size>=512)textPages.delete(textPages.keys().next().value!)
           nextCursor=randomUUID()
           textPages.set(nextCursor,{owner,key,cursor:lexical.nextCursor,expires:Date.now()+300000,reason})
@@ -364,7 +366,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           if(!cursor||cursor.owner!==owner||!snapshot||snapshot.key!==key||snapshot.space!==space)throw Error('ASSET_SEARCH_CURSOR_EXPIRED');snapshotId=cursor.snapshot;offset=cursor.offset
           assertImageSource(snapshot.imageSource)
         }else{
-          if(snapshots.size>=16)throw Error('RETRIEVAL_QUERY_BUSY')
+          if(input.retainSnapshot!==false&&snapshots.size>=16)throw Error('RETRIEVAL_QUERY_BUSY')
           let embedded:{vectors:number[][];space:RetrievalQualification},baseline:number[]|undefined
           const relevant=input.mode==='image'?undefined:retrievalEncoder(selected.imageRecipe).relevant
           let imageSource:QueryImageSource|undefined
@@ -414,7 +416,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               let cursor:string|undefined,rank=0
               // Each lane owns its own bounded permit. Holding the ranking
               // permit while waiting for lexical sync deadlocks a single slot.
-              do{controller.signal.throwIfAborted();const page=await d.lexical({...input,limit:100,cursor},controller.signal);controller.signal.throwIfAborted();d.assertAuthority();cursor=page.nextCursor??undefined
+              do{controller.signal.throwIfAborted();const page=await d.lexical({...input,retainSnapshot:undefined,limit:100,cursor},controller.signal);controller.signal.throwIfAborted();d.assertAuthority();cursor=page.nextCursor??undefined
                 const add=canonical.prepare('INSERT INTO hits VALUES(?,?,?,?,?,?)')
                 canonical.transaction(()=>{for(const match of page.matches){rank++;add.run(snapshotId,match.asset.id,view(match.asset),reciprocalRank(rank),null,match.explanation?JSON.stringify(match.explanation):null)}})()
               }while(cursor)
@@ -465,7 +467,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           }
         }
         controller.signal.throwIfAborted();d.assertAuthority();assertImageSource(snapshot.imageSource);let nextCursor:string|null=null
-        if(offset<snapshot.total){nextCursor=randomUUID();cursors.set(nextCursor,{snapshot:snapshotId!,offset,owner})}
+        if(offset<snapshot.total&&input.retainSnapshot!==false){nextCursor=randomUUID();cursors.set(nextCursor,{snapshot:snapshotId!,offset,owner})}
         if(!nextCursor&&!input.cursor)dropSnapshot(snapshotId!)
         const latest=new Map(readAssets(d.database,matches.map(m=>m.asset.id)).map(a=>[a.id,a]))
         const members=searchFolderMembers(d.database,input,matches.map(m=>m.asset.id))

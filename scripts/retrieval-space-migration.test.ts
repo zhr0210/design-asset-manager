@@ -368,3 +368,33 @@ await test('a storage failure that also prevents saving the terminal job state c
     assert.equal(f.state.encodes.length,4)
   }finally{db.close()}
 }))
+
+await test('lookups that ask for one page leave no pages behind and never run out of places',()=>check(async f=>{
+  f.state.current=old.spaceId
+  const once=()=>f.host().searchSemanticPage({...f.scope(),query:'红色 red',tagScope:'confirmed-only',mode:'semantic',limit:1,retainSnapshot:false})
+  for(let n=0;n<20;n++){
+    const page=await once()
+    assert.equal(page.matches.length,1)
+    assert.equal(page.nextCursor,null)
+  }
+  for(let n=0;n<16;n++)assert.ok((await f.query()).nextCursor)
+  await assert.rejects(f.query(),/RETRIEVAL_QUERY_BUSY/)
+  assert.equal((await once()).matches.length,1,'open pages elsewhere do not block a lookup')
+}))
+
+await test('closing the library interrupts preparation, only asking for a pause pauses it',()=>check(async f=>{
+  const stopped=async(stop:()=>Promise<unknown>)=>{
+    const reached=gate()
+    f.state.beforeImage=signal=>new Promise((_,reject)=>{reached.finish();signal.addEventListener('abort',()=>reject(signal.reason),{once:true})})
+    const job=(await f.review()).jobs[0]
+    if(job?.state==='interrupted'||job?.state==='paused')await f.host().resumeRetrievalGeneration(f.scope(),job.id);else await f.start()
+    await reached.wait
+    await stop()
+    f.state.beforeImage=undefined
+    return (await f.review()).jobs[0].state
+  }
+  assert.equal(await stopped(()=>f.reopen()),'interrupted')
+  assert.equal(await stopped(async()=>f.host().pauseRetrievalGeneration(f.scope(),(await f.review()).jobs[0].id)),'paused')
+  await f.host().resumeRetrievalGeneration(f.scope(),(await f.review()).jobs[0].id)
+  assert.equal((await f.wait()).jobs[0].state,'complete')
+}))

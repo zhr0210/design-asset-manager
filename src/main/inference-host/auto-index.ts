@@ -6,8 +6,10 @@ export function createAutoIndex(d: {
   host: Pick<ActiveLibraryHost, 'inspect' | 'readRetrievalCoverage' | 'startRetrievalGeneration' | 'resumeRetrievalGeneration'>
   encoder: Pick<HostEmbeddingRuntime, 'qualification' | 'qualify' | 'readiness'>
   intervalMs?: number
+  now?: () => number
 }) {
-  let running: Promise<void> | undefined, stopped = false, failed = ''
+  let running: Promise<void> | undefined, stopped = false, failed = '', waits = 0, notBefore = 0
+  const now = d.now ?? Date.now
   async function step() {
     if (!d.encoder.readiness().ready) return
     await d.encoder.qualify()
@@ -26,8 +28,18 @@ export function createAutoIndex(d: {
     const indexed = coverage.spaces?.find(row => row.spaceId === space)?.indexed ?? 0
     // Items that could not be read are tried again only when the library changes.
     const situation = JSON.stringify([library.identity, coverage.total, indexed])
-    if (indexed >= coverage.total || last?.state === 'failed' && failed === situation) return
+    if (indexed >= coverage.total) { waits = 0; return }
+    if (last?.state === 'failed' && failed === situation) {
+      if (last.error === 'RETRIEVAL_ITEMS_FAILED') return
+      // The host was busy or away, which says nothing about the pictures: continue later, waiting longer each time.
+      if (now() < notBefore) return
+      notBefore = now() + Math.min(300_000, 15_000 * 2 ** waits++)
+      await d.host.resumeRetrievalGeneration(scope, last.id)
+      return
+    }
     failed = situation
+    waits = 0
+    notBefore = now() + 15_000
     await d.host.startRetrievalGeneration({ ...scope, selection: 'whole-library' })
   }
   function check() {

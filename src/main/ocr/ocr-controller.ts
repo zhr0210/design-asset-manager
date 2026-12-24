@@ -40,7 +40,7 @@ export const ocrMessage=(error:unknown)=>{
  if(code==='OCR_RESOURCE_ESTIMATE_EXCEEDED')return 'OCR 的实测占用超过受支持预算，尚未启用；其他已配置能力仍可使用。'
  return messages[code]||'OCR 操作未完成；已有结果和输入保留，请检查本地环境后重试。'
 }
-export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHost,'readManagedOriginal'|'readVisualSession'|'readAssetContext'|'beginBasicRequest'|'claimBasicAnalysis'|'markBasicAnalysisSent'|'finishBasicAnalysis'>>;runtime:OcrRuntime;changed(scope:OcrScope):void;onRetired?(libraryIdentity:string):Promise<void>;drainTimeoutMs?:number;runtimeChanged?():void;reserve?(bytes:number,signal:AbortSignal,priority?:AiWorkPriority):Promise<{release():void}>}){
+export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHost,'readManagedOriginal'|'readVisualSession'|'readAssetContext'|'beginBasicRequest'|'claimBasicAnalysis'|'markBasicAnalysisSent'|'finishBasicAnalysis'>>;runtime:OcrRuntime;changed(scope:OcrScope):void;onRetired?(libraryIdentity:string):Promise<void>;drainTimeoutMs?:number;runtimeChanged?():void;reserve?(bytes:number,signal:AbortSignal,priority?:AiWorkPriority,remote?:boolean):Promise<{release():void}>}){
  let epoch=0,preparing=false,maintenanceHolds=0,drains=0,suspended=false
  type Record={partial?:boolean;owner?:string;receipt?:string;job:OcrJob;abort:AbortController;done:Promise<void>;unconfirmed:boolean}
  let active:Record|null=null,preparation=Promise.resolve(),preparationAbort:AbortController|null=null
@@ -88,7 +88,7 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
     const runtime=await deps.runtime.current()
     if(!runtime)throw Error('OCR_RUNTIME_UNAVAILABLE')
     // Reserve another oriented RGBA decode for a crop, or frozen previews for a batch.
-    permit=await reserve(reserveBytes(runtime)+(region?4*40_000_000:(input.assetIds.length-1)*16*1048576),signal)
+    permit=await reserve(reserveBytes(runtime)+(region?4*40_000_000:(input.assetIds.length-1)*16*1048576),signal,undefined,Boolean(runtime.remote))
     if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED')
     const common={owner,release:()=>permit!.release(),scope,epoch:version,expires:Date.now()+300000,runtime}
     let plan:Plan|RegionPlan,review:OcrReview
@@ -160,7 +160,7 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
    let permit:{release():void}|undefined,claim:BasicClaim|undefined,unknown=false,sent=false,responded=false
    try{
     const runtime=await deps.runtime.current();if(!runtime||runtime.fingerprint!==request.bindingSha256)throw Error('OCR_MODEL_CHANGED')
-    permit=await reserve(reserveBytes(runtime),abort.signal,priority);abort.signal.throwIfAborted()
+    permit=await reserve(reserveBytes(runtime),abort.signal,priority,Boolean(runtime.remote));abort.signal.throwIfAborted()
     if((await deps.runtime.current())?.fingerprint!==runtime.fingerprint)throw Error('OCR_MODEL_CHANGED')
     const input=await freezeItem(request,request.assetId);abort.signal.throwIfAborted()
     claim=await deps.host.claimBasicAnalysis!({...request,inputSha256:input.inputSha256})

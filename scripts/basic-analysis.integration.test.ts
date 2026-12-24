@@ -101,7 +101,7 @@ async function fixture(upgrade = true) {
 
 // Simulated inference only; dispatch, input validation, transactions and recovery
 // below are the actual production controllers and SQLite Host.
-async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provider: VisionProvider, options: { admission?: ReturnType<typeof createVisualAdmission>; resourceReadiness?: (rule: any) => {ready:boolean;reason:string} | undefined } = {}) {
+async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provider: VisionProvider, options: { admission?: ReturnType<typeof createVisualAdmission>; resourceReadiness?: (rule: any) => {ready:boolean;reason:string} | undefined; now?: () => number } = {}) {
   const settings = createNewInstallAppSettingsDefaults();
   settings.aiBackends = [{ id: "generated-test", name: "Generated test service", type: "openai-compatible", enabled: true, processingLocation: 'local-service', baseUrl: "http://127.0.0.1:1/v1", defaultModel: "test-model", timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: false, modelManagement: false } }];
   settings.aiTaskModels = { tags: { backendId: "generated-test", model: "test-model" }, analyze: { backendId: "generated-test", model: "test-model" } };
@@ -128,7 +128,7 @@ async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provid
   basic.runBackground = async (claim, signal) => { try { await runBackground(claim, signal); } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); throw error; } };
   const before = await f.host.readBackgroundAnalysis(f.scope);
   await f.host.configureBackgroundExecution({ ...f.scope, sessionToken: before.sessionToken, expectedRevision: 0, expectedPlanRevision: before.policy.revision, allowUpgrade: false, policy: { enabled: true, dailyCallLimit: 24, rules: await Promise.all(BASIC_CAPABILITIES.map(c => basic.resolveRule(c))) } });
-  const background = createBackgroundAnalysisController({ host: f.host, admission, basic, visuals: legacy, holdOcr: () => ocr.holdForMaintenance() });
+  const background = createBackgroundAnalysisController({ host: f.host, admission, basic, visuals: legacy, now: options.now, holdOcr: () => ocr.holdForMaintenance() });
   return { basic, background, settings, errors, ocrCalls: () => ocrCalls, close: async () => { await background.suspendAndDrain(); background.invalidate(); await basic.suspendAndDrain(); await tags.suspendAndDrain(); await ocr.suspendAndDrain(); admission.invalidate(); } };
 }
 const response = (value: unknown) => ({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) } }] });
@@ -1013,4 +1013,95 @@ await test("existing items join the plan once when the owner includes them", asy
     assert.deepEqual(second.map(i => i[1]).sort(), ["caption", "tags"]);
     assert.ok(second.some(i => i[0] === first[0][0]), "the planned item keeps its history");
   } finally { await f.close(); }
+});
+
+await test("a host without room puts work back and the queue continues by itself", async () => {
+  const f = await fixture();
+  let busy = true, calls = 0, time = 0;
+  const c = await productionDispatch(f, { invokeOnce: async input => {
+    calls++;
+    if (busy) throw Error(calls % 2 ? "AI_HTTP_HOST_MEMORY_LOW" : "AI_HTTP_HOST_BUSY");
+    return response(input.outputContract === "caption-v1" ? { caption: "恢复后的描述" } : { tags: ["恢复后的标签"] });
+  } }, { now: () => time });
+  try {
+    // The owner's host costs nothing, so a refused request can be put back even though it was sent.
+    const id = await f.add();
+    for (let n = 0; n < 6; n++) await c.background.tick();
+    assert.equal(calls, 1, "a refusal is not answered by asking again at once");
+    const states = async () => (await f.host.readBackgroundExecution({ ...f.scope, assetId: id })).items.map(i => i.state).sort();
+    assert.deepEqual(await states(), ["deferred", "succeeded"], JSON.stringify(c.errors));
+    time += 5_001;
+    for (let n = 0; n < 4; n++) await c.background.tick();
+    assert.equal(calls, 2);
+    busy = false;
+    time += 10_001;
+    for (let n = 0; n < 6; n++) await c.background.tick();
+    assert.deepEqual(await states(), ["succeeded", "succeeded", "succeeded"], JSON.stringify(c.errors));
+  } finally { await c.close(); await f.close(); }
+});
+
+await test("including existing items leaves alone what already has a result", async () => {
+  const f = await fixture();
+  try {
+    const request = f.request("by-hand");
+    await f.host.beginBasicRequest(request);
+    const claim = await f.host.claimBasicAnalysis({ ...request, inputSha256: "b".repeat(64) });
+    await f.host.markBasicAnalysisSent(claim);
+    await f.host.commitCaption(claim, "手动得到的描述");
+    const plan = await f.host.readBackgroundAnalysis(f.scope), execution = await f.host.readBackgroundExecution(f.scope);
+    await f.host.configureBackgroundExecution({
+      ...f.scope, sessionToken: f.session.sessionToken, expectedRevision: execution.policy.revision, expectedPlanRevision: plan.policy.revision, allowUpgrade: false, includeExisting: true,
+      policy: { enabled: true, dailyCallLimit: 24, rules: BASIC_CAPABILITIES.map(capability => ({ capability, enabled: true, backendId: "generated-test", model: "test-model", bindingSha256: "a".repeat(64), recipe: "caption-v1", location: "local" as const })) },
+    });
+    assert.deepEqual((await f.host.readBackgroundAnalysis({ ...f.scope, assetId: f.id })).intents.map(i => i.capability).sort(), ["ocr", "tags"]);
+  } finally { await f.close(); }
+});
+
+await test("an item the owner reruns keeps its place, one the host refused goes to the back", async () => {
+  const f = await fixture();
+  try {
+    const plan = await f.host.readBackgroundAnalysis(f.scope), execution = await f.host.readBackgroundExecution(f.scope);
+    await f.host.configureBackgroundExecution({
+      ...f.scope, sessionToken: f.session.sessionToken, expectedRevision: execution.policy.revision, expectedPlanRevision: plan.policy.revision, allowUpgrade: false,
+      policy: { enabled: true, dailyCallLimit: 24, rules: BASIC_CAPABILITIES.map(capability => ({ capability, enabled: capability === "caption", backendId: "generated-test", model: "test-model", bindingSha256: "a".repeat(64), recipe: "caption-v1", location: "local" as const })) },
+    });
+    const claim = async () => (await f.host.claimBackgroundExecution({ ...f.scope, sessionToken: f.session.sessionToken, capability: "caption" }))!;
+    const first = await f.add();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const second = await f.add();
+    const failed = await claim();
+    assert.equal(failed.assetId, first);
+    await f.host.finishBackgroundExecution(failed, "failed");
+    await f.host.recoverBackgroundExecution({ ...f.scope, sessionToken: f.session.sessionToken, intentId: failed.intentId, attemptId: failed.attemptId, expectedRevision: failed.policyRevision,
+      expectedPlanRevision: (await f.host.readBackgroundAnalysis(f.scope)).policy.revision, action: "rerun" });
+    const again = await claim();
+    assert.equal(again.assetId, first, "a rerun does not wait for the whole queue");
+    await f.host.finishBackgroundExecution(again, "deferred");
+    assert.equal((await claim()).assetId, second);
+  } finally { await f.close(); }
+});
+
+await test("changing the automatic jobs names the model the host runs now, and keeps other services", async () => {
+  const f = await fixture();
+  const c = await productionDispatch(f, { invokeOnce: async () => { throw Error("unused"); } });
+  try {
+    const notice = async () => {
+      const plan = await f.host.readBackgroundAnalysis(f.scope), execution = await f.host.readBackgroundExecution(f.scope);
+      return (await c.background.prepareExecution("main", { ...f.scope, sessionToken: plan.sessionToken, enabled: true, capabilities: { tags: true, caption: true, ocr: false }, backendId: "dam-inference-host", model: "large",
+        dailyCallLimit: 24, expectedPlanRevision: plan.policy.revision, expectedRevision: execution.policy.revision, keepServices: true }));
+    };
+    c.settings.aiBackends!.push({ ...c.settings.aiBackends![0], id: "dam-inference-host", defaultModel: "small" });
+    c.settings.aiTaskModels = { ...c.settings.aiTaskModels, analyze: { backendId: "dam-inference-host", model: "small" } };
+    const plan = await f.host.readBackgroundAnalysis(f.scope), execution = await f.host.readBackgroundExecution(f.scope);
+    await f.host.configureBackgroundExecution({ ...f.scope, sessionToken: plan.sessionToken, expectedRevision: execution.policy.revision, expectedPlanRevision: plan.policy.revision, allowUpgrade: false,
+      policy: { enabled: true, dailyCallLimit: 24, rules: await Promise.all(BASIC_CAPABILITIES.map(capability => c.basic.resolveRule(capability))) } });
+    Object.assign(c.settings.aiBackends!.at(-1)!, { defaultModel: "large", runtimeFingerprint: "e".repeat(64) });
+    c.settings.aiTaskModels = { ...c.settings.aiTaskModels, analyze: { backendId: "dam-inference-host", model: "large" } };
+    const stale = (await c.background.read("main", f.scope)).capabilityReadiness!;
+    assert.deepEqual(stale.filter(row => row.needsReview).map(row => row.capability), ["caption"]);
+    const text = (await notice()).notice;
+    assert.match(text, /短描述 · .*large/);
+    assert.doesNotMatch(text, /small/);
+    assert.match(text, /标签 · .*generated-test \/ test-model/);
+  } finally { await c.close(); await f.close(); }
 });

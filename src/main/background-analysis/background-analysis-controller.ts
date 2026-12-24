@@ -85,6 +85,9 @@ export function createBackgroundAnalysisController(deps: {
     work: Promise<void> | undefined,
     workAbort: AbortController | undefined,
     round = 0;
+  /** Services that just refused work for lack of room, or went away. Their queue continues later. */
+  const resting = new Map<string, { until: number; times: number }>();
+  const rests = (backendId: string) => now() < (resting.get(backendId)?.until ?? -Infinity);
   const project = async (
     owner: string,
     s: BackgroundSnapshot,
@@ -96,15 +99,18 @@ export function createBackgroundAnalysisController(deps: {
       const rule = execution.policy.rules.find(
         (r) => r.capability === capability,
       );
-      let status: { ready: boolean; reason: string };
+      let status: { ready: boolean; reason: string; needsReview?: boolean };
       if (!rule?.enabled || !deps.basic)
         status = { ready: false, reason: "尚未建立该能力的持续执行规则。" };
       else if (!execution.policy.enabled || !s.policy.enabled || !s.policy.capabilities[capability])
         status = { ready: false, reason: "当前计划或执行规则已暂停。" };
       else if (!withinDailyBudget(rule, execution))
         status = { ready: false, reason: "每项需预留 2 次外部调用，今日剩余额度不足。" };
-      else
+      else {
         status = await deps.basic.readiness(rule);
+        if (status.ready && rests(rule.backendId))
+          status = { ready: false, reason: "推理主机正忙、内存不足或暂时离线，稍后自动继续。" };
+      }
       capabilityReadiness.push({ capability, ...status });
     }
     const status = deps.admission.resourceStatus();
@@ -162,6 +168,7 @@ export function createBackgroundAnalysisController(deps: {
         if (
           !rule?.enabled ||
           !withinDailyBudget(rule, snapshot) ||
+          rests(rule.backendId) ||
           !(await deps.basic!.readiness(rule)).ready
         )
           continue;
@@ -175,20 +182,29 @@ export function createBackgroundAnalysisController(deps: {
         try {
           await deps.basic!.runBackground(claim, abort.signal);
           progressed = true;
+          resting.delete(rule.backendId);
         } catch (e) {
+          const refused = !abort.signal.aborted && e instanceof Error && /HOST_(BUSY|MEMORY_LOW|UNREACHABLE|MODEL_CHANGED|KEY_REJECTED)$/.test(e.message);
+          if (refused) {
+            const times = resting.get(rule.backendId)?.times ?? 0;
+            resting.set(rule.backendId, { until: now() + Math.min(300_000, 5_000 * 2 ** times), times: times + 1 });
+          }
+          const finish = (state: "failed" | "cancelled" | "unknown" | "deferred") => deps.host.finishBackgroundExecution(claim, state);
           try {
-            await deps.host.finishBackgroundExecution(
-              claim,
+            await finish(
               e instanceof Error && /UNKNOWN|UNCONFIRMED/.test(e.message)
                 ? "unknown"
                 : abort.signal.aborted
                   ? "cancelled"
-                  : e instanceof Error &&
+                  : refused || e instanceof Error &&
                       /BUSY|ADMISSION|MEMORY_WAIT|COOLDOWN/.test(e.message)
                     ? "deferred"
                     : "failed",
             );
-          } catch {}
+          } catch {
+            // An attempt left open would block every later one.
+            await finish("failed").catch(() => {});
+          }
         }
         break;
       }
@@ -228,10 +244,12 @@ export function createBackgroundAnalysisController(deps: {
               "expectedPlanRevision",
               "expectedRevision",
               "includeExisting",
+              "keepServices",
             ].includes(k),
         ) ||
         typeof input.enabled !== "boolean" ||
         (input.includeExisting !== undefined && typeof input.includeExisting !== "boolean") ||
+        (input.keepServices !== undefined && typeof input.keepServices !== "boolean") ||
         !Number.isSafeInteger(input.dailyCallLimit) ||
         input.dailyCallLimit < 1 ||
         input.dailyCallLimit > 1000 ||
@@ -263,12 +281,10 @@ export function createBackgroundAnalysisController(deps: {
         const enabled = input.capabilities[capability];
         if (enabled) {
           if (!deps.basic) throw Error("BASIC_MODEL_UNAVAILABLE");
-          const rule = await deps.basic.resolveRule(
-            capability,
-            input.backendId,
-            input.model,
-          );
-          rules.push(rule);
+          const basic = deps.basic, chosen = () => basic.resolveRule(capability, input.backendId, input.model);
+          const prior = input.keepServices && existing.policy.rules.find(r => r.capability === capability && r.enabled && r.backendId);
+          // A service that is gone cannot be kept; the review then names the default one. The host itself decides which model it runs.
+          rules.push(await (prior ? basic.resolveRule(capability, prior.backendId, prior.backendId === INFERENCE_HOST_ID ? undefined : prior.model).catch(chosen) : chosen()));
         } else
           rules.push({
             capability,
