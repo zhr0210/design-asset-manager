@@ -35,13 +35,13 @@ const runner = 'ai-service/tools/retrieval_worker.py'
 async function setup({ real = false } = {}) {
   const names = { analysis: 'small', assistant: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', embeddings: 'vectors' }
   const seen: Array<{ path: string; body: any; model: string | undefined }> = []
-  const state = { running: 'idle', fingerprint: 'one', answer: '{}', stream: [] as string[], refuse: 0, hold: undefined as Promise<void> | undefined }
+  const state = { running: {} as Record<string, string>, fingerprint: 'one', answer: '{}', stream: [] as string[], refuse: 0, hold: undefined as Promise<void> | undefined }
   const server = createServer(async (req, res) => {
     const reply = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
     if (req.headers.authorization !== 'Bearer ' + key) return reply(401, {})
     if (req.url === '/v1/dam/status')
       return reply(200, { service: 'dam-inference', protocol: 1, models: Object.entries(names).map(([role, name]) =>
-        ({ role, name, fingerprint: sha(role + state.fingerprint), state: state.running, maxImages: role === 'assistant' ? 8 : 1 })) })
+        ({ role, name, fingerprint: sha(role + state.fingerprint), state: state.running[role] ?? 'idle', maxImages: role === 'assistant' ? 8 : 1 })) })
     let text = ''
     for await (const part of req) text += part
     const body = JSON.parse(text)
@@ -260,12 +260,12 @@ await test('writing a question wakes both models once, and says nothing about th
     t.state.refuse = 0
     await model.run({ question: '有海报吗', images: [] }, exec)
     await settled(8)
-    t.state.running = 'ready'
+    t.state.running = { assistant: 'ready' }
     await t.host.refresh()
     const quiet = t.seen.length
     model.prepare!()
     await settled(9)
-    assert.equal(t.seen.length, quiet, 'running models are left alone')
+    assert.equal(t.seen.length, quiet, 'a running assistant is not put at risk by starting another model')
   } finally { await t.close() }
 })
 
@@ -287,6 +287,11 @@ await test('waking the models neither delays stopping a question nor takes its p
     const began = performance.now()
     stop.abort()
     await assert.rejects(asked)
+    for (let n = 0; n < 5; n++) {
+      const lookup = new AbortController(), waiting = t.host.call('embeddings', '/v1/embeddings', { input: [{}] }, lookup.signal, async () => {})
+      lookup.abort()
+      await assert.rejects(waiting, { name: 'AbortError' }, 'a stopped lookup gives its place back while the model is loading')
+    }
     assert.ok(closed === 1 && performance.now() - began < 1000, 'stopping does not wait for the loading model')
     open()
     for (let n = 0; n < 400 && t.host.calling('assistant') + t.host.calling('embeddings'); n++) await new Promise(resolve => setTimeout(resolve, 5))

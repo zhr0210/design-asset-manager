@@ -37,6 +37,8 @@ export function createHostAssistant(host: Pick<InferenceHost, 'call' | 'calling'
       engine: 'Host', ...identity, fingerprint: model.fingerprint, localVision: true, controlled: false,
       maxImages: model.maxImages, tools: true, cost: null,
       prepare() {
+        // Starting the search model may push an assistant that runs unused out of a small host's memory.
+        if (host.status().models.some(entry => entry.role === 'assistant' && entry.state === 'ready')) return
         wake('assistant', '/v1/chat/completions', warmUp)
         wakeSearch()
       },
