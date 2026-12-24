@@ -15,8 +15,16 @@ const packageJson = JSON.parse(await fs.readFile(packageJsonPath, 'utf8')) as {
 }
 
 // GitHub ignores the whole workflow when it is not valid YAML.
-const parsed = yaml.load(workflow) as { jobs: { governance: { steps: unknown[] } } }
-assert.ok(parsed.jobs.governance.steps.length > 0)
+const parsed = yaml.load(workflow) as {
+  jobs: { governance: { steps: { if?: string; run?: string }[] } }
+}
+const { steps } = parsed.jobs.governance
+assert.ok(steps.length > 0)
+// This test needs a real Windows process, so it cannot be part of the shared ci:governance chain.
+assert.equal(
+  steps.find((step) => step.run === 'npm run test-windows-codec-qualification')?.if,
+  "runner.os == 'Windows'"
+)
 
 assert.match(workflow, /windows-2022/)
 assert.match(workflow, /macos-latest/)

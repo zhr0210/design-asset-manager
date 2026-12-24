@@ -91,5 +91,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Windows image preparation
+        if: runner.os == 'Windows'
+        run: npm run test-windows-codec-qualification
+
       - name: Cross-platform governance checks
         run: npm run ci:governance

@@ -30,6 +30,8 @@ Phase 8A adds a GitHub Actions workflow for cross-platform governance checks.
   - `npm run typecheck`
   - `npm run build`
   - `npm run ci:governance`
+  - `npm run test-windows-codec-qualification` (Windows only): converts generated
+    images with the real worker and the real process-memory query
 
 ## CI-Safe Policy
 
