@@ -232,6 +232,8 @@ export async function withLibraryRoute(exercise: (page: Page) => Promise<void>, 
     })
     const response = await page.goto(url)
     assert.ok(response?.ok(), `Vite harness index did not load: ${response?.status()}`)
+    // The first page of a run also compiles the app, which may take longer than any step the test itself times.
+    await page.locator('#root > *').first().waitFor({ state: 'attached', timeout: 30000 })
 
     await exercise(page)
     assert.deepEqual(pageErrors, [], 'Real Library route must not emit page errors')
