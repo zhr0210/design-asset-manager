@@ -90,3 +90,37 @@ try {
   assert.equal((await perDocument(b.clientId)).status, 200)
 } finally { await server.close() }
 console.log('Local Browser session: one-use launch, same-origin/CSRF and command allowlist passed')
+
+{
+  // The browser is gone and nothing else asks the server for anything.
+  const sweeps: Array<() => void> = [], realInterval = globalThis.setInterval, realNow = Date.now
+  const released: string[] = []
+  globalThis.setInterval = ((run: () => void, ms: number) => { if (ms === 15_000) sweeps.push(run); return realInterval(run, ms) }) as typeof setInterval
+  const idle = await createLocalDamServer({ rendererDirectory: root, channels: () => [], invoke: async () => null, media: async () => { throw Error('NOT_GRANTED') },
+    revoked: client => { released.push(client.id) } })
+  globalThis.setInterval = realInterval
+  try {
+    assert.equal(sweeps.length, 1)
+    idle.authorizeLaunch()
+    const grant = /data-dam-grant="([a-f0-9]+)"/.exec(await (await fetch(idle.origin + '/launch')).text())![1]
+    const exchange = await fetch(idle.origin + '/api/session', { method: 'POST', headers: { Origin: idle.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ grant }) })
+    const headers = { Cookie: exchange.headers.get('set-cookie')!.split(';')[0] }
+    const open = async () => {
+      const { clientId } = await (await fetch(idle.origin + '/api/session-info', { headers })).json() as { clientId: string }
+      const abort = new AbortController()
+      const stream = await fetch(idle.origin + '/api/events?client=' + clientId, { headers, signal: abort.signal })
+      await stream.body!.getReader().read()
+      return { clientId, abort }
+    }
+    const lost = await open(), kept = await open()
+    lost.abort.abort()
+    await new Promise(resolve => setTimeout(resolve, 100))
+    sweeps[0]()
+    assert.deepEqual(released, [], 'a page that just dropped may still come back')
+    Date.now = () => realNow() + 61_000
+    sweeps[0]()
+    assert.deepEqual(released, [lost.clientId], 'only the page without a connection is let go')
+    kept.abort.abort()
+  } finally { Date.now = realNow; await idle.close() }
+}
+console.log('A vanished browser is released without another request')

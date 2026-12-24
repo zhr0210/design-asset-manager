@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createLastLibrary } from '../src/main/local-host/last-library'
-import { createWorkspaceTransitions } from '../src/main/local-host/workspace-transitions'
+import { createWorkspaceTransitions, quitRefusal } from '../src/main/local-host/workspace-transitions'
 
 let revision = 1, writes = 0
 const transitions = createWorkspaceTransitions({
@@ -193,6 +193,20 @@ await test('quitting is silent only when nothing is pending and no other window 
     if (!silent) host.cancel('browser:one', host.pending('browser:one')!.id)
     await operation
   }
+})
+
+await test('a refused quit is explained unless its review is already on screen', async () => {
+  const refuse = (message: string) => createWorkspaceTransitions({ snapshot: async () => ({ fingerprint: 'same', drafts: 1, nativeDrafts: 0, accounts: 0 }),
+    flush: async () => { throw Error(message) }, notify: () => {} }).request('native:1', 'quit', async () => {}).then(() => '', quitRefusal)
+  assert.match((await refuse('另一个界面未回应，暂未切库或退出。请回到该界面检查连接。'))!, /过一分钟再退出/)
+  assert.equal(await refuse('另一界面仍有尚未保存的表单或笔记编辑，请先保存或取消编辑。'), '另一界面仍有尚未保存的表单或笔记编辑，请先保存或取消编辑。')
+  assert.equal(await refuse('ENOENT: /private/path'), '有内容还没有处理完，请稍后再退出。')
+  const host = createWorkspaceTransitions({ snapshot: async () => ({ fingerprint: 'same', drafts: 1, nativeDrafts: 0, accounts: 0 }), flush: async () => {}, notify: () => {} })
+  const first = host.request('native:1', 'quit', async () => {})
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(await host.request('native:1', 'quit', async () => {}).then(() => '', quitRefusal), null)
+  host.cancel('native:1', host.pending('native:1')!.id)
+  await first
 })
 
 await test('the last library is remembered, except after the owner closes it', () => {

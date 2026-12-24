@@ -16,7 +16,7 @@ import { createSyntheticSettingsService, requireSyntheticCommand } from './local
 import { createWorkspaceDrafts } from './local-host/workspace-drafts'
 import { createLastLibrary, type LastLibrary } from './local-host/last-library'
 import { CHANNEL_LIBRARY_REOPEN } from '../shared/contracts/active-library.contract'
-import { createWorkspaceTransitions } from './local-host/workspace-transitions'
+import { createWorkspaceTransitions, quitRefusal } from './local-host/workspace-transitions'
 import { createWorkspaceLaunch } from './local-host/workspace-launch'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { WorkspaceDraftScope } from '../shared/contracts/workspace-draft.contract'
@@ -608,6 +608,13 @@ const shutdownCoordinator = new ShutdownCoordinator({
   },
   requestQuit: () => app.quit()
 })
+/** Quitting from the menu has no page of its own to say why nothing happened. */
+function explainRefusedQuit(error: unknown): void {
+  const detail = quitRefusal(error)
+  if (!detail) return
+  const options = { type: 'warning' as const, message: '还没有退出 DAM', detail, buttons: ['好'] }
+  void (mainWindow && !mainWindow.isDestroyed() ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options)).catch(() => {})
+}
 app.on('before-quit', event => {
   if (!approvedExit && shutdownCoordinator.state === 'idle' && workspaceClients.size > 0) {
     event.preventDefault()
@@ -615,7 +622,7 @@ app.on('before-quit', event => {
     const owner = (mainOwner && workspaceClients.has(mainOwner) ? mainOwner : [...workspaceClients.keys()].find(key => key.startsWith('client:')))
     if (owner) {
       mainWindow?.show()
-      void workspaceTransitions.request(owner, 'quit', async () => { approvedExit = true; setTimeout(() => app.quit(), 200); return { success: true } }).catch(() => {})
+      void workspaceTransitions.request(owner, 'quit', async () => { approvedExit = true; setTimeout(() => app.quit(), 200); return { success: true } }).catch(explainRefusedQuit)
     } else createWindow()
     return
   }
