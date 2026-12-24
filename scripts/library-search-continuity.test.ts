@@ -135,7 +135,7 @@ await test('an unrelated palette edit keeps loaded depth, selection and exact ma
   assert.ok(await select.isChecked())
   const detail=page.locator('[data-asset-id="fixture-blue"] .lc-match')
   assert.match(await detail.innerText(),/精确/)
-  assert.match(await detail.innerText(),/画面含义/)
+  assert.match(await detail.innerText(),/画面相符/)
   assert.equal(await detail.getAttribute('title'),await detail.innerText())
 }))
 

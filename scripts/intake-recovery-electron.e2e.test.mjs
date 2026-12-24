@@ -9,7 +9,7 @@ import sharp from 'sharp'
 import { _electron as electron } from 'playwright'
 import { cleanElectronEnv, closeElectronApp } from './electron-e2e-close.mjs'
 
-execFileSync(process.execPath, ['node_modules/electron-vite/bin/electron-vite.js', 'build'], { stdio: 'inherit' })
+if (!process.env.DAM_SKIP_BUILD) execFileSync(process.execPath, ['node_modules/electron-vite/bin/electron-vite.js', 'build'], { stdio: 'inherit' })
 const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-intake-electron-e2e-')))
 const profileDirectory = path.join(root, 'profile'), libraryDirectory = path.join(root, 'library'), evidenceDirectory = path.join(root, 'evidence')
 await fs.mkdir(evidenceDirectory)
