@@ -12,12 +12,27 @@ import type { ModelResourceCost } from '../../shared/contracts/local-ai-resource
 export interface AssistantRequest {
   question: string
   images: readonly Uint8Array[]
+  /** Earlier turns of this conversation, oldest first. */
+  history?: readonly PastTurn[]
+}
+export interface LibraryLookup { name: string; args: Record<string, unknown> }
+export interface PastTurn {
+  question: string
+  answer: string
+  /** What was looked up before answering. Without this the model learns to answer without looking. */
+  lookups?: readonly LibraryLookup[]
 }
 export interface AssistantExecution {
   signal: AbortSignal
   delta: (text: string) => Promise<void>
   loaded: () => void
   closed: () => void
+  /** Runs one library lookup and returns what the model may read. */
+  library?: (name: string, args: Record<string, unknown>) => Promise<string>
+  /** Whether a number such as A3 belongs to an asset a lookup has returned. */
+  known?: (ref: string) => boolean
+  /** Takes back the text written so far. */
+  retract?: () => Promise<void>
 }
 export interface AssistantRuntime {
   readonly engine: AssistantEngine
@@ -28,7 +43,8 @@ export interface AssistantRuntime {
   readonly maxImages: number
   readonly tools: boolean
   readonly controlled: boolean
-  readonly cost: ModelResourceCost
+  /** null when another machine computes, so nothing is reserved here. */
+  readonly cost: ModelResourceCost | null
   run(input: AssistantRequest, execution: AssistantExecution): Promise<readonly unknown[]>
 }
 export function platformEngine(platform: NodeJS.Platform): AssistantEngine | null {
@@ -40,13 +56,13 @@ export function assistantIdentity(runtime?: AssistantRuntime) {
   return JSON.stringify([engine, runtime.localVision, repository, quant, fingerprint, maxImages, tools, controlled, cost])
 }
 export function capability(platform: NodeJS.Platform, runtime?: AssistantRuntime): AssistantCapability {
-  const engine = platformEngine(platform)
+  const engine = runtime?.engine === 'Host' ? runtime.engine : platformEngine(platform)
   if (
     engine &&
     runtime &&
     runtime.engine === engine &&
     (runtime.localVision
-      ? engine === 'Splash' && !runtime.controlled && splashIdentity(runtime.repository, runtime.quant)
+      ? engine !== 'Strata' && !runtime.controlled && splashIdentity(runtime.repository, runtime.quant)
       : runtime.repository === assistantRepository && assistantQuants.includes(runtime.quant as AssistantQuant)) &&
     /^[0-9a-f]{64}$/.test(runtime.fingerprint) &&
     Number.isSafeInteger(runtime.maxImages) &&

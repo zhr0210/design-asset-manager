@@ -228,9 +228,11 @@ async function launch(restart=false) {
   exited = once(host, 'exit')
   desktop = await app.firstWindow({ timeout: 15000 })
   const windowReady = performance.now()
-  await button(desktop, '打开已有素材库').waitFor({ timeout: 15000 })
+  // A library that was open at the last quit opens again by itself.
+  const entrance = button(desktop, '打开已有素材库').or(desktop.getByRole('button', { name: /^查看 / })).first()
+  await entrance.waitFor({ timeout: 15000 })
   const shown = performance.now()
-  await button(desktop,'打开已有素材库').click({trial:true})
+  await entrance.click({trial:true})
   const actionable = performance.now()
   record('desktop launch to actionable open button',{restart, elapsedMs: Math.round(actionable-started),
     connectMs:Math.round(connected-started), windowMs:Math.round(windowReady-connected),
@@ -262,7 +264,7 @@ async function launch(restart=false) {
   requireThat(entry === receipt.origin + '/launch', 'Unexpected browser entry')
   await web.goto(entry, { waitUntil: 'domcontentloaded' })
   await link(desktop, '返回素材工作区').click()
-  await visible(button(web, '打开已有素材库'))
+  await visible(button(web, '打开已有素材库').or(web.getByRole('button', { name: /^查看 / })).first())
   await about(web)
   await link(web, '返回素材工作区').click()
 }
@@ -434,7 +436,7 @@ async function expectNoMatch(page, query, label) {
   await cards(page, [])
   const status = region(page, '检索状态')
   requireThat(await input.inputValue() === query &&
-    await button(page, '查找方式与检索筛选').innerText() === '文字与标签' &&
+    await button(page, '查找方式与检索筛选').innerText() === '自动' &&
     !await exact(status, '文字索引仍在准备').isVisible() && !await status.getByRole('alert').count(),
   'Unconfirmed text search result')
   await proof(page, label)
@@ -490,6 +492,9 @@ async function search() {
     await cards(page,titles.slice(0,2))
     await source.press('Space')
     requireThat(!await source.isChecked(),'Query example was not cleared')
+    await button(page,'查找方式与检索筛选').click()
+    await mode.selectOption('auto')
+    await button(page,'收起检索设置').click()
     begin(surface(page) + ' · clear query, search zzmissingzz, clear filters')
     await button(page, '清除搜索').click()
     await cards(page, titles)
@@ -567,8 +572,8 @@ async function edit() {
   begin('browser · confirm July has no description before editing June')
   await checkBlank(web, 'tidal-july', 'july-before')
   begin('browser · cancel a draft on June')
-  const editor = region(web, '素材编辑工具')
-  const empty = exact(editor, '暂无画面描述。点击编辑添加。')
+  const editor = region(web, '画面描述')
+  const empty = exact(editor, '还没有描述，AI 会在后台补上，也可以自己写。')
   async function startEditing(label) {
     await button(web, '查看 tidal-june').click()
     await empty.hover()
@@ -615,8 +620,8 @@ async function findCaption(page) {
   await visible(page.getByRole('article').getByText('人工描述：' + caption))
   await proof(page, 'caption-match')
   await button(page, '查看 tidal-june').click()
-  await visible(exact(region(page, '素材编辑工具'), caption))
-  await visible(region(page, '素材编辑工具').getByText(/用户已编辑/))
+  await visible(exact(region(page, '画面描述'), caption))
+  await visible(region(page, '画面描述').getByText(/用户已编辑/))
   await proof(page, 'caption-readback')
   await button(page, '关闭素材详情').click()
   await button(page, '清除搜索').click()
@@ -625,7 +630,7 @@ async function findCaption(page) {
 
 async function checkBlank(page, title, label) {
   await button(page, '查看 ' + title).click()
-  await visible(exact(region(page, '素材编辑工具'), '暂无画面描述。点击编辑添加。'))
+  await visible(exact(region(page, '画面描述'), '还没有描述，AI 会在后台补上，也可以自己写。'))
   await proof(page, label)
   await button(page, '关闭素材详情').click()
 }
@@ -656,10 +661,10 @@ async function verifyRail(page, ready) {
   begin(surface(page) + ' · check mode hints and follow them ' + (ready ? 'with a library' : 'before opening'))
   await link(page, '打开设置').click()
   await button(page, '外观与操作').click()
-  await visible(exact(page, '应用外观即时生效，在素材工作区左侧选择查看模式。'))
+  await visible(page.getByText(/^立即生效。系统打开“减少透明度”/))
   await button(page, '快捷键').click()
-  await visible(exact(page, '左侧模式按钮 · Tab 定位，Enter 切换'))
-  await visible(exact(page, '勾选框上按空格'))
+  await visible(exact(page, 'Tab 移动，回车打开'))
+  await visible(exact(page, '在圆圈上按空格'))
   await proof(page, ready ? 'shortcuts' : 'empty-shortcuts')
   await link(page, '返回素材工作区').click()
   const rail = role(page, 'navigation', '工作区导航')
@@ -776,9 +781,6 @@ async function verifyReconnect() {
   await launch(true)
   requireThat(first !== host.pid && tab !== web && !tab.isClosed(), 'Missing previous browser tab')
   begin('browser · open the same library in a fresh client with the previous tab still open')
-  await button(desktop, '打开已有素材库').click()
-  await button(desktop, '打开文件夹 library').click()
-  await button(desktop, '选择此文件夹').click()
   for (const page of [desktop, web]) {
     await cards(page, titles)
     await button(page, '智能筛选').click()

@@ -135,10 +135,10 @@ export default function RetrievalSearchControls(p:{observeCoverage:(coverage:Ret
   return <section aria-label="图文检索与覆盖" className="retrieval-search-controls">
     <div className="retrieval-search-row">
       <label>查找方式 <select aria-label="素材查找方式" value={p.options.mode} onChange={e=>{setFile(null);p.setOptions({...p.options,mode:e.target.value as SearchOptions['mode'],example:undefined})}}>
-        <option value="lexical">文字与标签</option><option value="semantic">画面含义 · 中英文</option><option value="hybrid">文字＋画面含义</option></select></label>
+        <option value="auto">自动</option><option value="lexical">文字与标签</option><option value="semantic">画面含义 · 中英文</option><option value="hybrid">文字＋画面含义</option></select></label>
       <button disabled={!available||!p.selectedAsset||busy} onClick={useSelected}>查找当前素材的相似图</button>
       <button disabled={!available||busy} onClick={()=>void chooseFile()}>选择一张图找相似</button>
-      {!available&&!readFailed&&<p>以图查找不可用。请先验证本机图文模型，并为要查找的图片准备向量。原查询和筛选保持不变。</p>}
+      {!available&&!readFailed&&<p>以图查找不可用。请先在“AI 与模型”里接入搜索模型，并等图片整理完成。原查询和筛选保持不变。</p>}
       {p.options.example&&<><span>{p.options.example.assetId?'使用当前库内素材作为示例':file&&file.grant===p.options.example.grant?`示例图：${file.name}`:'请重新选择外部例图'} · 本机临时查询</span><button onClick={clearExample}>清除示例图</button></>}
     </div>
     {error&&<p role="alert">{error}</p>}

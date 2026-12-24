@@ -7,6 +7,8 @@ import { createAppStorage } from '../src/main/app-storage/app-storage'
 import { createActiveLibraryHost } from '../src/main/library-lifecycle'
 import { createProductionActiveLibraryHostDependencies } from '../src/main/library-lifecycle/production-active-library-dependencies'
 import { registerMainIpcComposition } from '../src/main/ipc/main-ipc-composition'
+import { registerExternalToolsIpc } from '../src/main/ipc/external-tools.ipc'
+import { registerAssetExportIpc } from '../src/main/ipc/asset-export.ipc'
 import { readFile } from 'node:fs/promises'
 import { createNewInstallAppSettingsDefaults } from '../src/main/services/settings/settings-defaults.builder'
 import { createModelLibraryWorkspace } from '../src/main/model-library-workspace/model-library-workspace'
@@ -45,6 +47,8 @@ registerMainIpcComposition({
   legacyReadOnlyWorkspace:{legacy:legacyHost,isTrustedSender:()=>true},
   handle
 })
+registerExternalToolsIpc({ service: {} as any, handle })
+registerAssetExportIpc({ exports: {} as any, owner: () => '', handle })
 
 for (const prefix of ['library:', 'library-trash:']) {
   assert.ok([...handlers.keys()].some((channel) => channel.startsWith(prefix)), `missing ${prefix} handler`)

@@ -185,7 +185,9 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
 
     const searchInput = page.getByRole('textbox', { name: '搜索素材' })
     const untaggedBtn = page.getByRole('button', { name: '未标签', exact: true })
+    await page.getByRole('button', { name: '标签筛选', exact: true }).click()
     await untaggedBtn.click()
+    await page.keyboard.press('Escape')
     await searchInput.fill('蓝色')
     await searchInput.press('Enter')
 
@@ -204,7 +206,7 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
     await page.locator('#asset-card-open-poster-blue').click()
     const paletteSection = page.locator('.lc-side-details section[aria-label="配色与占比"]')
     await paletteSection.waitFor()
-    await paletteSection.getByText('预览测量', { exact: true }).waitFor()
+    await paletteSection.getByText('怎么算出来的', { exact: true }).waitFor()
     const swatches = paletteSection.locator('.palette button')
     await swatches.nth(1).waitFor()
 
@@ -311,7 +313,7 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
       return last?.query === '' && !last?.untagged && last?.color === undefined
     })
     assert.equal(await searchInput.inputValue(), '')
-    assert.equal(await untaggedBtn.getAttribute('aria-pressed'), 'false')
+    assert.equal(await page.getByRole('button', { name: '取消筛选 未标签素材' }).count(), 0)
   }, { assets, media })
 })
 
@@ -416,7 +418,7 @@ await test('entering a palette folder with checked assets keeps add-color and ed
 
     // Check an asset in All view so bulkSelectedAssetIds is non-empty.
     await page.locator('#asset-card-select-poster-blue').check()
-    await page.locator('.selectionbar').getByText('已选择 1 份').waitFor()
+    await page.locator('.selectionbar').getByText('1 份已选').waitFor()
 
     // Navigate to Folders and open the palette folder.
     await page.getByRole('button', { name: '文件夹', exact: true }).click()
@@ -446,7 +448,7 @@ await test('entering a palette folder with checked assets keeps add-color and ed
     await editDialog.getByRole('textbox', { name: '文件夹名称' }).fill('品牌主色板')
     await editDialog.getByRole('button', { name: '保存文件夹', exact: true }).click()
     await editDialog.waitFor({ state: 'detached' })
-    await page.locator('.folder-context-controls').getByText('品牌主色板', { exact: true }).waitFor()
+    await page.locator('.floating-navigation').getByText('品牌主色板', { exact: true }).waitFor()
 
     const writes = await page.evaluate(() => (window as any).__colorHarness.orgWrites)
     assert.deepEqual(writes, [
@@ -456,6 +458,6 @@ await test('entering a palette folder with checked assets keeps add-color and ed
 
     // Returning to All still retains the checked asset selection.
     await page.getByRole('button', { name: '全部', exact: true }).click()
-    await page.locator('.selectionbar').getByText('已选择 1 份').waitFor()
+    await page.locator('.selectionbar').getByText('1 份已选').waitFor()
   }, { assets, media })
 })

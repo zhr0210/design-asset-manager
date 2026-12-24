@@ -124,7 +124,7 @@ export async function verifyOrganization({transcription=false,background=false,d
     await remaining.press('Enter')
     await count(page,1)
     await visible(button(page,'查看 Lagoon'))
-    await visible(page.getByText(/几何 · 动态引用/))
+    await visible(page.getByText('AI 按标签自动归类',{exact:true}))
     await button(page,'全部').click()
     await count(page,1)
   }
@@ -219,11 +219,14 @@ export async function verifyOrganization({transcription=false,background=false,d
       const view=el.closest('.inspector-scroll').getBoundingClientRect()
       const r=el.getBoundingClientRect()
       const inspector=el.closest('aside').getBoundingClientRect()
-      return r.top>=view.top-1&&r.bottom<=view.bottom+1&&
-        document.querySelector('.floating-navigation').getBoundingClientRect().right<=inspector.left&&
-        document.querySelector('.layout-slider').getBoundingClientRect().right<=inspector.left
+      // On a narrow window the inspector covers the canvas, so its controls must be beside or underneath it.
+      const clear=selector=>{
+        const control=document.querySelector(selector),box=control?.getBoundingClientRect()
+        return !box?.width||box.right<=inspector.left||!control.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
+      }
+      return r.top>=view.top-1&&r.bottom<=view.bottom+1&&clear('.floating-navigation')&&clear('.layout-slider')
     }),'Correction review clipped or crossed by canvas controls')
-    requireThat(await button(web,'查看 Lagoon').evaluate(el=>el.clientWidth>=150),'Artwork below minimum thumbnail width')
+    requireThat(await button(web,'查看 Lagoon').count()===0,'Canvas behind the full-width inspector is still reachable')
     await proof(web,'review-correction')
     await web.keyboard.press('Enter')
     requireThat(await textbox(web,'修正后的标签').inputValue()==='叶片','Cancelled correction lost its draft')

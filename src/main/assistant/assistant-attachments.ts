@@ -55,6 +55,23 @@ export async function boundPreview(host: AssistantLibrary, binding: BoundLibrary
   if (digest(bytes) !== image.digest) throw Error('ASSISTANT_SOURCE_CHANGED')
   return bytes
 }
+const small = (bytes: Uint8Array) => sharp(bytes, { limitInputPixels: 50000000 }).rotate()
+  .resize(96, 96, { fit: 'inside', withoutEnlargement: true })
+/** Current titles, revisions and small pictures of assets the assistant mentions. A missing picture stays empty. */
+export async function describeFound(host: AssistantLibrary, binding: BoundLibrary, ids: readonly string[]): Promise<Attachment[]> {
+  if (!ids.length) return []
+  const { assets } = await host.readAssetContext(ids)
+  const found = await Promise.all(ids.map(async id => {
+    const row = assets.find(asset => asset.id === id)
+    if (!row) return
+    const target = { assetId: id, revision: row.revision }
+    const thumbnail = row.thumbnailRef ? await read(host, binding, target, row.thumbnailRef)
+      .then(bytes => small(bytes).flatten({ background: '#fff' }).jpeg({ quality: 72 }).toBuffer())
+      .then(jpeg => 'data:image/jpeg;base64,' + jpeg.toString('base64'), () => '') : ''
+    return { ...target, title: row.title, thumbnail }
+  }))
+  return found.filter(entry => entry !== undefined)
+}
 export async function bindImages(
   host: AssistantLibrary,
   binding: BoundLibrary,
@@ -71,11 +88,7 @@ export async function bindImages(
       if (row.fileType?.toLowerCase() === 'mp4') throw Error('ASSISTANT_STILLS_ONLY')
       const bytes = await read(host, binding, t, row.thumbnailRef)
       if (!live()) throw Error('ASSISTANT_REVOKED')
-      const thumb = await sharp(bytes, { limitInputPixels: 50000000 })
-        .rotate()
-        .resize(96, 96, { fit: 'inside', withoutEnlargement: true })
-        .png()
-        .toBuffer()
+      const thumb = await small(bytes).png().toBuffer()
       images.push({
         attachment: { ...t, title: row.title, thumbnail: 'data:image/png;base64,' + thumb.toString('base64') },
         previewGeneration: row.thumbnailRef,

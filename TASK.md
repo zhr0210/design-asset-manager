@@ -1,4 +1,10 @@
-# 当前任务 · #82 画廊标签采纳接入正式数据层（2026-12-23）
+# 当前任务 · 完整功能与新工作台（2026-12-23）
+
+用户要求依据既有产品定位完成后端功能和 GUI/UX：模型部署在主机端经接口接入，用简单的 MCP 工具测试，所有功能能完整运行。沿用 Electron + React。范围内：新工作台与设置、推理主机、按含义查找、后台自动整理、助手查库、导出、外部工具。
+
+不在本次范围：插件平台、悬浮图片集合、音频索引、MiniCPM 微调、助手接云端模型。使用合成素材与隔离配置，只用主机已有的模型文件。[#86](https://github.com/zhr0210/design-asset-manager/pull/86) 已于 2026-12-24 经用户同意合入 `main`，本分支随后推送并另建 PR；不发布。行为见[交互规格](docs/design/INTERACTIONS.md)，决定见 [0496](docs/adr/0496-local-programs-use-the-library-through-scoped-mcp-keys.md)、[0497](docs/adr/0497-heavy-models-run-on-a-host-the-user-owns.md)，实际结果见[当前状态](docs/handoff/CURRENT-STATE.md)。
+
+## 前项：#82 画廊标签采纳接入正式数据层（2026-12-23）
 
 用户同意在 [#82](https://github.com/zhr0210/design-asset-manager/issues/82) 把[画廊实验](experiments/gallery/README.md#标签写入正式素材库)的采纳、忽略、添加和删除改由正式 Host 保存。只用隔离的临时库和合成素材。不替换正式工作台入口，不接用户库，不下载模型，不改连接配置。
 

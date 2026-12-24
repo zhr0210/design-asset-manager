@@ -27,7 +27,8 @@ export const assistantQuants = [
   'UD-Q8_K_XL',
 ] as const
 export type AssistantQuant = (typeof assistantQuants)[number]
-export type AssistantEngine = 'Splash' | 'Strata'
+/** Splash and Strata run on this computer; Host is the owner's own inference machine. */
+export type AssistantEngine = 'Splash' | 'Strata' | 'Host'
 export function splashIdentity(repository: unknown, quant: unknown) {
   return typeof repository === 'string' && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}$/.test(repository)
     && typeof quant === 'string' && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,47}$/.test(quant)
@@ -38,6 +39,8 @@ export interface AssistantCapability {
   repository?: string
   ready: boolean
   tools: boolean
+  /** The assistant can search the open library by itself, so a question needs no image. */
+  library?: boolean
   maxImages: number
   reason: string
   controlled: boolean
@@ -46,13 +49,30 @@ export interface AssistantTarget {
   assetId: string
   revision: string
 }
+export type AssistantSurface = 'window' | 'inline'
 export interface AssistantOpen extends WorkScope {
+  /** The desktop app answers inside the workspace unless a separate window is asked for. */
+  surface?: AssistantSurface
+  /** The unsent question, when the conversation moves to another surface. */
+  draft?: string
   targets: AssistantTarget[]
   append: boolean
 }
 export interface Attachment extends AssistantTarget {
   title: string
   thumbnail: string
+}
+/** An asset the assistant looked up. `ref` is the short number used in its answers, such as A3. */
+export interface AssistantFound extends Attachment {
+  ref: string
+}
+/** How answers name assets, for example A3. A colour such as #1A2B3C or a word containing A3 is not one. */
+export const assetNumbers = /(?<![#0-9A-Za-z])A[1-9]\d{0,3}(?![0-9A-Za-z])/g
+export interface AssistantTurn {
+  id: string
+  question: string
+  text: string
+  found: AssistantFound[]
 }
 export type AssistantTool =
   | { kind: 'read' | 'locate'; index: number }
@@ -66,6 +86,9 @@ export interface AssistantReply {
   text: string
   order: AssistantTarget[]
   tools: AssistantTool[]
+  /** What it did in the library, in order. */
+  steps: string[]
+  found: AssistantFound[]
 }
 export interface AssistantSnapshot extends WorkScope {
   sessionId: string
@@ -73,12 +96,18 @@ export interface AssistantSnapshot extends WorkScope {
   attachments: Attachment[]
   capability: AssistantCapability
   phase: AssistantPhase
+  /** Earlier questions and answers of this conversation, oldest first. */
+  turns: AssistantTurn[]
   reply: AssistantReply | null
   error: string
   pinned: boolean
+  /** An unsent question that moved here with the conversation. Each move has its own id. */
+  draft?: { id: string; text: string }
 }
 export type AssistantIntent =
   | { kind: 'hide' | 'pin' | 'settings' }
+  | { kind: 'dock'; draft?: string }
+  | { kind: 'show' | 'attach'; ref: string }
   | { kind: 'clear' | 'stop'; replyId: string | null }
   | { kind: 'remove'; assetId: string }
   | { kind: 'move'; assetId: string; by: 1 | -1 }
@@ -94,6 +123,8 @@ export interface AssistantPanelApi {
 export interface AssistantNavigation extends WorkScope {
   target?: AssistantTarget
   settings?: boolean
+  /** The conversation returns from its own window to the workspace. */
+  dock?: boolean
   suggestion?: AssistantSuggestion
 }
 export interface AssistantSuggestion extends AssistantTarget {
@@ -105,7 +136,7 @@ export interface AssistantSuggestion extends AssistantTarget {
 export interface AssistantApi extends AssistantPanelApi {
   models(): Promise<import('./assistant-models.contract').AssistantCatalog>
   check(input:import('./assistant-models.contract').AssistantCheck): Promise<import('./assistant-models.contract').AssistantCheckResult>
-  open(input: AssistantOpen): Promise<{ surface: 'window' | 'inline'; snapshot: AssistantSnapshot }>
+  open(input: AssistantOpen): Promise<{ surface: AssistantSurface; snapshot: AssistantSnapshot }>
   status(): Promise<AssistantCapability>
   onNavigate(listener: (intent: AssistantNavigation) => void): () => void
 }
@@ -123,12 +154,18 @@ function body(value: unknown, limit: number) {
   if (typeof value !== 'string' || !value.trim() || value.length > limit || value.includes('\0')) invalid()
   return value.trim()
 }
+function unsent(value: unknown) {
+  if (typeof value !== 'string' || value.length > 20000 || value.includes('\0')) invalid()
+  return value
+}
 function ordinal(value: unknown, size: number) {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > size) invalid()
   return value
 }
 export function parseAssistantOpen(value: unknown): AssistantOpen {
-  const r = input(value, ['libraryIdentity', 'generation', 'append', 'targets'])
+  const { surface, draft, ...rest } = workRecord(value, ['libraryIdentity', 'generation', 'append', 'targets', 'surface', 'draft'])
+  if (surface !== undefined && surface !== 'window' && surface !== 'inline') invalid()
+  const r = input(rest, ['libraryIdentity', 'generation', 'append', 'targets'])
   const scope = validateWorkScope({ libraryIdentity: r.libraryIdentity, generation: r.generation })
   if (typeof r.append !== 'boolean' || !Array.isArray(r.targets) || r.targets.length > assistantLimit) invalid()
   const targets = r.targets.map(v => {
@@ -136,7 +173,7 @@ export function parseAssistantOpen(value: unknown): AssistantOpen {
     return { assetId: workId(item.assetId), revision: workId(item.revision) }
   })
   if (new Set(targets.map(t => t.assetId)).size !== targets.length) invalid()
-  return { ...scope, targets, append: r.append }
+  return { ...scope, targets, append: r.append, ...(surface ? { surface: surface as AssistantSurface } : {}), ...(draft !== undefined ? { draft: unsent(draft) } : {}) }
 }
 export function parseAssistantAction(value: unknown): AssistantAction {
   const r = value as Record<string, unknown>
@@ -153,6 +190,14 @@ export function parseAssistantAction(value: unknown): AssistantAction {
     case 'settings':
       input(value, fields)
       return { ...base, kind }
+    case 'dock':
+      input(value, r.draft === undefined ? fields : [...fields, 'draft'])
+      return { ...base, kind, ...(r.draft === undefined ? {} : { draft: unsent(r.draft) }) }
+    case 'show':
+    case 'attach':
+      input(value, [...fields, 'ref'])
+      if (typeof r.ref !== 'string' || !/^A[1-9]\d{0,3}$/.test(r.ref)) invalid()
+      return { ...base, kind, ref: r.ref }
     case 'remove':
       input(value, [...fields, 'assetId'])
       return { ...base, kind, assetId: workId(r.assetId) }

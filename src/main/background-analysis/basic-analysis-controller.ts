@@ -21,7 +21,10 @@ import {
   backendExecutionBinding,
   backendLocation,
   executionCostNotice,
+  localComputeBytes,
 } from "../ai-gateway/backend-binding";
+import { HOST_OCR_RESERVE_BYTES } from "../inference-host/host-ocr";
+import { INFERENCE_HOST_ID, processingPlace } from "../../shared/contracts/inference-host.contract";
 import { requireBackendInference } from "../../shared/constants/pi-provider-admission";
 import {
   requireReasoningConfiguration,
@@ -37,7 +40,7 @@ import {
 } from "../visual-ai/visual-admission";
 import type { VisionProvider } from "../visual-ai/openai-vision.provider";
 import type { createTagExecutionController } from "../independent-tags/tag-execution-controller";
-import { OCR_HOST_RESERVE_BYTES, type createOcrController } from "../ocr/ocr-controller";
+import { OCR_HOST_RESERVE_BYTES, ocrBinding, type createOcrController } from "../ocr/ocr-controller";
 import type { OcrRuntime } from "../ocr/ocr-runtime";
 
 type Task = {
@@ -115,20 +118,9 @@ export function createBasicAnalysisController(d: {
     ): Promise<BackgroundExecutionRule> {
       if (capability === "ocr") {
         const r = await d.ocrRuntime.current();
-        if (
-          !r?.qualification ||
-          r.qualification.runtimeFingerprint !== r.fingerprint
-        )
+        if (!r || (!r.remote && r.qualification?.runtimeFingerprint !== r.fingerprint))
           throw Error("OCR_RUNTIME_UNAVAILABLE");
-        return {
-          capability,
-          enabled: true,
-          backendId: "local-ocr",
-          model: r.label,
-          bindingSha256: r.fingerprint,
-          location: "local",
-          recipe: "rapidocr-onnxruntime-1.4.4",
-        };
+        return { capability, enabled: true, ...ocrBinding(r) };
       }
       const choice =
           d.settings().aiTaskModels?.[
@@ -176,12 +168,12 @@ export function createBasicAnalysisController(d: {
         return resourceReadiness(rule);
       } catch (error) {
         if (error instanceof Error && error.message === "BASIC_MODEL_CHANGED")
-          return { ready: false, reason: "模型或配置已变化，请重新核对持续规则。" };
+          return { ready: false, needsReview: true, reason: "模型或配置已变化，请重新核对持续规则。" };
         return {
           ready: false,
           reason:
             rule.capability === "ocr"
-              ? "请验证本地 OCR 环境。"
+              ? d.ocrRuntime.unavailabilityReason?.() || "请连接推理主机，或验证本地 OCR 环境。"
               : "请启用并验证当前图像模型。",
         };
       }
@@ -227,9 +219,9 @@ export function createBasicAnalysisController(d: {
           input.model,
         );
         notices.push(
-          `${capability === "tags" ? "标签" : capability === "caption" ? "短描述" : "OCR"}：${rule.model} · ${rule.location === "external" ? "外部服务" : "本机"}${capability !== "ocr" ? " · " + reasoningNotice(backend(rule.backendId).reasoning) : ""}`,
+          `${capability === "tags" ? "标签" : capability === "caption" ? "短描述" : "OCR"}：${rule.model} · ${processingPlace(rule.location, rule.backendId)}${capability !== "ocr" ? " · " + reasoningNotice(backend(rule.backendId).reasoning) : ""}`,
         );
-        if (rule.location === 'external') {
+        if (rule.location === 'external' && capability !== 'ocr') {
           const service = backend(rule.backendId)
           notices.push(new URL(service.baseUrl).origin + ' · ' + executionCostNotice(service, input.assetIds.length))
         }
@@ -471,6 +463,13 @@ export function createBasicAnalysisController(d: {
     return j;
   }
   function resourceReadiness(rule: BackgroundExecutionRule) {
+    if (rule.backendId === INFERENCE_HOST_ID) {
+      const host = d.resourceReadiness?.(rule);
+      if (host && !host.ready) return host;
+      return d.admission.canAdmitRemote(rule.capability === "ocr" ? HOST_OCR_RESERVE_BYTES : undefined)
+        ? { ready: true, reason: "在你的推理主机上运行。" }
+        : { ready: false, reason: "等待本机完成图片准备。" };
+    }
     const reason = backgroundResourceWait(d.admission.resourceStatus());
     if (reason) return { ready: false, reason };
     const owned = d.resourceReadiness?.(rule);
@@ -480,7 +479,7 @@ export function createBasicAnalysisController(d: {
       ? d.admission.canAdmitOcr(OCR_HOST_RESERVE_BYTES, "background")
       : d.admission.canAdmitVision({
           workerBytes: b?.transport === "pi" ? VISUAL_ADMISSION_PROFILE.piWorkerBytes : 0,
-          computeBytes: b?.runtimeFingerprint ? 1024 ** 3 : 0,
+          computeBytes: b ? localComputeBytes(b) : 0,
         });
     return { ready, reason: ready ? "已配置，按共享资源预算执行。" : "等待共享资源；准备与执行需满足完整预算。" };
   }
@@ -623,7 +622,7 @@ export function createBasicAnalysisController(d: {
           );
         },
         b.transport === "pi" ? VISUAL_ADMISSION_PROFILE.piWorkerBytes : 0,
-        b.runtimeFingerprint ? 1024 ** 3 : 0,
+        localComputeBytes(b),
       );
       responded = true;
       abort.signal.throwIfAborted();

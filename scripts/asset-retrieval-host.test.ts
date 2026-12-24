@@ -18,6 +18,12 @@ const space:RetrievalQualification={fingerprint:'a'.repeat(64),spaceId:'b'.repea
   imageRecipe:'siglip2-rgb-224-v1',textRecipe:'siglip2-original-text-64-v1',testedAt:'2026-10-07T00:00:00Z',peakRamBytes:1000,
   languages:['zh','en','mixed'].map(language=>({language:language as 'zh'|'en'|'mixed',correct:2,total:2}))}
 
+/** Listing and search have two places of their own; a lookup only waits when both are taken. */
+async function holdLookups(admission:ReturnType<typeof createVisualAdmission>){
+  const held=await Promise.all([1,2].map(()=>admission.reserveLocalWork('index',1,new AbortController().signal)))
+  return{release(){for(const permit of held)permit.release()}}
+}
+
 await test('Host canonical image vectors support filtered multilingual fixture queries and stable paging; derived rebuilding and reopening never re-embed',async()=>{
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-retrieval-host-'))),library=path.join(root,'library')
   const sources=['red','blue','green'].map(v=>path.join(root,v+'.png'))
@@ -111,7 +117,7 @@ await test('Host canonical image vectors support filtered multilingual fixture q
     assert.equal(fallback.mode,'lexical-only')
     assert.equal(fallback.total,0,'An unavailable semantic model must not broaden the chosen folder in lexical fallback')
     assert.deepEqual(fallback.matches,[])
-    const fallbackSlot=await admission.reserveLocalWork('index',1,new AbortController().signal)
+    const fallbackSlot=await holdLookups(admission)
     const cancelledFallback=host.searchSemanticPage({...scope(),query:'red',mode:'semantic',tagScope:'includes-pending',limit:100,queryId:'cancelled-fallback'})
     const fallbackSettled=cancelledFallback.then(()=>({returned:true}),()=>({returned:false}))
     let fallbackDeadline:ReturnType<typeof setTimeout>|undefined
@@ -123,6 +129,7 @@ await test('Host canonical image vectors support filtered multilingual fixture q
       assert.equal(outcome.returned,false)
     }finally{clearTimeout(fallbackDeadline);fallbackSlot.release();await fallbackSettled}
     retrievalAvailable=true
+    const otherLookup=await admission.reserveLocalWork('index',1,new AbortController().signal)
     const hybridQuery=host.searchSemanticPage({...scope(),query:'red',mode:'hybrid',tagScope:'includes-pending',limit:100,queryId:'single-slot-hybrid'})
     let queryDeadline:ReturnType<typeof setTimeout>|undefined
     try{
@@ -131,13 +138,14 @@ await test('Host canonical image vectors support filtered multilingual fixture q
       assert.equal(hybrid.matches[0].explanation?.lane,'hybrid')
       assert.equal(admission.resourceStatus().requests,0)
     }finally{
+      otherLookup.release()
       clearTimeout(queryDeadline)
       await host.cancelSemanticQuery(scope(),'single-slot-hybrid')
       await hybridQuery.catch(()=>{})
     }
     const vectorRegistry=path.join(library,'.dam/.dam-asset-retrieval.json')
     const beforeCancelledIndex=JSON.parse(await fs.readFile(vectorRegistry,'utf8')).index
-    const heldSlot=await admission.reserveLocalWork('index',1,new AbortController().signal)
+    const heldSlot=await holdLookups(admission)
     const cancelled=host.searchSemanticPage({...scope(),query:'red',mode:'semantic',tagScope:'includes-pending',limit:100,queryId:'cancelled-index-admission'})
     const settled=cancelled.then(()=>({returned:true}),()=>({returned:false}))
     try{
@@ -217,7 +225,7 @@ await test('Host canonical image vectors support filtered multilingual fixture q
       access.abort()
     }finally{release();await lostReceipt;imageGate=undefined}
 
-    const lock=await admission.reserveLocalWork('index',1,new AbortController().signal)
+    const lock=await holdLookups(admission)
     const pendingImage=host.searchSemanticPage({...imageQuery,queryId:'source-changed-during-ranking'})
     const pendingResult=pendingImage.then(()=>({returned:true,error:''}),error=>({returned:false,error:String(error)}))
     try{
@@ -234,4 +242,44 @@ await test('Host canonical image vectors support filtered multilingual fixture q
       await assert.rejects(host.searchSemanticPage({...imageQuery,cursor:imagePage.nextCursor!}),/RETRIEVAL_QUERY_IMAGE_EXPIRED/)
     }finally{lock.release();await pendingResult}
   }finally{await host.close();admission.invalidate();assert.deepEqual(await Promise.all(sources.map(f=>fs.readFile(f))),originals);await fs.rm(root,{recursive:true,force:true})}
+})
+
+await test('text search keeps only relevant pictures and answers with text matches while the encoder is still loading',async()=>{
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-retrieval-relevance-'))),library=path.join(root,'library')
+  // [closeness to the query, closeness to the everyday baseline words]: 'unrelated' is close to everything and has the highest raw score.
+  const shades={near:[.66,.54],close:[.62,.55],far:[.56,.55],unrelated:[.68,.68]},names=Object.keys(shades) as Array<keyof typeof shades>
+  for(const [i,name] of names.entries())await sharp({create:{width:40+i,height:40,channels:3,background:'#888'}}).png().toFile(path.join(root,name+'.png'))
+  const gemma:RetrievalQualification={...space,imageRecipe:'embeddinggemma2-rgb-1024-white-v1',textRecipe:'embeddinggemma2-search-query-v1'}
+  const admission=createVisualAdmission({policy:{mode:'quiet',reserveFraction:.1},memory:()=>({free:16*1024**3,total:24*1024**3})})
+  let slow=false,release=()=>{},baselineCalls=0
+  const runtime={currentSpace:()=>gemma,
+    // Each picture is recognised by its width and placed at chosen distances from the query and baseline axes.
+    embedImages:async(images:Uint8Array[])=>({space:gemma,vectors:await Promise.all(images.map(async bytes=>{
+      const [query,usual]=shades[names[(await sharp(bytes).metadata()).width!-40]],value=vector(0);value[0]=query;value[1]=usual;value[2]=Math.sqrt(1-query**2-usual**2);return value}))}),
+    embedTexts:async(texts:string[])=>{assert.ok(texts.length<=8);if(texts.length>1){baselineCalls++;return{space:gemma,vectors:texts.map(()=>vector(1))}}if(slow)await new Promise<void>(resolve=>{release=resolve});return{space:gemma,vectors:texts.map(()=>vector(0))}}}
+  const host=createActiveLibraryHost(createProductionActiveLibraryHostDependencies({selectLibraryDirectory:async()=>({kind:'selected',directory:library}),
+    selectLocalFiles:async()=>({kind:'selected',files:names.map(name=>({filePath:path.join(root,name+'.png')}))})},{retrievalRuntime:()=>runtime,admission}))
+  const scope=()=>({libraryIdentity:host.inspect().identity!,generation:host.inspect().generation!})
+  const search=(query:string,mode:'semantic'|'hybrid')=>host.searchSemanticPage({...scope(),query,mode,tagScope:'includes-pending',limit:10})
+  try{
+    const plan=await host.prepareCreate();if(plan.kind!=='planned')throw Error('fixture');await host.confirmCreate(plan.plan.receipt)
+    const add=await host.prepareAddAssets();if(add.kind!=='planned')throw Error('fixture');await host.dispatchAddAssets(add.plan.receipt)
+    await host.startRetrievalGeneration({...scope(),selection:'whole-library'})
+    for(let i=0;i<300&&(await host.readRetrievalCoverage()).jobs[0]?.state!=='complete';i++)await new Promise(r=>setTimeout(r,10))
+    assert.deepEqual((await search('意图','semantic')).matches.map(m=>m.asset.title),['near','close'])
+    const both=(await search('unrelated','hybrid')).matches.map(m=>m.asset.title)
+    assert.deepEqual([...both].sort(),['close','near','unrelated'],'a file name match stays even when the picture is not similar')
+    slow=true
+    const started=performance.now(),waiting=await search('far','hybrid')
+    assert.ok(performance.now()-started<4000)
+    assert.deepEqual(waiting.matches.map(m=>m.asset.title),['far'])
+    assert.ok(waiting.retryAfterMs&&waiting.notice)
+    const patient=host.searchSemanticPage({...scope(),query:'意图',mode:'hybrid',patient:true,tagScope:'includes-pending',limit:10})
+    setTimeout(()=>{slow=false;release()},1800)
+    assert.deepEqual((await patient).matches.map(m=>m.asset.title),['near','close'],'an agent waits for the encoder instead of being told nothing matches')
+    assert.match((await search('意图','semantic')).matches[0].explanation!.evidence.at(-1)!.label,/cosine 0\.660/)
+    assert.equal(baselineCalls,3,'the baseline words are encoded once and kept')
+    const settled=await search('far','hybrid')
+    assert.equal(settled.retryAfterMs,undefined);assert.equal(settled.matches.length,3)
+  }finally{release();await host.close();await fs.rm(root,{recursive:true,force:true})}
 })

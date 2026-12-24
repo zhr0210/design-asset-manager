@@ -18,6 +18,8 @@ const mount = (exercise:(page:Page)=>Promise<void>)=>withLibraryRoute(async page
     const status=()=>({policy:{...s.policy},sample:{kind:'unknown'},materialBytes:0,computeBytes:0,
       residentBytes:0,waiting:0,computeThreads:2,concurrency:1,activity:'idle'})
     Object.assign(w.damClient,{
+      inferenceHost:{read:async()=>({configured:false,address:null,state:'unconfigured',models:[],checkedAt:null}),onChanged:()=>()=>{}},
+      assistant:undefined,
       managedVision:{status:async()=>{
         if(s.modelsFail)throw Error('private vision path')
         return {enabled:false,state:'unconfigured',configured:false,measurementModel:'旧模型的测量',measurementFingerprint:'old',
@@ -85,7 +87,7 @@ await test('new connection input survives a cancelled navigation on settings lin
   await link('设置任务默认模型').click()
   await page.getByRole('dialog').getByRole('button',{name:/放弃/}).click()
   await page.getByRole('region',{name:'任务默认模型'}).waitFor()
-  await link('连接与账号').click()
+  await link('主机与服务').click()
   assert.equal(await input.count(),0)
 }))
 
@@ -274,7 +276,7 @@ await test('pending rule options and a collection decision cannot be lost on set
   await page.keyboard.press('Escape')
   await leave.waitFor({state:'hidden'})
   assert.equal(await plan.getByRole('textbox',{name:'后台模型名称'}).inputValue(),'my-chosen-model')
-  await link('连接与账号').click()
+  await link('主机与服务').click()
   await leave.getByRole('button',{name:/放弃/}).click()
   await link('后台分析与资源').click()
   await plan.getByRole('checkbox',{name:'收集新素材分析计划'}).check()

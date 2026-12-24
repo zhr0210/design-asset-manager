@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { assistantModel, type AssistantQuant } from '../../../shared/contracts/assistant.contract'
+import { assistantModel, type AssistantCapability, type AssistantQuant } from '../../../shared/contracts/assistant.contract'
 import type { AssistantCatalog, AssistantCheckResult } from '../../../shared/contracts/assistant-models.contract'
 import './assistant.css'
 import { getWorkspaceClient } from '../../workspace-client'
@@ -23,6 +23,7 @@ const results = {
 export default function AssistantSettings() {
   const api = getWorkspaceClient()?.assistant
   const [catalog, setCatalog] = useState<AssistantCatalog>()
+  const [current, setCurrent] = useState<AssistantCapability>()
   const [error, setError] = useState(false)
   const [checking, setChecking] = useState(false)
   const [quant, setQuant] = useState<AssistantQuant>('UD-IQ3_XXS')
@@ -35,9 +36,12 @@ export default function AssistantSettings() {
     setCatalog(undefined)
     setOutcome(undefined)
     try {
-      const data = await api?.models()
+      const [data, status] = await Promise.all([api?.models(), api?.status()])
       if (!data) throw Error()
-      if (epoch.current === key) setCatalog(data)
+      if (epoch.current === key) {
+        setCatalog(data)
+        setCurrent(status)
+      }
     } catch {
       if (epoch.current === key) setError(true)
     }
@@ -82,11 +86,11 @@ export default function AssistantSettings() {
   const report = outcome && outcome !== 'failed' && outcome.state === 'finished' ? outcome.files : null
   const mac = catalog?.engine === 'Splash'
   return (
-    <section className="ui-card assistant-catalog" aria-label="本机助手模型">
-      <h3>本机助手模型</h3>
+    <section className="ui-card assistant-catalog" aria-label="助手模型">
+      <h3>助手模型</h3>
       {error ? (
         <>
-          <p role="alert">暂时无法读取本机助手状态。</p>
+          <p role="alert">暂时无法读取助手状态。</p>
           <button className="ui-button" onClick={read}>
             重新读取助手状态
           </button>
@@ -95,12 +99,24 @@ export default function AssistantSettings() {
         <p role="status">正在读取设备信息…</p>
       ) : (
         <>
-          <p>
-            <strong>{assistantModel}</strong> ·{' '}
-            {catalog.engine ? catalog.engine + ' ' + catalog.engineVersion : '暂无适用引擎'} · 未启用
+          <p role="status">
+            {current?.engine === 'Host' ? (
+              <>
+                <strong>{current.ready ? '助手已就绪' : '助手暂不可用'}</strong> · 在推理主机上运行 {current.quant ?? assistantModel}
+                {!current.ready && '。' + current.reason}
+              </>
+            ) : (
+              <>
+                <strong>{current?.ready ? '助手已就绪' : '助手尚未启用'}</strong>
+                {current?.ready ? ` · 在本机运行 ${current.quant ?? assistantModel}` : '。连接推理主机即可使用；也可以在这台设备上准备模型。'}
+              </>
+            )}
           </p>
+          <details className="assistant-local-check">
+          <summary>在这台设备上运行的条件</summary>
           <p>
-            {catalog.reason || '硬件初筛通过。尚未核实运行余量和本机读图能力。'} 当前没有通过本机验证的推荐组合。
+            {catalog.engine ? `${catalog.engine} ${catalog.engineVersion}。` : ''}
+            {catalog.reason || '硬件初筛通过。尚未核实运行余量和本机读图能力。'}
           </p>
           <p>
             {catalog.processor} · {mac ? 'macOS' : catalog.engine ? 'Windows' : '系统'} {catalog.version} ·{' '}
@@ -202,6 +218,7 @@ export default function AssistantSettings() {
               </details>
             </>
           )}
+          </details>
         </>
       )}
     </section>

@@ -68,22 +68,23 @@ await test('settings separate catalog identity, local component checks, image qu
     await page.setContent('<div id="app"></div>')
     await page.evaluate(() => {
       const w = window as any
-      w.damClient = { assistant: { models: w.catalog, check: w.check } }
+      w.damClient = { assistant: { models: w.catalog, check: w.check, status: async () => ({ engine: null, ready: false, reason: '' }) } }
     })
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     await page.getByRole('alert').waitFor()
     assert.doesNotMatch(await page.locator('body').innerText(), /未安装|private source/)
     await button('重新读取助手状态').click()
-    const panel = page.getByRole('region', { name: '本机助手模型' })
+    const panel = page.getByRole('region', { name: '助手模型' })
     const quant = panel.getByRole('combobox', { name: '核对量化版本' })
+    await panel.getByText('在这台设备上运行的条件', { exact: true }).click()
     await quant.waitFor()
     assert.match(await panel.innerText(), platform === 'win32' ? /NVIDIA/ : /Apple M3/)
     assert.equal(await quant.locator('option').count(), 21)
     assert.doesNotMatch(await quant.innerText(), /GSQ|云端|MiniCPM/)
     assert.equal(calls.length, 0)
     await quant.selectOption('UD-IQ2_S')
-    await panel.locator('summary').first().click()
+    await panel.getByText('文件清单与版本', { exact: true }).click()
     assert.match(await panel.innerText(), /PLE/)
     assert.match(await panel.innerText(), /mmproj-BF16/)
     assert.match(await panel.innerText(), platform === 'win32' ? /自定义/ : /DFlash2/)

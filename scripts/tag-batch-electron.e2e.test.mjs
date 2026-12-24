@@ -22,7 +22,7 @@ try{
  app=await electron.launch({args:[entry,'--dam-active-library-synthetic-e2e',`--user-data-dir=${profile}`],env:{...env,NODE_ENV:'test',DAM_ACTIVE_LIBRARY_SYNTHETIC_E2E:JSON.stringify(config)}})
  assert.ok((await app.evaluate(({app})=>['userData','sessionData','logs','crashDumps'].map(n=>app.getPath(n)))).every(p=>p.startsWith(root+path.sep)))
  const page=await app.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',()=>errors.push('renderer-error'));await page.setViewportSize({width:1600,height:1100});await page.getByTestId('formal-library-canvas').waitFor()
- await page.getByTestId('library-create').click();await page.getByTestId('library-create-confirm').click();await page.getByRole('button',{name:'添加图片',exact:true}).click();await page.getByTestId('library-copy-confirm').click();await until(()=>page.locator('.lc-card').count(),n=>n===8)
+ await page.getByTestId('library-create').click();await page.getByTestId('library-create-confirm').click();await page.getByRole('button',{name:'添加素材',exact:true}).first().click();await page.getByTestId('library-copy-confirm').click();await until(()=>page.locator('.lc-card').count(),n=>n===8)
  if(await page.getByRole('button',{name:'关闭资料库管理'}).count())await page.getByRole('button',{name:'关闭资料库管理'}).click()
  await page.evaluate(baseUrl=>window.damClient.aiBackendSave({id:'synthetic',name:'隔离批次验证',type:'openai-compatible',enabled:true,baseUrl,defaultModel:'synthetic-model',timeoutMs:5000,priority:1,capabilities:{chat:true,vision:true,embeddings:false,jsonOutput:true,modelList:false,modelManagement:false}}),`http://127.0.0.1:${server.address().port}/v1`)
  for(let i=0;i<8;i++)await page.getByRole('checkbox',{name:`选择 generated-${i}`,exact:true}).check()

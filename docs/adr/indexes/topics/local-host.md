@@ -8,3 +8,4 @@
 | --- | --- | --- |
 | [0001 · Electron Owns AI Result Sync](../../0001-electron-owns-ai-result-sync.md) | Core | 原文未显式标状态 |
 | [0491 · Local Clients Share One Host And Product Workspace](../../0491-local-clients-share-one-host-and-product-workspace.md) | Core | accepted |
+| [0496 · 本机其他软件通过带权限的 MCP 密钥使用素材库](../../0496-local-programs-use-the-library-through-scoped-mcp-keys.md) | Core | accepted |

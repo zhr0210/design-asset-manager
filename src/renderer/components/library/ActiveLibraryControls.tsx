@@ -238,7 +238,7 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
       {trashEntries.length === 0 ? <p className="ui-muted py-5 text-center text-[12px]">回收站为空</p> : <div className="ui-grid">
         {trashEntries.map(entry => <div key={entry.id} data-trash-asset-id={entry.id} className="flex items-center gap-3 rounded-lg border p-3" style={{borderColor:'var(--ui-border)'}}>
           <img src={previewUrl(projection,entry.id)} alt="回收站素材预览" className="h-14 w-14 rounded-md object-contain" />
-          <span className="ui-meta flex-1">可恢复素材</span><Button aria-label="恢复素材" disabled={busy !== null} onClick={() => restore(entry)}>恢复</Button>
+          <span className="ui-meta flex-1">{entry.title}</span><Button aria-label="恢复素材" disabled={busy !== null} onClick={() => restore(entry)}>恢复</Button>
         </div>)}
       </div>}
     </div>}

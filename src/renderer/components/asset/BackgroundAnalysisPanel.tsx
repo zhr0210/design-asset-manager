@@ -27,7 +27,7 @@ const states = {
   abandoned: '已放弃',
 }
 const reasons: Record<string, string> = {
-  'automatic-executor-not-integrated': '自动执行尚未接入',
+  'automatic-executor-not-integrated': '自动执行还没有开启',
   'memory-unknown': '内存证据未知',
   'memory-insufficient': '内存余量不足',
   'power-unknown': '供电状态未知',
@@ -256,7 +256,7 @@ export default function BackgroundAnalysisPanel({ scope, assetId }: { scope?: Ba
       <p>收集计划只记录需要处理的项目。已授权的持续规则会执行其中符合条件的任务。</p>
       {view && (
         <>
-          <p>{view.value.policy.enabled ? '已启用新素材计划' : '新素材计划未启用'} · 不自动补扫历史库</p>
+          <p>{view.value.policy.enabled ? '已启用新素材计划' : '新素材计划未启用'}</p>
           {updated && <p role="status">已读取其他窗口更新的规则，请核对后再保存。</p>}
           <BackgroundExecutionPanel
             refresh={refresh}

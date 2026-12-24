@@ -196,6 +196,59 @@ await test('vision, retrieval encoding and OCR yield one compute slot to foregro
   assert.equal(after.work.active, null)
 })
 
+await test('listing and text search keep working when memory is short or not yet measured', async () => {
+  let memory = { free: GiB, total: 16 * GiB }
+  const admission = createVisualAdmission({ clock: clock(), memory: () => memory })
+  const signal = new AbortController().signal
+  const media = new AbortController()
+  const waiting = admission.reserveLocalWork('media', 32 * 1024 ** 2, media.signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason, 'memory')
+  media.abort()
+  await assert.rejects(waiting, /CANCELLED/)
+  for (const priority of ['foreground', 'background'] as const) (await admission.reserveLocalWork('index', 32 * 1024 ** 2, signal, priority)).release()
+  memory = { free: 0, total: 0 }
+  ;(await admission.reserveLocalWork('index', 32 * 1024 ** 2, signal)).release()
+  memory = { free: 200 * 1024 ** 2, total: 16 * GiB }
+  const nearlyFull = new AbortController()
+  const held = admission.reserveLocalWork('index', 32 * 1024 ** 2, nearlyFull.signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason, 'memory')
+  nearlyFull.abort()
+  await assert.rejects(held, /CANCELLED/)
+})
+
+await test('looking things up does not wait for a request slot, and never uses one', async () => {
+  const admission = createVisualAdmission({ clock: clock(), memory: () => ({ free: 24 * GiB, total: 32 * GiB }), policy: { mode: 'quiet', reserveFraction: .1 } })
+  const signal = new AbortController().signal
+  const answer = await admission.reserveOcr(64, signal, 'foreground', true)
+  assert.equal(admission.resourceStatus().requests, 1)
+  const lookups = await Promise.all([1, 2].map(() => admission.reserveLocalWork('index', 32, signal)))
+  assert.equal(admission.resourceStatus().requests, 1)
+  let third = false
+  const waiting = admission.reserveLocalWork('index', 32, signal).then(permit => { third = true; permit.release() })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(third, false, 'at most two lookups run together')
+  lookups[0].release()
+  await waiting
+  lookups[1].release()
+  answer.release()
+  assert.equal(admission.resourceStatus().requests, 0)
+})
+
+await test('text read by another machine is not held back by what this machine could compute', async () => {
+  const admission = createVisualAdmission({ clock: clock(), memory: () => ({ free: 24 * GiB, total: 32 * GiB }) })
+  const signal = new AbortController().signal
+  const local = new AbortController()
+  admission.reserveResident('local-model', GiB, signal).markUnconfirmed()
+  const waiting = admission.reserveOcr(16 * 1024 ** 2, local.signal, 'background')
+  assert.equal(admission.resourceStatus().work.queue[0].reason, 'exit-unconfirmed')
+  local.abort()
+  await assert.rejects(waiting, /CANCELLED/)
+  assert.equal(admission.canAdmitRemote(16 * 1024 ** 2), true)
+  const reading = await admission.reserveOcr(16 * 1024 ** 2, signal, 'foreground', true)
+  assert.equal(admission.canAdmitRemote(), true, 'a reading that waits for confirmation leaves the place for tags free')
+  reading.release()
+})
+
 await test('uncertain process exit blocks new inference, keeps measured peaks and cannot free a subsequent instance', async () => {
   const timer = clock()
   const admission = createVisualAdmission({ clock: timer, memory: () => ({ free: 24 * GiB, total: 32 * GiB }) })

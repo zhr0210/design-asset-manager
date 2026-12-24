@@ -8,7 +8,7 @@ import {
   type AssistantLibrary,
   type BoundImage,
 } from './assistant-attachments'
-import type { AssistantRuntime } from './assistant-model'
+import type { AssistantRuntime, PastTurn } from './assistant-model'
 
 interface Execution {
   timing?: { timeoutMs: number; closeMs: number }
@@ -18,9 +18,19 @@ interface Execution {
   binding: BoundLibrary
   images: BoundImage[]
   question: string
+  history: readonly PastTurn[]
+  library?: (name: string, args: Record<string, unknown>) => Promise<string>
+  known?: (ref: string) => boolean
   signal: AbortSignal
   valid(): boolean
   changed(text: string, loading: boolean): void
+}
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason)
+    signal.addEventListener('abort', stop, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+  })
 }
 export async function executeAssistant(input: Execution) {
   const { host, admission, runtime, binding, images, question, signal } = input
@@ -50,7 +60,9 @@ export async function executeAssistant(input: Execution) {
       async (bytes, stop) => {
         await verify()
         stop.throwIfAborted()
-        const permit = admission.reserveModel('assistant', runtime.cost, stop)
+        const permit = runtime.cost
+          ? admission.reserveModel('assistant', runtime.cost, stop)
+          : { release() {}, setPhase() {}, markUnconfirmed() {} }
         let closed = false,
           loaded = false,
           text = ''
@@ -83,8 +95,26 @@ export async function executeAssistant(input: Execution) {
           const tools = await Promise.race([
             interrupted,
             runtime.run(
-              { question, images: bytes },
+              { question, images: bytes, ...(input.history.length ? { history: input.history } : {}) },
               {
+                ...(input.library ? {
+                  async library(name: string, args: Record<string, unknown>) {
+                    runtimeSignal.throwIfAborted()
+                    live()
+                    // Stopping must not wait for a lookup that is itself waiting for a model.
+                    const answer = await untilAborted(input.library!(name, args), runtimeSignal)
+                    runtimeSignal.throwIfAborted()
+                    live()
+                    return answer
+                  },
+                } : {}),
+                ...(input.known ? { known: input.known } : {}),
+                async retract() {
+                  runtimeSignal.throwIfAborted()
+                  live()
+                  text = ''
+                  input.changed(text, false)
+                },
                 signal: runtimeSignal,
                 closed: finish,
                 loaded() {
@@ -133,6 +163,7 @@ export async function executeAssistant(input: Execution) {
           }
         }
       },
+      runtime.cost === null,
     )
   } finally {
     signal.removeEventListener('abort', cancel)

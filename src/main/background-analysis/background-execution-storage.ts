@@ -187,7 +187,7 @@ export function writeExecutionConfiguration(
         rule.recipe,
         rule.capability,
       );
-  // The explicit execution review also establishes collection for future imports only.
+  // The explicit execution review also establishes collection for future imports.
   a.database
     .prepare(
       "UPDATE background_analysis_policy SET enabled=?,revision=revision+1 WHERE singleton=1 AND revision=?",
@@ -199,6 +199,27 @@ export function writeExecutionConfiguration(
         "UPDATE background_analysis_capabilities SET enabled=? WHERE capability=?",
       )
       .run(rule.enabled ? 1 : 0, rule.capability);
+  if (r.policy.enabled && r.includeExisting) enrollExisting(a.database);
+}
+/** Same plan rows the enrollment trigger writes for a new item. Items already planned keep their history, and a capability that
+ * already has a result for the same picture is left alone. */
+function enrollExisting(database: TagIntentBinding["database"]) {
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO background_analysis_intents
+ SELECT 'bga:'||lower(hex(randomblob(16))),l.design_asset_identity,r.source_generation,c.preview_generation_identity,k.capability,'baseline-overview-v1','active',1,?
+ FROM asset_lifecycle l JOIN promotion_links p ON p.design_asset_identity=l.design_asset_identity
+ JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity
+ JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity
+ JOIN assets a ON a.id=l.design_asset_identity
+ CROSS JOIN background_analysis_capabilities k
+ WHERE l.lifecycle_state='active' AND l.ownership='managed' AND a.file_type!='mp4'
+ AND c.lifecycle_state='promoted' AND c.preview_generation_identity IS NOT NULL AND k.enabled=1
+ AND NOT EXISTS(SELECT 1 FROM basic_analysis_current d JOIN basic_analysis_requests q ON q.request_id=d.request_id WHERE k.capability='caption' AND d.capability='caption' AND d.asset_id=a.id AND q.preview_generation=c.grid_thumbnail_ref)
+ AND NOT EXISTS(SELECT 1 FROM independent_tag_current d WHERE k.capability='tags' AND d.asset_id=a.id AND d.preview_generation=c.grid_thumbnail_ref)
+ AND NOT EXISTS(SELECT 1 FROM asset_ocr_state d JOIN asset_ocr_evidence e ON e.id=d.evidence_id WHERE k.capability='ocr' AND d.asset_id=a.id AND e.source_ref=c.grid_thumbnail_ref)`,
+    )
+    .run(new Date().toISOString());
 }
 function eligible(a: ExecutionBinding, id: string) {
   return a.database
@@ -276,7 +297,7 @@ export function claimBackground(
     return null;
   const row = a.database
     .prepare(
-      `SELECT i.id FROM background_analysis_intents i LEFT JOIN background_analysis_executions x ON x.intent_id=i.id JOIN asset_lifecycle l ON l.design_asset_identity=i.asset_id JOIN promotion_links p ON p.design_asset_identity=i.asset_id JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity JOIN background_analysis_capabilities k ON k.capability=i.capability CROSS JOIN background_analysis_policy b WHERE i.capability=? AND i.decision='active' AND l.lifecycle_state='active' AND l.ownership='managed' AND i.source_generation=r.source_generation AND i.preview_generation=c.preview_generation_identity AND k.enabled=1 AND b.enabled=1 AND (x.intent_id IS NULL OR x.state='deferred') ORDER BY i.created_at,i.id LIMIT 16`,
+      `SELECT i.id FROM background_analysis_intents i LEFT JOIN background_analysis_executions x ON x.intent_id=i.id JOIN asset_lifecycle l ON l.design_asset_identity=i.asset_id JOIN promotion_links p ON p.design_asset_identity=i.asset_id JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity JOIN background_analysis_capabilities k ON k.capability=i.capability CROSS JOIN background_analysis_policy b WHERE i.capability=? AND i.decision='active' AND l.lifecycle_state='active' AND l.ownership='managed' AND i.source_generation=r.source_generation AND i.preview_generation=c.preview_generation_identity AND k.enabled=1 AND b.enabled=1 AND (x.intent_id IS NULL OR x.state='deferred') ORDER BY CASE WHEN EXISTS(SELECT 1 FROM background_analysis_execution_history h WHERE h.attempt_id=x.attempt_id AND h.state='deferred') THEN x.attempt_epoch ELSE 0 END,i.created_at,i.id LIMIT 16`,
     )
     .all(s.capability) as { id: string }[];
   for (const candidate of row) {
@@ -401,7 +422,8 @@ export function finishBackground(
   state: "failed" | "cancelled" | "unknown" | "deferred",
 ) {
   const { row } = held(a, c);
-  if (state === "deferred" && row.state !== "claimed")
+  // A request already sent may be put back only when it cost nothing and its host refused it.
+  if (state === "deferred" && row.state !== "claimed" && row.call_units)
     fail("BACKGROUND_ATTEMPT_SENT");
   a.database
     .prepare(
@@ -482,10 +504,10 @@ export function recoverBackground(
         receipt.backend_id === row.backend_id &&
         receipt.model_name === row.model_name &&
         receipt.binding_sha256 === row.binding_sha256 &&
-        receipt.recipe ===
-          (intent.capability === "caption"
-            ? "caption-v1"
-            : "rapidocr-onnxruntime-1.4.4")
+        (intent.capability === "caption"
+          ? ["caption-v1"]
+          : ["rapidocr-onnxruntime-1.4.4", "host-text-v1"]
+        ).includes(receipt.recipe)
       ) {
         effectId = receipt.effect_id;
         payload = receipt.payload_sha256;

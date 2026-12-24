@@ -3,7 +3,7 @@ import { getWorkspaceClient } from '../../../workspace-client'
 import {ocrDraftKey,getOcrDraft,holdOcrDraft,discardOcrDraft,restoreOcrDraft,updateOcrDraftMismatch,adoptOcrDraftBaseline} from './ocr-drafts'
 import { recoveredWorkspaceDraft } from '../../../workspace-drafts'
 import React,{useEffect,useRef,useState} from 'react'
-import {Copy,ScanText} from 'lucide-react'
+import {Copy} from 'lucide-react'
 import type {Asset} from '../../../stores/asset.store'
 import {effectiveTranscription,transcriptionId,transcriptionSource,type OcrApi,type OcrScope,type OcrSnapshot,type OcrStatus,type OcrReview} from '../../../../shared/contracts/asset-ocr.contract'
 export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{preview?:string;asset:Asset;scope:OcrScope;assetIds?:string[];memberApi?:OcrApi}){
@@ -79,6 +79,7 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
   }
  }
  const currentText=snapshot?base:api?'':asset.ocr?.text??asset.aiOcrText??''
+ const byModel=snapshot?.evidence?.observation.engine==='vision-model'
  const dedicated=snapshot?snapshot.evidence:api?null:asset.ocr
  const edited=snapshot?snapshot.editedText!==null:asset.ocr?.edited
  const adopt=async()=>{
@@ -125,18 +126,16 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
   }
  }
  return <section className="detail-section dedicated-ocr" aria-label="专用文字识别">
-  <h3><ScanText size={15}/>画面文字</h3>
-  {dedicated?<small className="subtle ai-provenance">专用 OCR · 受控预览 · {edited?'已修订':'识别结果'} · {'observation' in dedicated?dedicated.observation.blocks.length:dedicated.blockCount} 个文字区域</small>
-    :snapshot?.visual||currentText?<small className="subtle ai-provenance">视觉模型文字推测 · 尚未经专用 OCR 核验{edited?' · 已修订':''}</small>:null}
-  {snapshot?.visual&&<small className="subtle ai-provenance">{snapshot.visual.model} · {new Date(snapshot.visual.createdAt).toLocaleString()} · 整张受控预览。没有可靠文字框，需手动选择遮挡位置。</small>}
-  {snapshot?.evidence&&<small className="subtle ai-provenance">RapidOCR {snapshot.evidence.observation.version} · {snapshot.evidence.observation.width} × {snapshot.evidence.observation.height} · {new Date(snapshot.evidence.createdAt).toLocaleString()} {edited&&'· 修订没有改变原文字框。'}</small>}
+  <h3>画面文字</h3>
+  {!dedicated&&currentText&&<small className="subtle">来自看图模型的推测，尚未逐字核对</small>}
   {recoveryMismatch&&<strong>草稿基于此前的识别结果</strong>}
   {currentText?<p className="ocr-content">{currentText}</p>:<p className="subtle">{edited?'文字已修订为空。':dedicated?'当前预览未检出文字。':api&&!snapshot?(error?'暂时无法核对画面文字。':'正在读取画面文字…'):'尚无专用 OCR 结果。'}</p>}
   {api?<>
-   <div className="ocr-actions"><button disabled={busy||running||!status?.configured||ids.length>8||editing||!!review||selectingRegion} onClick={()=>void act(prepareFull)}>{dedicated?'重新识别文字':`识别文字${ids.length>1?`（${ids.length} 份）`:''}`}</button><button disabled={busy||running||selectingRegion} onClick={()=>void act(async()=>{const version=life.current,request=++statusSequence.current;const value=accept(await api.configure());if(version===life.current&&request===statusSequence.current)setStatus(value)})}>选择本地 OCR 环境</button></div>
-   {!status?.configured&&<small className="subtle">选择已安装且可信的 OCR 环境；识别时会运行其中的 Python。本入口不会自动下载。</small>}
+   <div className="ocr-actions"><button disabled={busy||running||!status?.configured||ids.length>8||editing||!!review||selectingRegion} onClick={()=>void act(prepareFull)}>{dedicated?'重新识别文字':`识别文字${ids.length>1?`（${ids.length} 份）`:''}`}</button></div>
+   {!status?.configured&&<small className="subtle">连接推理主机后就能识别文字，也可以选择本机已安装且可信的 OCR 环境；识别时会运行其中的 Python，不会自动下载。</small>}
    {ids.length>8&&<p className="subtle">每批最多 8 份素材，请缩小选择范围。</p>}
-   {review&&<div className="ocr-review" role="region" aria-label="确认本地 OCR"><p>{review.runtimeLabel} · {review.count} 份素材，仅处理最长边 1600 像素的受控预览，不外发图片。</p>{review.requiresUpgrade&&<p>首次保存将当前素材库升级到 v8，旧版应用可能无法打开；取消不会升级。</p>}<button disabled={busy} onClick={()=>{releaseReview();setReview(null)}}>取消识别</button><button disabled={busy} onClick={()=>void act(confirmFull)}>确认识别并保存</button></div>}
+   {review&&<div className="ocr-review" role="region" aria-label={review.remote?'确认识别文字':'确认本地 OCR'}><p>{review.runtimeLabel} · {review.count} 份素材，{review.remote?'会把最长边 1600 像素的预览发送到你的推理主机，原图留在本机。':'仅处理最长边 1600 像素的受控预览，不外发图片。'}</p>{review.requiresUpgrade&&<p>首次保存将当前素材库升级到 v8，旧版应用可能无法打开；取消不会升级。</p>}<button disabled={busy} onClick={()=>{releaseReview();setReview(null)}}>取消识别</button><button disabled={busy} onClick={()=>void act(confirmFull)}>确认识别并保存</button></div>}
+   {status?.configured===false&&<div className="ocr-actions"><button disabled={busy||running||selectingRegion} onClick={()=>void act(async()=>{const version=life.current,request=++statusSequence.current;const value=accept(await api.configure());if(version===life.current&&request===statusSequence.current)setStatus(value)})}>选择本地 OCR 环境</button></div>}
    {status?.job&&(running||status.job.items.some(i=>i.assetId===asset.id))&&<div role="status" className="ocr-job"><span>{running?'OCR 识别中':({completed:'OCR 识别完成',partial:'OCR 部分完成',failed:'OCR 识别失败',cancelled:'OCR 已取消'} as const)[status.job.state as Exclude<typeof status.job.state,'running'>]} · {status.job.items.filter(i=>i.state==='completed').length}/{status.job.items.length}</span>{running&&<button disabled={busy} onClick={()=>void act(async()=>{accept(await api.cancel());await loadStatus()})}>取消 OCR 批次</button>}{status.job.items.filter(i=>i.error).map(i=><p key={i.assetId}>{i.error}</p>)}</div>}
    {snapshot&&canCorrect&&!editing&&<div className="ocr-actions">
     <button disabled={busy||running} onClick={()=>{setDraft(base);resetReview();setEditing(true)}}>修订识别文字</button>
@@ -184,5 +183,12 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
    </details>}
   </>:<p className="subtle">当前窗口不提供专用 OCR 操作。</p>}
   {(error||statusError)&&<p role="alert">{error||statusError}<button onClick={()=>{setError('');setStatusError('');void read();void loadStatus()}}>重试读取 OCR</button></p>}{message&&<p role="status">{message}</p>}
+  {(dedicated||snapshot?.visual||currentText)&&<details className="ocr-details"><summary>识别详情</summary>
+  {dedicated&&byModel?<small className="subtle ai-provenance">推理主机识别{edited?' · 已修订':''}</small>:dedicated?<small className="subtle ai-provenance">专用 OCR · 受控预览 · {edited?'已修订':'识别结果'} · {'observation' in dedicated?dedicated.observation.blocks.length:dedicated.blockCount} 个文字区域</small>
+    :snapshot?.visual||currentText?<small className="subtle ai-provenance">视觉模型文字推测 · 尚未经专用 OCR 核验{edited?' · 已修订':''}</small>:null}
+  {snapshot?.visual&&<small className="subtle ai-provenance">{snapshot.visual.model} · {new Date(snapshot.visual.createdAt).toLocaleString()} · 整张受控预览。没有可靠文字框，需手动选择遮挡位置。</small>}
+  {snapshot?.evidence&&<small className="subtle ai-provenance">{byModel?'':'RapidOCR '}{snapshot.evidence.observation.version} · {snapshot.evidence.observation.width} × {snapshot.evidence.observation.height} · {new Date(snapshot.evidence.createdAt).toLocaleString()} {byModel?'· 没有文字位置，遮挡需手动框选。':edited&&'· 修订没有改变原文字框。'}</small>}
+  {api&&status?.configured&&<div className="ocr-actions"><button disabled={busy||running||selectingRegion} onClick={()=>void act(async()=>{const version=life.current,request=++statusSequence.current;const value=accept(await api.configure());if(version===life.current&&request===statusSequence.current)setStatus(value)})}>选择本地 OCR 环境</button></div>}
+  </details>}
  </section>
 }

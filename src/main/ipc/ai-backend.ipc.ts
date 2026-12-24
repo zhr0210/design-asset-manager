@@ -1,6 +1,7 @@
 import {publicBackend} from '../ai-credentials/public-settings'
 import {requireReasoningConfiguration} from '../../shared/workflows/ai-reasoning.workflow'
 import { isDeepStrictEqual } from 'node:util'
+import { INFERENCE_HOST_ID } from '../../shared/contracts/inference-host.contract'
 import type {AiConnectionService} from '../ai-gateway/ai-connection-service'
 import type { MainInvokeContext as IpcMainInvokeEvent } from '../local-host/client-context'
 import {
@@ -46,12 +47,14 @@ export function registerAiBackendIpc(dependencies: {
     if (expected !== undefined && !isDeepStrictEqual(current ? publicBackend(current) : null, expected)) throw Error('BACKEND_CONFLICT: 连接已在另一界面变化，输入仍保留。请重新核对。')
   }
   handle(CHANNEL_AI_BACKEND_SAVE, async (_, config: AiBackendSaveRequest, expected?: AiBackendConfig | null) => {
+    if(config?.id===INFERENCE_HOST_ID)throw Error('请在“推理主机”中管理这个连接。')
     if(config?.id==='dam-local-qwen-cpu'||config?.runtimeFingerprint)throw Error('请在本地模型页面管理 DAM 托管模型。')
     checkExpected(requireId(config?.id), expected)
     const list=settingsService.saveBackend(requireBackend(config)).map(publicBackend);dependencies.onChanged?.();return list
   })
 
   handle(CHANNEL_AI_BACKEND_DELETE, async (_, request: AiBackendDeleteRequest, expected?: AiBackendConfig | null) => {
+    if(request?.id===INFERENCE_HOST_ID)throw Error('请在“推理主机”中断开这个连接。')
     if(request?.id==='dam-local-qwen-cpu')throw Error('请在本地模型页面停用 DAM 托管模型。')
     const id=requireId(request?.id);checkExpected(id, expected);await dependencies.connections?.clear(id);const list = settingsService.deleteBackend(id).map(publicBackend);dependencies.onChanged?.();return list
   })

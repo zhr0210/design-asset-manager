@@ -13439,6 +13439,68 @@
         "移除",
         "retirement"
       ]
+    },
+    {
+      "id": "0496",
+      "title": "本机其他软件通过带权限的 MCP 密钥使用素材库",
+      "path": "docs/adr/0496-local-programs-use-the-library-through-scoped-mcp-keys.md",
+      "topics": [
+        "model-extension",
+        "local-host"
+      ],
+      "facets": [
+        "trust",
+        "data",
+        "product",
+        "architecture"
+      ],
+      "classification": "Core",
+      "status": "accepted",
+      "detail": null,
+      "references": [
+        "0484"
+      ],
+      "keywords": [
+        "MCP",
+        "外部工具",
+        "密钥",
+        "权限",
+        "建议",
+        "其他软件",
+        "external tools"
+      ]
+    },
+    {
+      "id": "0497",
+      "title": "重模型运行在用户自己的主机，经私有接口接入",
+      "path": "docs/adr/0497-heavy-models-run-on-a-host-the-user-owns.md",
+      "topics": [
+        "progressive-ai",
+        "platform-runtime"
+      ],
+      "facets": [
+        "architecture",
+        "trust",
+        "resources",
+        "product"
+      ],
+      "classification": "Core",
+      "status": "accepted",
+      "detail": null,
+      "references": [
+        "0491",
+        "0492"
+      ],
+      "keywords": [
+        "推理主机",
+        "模型部署",
+        "接口",
+        "助手",
+        "Qwen4",
+        "EmbeddingGemma",
+        "MiniCPM",
+        "inference host"
+      ]
     }
   ],
   "keywordPolicy": "Bilingual title concepts plus explicit scope labels for selected decisions; heuristic navigation, never a compatibility/applicability verdict."

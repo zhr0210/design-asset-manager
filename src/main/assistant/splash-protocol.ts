@@ -2,7 +2,6 @@ import { request } from 'node:http'
 import type { IncomingMessage } from 'node:http'
 import { join } from 'node:path'
 
-const ordinal = { type: 'integer', minimum: 1, maximum: 2 }
 function tool(name: string, description: string, properties: object) {
   return {
     type: 'function',
@@ -13,7 +12,9 @@ function tool(name: string, description: string, properties: object) {
     },
   }
 }
-export const functions = [
+export const functionsFor = (images: number) => {
+  const ordinal = { type: 'integer', minimum: 1, maximum: Math.max(2, images) }
+  return [
   tool('read', '读取所选图号', { index: ordinal }),
   tool('compare', '按指定图号顺序比较', { index: ordinal, other: ordinal }),
   tool('locate', '定位所选图号', { index: ordinal }),
@@ -22,15 +23,23 @@ export const functions = [
     field: { type: 'string', enum: ['idea', 'prompt'] },
     text: { type: 'string' },
   }),
-]
+  ]
+}
+export const functions = functionsFor(2)
 
 export interface ChatResult {
   text: string
   tools: { kind: string; [key: string]: unknown }[]
+  calls: { id: string; name: string; args: string }[]
   firstMs: number | null
   totalMs: number
   chunks: number
+  /** The answer reached its length limit, so the text stops early. */
+  truncated?: boolean
 }
+
+/** Enough for two drafts for each of eight pictures, or one lookup for each. */
+const callLimit = 16
 
 export async function collectChat(
   stream: AsyncIterable<Uint8Array>,
@@ -38,6 +47,7 @@ export async function collectChat(
   start: number,
   signal: AbortSignal,
   deltaText?: (text: string) => Promise<void>,
+  allowed: readonly string[] = functions.map(f => f.function.name),
 ): Promise<ChatResult> {
   const decoder = new TextDecoder('utf8', { fatal: true })
   let size = 0,
@@ -46,8 +56,9 @@ export async function collectChat(
     firstMs: number | null = null,
     chunks = 0,
     finished = false,
+    truncated = false,
     done = false
-  const calls = new Map<number, { name: string; args: string }>()
+  const calls = new Map<number, { id: string; name: string; args: string }>()
   function invalid(): never {
     throw Error('ASSISTANT_INCOMPLETE_STREAM')
   }
@@ -80,14 +91,14 @@ export async function collectChat(
         if (
           !Number.isInteger(c.index) ||
           c.index < 0 ||
-          c.index > 3 ||
+          c.index >= callLimit ||
           c.index > calls.size ||
           (c.type && c.type !== 'function')
         )
           invalid()
         const args = c.function?.arguments ?? '',
           name = c.function?.name ?? ''
-        const tool = calls.get(c.index) ?? { name: '', args: '' }
+        const tool = calls.get(c.index) ?? { id: typeof c.id === 'string' && c.id ? c.id : 'call-' + c.index, name: '', args: '' }
         if (typeof args !== 'string' || typeof name !== 'string' || (tool.name && name)) invalid()
         tool.name += name
         tool.args += args
@@ -95,7 +106,8 @@ export async function collectChat(
       }
     }
     if (finish != null) {
-      if (finish !== (calls.size ? 'tool_calls' : 'stop')) invalid()
+      truncated = finish === 'length' && !calls.size && Boolean(text.trim())
+      if (!truncated && finish !== (calls.size ? 'tool_calls' : 'stop')) invalid()
       finished = true
     }
   }
@@ -112,12 +124,12 @@ export async function collectChat(
   await event((pending + decoder.decode()).trim())
   if (!done) invalid()
   const tools = Array.from(calls.values(), ({ name, args }) => {
-    if (!functions.some(f => f.function.name === name)) invalid()
+    if (!allowed.includes(name)) invalid()
     const value = JSON.parse(args)
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.hasOwn(value, 'kind')) invalid()
     return { kind: name, ...value }
   })
-  return { text, tools, firstMs, totalMs: performance.now() - start, chunks }
+  return { text, tools, calls: [...calls.values()], firstMs, totalMs: performance.now() - start, chunks, ...(truncated ? { truncated } : {}) }
 }
 
 export function requestSplash(home: string, model: string, stop: AbortSignal) {
@@ -182,11 +194,11 @@ export function requestSplash(home: string, model: string, stop: AbortSignal) {
         active: Array.isArray(info.active_requests) ? info.active_requests.length : null,
       }
     },
-    async send(body: object, signal: AbortSignal, deltaText?: (text: string) => Promise<void>) {
+    async send(body: object, signal: AbortSignal, deltaText?: (text: string) => Promise<void>, allowed?: readonly string[]) {
       const local = AbortSignal.any([stop, signal, AbortSignal.timeout(180000)])
       const start = performance.now()
       const stream = await get('/v1/chat/completions', local, JSON.stringify(body))
-      return collectChat(stream, model, start, local, deltaText)
+      return collectChat(stream, model, start, local, deltaText, allowed)
     },
   }
 }

@@ -42,7 +42,7 @@ async function setup(page:Page,mode='ready'){
       if(state.mode.startsWith('RETRIEVAL_'))throw Error(state.mode)
       if(state.mode==='stale')throw Error('RETRIEVAL_REVIEW_EXPIRED')
       const related=state.mode==='outside'?'D':'B'
-      return {compared:state.mode==='partial'?1:3,spaceId:'a'.repeat(64),...state.mode==='partial'
+      return {related:.65,group:.9,compared:state.mode==='partial'?1:3,spaceId:'a'.repeat(64),...state.mode==='partial'
         ?{recommendations:[],groups:[]}:{recommendations:[
           {id:'A',relatedId:related,similarity:.933},{id:'B',relatedId:'A',similarity:.933},{id:'C',relatedId:'B',similarity:.721}],
           groups:[['A',related]]}}
@@ -206,7 +206,7 @@ await test('unrelated source notifications preserve an open review, losing a rev
     store.setState((s:any)=>({assets:[...s.assets]}))
   })
   await dialog.waitFor({state:'detached'})
-  await page.waitForFunction(()=>document.activeElement?.textContent==='重新查询')
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='重新查询')
   assert.equal((await state()).queries.length,1)
 }))
 for(const code of ['RETRIEVAL_QUERY_IMAGE_EXPIRED','RETRIEVAL_SPACE_CHANGED','RETRIEVAL_REVIEW_SOURCE_CHANGED']){
@@ -225,7 +225,7 @@ for(const code of ['RETRIEVAL_QUERY_IMAGE_EXPIRED','RETRIEVAL_SPACE_CHANGED','RE
     assert.equal(await button('加载更多搜索结果').count(),0)
     assert.equal(await page.getByRole('article').count(),0)
     assert.equal(await search.inputValue(),'阳光 morning')
-    assert.match(await page.locator('.selectionbar').innerText(),/已选择 1 份/)
+    assert.match(await page.locator('.selectionbar').innerText(),/1 份已选/)
     assert.match(await region.innerText(),code.includes('IMAGE')?/重新选择/:/重新查询/)
   }))
 }

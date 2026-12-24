@@ -1,0 +1,55 @@
+/** The owner's own machine that runs models for this app. One address and one key serve every role. */
+export const INFERENCE_HOST_ID = 'dam-inference-host'
+export const INFERENCE_HOST_CHANGED = 'inference-host:changed'
+export const hostRoles = ['analysis', 'assistant', 'embeddings'] as const
+export type HostRole = (typeof hostRoles)[number]
+
+export interface HostModel {
+  role: HostRole
+  name: string
+  fingerprint: string
+  maxImages: number
+}
+export type HostModelState = 'idle' | 'loading' | 'ready' | 'stopping' | 'failed'
+export interface InferenceHostStatus {
+  configured: boolean
+  address: string | null
+  state: 'unconfigured' | 'checking' | 'online' | 'offline' | 'rejected' | 'changed'
+  models: Array<HostModel & { state: HostModelState | null; matches: boolean }>
+  checkedAt: number | null
+}
+export interface InferenceHostReview {
+  receipt: string
+  address: string
+  models: HostModel[]
+  notice: string
+  expiresAt: number
+}
+export interface InferenceHostApi {
+  read(): Promise<InferenceHostStatus>
+  review(input: { address: string; key: string }): Promise<InferenceHostReview>
+  confirm(receipt: string): Promise<InferenceHostStatus>
+  refresh(): Promise<InferenceHostStatus>
+  disconnect(): Promise<InferenceHostStatus>
+}
+
+/** Where work runs, in the words shown to the owner. */
+export function processingPlace(location: 'local' | 'external', backendId: string | undefined) {
+  return location === 'local' ? '本机' : backendId === INFERENCE_HOST_ID ? '推理主机' : '外部服务'
+}
+
+export const hostErrors: Record<string, string> = {
+  HOST_ADDRESS_INVALID: '地址无效。请填写主机的地址和端口，例如 192.168.64.1:18080。',
+  HOST_ADDRESS_PUBLIC: '这个地址不在你的私有网络内。公网地址或域名必须使用 https。',
+  HOST_KEY_REQUIRED: '请填写访问密钥。',
+  HOST_KEY_REJECTED: '主机拒绝了这把密钥，请核对后重试。',
+  HOST_UNREACHABLE: '连不上这台主机。请确认推理服务已启动，并且两台设备在同一网络。',
+  HOST_UNSUPPORTED: '这个地址不是 DAM 推理主机，或版本不兼容。',
+  HOST_REVIEW_EXPIRED: '这次核对已过期，请重新检查连接。',
+  HOST_NOT_CONFIGURED: '尚未连接推理主机。',
+}
+export function hostErrorMessage(error: unknown) {
+  const text = error instanceof Error ? error.message : ''
+  const code = Object.keys(hostErrors).find(c => text.includes(c))
+  return code ? hostErrors[code] : '推理主机暂时不可用，请稍后重试。'
+}

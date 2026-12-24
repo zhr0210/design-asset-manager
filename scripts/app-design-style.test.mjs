@@ -10,6 +10,7 @@ const paths = [
   'src/renderer/components/gallery/tokens.css',
   'src/renderer/components/gallery/gallery.css',
   'src/renderer/components/library/canvas/library-canvas.css',
+  'src/renderer/styles/workbench.css',
   'src/renderer/styles/app-design.css',
 ]
 const styles = (await Promise.all(paths.map(async p => {
@@ -28,9 +29,11 @@ try {
   await page.evaluate(()=>document.documentElement.classList.add('dark'))
   assert.equal((await css('.ui-button-primary')).bg, 'rgb(0, 113, 227)')
   await page.emulateMedia({ contrast: 'more' })
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.floating-navigation button')).backgroundColor==='rgb(35, 38, 46)')
+  const surface = await page.evaluate(()=>{const e=document.body.appendChild(document.createElement('i'));e.style.background='var(--surface)';return getComputedStyle(e).backgroundColor})
+  assert.match(surface, /^rgb\(/, 'the dark surface itself is opaque')
+  await page.waitForFunction(value=>getComputedStyle(document.querySelector('.floating-navigation button')).backgroundColor===value, surface)
   assert.equal((await css('.floating-navigation button')).blur, 'none', 'navigation obeys accessibility fallback')
-  assert.equal((await css('.floating-navigation button')).bg, 'rgb(35, 38, 46)', 'navigation fallback must actually be opaque')
-  assert.equal((await css('.library-manager')).bg, 'rgb(35, 38, 46)', 'Library management fallback must actually be opaque')
+  assert.equal((await css('.floating-navigation button')).bg, surface, 'navigation fallback must actually be opaque')
+  assert.equal((await css('.library-manager')).bg, surface, 'Library management fallback must actually be opaque')
   console.log('Primary, selection, theme and fallback roles passed')
 } finally { await browser.close() }

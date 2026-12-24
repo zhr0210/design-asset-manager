@@ -6,6 +6,10 @@ import { MACOS_RUNTIME_IDENTITY } from '../platform/macos-runtime-identity.gener
 import type { VisualAdmission } from '../visual-ai/visual-admission'
 import type { VideoMetadata, WorkVideoRuntime } from './windows-video-runtime'
 
+/** The first decode after macOS starts also starts the system video service,
+ * which has taken about half a minute in a virtual machine. */
+export const videoDecodeTimeoutMs = 90_000
+
 /** AVFoundation local decode. Owned-child close alone releases its shared
  * permit; a failed exit leaves a quarantined token and blocks further decode. */
 export function createMacVideoRuntime(input: {admission?: VisualAdmission; directory?: string; launch?: typeof spawn}): WorkVideoRuntime {
@@ -31,7 +35,7 @@ export function createMacVideoRuntime(input: {admission?: VisualAdmission; direc
           if (!killTimer) killTimer = setTimeout(() => { if (!closed && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }, 250)
           if (!deadline) deadline = setTimeout(() => { if (!closed) { unconfirmed = true; reject(Error('视频进程退出尚未确认。')) } }, 2250)
         }
-        const timeout = setTimeout(stop, 30000)
+        const timeout = setTimeout(stop, videoDecodeTimeoutMs)
         let observing = false
         const monitor = setInterval(() => {
           if (closed || observing || !child.pid) return

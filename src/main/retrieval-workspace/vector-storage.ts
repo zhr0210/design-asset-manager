@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { RetrievalQualification } from '../../shared/contracts/retrieval-workspace.contract'
+import { retrievalEncoders, type RetrievalQualification } from '../../shared/contracts/retrieval-workspace.contract'
 
 const invalid = () => Error('RETRIEVAL_VECTOR_INVALID')
 const sha = (value:unknown) => typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
@@ -7,7 +7,7 @@ const sha = (value:unknown) => typeof value==='string' && /^[a-f0-9]{64}$/.test(
 export function supportedEncoder(claim:RetrievalQualification) {
   return sha(claim.spaceId)&&sha(claim.fingerprint)&&claim.dimension===768&&
     claim.encoding==='float32-le'&&claim.normalization==='l2'&&claim.distance==='cosine'&&
-    claim.imageRecipe==='siglip2-rgb-224-v1'&&claim.textRecipe==='siglip2-original-text-64-v1'
+    retrievalEncoders.some(e=>e.image===claim.imageRecipe&&e.text===claim.textRecipe)
 }
 
 export function sameEncoder(a:RetrievalQualification,b:RetrievalQualification) {

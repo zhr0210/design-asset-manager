@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { TransitionReview } from '../../shared/contracts/workspace-transition.contract'
 
-interface Snapshot { fingerprint: string; drafts: number; nativeDrafts: number; accounts: number }
+interface Snapshot { fingerprint: string; drafts: number; nativeDrafts: number; accounts: number; onlyClient?: boolean }
 interface Review {
   owner: string; view: TransitionReview; snapshot: Snapshot; confirming: boolean
   operation(): Promise<unknown>; resolve(value: unknown): void; reject(error: unknown): void
@@ -56,9 +56,11 @@ export function createWorkspaceTransitions(input: {
       try {
         await input.flush()
         const snapshot = await input.snapshot()
-        if (action !== 'quit' && snapshot.drafts === 0 && snapshot.nativeDrafts === 0 && snapshot.accounts === 0) {
-          try { await input.flush(true); const latest = await input.snapshot(); if (latest.fingerprint !== snapshot.fingerprint) throw Error('内容已变化，请重新发起切库。'); applying = true; return await operation() }
-          finally { applying = false; input.notify(null); publishRefreshes() }
+        // Quitting also ends every other connected window, so it is only silent when there is none.
+        const quiet = action !== 'quit' || snapshot.onlyClient === true
+        if (quiet && snapshot.drafts === 0 && snapshot.nativeDrafts === 0 && snapshot.accounts === 0) {
+          try { await input.flush(true); const latest = await input.snapshot(); if (latest.fingerprint !== snapshot.fingerprint) throw Error('内容已变化，请重新发起切库。'); applying = true; const result = await operation(); stopped = action === 'quit'; return result }
+          finally { applying = false; input.notify(null, stopped); publishRefreshes() }
         }
         return await new Promise<unknown>((resolve, reject) => {
           const record: Review = { owner, operation, resolve, reject, snapshot, confirming: false,

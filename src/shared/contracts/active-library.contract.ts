@@ -118,6 +118,7 @@ export interface ActiveLibraryTagProjection {
 
 export interface ActiveLibraryTrashEntryProjection {
   id: string
+  title: string
   revision: string
   state: 'active' | 'trash'
   ownership: 'managed' | 'referenced'
@@ -345,6 +346,8 @@ export interface ActiveLibraryHost {
   readVisualPreview(input:import('./tag-execution.contract').TagExecutionScope&{assetRevision:string;previewGeneration:string}):Promise<Uint8Array>
   /** Main-only image tool reader; not exposed as a Preload channel. */
   readFocusMedia(input:{libraryIdentity:string;generation:string;assetId:string;revision:string}):Promise<{bytes:Uint8Array;type:string}>
+  /** The original's exact bytes and display name, for copies handed to the user. */
+  readOriginalFile(input:{libraryIdentity:string;generation:string;assetId:string}):Promise<{bytes:Uint8Array;title:string;format:string}>
   readManagedOriginal(assetId: string, revision: string, previewGeneration: string): Promise<{ bytes: Uint8Array; identity: string }>
   /** Main-only bounded PNG bytes from the explicit clipboard-image action. */
   importClipboardImageFromReader(input: { requestId: string; libraryIdentity: string; generation: string; fileName: string }, read: () => Promise<Uint8Array>): Promise<{ assetId: string }>

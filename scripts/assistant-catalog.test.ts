@@ -193,6 +193,7 @@ await test('only the requesting client can cancel a review, and closing the work
   let select!: (path: string | null) => void,
     pickers = 0
   const host = createAssistantModels({
+    runtime: () => undefined,
     device: () => mac,
     select: () =>
       new Promise(resolve => {

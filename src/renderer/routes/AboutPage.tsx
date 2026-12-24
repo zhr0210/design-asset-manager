@@ -2,8 +2,17 @@ import { requireWorkspaceClient } from '../workspace-client'
 import React,{useEffect,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {PageHeader} from '../components/ui/WorkspacePrimitives'
+import {Group,Row} from '../components/ui/Group'
 export default function AboutPage({embedded=false}:{embedded?:boolean}){
  const [identity,setIdentity]=useState<any>(null),[error,setError]=useState(false)
  useEffect(()=>{let alive=true;void requireWorkspaceClient().buildIdentity().then((value:any)=>{if(alive)setIdentity(value)}).catch(()=>{if(alive)setError(true)});return()=>{alive=false}},[])
- return <div className="ui-page ui-tool-page"><PageHeader title="帮助与关于" description="核对当前运行的构建；构建信息不包含账号或资料库内容。" actions={embedded?undefined:<Link className="ui-button ui-button-secondary" to="/library">返回素材工作区</Link>}/><section className="ui-card" aria-label="当前构建"><h2>当前构建</h2>{error?<p role="alert">构建信息暂不可读。</p>:identity?<dl><dt>构建编号</dt><dd>{identity.buildId}</dd><dt>构建时间</dt><dd>{identity.builtAt}</dd><dt>运行环境</dt><dd>{identity.platform} / {identity.arch} · {identity.profileKind==='synthetic-isolated'?'受控测试':'普通运行'}</dd></dl>:<p role="status">正在读取构建信息…</p>}</section><section className="ui-card"><h2>开始使用</h2><p>素材浏览与整理需要打开资料库；账号配置无需开库。账号登录不授权上传素材，模型验证和分析需单独确认。</p><Link className="ui-button ui-button-secondary" to="/settings/ai/connections">管理 AI 与模型</Link></section></div>
+ const facts=identity&&[['构建编号',identity.buildId],['构建时间',new Date(identity.builtAt).toLocaleString()],['运行环境',`${identity.platform} / ${identity.arch} · ${identity.profileKind==='synthetic-isolated'?'受控测试':'普通运行'}`]]
+ return <div className="ui-page ui-tool-page"><PageHeader title="帮助与关于" actions={embedded?undefined:<Link className="ui-button ui-button-secondary" to="/library">返回素材工作区</Link>}/>
+  <Group title="当前构建" footer="这些信息不含账号和资料库内容，反馈问题时可以放心附上。">
+   {error?<div className="ui-group-form" role="alert">构建信息暂不可读。</div>:facts?facts.map(([label,value]:string[])=><Row key={label} label={label}><span className="ui-meta">{value}</span></Row>):<div className="ui-group-form" role="status">正在读取构建信息…</div>}
+  </Group>
+  <Group title="从哪里开始">
+   <Row label="打开一个资料库" detail="拖进图片或视频，就能开始整理"><Link className="ui-button ui-button-secondary" to="/library">去素材</Link></Row>
+   <Row label="接上推理主机" detail="自动打标签、写描述、识别文字，用一句话找图"><Link className="ui-button ui-button-secondary" to="/settings/ai/connections" aria-label="管理 AI 与模型">去设置</Link></Row>
+  </Group></div>
 }

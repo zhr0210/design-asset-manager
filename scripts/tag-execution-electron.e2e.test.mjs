@@ -42,7 +42,7 @@ try{
  let page=await start()
  const runtime=await app.evaluate(async(_electron,{maximum})=>globalThis.__damAdmissionProbe.exercise(maximum),{probe,maximum})
  assert.equal(runtime.returnedToZero,true);console.log(JSON.stringify({stage:'formal-main-admission-probe',...runtime}));milestones.push('real-electron-main-codec-50M-pixels-and-frozen-budget-release')
- await page.getByTestId('library-create').click();await page.getByTestId('library-create-confirm').click();await page.getByRole('button',{name:'添加图片',exact:true}).click();await page.getByTestId('library-copy-confirm').click();await page.locator('.lc-card').first().waitFor()
+ await page.getByTestId('library-create').click();await page.getByTestId('library-create-confirm').click();await page.getByRole('button',{name:'添加素材',exact:true}).first().click();await page.getByTestId('library-copy-confirm').click();await page.locator('.lc-card').first().waitFor()
  if(await page.getByRole('button',{name:'关闭资料库管理'}).count())await page.getByRole('button',{name:'关闭资料库管理'}).click()
  const scope=await page.evaluate(async()=>{const s=await window.damClient.library.inspect(),a=(await window.damClient.listAssets())[0];return{libraryIdentity:s.identity,generation:s.generation,assetId:a.id}})
  await page.evaluate(async({baseUrl,assetId})=>{await window.damClient.aiBackendSave({id:'synthetic',name:'隔离标签验证',type:'openai-compatible',enabled:true,baseUrl,defaultModel:'synthetic-model',timeoutMs:5000,priority:1,capabilities:{chat:true,vision:true,embeddings:false,jsonOutput:true,modelList:false,modelManagement:false}});await window.damClient.updateAssetCaption(assetId,'人工说明保留')},{baseUrl:`http://127.0.0.1:${server.address().port}/v1`,assetId:scope.assetId})

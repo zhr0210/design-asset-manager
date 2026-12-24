@@ -38,7 +38,7 @@ await test('partial coverage retains exact lexical-only assets and their measure
   assert.equal(exact?.explanation?.lane,'lexical')
   assert.ok(exact?.explanation?.evidence.some(e=>e.match==='exact'))
   assert.ok(!exact?.explanation?.evidence.some(e=>e.match==='vector'))
-  assert.match(partial.notice!,/部分覆盖|未覆盖|未参与/)
+  assert.match(partial.notice!,/还有 \d+ 份图片正在整理/)
   const color={hex:'#22AAEE',minimumPercentage:95,tolerance:15}
   const filtered=await f.host().searchSemanticPage({...input,color})
   assert.deepEqual(filtered.matches.map(m=>m.asset.title),['July'])
@@ -59,7 +59,7 @@ await test('only hybrid ranking claims text matches, even if an image query reta
     assert.equal(match.explanation?.lane,mode==='hybrid'?'hybrid':'semantic')
     assert.ok(match.explanation?.evidence.some(e=>e.match==='vector'))
     assert.equal(match.explanation?.evidence.some(e=>e.match==='exact'),mode==='hybrid')
-    if(mode!=='hybrid')assert.doesNotMatch(result.notice!,/精确文字命中另行保留/)
+    if(mode!=='hybrid')assert.doesNotMatch(result.notice??'',/精确文字命中另行保留/)
   }
 }))
 

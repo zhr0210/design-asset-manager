@@ -11,17 +11,18 @@ const assets=Array.from({length:16},(_,index)=>({
 await withLibraryRoute(async page=>{
   page.setDefaultTimeout(4500)
   await page.setViewportSize({width:900,height:720})
-  const dock=page.locator('.dock-search-row')
+  const dock=page.locator('.dock-surface')
   const card=page.getByRole('button',{name:'查看 Tidal.png',exact:true})
   await card.first().waitFor()
   const errors:string[]=[]
   const check=(ok:boolean,message:string)=>{if(!ok)errors.push(message)}
   const session=await page.context().newCDPSession(page)
   const geometry=await dock.boundingBox()
-  assert.equal(await dock.evaluate(el=>getComputedStyle(el).backdropFilter),'none')
+  assert.match(await dock.evaluate(el=>getComputedStyle(el).backdropFilter),/blur/)
   for(const [name,value] of [['forced-colors','active'],['prefers-reduced-transparency','reduce'],['prefers-contrast','more']]){
     await session.send('Emulation.setEmulatedMedia',{features:[{name,value}]})
-    const surfaces=await page.locator('.dock-search-row,.floating-navigation button,.dock-tag-row button').evaluateAll(elements=>
+    await page.evaluate(()=>Promise.allSettled(document.getAnimations().map(a=>a.finished)))
+    const surfaces=await page.locator('.dock-surface,.floating-history,.floating-add,.layout-slider').evaluateAll(elements=>
       elements.map(el=>({name:el.className,filter:getComputedStyle(el).backdropFilter,bg:getComputedStyle(el).backgroundColor})))
     for(const item of surfaces)check(item.filter==='none' && !item.bg.startsWith('rgba('),name+' '+JSON.stringify(item))
     assert.deepEqual(await dock.boundingBox(),geometry)
@@ -44,11 +45,9 @@ await withLibraryRoute(async page=>{
   await card.first().press('Enter')
   await page.getByRole('button',{name:'关闭素材详情'}).waitFor()
   await page.evaluate(()=>Promise.allSettled(document.getAnimations().map(a=>a.finished)))
-  const bounds=await page.evaluate(()=>({
-    scroll:document.querySelector('.lc-gallery-scroll')!.getBoundingClientRect().bottom,
-    tools:document.querySelector('.bottom-dock')!.getBoundingClientRect().top
-  }))
-  check(bounds.scroll<=bounds.tools,'gallery extends below controls '+JSON.stringify(bounds))
+  // Pictures run underneath the floating input, but the last row can always be scrolled clear of it.
+  const clearance=await page.evaluate(()=>parseFloat(getComputedStyle(document.querySelector('.lc-gallery-scroll')!).paddingBottom)-document.querySelector('.bottom-dock')!.getBoundingClientRect().height)
+  check(clearance>16,'the last row stays under the floating input '+clearance)
   await card.first().focus()
   for(let i=0;i<14;i++){
     await page.keyboard.press('Tab')

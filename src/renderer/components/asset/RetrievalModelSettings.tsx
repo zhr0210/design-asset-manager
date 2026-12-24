@@ -35,7 +35,7 @@ export default function RetrievalModelSettings(){
   const runtime=status.runtime
   return <section className="ui-card" aria-label="本地图文检索模型">
     <h2>中英文语义检索与以图找</h2>
-    <p>独立的 SigLIP2 图文模型在本机理解查询和画面。通过 ModelScope 境内源获取，不上传素材；准备期间文字检索继续可用。</p>
+    <p>没有接入推理主机时的本机备选：SigLIP2 在这台电脑上理解查询和画面。通过 ModelScope 境内源获取，不上传素材；准备期间文字检索继续可用。</p>
     <p role="status">{states[runtime.state]}{runtime?.peakRamBytes!=null?` · 内存峰值 ${gib(runtime.peakRamBytes)}`:''}{runtime?.loadMs!=null?` · 加载 ${(runtime.loadMs/1000).toFixed(1)} 秒`:''}</p>
     <div className="ui-button-row">
       <button className="ui-button ui-button-secondary" disabled={busy||status?.tasks.some(v=>v.state==='running')} onClick={()=>void act({kind:'review-install'})}>获取境内检索模型</button>

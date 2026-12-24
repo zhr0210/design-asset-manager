@@ -13,7 +13,7 @@ import {searchFolderMembers} from '../asset-search/folder-scope'
 import {projectAssetDiscovery,refreshAssetDiscoveryMatch,type AssetDiscoveryExplanation,type AssetDiscoveryEvidence} from '../../shared/workflows/asset-discovery.workflow'
 import type {ActiveLibraryAssetProjection} from '../../shared/contracts/active-library.contract'
 import type {AssetSearchRequest,AssetSearchPage,AssetSearchIndexStatus} from '../../shared/contracts/asset-search.contract'
-import type {RetrievalQualification,RetrievalGenerationRequest,RetrievalCoverage,AssetSemanticSearchRequest,AssetSemanticSearchPage,SimilarityReviewRequest} from '../../shared/contracts/retrieval-workspace.contract'
+import {retrievalEncoder,type RetrievalQualification,type RetrievalGenerationRequest,type RetrievalCoverage,type AssetSemanticSearchRequest,type AssetSemanticSearchPage,type SimilarityReviewRequest} from '../../shared/contracts/retrieval-workspace.contract'
 
 export interface RetrievalRuntimePort {
   subjectImages?():Promise<Uint8Array[]>
@@ -32,14 +32,26 @@ function textFallbackReason(error:unknown) {
     case 'RETRIEVAL_RUNTIME_UNAVAILABLE':case 'RETRIEVAL_PYTHON_REQUIRED':
     case 'RETRIEVAL_RUNTIME_EXITED':case 'RETRIEVAL_STREAM_FAILED':case 'RETRIEVAL_RUNTIME_FAILED':
     case 'RETRIEVAL_LOAD_TIMEOUT':case 'RETRIEVAL_EXECUTION_FAILED':
-      return '本机图文模型或运行器不可用，请核对模型。'
+      return '搜索模型暂时不可用，请在“AI 与模型”里核对。'
     case 'RETRIEVAL_RUNTIME_BUSY':case 'AI_MEMORY_WAIT':case 'LOCAL_OOM':case 'RETRIEVAL_RESOURCE_ESTIMATE_EXCEEDED':
       return '图文运行器忙或可用资源不足。'
+    case 'RETRIEVAL_HOST_UNREACHABLE':
+      return '推理主机暂时连不上，先按文字查找。'
+    case 'RETRIEVAL_WARMING_UP':
+      return '搜索模型正在启动，先按文字查找。'
     case 'RETRIEVAL_QUERY_TOO_LONG':
       return '搜索词超出图文模型可处理的长度。'
   }
   return undefined
 }
+/** A sleeping model takes seconds to load. The request keeps running to wake it; the words are answered meanwhile. */
+function answerSoon<T>(work:Promise<T>,impatient:boolean):Promise<T>{
+  if(!impatient)return work
+  let timer:ReturnType<typeof setTimeout>|undefined
+  work.catch(()=>{})
+  return Promise.race([work,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('RETRIEVAL_WARMING_UP')),1500)})]).finally(()=>clearTimeout(timer))
+}
+const BASELINE_RECIPE='everyday-words-24-mean-v1'
 const imageAsset=(a:ActiveLibraryAssetProjection)=>a.fileType?.toLowerCase()!=='mp4'
 const vectorBytes=(vector:number[])=>{const bytes=Buffer.alloc(768*4);vector.forEach((v,i)=>bytes.writeFloatLE(v,i*4));return bytes}
 interface Registry {version:1;identity:string;storeId:string;canonical:string;index:string}
@@ -50,6 +62,8 @@ interface QueryImageSource {id:string;view:string}
 /** Durable canonical results are independent of the replaceable flat cosine
  * index. Small bounded batches keep the Host responsive; no ANN/model output
  * becomes source authority. A space ID always participates in vector lookup. */
+/** Only this reason keeps a job paused. Closing the library or sleeping interrupts it, and automatic preparation picks it up again. */
+const userPause=Error('RETRIEVAL_PAUSED')
 export function createAssetRetrievalStore(d:{database:Database.Database;control:string;identity:string;generation:string;
   runtime():RetrievalRuntimePort|undefined;admission?:VisualAdmission;assertAuthority():void;
   readPreview(asset:ActiveLibraryAssetProjection):Promise<Uint8Array>;lexical(input:AssetSearchRequest,signal?:AbortSignal):Promise<AssetSearchPage>;lexicalStatus():AssetSearchIndexStatus;
@@ -110,6 +124,21 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
   if(!index!){try{index=open(owned(registry!.index,'asset-vector-index'),0x44414d49,false);indexGeneration=String(index.prepare("SELECT value FROM meta WHERE key='generation'").pluck().get())}
     catch(e){const fresh=freshIndex();index=fresh.db;indexGeneration=fresh.epoch;error='向量索引暂不可用，持久向量已保留，可重建索引。';saveRegistry({...registry!,index:fresh.filename})}}
   canonical.exec("UPDATE jobs SET state='interrupted',error='RETRIEVAL_GENERATION_INTERRUPTED' WHERE state='running'; UPDATE items SET state='pending' WHERE state='running'; CREATE TEMP TABLE hits(snapshot TEXT NOT NULL,id TEXT NOT NULL,view TEXT NOT NULL,rank REAL NOT NULL,similarity REAL,lexical TEXT,PRIMARY KEY(snapshot,id)); CREATE INDEX hit_order ON hits(snapshot,rank DESC,id)")
+  canonical.exec('CREATE TABLE IF NOT EXISTS text_baselines(space TEXT PRIMARY KEY,recipe TEXT NOT NULL,vector BLOB NOT NULL)')
+  /** The average vector of the baseline words. Subtracting it from a query scores each picture above its own average. */
+  async function textBaseline(runtime:RetrievalRuntimePort,space:string,words:readonly string[],signal:AbortSignal):Promise<number[]>{
+    const saved=canonical.prepare('SELECT vector FROM text_baselines WHERE space=? AND recipe=?').pluck().get(space,BASELINE_RECIPE) as Buffer|undefined
+    if(saved?.length===768*4)return Array.from({length:768},(_,i)=>saved.readFloatLE(i*4))
+    const mean=Array<number>(768).fill(0)
+    for(let i=0;i<words.length;i+=8){
+      const batch=words.slice(i,i+8),result=await runtime.embedTexts([...batch],signal,'foreground',space)
+      migration.assertResponse(space,result.space);validateRetrievalVectors(result.vectors,batch.length)
+      for(const vector of result.vectors)for(let n=0;n<768;n++)mean[n]+=vector[n]/words.length
+    }
+    signal.throwIfAborted();d.assertAuthority()
+    canonical.prepare('INSERT INTO text_baselines VALUES(?,?,?) ON CONFLICT(space) DO UPDATE SET recipe=excluded.recipe,vector=excluded.vector').run(space,BASELINE_RECIPE,vectorBytes(mean))
+    return mean
+  }
   const activeSpace=()=>String(canonical.prepare("SELECT value FROM meta WHERE key='active'").pluck().get()??'')
   const interruptions=new Map<string,string>()
   const jobs=():Job[]=>{
@@ -211,7 +240,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           finish(item.id,'complete')
         }catch(e){if(signal.aborted)throw e
           const code=storageCode(e)
-          if(['RETRIEVAL_STORAGE_FULL','AI_MEMORY_WAIT','VISUAL_ADMISSION_SUSPENDED','RETRIEVAL_NOT_QUALIFIED','RETRIEVAL_SPACE_CHANGED','LOCAL_MODEL_CHANGED'].includes(code))throw e
+          if(['RETRIEVAL_STORAGE_FULL','AI_MEMORY_WAIT','VISUAL_ADMISSION_SUSPENDED','RETRIEVAL_NOT_QUALIFIED','RETRIEVAL_SPACE_CHANGED','LOCAL_MODEL_CHANGED','RETRIEVAL_HOST_UNREACHABLE','RETRIEVAL_RUNTIME_BUSY'].includes(code))throw e
           finish(item.id,'failed',code)
         }
         await new Promise<void>(resolve=>setImmediate(resolve))
@@ -226,7 +255,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       try{
         canonical.transaction(()=>{
           canonical.prepare("UPDATE items SET state='pending' WHERE job=? AND state='running'").run(job.id)
-          canonical.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(signal.aborted?'paused':'failed',signal.aborted?null:code,job.id)
+          canonical.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(!signal.aborted?'failed':signal.reason===userPause?'paused':'interrupted',signal.aborted?signal.reason===userPause?null:'RETRIEVAL_GENERATION_INTERRUPTED':code,job.id)
         })()
       }catch(writeError){
         // A full disk can prevent the failure receipt too. On reopen the same
@@ -269,7 +298,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       })()
       return launch(jobs().find(j=>j.id===id)!)
     },
-    async pause(id:string){if(!running||jobs().find(j=>j.id===id)?.state!=='running')throw Error('RETRIEVAL_TASK_INVALID');jobAbort?.abort();await running;return coverage()},
+    async pause(id:string){if(!running||jobs().find(j=>j.id===id)?.state!=='running')throw Error('RETRIEVAL_TASK_INVALID');jobAbort?.abort(userPause);await running;return coverage()},
     resume(id:string){
       d.assertAuthority()
       if(switching||running||indexBuilding)throw Error('RETRIEVAL_GENERATION_BUSY')
@@ -298,7 +327,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         controller.signal.throwIfAborted()
         d.assertAuthority()
         let nextCursor:string|null=null
-        if(lexical.nextCursor){
+        if(lexical.nextCursor&&input.retainSnapshot!==false){
           if(textPages.size>=512)textPages.delete(textPages.keys().next().value!)
           nextCursor=randomUUID()
           textPages.set(nextCursor,{owner,key,cursor:lexical.nextCursor,expires:Date.now()+300000,reason})
@@ -337,8 +366,9 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           if(!cursor||cursor.owner!==owner||!snapshot||snapshot.key!==key||snapshot.space!==space)throw Error('ASSET_SEARCH_CURSOR_EXPIRED');snapshotId=cursor.snapshot;offset=cursor.offset
           assertImageSource(snapshot.imageSource)
         }else{
-          if(snapshots.size>=16)throw Error('RETRIEVAL_QUERY_BUSY')
-          let embedded:{vectors:number[][];space:RetrievalQualification}
+          if(input.retainSnapshot!==false&&snapshots.size>=16)throw Error('RETRIEVAL_QUERY_BUSY')
+          let embedded:{vectors:number[][];space:RetrievalQualification},baseline:number[]|undefined
+          const relevant=input.mode==='image'?undefined:retrievalEncoder(selected.imageRecipe).relevant
           let imageSource:QueryImageSource|undefined
           if(input.mode==='image'){
             if(input.imageAssetId){
@@ -361,11 +391,16 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               embedded=await runtime.embedImages([external],controller.signal,'foreground',space)
             }
           }else{
-            try{embedded=await runtime.embedTexts([input.query],controller.signal,'foreground',space)}
+            const embedQuery=async()=>{
+              const result=await runtime.embedTexts([input.query],controller.signal,'foreground',space)
+              return {result,baseline:relevant&&await textBaseline(runtime,space,relevant.baseline,controller.signal)}
+            }
+            try{({result:embedded,baseline}=await answerSoon(embedQuery(),input.mode==='hybrid'&&!input.smartFilter&&!input.patient))}
             catch(error){
               const reason=textFallbackReason(error)
               if(!reason||input.smartFilter)throw error
-              return await textPage(reason)
+              const page=await textPage(reason)
+              return publicCode(error)==='RETRIEVAL_WARMING_UP'?{...page,notice:reason,retryAfterMs:2500}:page
             }
           }
           migration.assertResponse(space,embedded.space)
@@ -374,13 +409,14 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
           const sourceIndex=index,epoch=indexGeneration;readers.set(sourceIndex,(readers.get(sourceIndex)??0)+1)
           let permit:{release():void}|undefined
           snapshotId=randomUUID()
-          const candidates:Array<{id:string;view:string;similarity:number}>=[]
+          const candidates:Array<{id:string;view:string;similarity:number;cosine:number}>=[]
+          const probe=baseline?embedded.vectors[0].map((value,i)=>value-baseline[i]):embedded.vectors[0]
           try{
             if(input.mode==='hybrid'){
               let cursor:string|undefined,rank=0
               // Each lane owns its own bounded permit. Holding the ranking
               // permit while waiting for lexical sync deadlocks a single slot.
-              do{controller.signal.throwIfAborted();const page=await d.lexical({...input,limit:100,cursor},controller.signal);controller.signal.throwIfAborted();d.assertAuthority();cursor=page.nextCursor??undefined
+              do{controller.signal.throwIfAborted();const page=await d.lexical({...input,retainSnapshot:undefined,limit:100,cursor},controller.signal);controller.signal.throwIfAborted();d.assertAuthority();cursor=page.nextCursor??undefined
                 const add=canonical.prepare('INSERT INTO hits VALUES(?,?,?,?,?,?)')
                 canonical.transaction(()=>{for(const match of page.matches){rank++;add.run(snapshotId,match.asset.id,view(match.asset),reciprocalRank(rank),null,match.explanation?JSON.stringify(match.explanation):null)}})()
               }while(cursor)
@@ -394,14 +430,18 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               for(const row of valid){const asset=source.get(row.id)!
                 if(!members.has(row.id)||input.color&&!colors?.has(row.id))continue
                 if(!projectAssetDiscovery({...input,assets:[asset],query:''}).matches.length)continue
-                const similarity=cosine(embedded.vectors[0],decodeVector(row.vector)),candidate={id:asset.id,view:row.view,similarity}
+                const vector=decodeVector(row.vector),candidate={id:asset.id,view:row.view,similarity:cosine(probe,vector),cosine:cosine(embedded.vectors[0],vector)}
                 insertCandidate(candidates,candidate)
               }
               await new Promise<void>(resolve=>setImmediate(resolve))
             }
+            if(relevant){
+              const least=Math.max(input.nearest?-1:relevant.floor,(candidates[0]?.similarity??0)-relevant.window)
+              while(candidates.length&&candidates.at(-1)!.similarity<least)candidates.pop()
+            }
             // RRF v1 fuses independent ranks, never adds cosine and lexical scores.
             canonical.transaction(()=>{const add=canonical.prepare('INSERT INTO hits VALUES(?,?,?,?,?,?) ON CONFLICT(snapshot,id) DO UPDATE SET rank=rank+excluded.rank,similarity=excluded.similarity,view=excluded.view')
-              for(const [i,row] of candidates.entries())add.run(snapshotId,row.id,row.view,reciprocalRank(i+1),row.similarity,null)})()
+              for(const [i,row] of candidates.entries())add.run(snapshotId,row.id,row.view,reciprocalRank(i+1),row.cosine,null)})()
             const count=Number(canonical.prepare('SELECT COUNT(*) FROM hits WHERE snapshot=?').pluck().get(snapshotId))
             snapshots.set(snapshotId,{owner,key,expires:Date.now()+300000,total:count,space,mode:input.mode,indexGeneration:epoch,imageSource})
           }finally{permit?.release();const n=(readers.get(sourceIndex)??1)-1;if(n)readers.set(sourceIndex,n);else readers.delete(sourceIndex);if(!n&&retired.has(sourceIndex)){sourceIndex.close();retired.delete(sourceIndex)}}
@@ -423,11 +463,11 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
             const lexical=row.lexical?projectAssetDiscovery({assets:[asset],query:input.query,tagScope:input.tagScope,tagQueries:input.tagQueries,fields:input.fields}).matches[0]?.explanation??null:null
             if(row.similarity===null){if(lexical){const color=colors?.get(row.id);matches.push({asset,explanation:color?{...lexical,evidence:[color,...lexical.evidence]}:lexical})}continue}
             const color=colors?.get(row.id)
-            matches.push({asset,explanation:{lane:lexical?'hybrid':'semantic',evidence:[...(color?[color]:[]),...(lexical?.evidence??[]).slice(0,2),{kind:input.mode==='image'?'image-example':'semantic',match:'vector',label:`${input.mode==='image'?'以图相似':'画面含义'} · SigLIP2 · cosine ${row.similarity.toFixed(3)}`}],similarity:row.similarity,spaceId:snapshot.space}})
+            matches.push({asset,explanation:{lane:lexical?'hybrid':'semantic',evidence:[...(color?[color]:[]),...(lexical?.evidence??[]).slice(0,2),{kind:input.mode==='image'?'image-example':'semantic',match:'vector',label:`${input.mode==='image'?'以图相似':'画面含义'} · ${retrievalEncoder(selected.imageRecipe).name} · cosine ${row.similarity.toFixed(3)}`}],similarity:row.similarity,spaceId:snapshot.space}})
           }
         }
         controller.signal.throwIfAborted();d.assertAuthority();assertImageSource(snapshot.imageSource);let nextCursor:string|null=null
-        if(offset<snapshot.total){nextCursor=randomUUID();cursors.set(nextCursor,{snapshot:snapshotId!,offset,owner})}
+        if(offset<snapshot.total&&input.retainSnapshot!==false){nextCursor=randomUUID();cursors.set(nextCursor,{snapshot:snapshotId!,offset,owner})}
         if(!nextCursor&&!input.cursor)dropSnapshot(snapshotId!)
         const latest=new Map(readAssets(d.database,matches.map(m=>m.asset.id)).map(a=>[a.id,a]))
         const members=searchFolderMembers(d.database,input,matches.map(m=>m.asset.id))
@@ -438,11 +478,10 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         migration.assertResponse(space,selected)
         const lexicalIndex=d.lexicalStatus()
         const status=coverage()
-        const partial=status.indexed<status.total?'全库图片仅部分覆盖，'+(status.total-status.indexed)+' 份未参与图文排序。':''
-        const lane=snapshot.mode==='hybrid'?'文字命中另行保留。':snapshot.mode==='image'?'按例图相似度查找。':'按画面含义查找。'
+        const partial=status.indexed<status.total?'还有 '+(status.total-status.indexed)+' 份图片正在整理，暂时不会按画面出现在结果里。':''
         const similarityPageId=input.cursor?undefined:similarity.remember(owner,key,selected,safe,snapshot.imageSource,authorization)
         return {matches:safe,...(similarityPageId?{similarityPageId}:{}),total:snapshot.total,nextCursor,index:lexicalIndex,...(input.color?{colors:d.colorCoverage?.()}:{ }),
-          mode:snapshot.mode,coverage:status,notice:partial+lane+'相似度只用于排序，图文候选最多 200 项。'}
+          mode:snapshot.mode,coverage:status,notice:partial||null}
       }catch(e){if(snapshotId&&!closed&&(!input.cursor||e instanceof Error&&e.message==='RETRIEVAL_QUERY_IMAGE_EXPIRED'))dropSnapshot(snapshotId);throw e}
       finally{authorization?.removeEventListener('abort',revoke);clearTimeout(deadline);controllers.delete(requestKey)}
     },

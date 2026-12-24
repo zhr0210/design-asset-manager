@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {withLibraryRoute} from './test-support/library-route'
+import {searchByTextOnly,withLibraryRoute} from './test-support/library-route'
 
 await withLibraryRoute(async page=>{
   page.setDefaultTimeout(3900)
@@ -30,6 +30,8 @@ await withLibraryRoute(async page=>{
   await button('清除示例图').click()
   await button('收起检索设置').click()
 
+  await searchByTextOnly(page)
+
   // 2. Ordinary search never auto-saves; explicit save shows summary and recovers lost receipt without resending.
   await search.fill('Blue')
   await search.press('Enter')
@@ -49,7 +51,7 @@ await withLibraryRoute(async page=>{
   assert.equal(await button('打开筛选 冷色').count(),0)
   assert.equal(await input('筛选名称').inputValue(),'冷色')
   const firstWrite=(await writes())[0]
-  assert.deepEqual(firstWrite.command.criteria,{mode:'lexical',query:'Blue',tagScope:'confirmed-only',sort:'relevance'})
+  assert.deepEqual(firstWrite.command.criteria,{mode:'lexical',query:'Blue',tagScope:'includes-pending',sort:'relevance'})
   await button('核对保存结果').click()
   await button('打开筛选 冷色').waitFor()
   assert.equal((await writes()).length,1)
@@ -341,6 +343,7 @@ await withLibraryRoute(async page=>{
     assert.equal((await latest()).smartFilter,undefined)
   }
 
+  await searchByTextOnly(page)
   await createSmartFilter('红色分页')
 
   // 8a. Remotely revised -> reload clears stale cards & cursor -> return to ordinary search.

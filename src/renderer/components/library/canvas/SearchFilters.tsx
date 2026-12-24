@@ -1,6 +1,7 @@
 import React,{useState,useEffect,useRef} from 'react'
 import type {AssetSearchField,AssetColorCoverage} from '../../../../shared/contracts/asset-search.contract'
 import type {SearchOptions} from './useHostAssetSearch'
+import {searchesSuggestions} from './smart-filter-view'
 
 const fields:{id:AssetSearchField;name:string}[]=[{id:'name',name:'标题与文件名'},{id:'tags',name:'确认标签与别名'},
  {id:'ai-tags',name:'AI 建议标签'},{id:'description',name:'当前描述'},{id:'ocr',name:'OCR 文字'},{id:'prompt',name:'反推提示词'}]
@@ -27,10 +28,10 @@ export default function SearchFilters(p:{suggestedColor?:{hex:string};options:Se
    <option value="all">全部文字来源</option>{fields.map(field=><option key={field.id} value={field.id}>{field.name}</option>)}
   </select></label>
   <label><input type="checkbox" aria-label="包含待确认的 AI 建议标签"
-    checked={Boolean(p.options.includePending||p.options.fields?.includes('ai-tags'))}
+    checked={searchesSuggestions(p.options)}
     disabled={p.options.fields?.includes('ai-tags')}
     onChange={e=>p.setOptions({...p.options,includePending:e.target.checked})}/> 包含待确认的 AI 建议标签</label>
-  {p.options.mode==='lexical'&&!p.options.example&&<label>结果排序<select aria-label="结果排序" value={p.options.sort??'relevance'}
+  {['auto','lexical'].includes(p.options.mode)&&!p.options.example&&<label>结果排序<select aria-label="结果排序" value={p.options.sort??'relevance'}
     onChange={e=>p.setOptions({...p.options,sort:e.target.value as SearchOptions['sort']})}>
     <option value="relevance">相关程度</option><option value="newest">最新收录</option><option value="oldest">最早收录</option>
   </select></label>}

@@ -1,5 +1,5 @@
 import {requireBackendInference,backendInferenceAdmission} from '../../shared/constants/pi-provider-admission'
-import {backendExecutionBinding,backendLocation as location,localEndpoint,executionCostNotice} from '../ai-gateway/backend-binding'
+import {backendExecutionBinding,backendLocation as location,localEndpoint,executionCostNotice,localComputeBytes} from '../ai-gateway/backend-binding'
 import {requireReasoningConfiguration,reasoningNotice} from '../../shared/workflows/ai-reasoning.workflow'
 import { createHash, randomUUID } from 'node:crypto'
 import {VISUAL_ADMISSION_PROFILE,createVisualAdmission,type VisualAdmission,type VisualMaterialLease} from './visual-admission'
@@ -185,7 +185,7 @@ export function createVisualAiController(deps: {
                 if(view.captionClaim){if(!deps.host.readBasicAttempts)return false;const attempts=await deps.host.readBasicAttempts({...plan.input,assetId:view.asset.id}),attempt=attempts.items.find(v=>v.attemptId===view.captionClaim!.attemptId)
                   if(attempts.sessionToken!==view.captionClaim.sessionToken||!attempt?.sourceMatches||attempt.hasReceipt||attempt.state!=='sent')return false}
                 return true}})
-          },plan.backend.transport==='pi'?VISUAL_ADMISSION_PROFILE.piWorkerBytes:0,plan.backend.runtimeFingerprint?1024**3:0)
+          },plan.backend.transport==='pi'?VISUAL_ADMISSION_PROFILE.piWorkerBytes:0,localComputeBytes(plan.backend))
           completedResponse=true
           if (job.abort.signal.aborted || !matches(plan.input)) { item.state = 'cancelled';await finishClaim(plan,view,'cancelled');continue }
           if (requestAbort.signal.aborted) throw new Error('AI_TIMEOUT')

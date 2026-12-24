@@ -11,8 +11,10 @@ import type {
   BackgroundSnapshot,
 } from "../../shared/contracts/background-analysis.contract";
 import type { VisualAdmission } from "../visual-ai/visual-admission";
+import { INFERENCE_HOST_ID, processingPlace } from "../../shared/contracts/inference-host.contract";
 import {
   backgroundResourceWait,
+  reservedCalls,
   withinDailyBudget,
 } from "./background-resource-policy";
 import type {
@@ -28,9 +30,15 @@ import {
 
 const capabilityNames = { tags: "标签", caption: "短描述", ocr: "OCR" };
 
-function describeRule(rule: BackgroundExecutionRule) {
-  const where = rule.location === "external" ? "外部服务" : "本机";
-  return `${capabilityNames[rule.capability]} · ${where} · ${rule.backendId} / ${rule.model}`;
+/** One line per place and model, so three jobs on the same machine read as one decision. */
+function describeRules(rules: BackgroundExecutionRule[]) {
+  const lines = new Map<string, string[]>();
+  for (const rule of rules) {
+    const own = rule.backendId === INFERENCE_HOST_ID;
+    const where = `${processingPlace(rule.location, rule.backendId)} · ${own ? "" : rule.backendId + " / "}${rule.model}`;
+    lines.set(where, [...(lines.get(where) ?? []), capabilityNames[rule.capability]]);
+  }
+  return [...lines].map(([where, names]) => `${names.join("、")} · ${where}`).join("\n");
 }
 
 export function createBackgroundAnalysisController(deps: {
@@ -77,6 +85,9 @@ export function createBackgroundAnalysisController(deps: {
     work: Promise<void> | undefined,
     workAbort: AbortController | undefined,
     round = 0;
+  /** Services that just refused work for lack of room, or went away. Their queue continues later. */
+  const resting = new Map<string, { until: number; times: number }>();
+  const rests = (backendId: string) => now() < (resting.get(backendId)?.until ?? -Infinity);
   const project = async (
     owner: string,
     s: BackgroundSnapshot,
@@ -88,15 +99,18 @@ export function createBackgroundAnalysisController(deps: {
       const rule = execution.policy.rules.find(
         (r) => r.capability === capability,
       );
-      let status: { ready: boolean; reason: string };
+      let status: { ready: boolean; reason: string; needsReview?: boolean };
       if (!rule?.enabled || !deps.basic)
         status = { ready: false, reason: "尚未建立该能力的持续执行规则。" };
       else if (!execution.policy.enabled || !s.policy.enabled || !s.policy.capabilities[capability])
         status = { ready: false, reason: "当前计划或执行规则已暂停。" };
       else if (!withinDailyBudget(rule, execution))
         status = { ready: false, reason: "每项需预留 2 次外部调用，今日剩余额度不足。" };
-      else
+      else {
         status = await deps.basic.readiness(rule);
+        if (status.ready && rests(rule.backendId))
+          status = { ready: false, reason: "推理主机正忙、内存不足或暂时离线，稍后自动继续。" };
+      }
       capabilityReadiness.push({ capability, ...status });
     }
     const status = deps.admission.resourceStatus();
@@ -142,18 +156,19 @@ export function createBackgroundAnalysisController(deps: {
       version = epoch,
       abort = new AbortController();
     workAbort = abort;
+    let progressed = false;
     work = (async () => {
       await deps.flush?.(scope);
       const session = await deps.host.readVisualSession(scope),
         snapshot = await deps.host.readBackgroundExecution(scope);
       if (version !== epoch || !snapshot.policy.enabled) return;
-      if (backgroundResourceWait(deps.admission.resourceStatus())) return;
       for (let n = 0; n < 3; n++) {
         const cap = BASIC_CAPABILITIES[round++ % 3],
           rule = snapshot.policy.rules.find((r) => r.capability === cap);
         if (
           !rule?.enabled ||
           !withinDailyBudget(rule, snapshot) ||
+          rests(rule.backendId) ||
           !(await deps.basic!.readiness(rule)).ready
         )
           continue;
@@ -166,20 +181,30 @@ export function createBackgroundAnalysisController(deps: {
         if (!claim) continue;
         try {
           await deps.basic!.runBackground(claim, abort.signal);
+          progressed = true;
+          resting.delete(rule.backendId);
         } catch (e) {
+          const refused = !abort.signal.aborted && e instanceof Error && /HOST_(BUSY|MEMORY_LOW|UNREACHABLE|MODEL_CHANGED|KEY_REJECTED)$/.test(e.message);
+          if (refused) {
+            const times = resting.get(rule.backendId)?.times ?? 0;
+            resting.set(rule.backendId, { until: now() + Math.min(300_000, 5_000 * 2 ** times), times: times + 1 });
+          }
+          const finish = (state: "failed" | "cancelled" | "unknown" | "deferred") => deps.host.finishBackgroundExecution(claim, state);
           try {
-            await deps.host.finishBackgroundExecution(
-              claim,
+            await finish(
               e instanceof Error && /UNKNOWN|UNCONFIRMED/.test(e.message)
                 ? "unknown"
                 : abort.signal.aborted
                   ? "cancelled"
-                  : e instanceof Error &&
+                  : refused || e instanceof Error &&
                       /BUSY|ADMISSION|MEMORY_WAIT|COOLDOWN/.test(e.message)
                     ? "deferred"
                     : "failed",
             );
-          } catch {}
+          } catch {
+            // An attempt left open would block every later one.
+            await finish("failed").catch(() => {});
+          }
         }
         break;
       }
@@ -188,7 +213,8 @@ export function createBackgroundAnalysisController(deps: {
       .finally(() => {
         work = undefined;
         if (workAbort === abort) workAbort = undefined;
-        enqueue();
+        // Keep going while there is work; look again at the usual pace after a wait or a failure.
+        enqueue(progressed ? 50 : 2000);
       });
     return work;
   };
@@ -217,9 +243,13 @@ export function createBackgroundAnalysisController(deps: {
               "dailyCallLimit",
               "expectedPlanRevision",
               "expectedRevision",
+              "includeExisting",
+              "keepServices",
             ].includes(k),
         ) ||
         typeof input.enabled !== "boolean" ||
+        (input.includeExisting !== undefined && typeof input.includeExisting !== "boolean") ||
+        (input.keepServices !== undefined && typeof input.keepServices !== "boolean") ||
         !Number.isSafeInteger(input.dailyCallLimit) ||
         input.dailyCallLimit < 1 ||
         input.dailyCallLimit > 1000 ||
@@ -251,12 +281,10 @@ export function createBackgroundAnalysisController(deps: {
         const enabled = input.capabilities[capability];
         if (enabled) {
           if (!deps.basic) throw Error("BASIC_MODEL_UNAVAILABLE");
-          const rule = await deps.basic.resolveRule(
-            capability,
-            input.backendId,
-            input.model,
-          );
-          rules.push(rule);
+          const basic = deps.basic, chosen = () => basic.resolveRule(capability, input.backendId, input.model);
+          const prior = input.keepServices && existing.policy.rules.find(r => r.capability === capability && r.enabled && r.backendId);
+          // A service that is gone cannot be kept; the review then names the default one. The host itself decides which model it runs.
+          rules.push(await (prior ? basic.resolveRule(capability, prior.backendId, prior.backendId === INFERENCE_HOST_ID ? undefined : prior.model).catch(chosen) : chosen()));
         } else
           rules.push({
             capability,
@@ -287,6 +315,7 @@ export function createBackgroundAnalysisController(deps: {
           expectedRevision: input.expectedRevision,
           expectedPlanRevision: input.expectedPlanRevision,
           allowUpgrade: true,
+          includeExisting: input.enabled && input.includeExisting === true,
           policy: {
             enabled: input.enabled,
             dailyCallLimit,
@@ -298,13 +327,19 @@ export function createBackgroundAnalysisController(deps: {
         receipt,
         requiresUpgrade: s.schemaVersion < 14,
         notice:
-          (s.schemaVersion < 14 ? "将备份并升级至 v14；旧版不能打开。\n" : "") +
+          (s.schemaVersion < 14 ? "将先备份素材库，再升级到 v14；旧版应用不能打开升级后的库。\n" : "") +
           (input.enabled
-            ? "仅处理启用后新入库的适用素材以及此前明确保存的计划。规则在重开库后继续生效，每次执行仍复核新会话、模型与资源。不会整库回填或生成反推提示词。\n" +
-              rules.filter(r => r.enabled).map(describeRule).join("\n") +
-              (rules.some(r => r.enabled && r.location === "external")
+            ? (input.includeExisting
+                ? "会处理库中已有的图片，之后新收录的也会自动处理。"
+                : "只处理之后新收录的图片，以及此前保存的计划。") +
+              "重新打开素材库后继续生效。结果只作为建议，不覆盖你确认的标签和写的描述。\n" +
+              describeRules(rules.filter(r => r.enabled)) +
+              (rules.some(r => r.enabled && r.location === "external" && r.backendId === INFERENCE_HOST_ID)
+                ? "\n会把图片预览发送到你的推理主机，不产生服务费用。"
+                : "") +
+              (rules.some(r => r.enabled && reservedCalls(r) > 0)
                 ? `\n将发送受控预览到外部服务。每天最多预留 ${dailyCallLimit} 次调用，每项预留 2 次。可能计费，取消后远端仍可能完成计算。`
-                : "\n所选能力只在本机处理。")
+                : rules.every(r => !r.enabled || r.location === "local") ? "\n所选能力只在本机处理。" : "")
             : "暂停收集新计划与派发任务，并取消本次正在执行的后台任务。保留原有服务、模型、调用上限、结果和待核对记录。"),
       };
     },
@@ -450,8 +485,8 @@ export function createBackgroundAnalysisController(deps: {
           (input.enabled ? "只为新入库的素材收集计划，不补扫历史库。" : "停止为新入库的素材收集计划。") +
           (applicable.length
             ? "已授权的持续规则可继续处理相应计划，包括此前暂停的计划。" +
-              applicable.map(describeRule).join("、") +
-              (applicable.some(r => r.location === "external")
+              describeRules(applicable).replaceAll("\n", "、") +
+              (applicable.some(r => reservedCalls(r) > 0)
                 ? `。会发送受控预览到外部服务，可能计费。每日调用上限 ${execution.policy.dailyCallLimit} 次。`
                 : "。")
             : "此设置不授予模型执行权限。"),

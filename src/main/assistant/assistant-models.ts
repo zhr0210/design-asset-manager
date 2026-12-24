@@ -3,7 +3,7 @@ import { verifyLocalSet } from './assistant-files'
 import { platformEngine, type AssistantRuntime } from './assistant-model'
 import { parseAssistantCheck, type AssistantCheckResult } from '../../shared/contracts/assistant-models.contract'
 
-export function createAssistantModels(options: { qualified?: AssistantRuntime; device(): AssistantDevice; select(): Promise<string | null> }) {
+export function createAssistantModels(options: { runtime(): AssistantRuntime | undefined; device(): AssistantDevice; select(): Promise<string | null> }) {
   let pending: { owner: string; id: string; stop: AbortController; done: Promise<AssistantCheckResult> } | undefined
   let suspended = false
 
@@ -40,7 +40,7 @@ export function createAssistantModels(options: { qualified?: AssistantRuntime; d
   return {
     check,
     catalog: () => assistantCatalog(options.device()),
-    runtime: () => options.qualified,
+    runtime: options.runtime,
     release(owner: string) {
       if (pending?.owner === owner) pending.stop.abort()
     },

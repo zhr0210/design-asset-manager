@@ -73,7 +73,7 @@ async function library() {
       set selecting(value: Promise<void> | undefined) { selecting = value },
       close: async () => {
         await host.close()
-        assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+        assert.equal(path.dirname(root), await fs.realpath(os.tmpdir()))
         assert.ok(path.basename(root).startsWith('dam-maintenance-'))
         await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
       }

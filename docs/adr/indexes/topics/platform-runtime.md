@@ -14,3 +14,4 @@
 | [0006 · Platform AI Branch Status Uses Dedicated IPC Channels](../../0006-platform-ai-branch-status-uses-dedicated-ipc-channels.md) | Supporting | 原文未显式标状态 |
 | [0007 · macOS Large Vision Does Not Use a Separate MLX Route](../../0007-macos-large-vision-does-not-use-a-separate-mlx-route.md) | Supporting | 原文未显式标状态 |
 | [0008 · Release Promotion Requires a Shared Evidence Invariant](../../0008-release-promotion-requires-shared-evidence-invariant.md) | Supporting | 原文未显式标状态 |
+| [0497 · 重模型运行在用户自己的主机，经私有接口接入](../../0497-heavy-models-run-on-a-host-the-user-owns.md) | Core | accepted |

@@ -26,7 +26,7 @@ export type AiBackendConfig = {
   /** Legacy Main-only value. Never returned in Renderer settings. */
   apiKey?: string;
   modelValidation?:{model:string;reasoning?:AiReasoningLevel;bindingSha256:string;vision:boolean;jsonOutput:boolean;testedAt:string;generatedInput:true;colourObservation?:AiColourObservation}
-  processingLocation?:'local-service'|'external-service';
+  processingLocation?:'local-service'|'external-service'|'own-host';
   transport?: 'pi' | 'legacy';
   providerKind?:PiProviderKind;
   authMode?:PiAuthMode;

@@ -12,6 +12,7 @@ import type {
   AssistantRequest,
   AssistantExecution,
 } from '../../src/main/assistant/assistant-model'
+import type { LibraryTools } from '../../src/main/library-tools/library-tools'
 import { createAssistantSessions } from '../../src/main/assistant/assistant-session'
 
 export const owner = 'client:blue'
@@ -40,7 +41,7 @@ export function latch() {
   })
   return { wait, resolve }
 }
-export async function assistantFixture(timing?: { timeoutMs: number; closeMs: number }) {
+export async function assistantFixture(timing?: { timeoutMs: number; closeMs: number }, library?: LibraryTools) {
   const pictures = new Map<string, Buffer>()
   for (const [i, t] of request.targets.entries()) {
     pictures.set(
@@ -136,6 +137,7 @@ export async function assistantFixture(timing?: { timeoutMs: number; closeMs: nu
   }
   const sessions = createAssistantSessions({
     host,
+    library,
     admission,
     timing,
     platform: 'darwin',

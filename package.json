@@ -108,6 +108,9 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "DAM 只在你设置了推理主机时连接它，用来分析素材、查找和回答问题。"
+      },
       "identity": null
     },
     "dmg": {
@@ -261,6 +264,8 @@
     "test-asset-workspace-session": "node scripts/run-ts-test.mjs scripts/asset-workspace-session.test.ts",
     "test-library-view-draft-lifetime": "node scripts/run-ts-test.mjs scripts/library-view-draft-lifetime.test.ts",
     "test-library-retired-modes": "node scripts/run-ts-test.mjs scripts/library-retired-modes.test.ts",
+    "test-gallery-scroll": "node scripts/run-ts-test.mjs scripts/gallery-scroll.test.ts",
+    "test-assistant-draft-view": "node scripts/run-ts-test.mjs scripts/assistant-draft-view.test.ts",
     "test-library-card-artwork": "node scripts/run-ts-test.mjs scripts/library-card-artwork-obstruction.test.ts",
     "test-library-compare": "node scripts/run-ts-test.mjs scripts/library-compare.test.ts",
     "test-library-canvas-accessibility": "node scripts/run-ts-test.mjs scripts/library-canvas-accessibility.test.ts",
@@ -296,6 +301,8 @@
     "test-vector-export": "node scripts/run-ts-test.mjs scripts/vector-export.test.ts",
     "test-vector-worker": "node scripts/run-ts-test.mjs scripts/vector-worker.test.ts",
     "measure-vector-trace": "node scripts/measure-vector-trace.mjs",
+    "test-asset-export": "node scripts/run-electron-node-test.mjs scripts/asset-export.test.ts",
+    "test-external-tools": "node scripts/run-electron-node-test.mjs scripts/external-tools.test.ts",
     "test-image-tools-integration": "node scripts/run-electron-node-test.mjs scripts/image-tools.integration.test.ts",
     "test-active-library-electron-e2e": "node scripts/active-library-electron.e2e.test.mjs",
     "test-legacy-readonly-workspace": "node scripts/run-electron-node-test.mjs scripts/legacy-readonly-workspace.test.ts",
@@ -404,6 +411,7 @@
     "test-assistant-local": "node scripts/run-ts-test.mjs scripts/assistant-local.test.ts",
     "deploy-splash": "node scripts/run-ts-test.mjs scripts/deploy-splash.ts",
     "inspect-assistant": "node scripts/run-ts-test.mjs scripts/inspect-assistant.ts",
+    "test-assistant-conversation": "node scripts/run-ts-test.mjs scripts/assistant-conversation.test.ts",
     "test-assistant-session": "node scripts/run-ts-test.mjs scripts/assistant-session.test.ts",
     "test-electron-close": "node --test scripts/electron-e2e-close.test.mjs",
     "test-workspace-freeze": "node scripts/run-ts-test.mjs scripts/browser-transport-freeze.test.ts",
@@ -416,6 +424,8 @@
     "test-assistant-electron": "node scripts/assistant-electron.e2e.test.mjs",
     "test-local-residency": "node scripts/run-ts-test.mjs scripts/local-residency.test.ts",
     "measure-local-residency": "node scripts/run-ts-test.mjs scripts/measure-local-residency.ts",
+    "test-host-gateway": "node --test scripts/host-gateway.test.mjs",
+    "test-inference-host": "node scripts/run-electron-node-test.mjs scripts/inference-host.test.ts",
     "test-retrieval-residency": "node scripts/run-electron-node-test.mjs scripts/retrieval-residency.test.ts",
     "test-retrieval-space-migration": "node scripts/run-electron-node-test.mjs scripts/retrieval-space-migration.test.ts",
     "test-retrieval-search-continuity": "node scripts/run-electron-node-test.mjs scripts/retrieval-search-continuity.test.ts",

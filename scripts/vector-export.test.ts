@@ -107,7 +107,7 @@ test('cancel in flight, replace review and revoke workspace without resurrecting
 })
 
 test('desktop export is non-destructive, cancellable and rechecks after the chooser',async t=>{
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vector-export-'))
+  const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'vector-export-')))
   t.after(()=>fs.rm(dir,{recursive:true,force:true}))
   const {model,controller,body}=await setup(dir)
   const {receipt,fileName}=await controller.prepare('main',request())
@@ -127,7 +127,7 @@ test('desktop export is non-destructive, cancellable and rechecks after the choo
 })
 
 test('aborted or interrupted publication leaves no incomplete file, respects collisions and managed directories',async t=>{
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vector-output-'))
+  const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'vector-output-')))
   t.after(()=>fs.rm(dir,{recursive:true,force:true}))
   const name='clean.svg'
   const target=path.join(dir,name)
@@ -149,7 +149,7 @@ test('aborted or interrupted publication leaves no incomplete file, respects col
 })
 
 test('same-length edits to a staged file during final source verification are never published',async t=>{
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vector-change-'))
+  const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'vector-change-')))
   t.after(()=>fs.rm(dir,{recursive:true,force:true}))
   await assert.rejects(publishVector(dir,'clean.svg',document,async()=>{
     const [stage]=await fs.readdir(dir)
@@ -159,7 +159,7 @@ test('same-length edits to a staged file during final source verification are ne
 })
 
 test('a cleanup failure after publication reports the existing export and retained staging',async t=>{
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vector-retained-'))
+  const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'vector-retained-')))
   t.after(()=>fs.rm(dir,{recursive:true,force:true}))
   const unlink=fs.unlink
   const intercepted=t.mock.method(fs,'unlink',async (file: string)=>{
@@ -227,7 +227,7 @@ test('intake is bound to the reviewing workspace, acknowledges only confirmed ou
 })
 
 test('stored SVG read exposes only metadata and checks the bytes again at delivery',async t=>{
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dam-stored-vector-'))
+  const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-stored-vector-')))
   t.after(()=>fs.rm(dir,{recursive:true,force:true}))
   const {controller,host,model}=await setup(dir)
   const key={...scope,revision:'r1'}

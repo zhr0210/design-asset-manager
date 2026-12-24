@@ -1,4 +1,5 @@
 import {readTraceRecord,vectorHash} from './vector-provenance'
+import { videoDecodeTimeoutMs } from '../work-mode/macos-video-runtime'
 import {validateVectorIntake,verifyVectorInput,checkVectorSource,existingTrace,
   readVectorStatus as vectorStatus, readStoredVector as storedVector} from './vector-library'
 import {readBackgroundOcr as readOcrBackground,claimBackgroundOcr as claimOcrBackground,markBackgroundOcrSent,commitBackgroundOcr as commitOcrBackground,finishBackgroundOcr as finishOcrBackground,releaseBackgroundOcrClaim,type BackgroundOcrAuthority} from '../background-ocr/background-ocr-storage'
@@ -34,7 +35,7 @@ import type { VisualAdmission } from '../visual-ai/visual-admission'
 import { validateAssetSearchRequest } from '../../shared/contracts/asset-search.contract'
 import { listIntakeRecovery as listRecovery, prepareIntakeRecovery as prepareRecovery, runIntakeRecovery as recoverIntake, type PreparedIntake } from './intake-recovery'
 import { MAX_VIDEO_BYTES } from '../work-mode/windows-video-runtime'
-import { readFocusOriginal, readManagedOriginal as readOwnedOriginal } from './managed-original-read'
+import { readFocusOriginal, readManagedOriginal as readOwnedOriginal, readOriginalFile as readOwnedFile } from './managed-original-read'
 import { createActiveLibraryTagMetadata } from './active-library-tag-metadata'
 import { materializeLibrary, rollbackMaterializedLibrary, assertLibraryDataSchema, type MaterializedLibrary } from './library-materialization.internal'
 import fs from 'node:fs/promises'
@@ -107,6 +108,7 @@ import type {
 import { AssetTrashError } from './asset-trash'
 import { observeLibraryFilesystemRoles } from './library-filesystem.tracer'
 import { isInsideDirectory } from '../platform/path-normalizer'
+import type { LastLibrary } from '../local-host/last-library'
 import { assertExistingDirectoryInsideManagedRoot } from '../platform/filesystem-guard'
 import type { LibraryManifestDeclaration } from './library-manifest.tracer'
 
@@ -136,6 +138,7 @@ export interface ActiveLibraryHostDependencies extends LibraryDirectorySelection
   schemaMaintenanceStorage?: HostMaintenanceStorage
   resourceAdmission?: VisualAdmission
   retrievalRuntime?:()=>RetrievalRuntimePort|undefined
+  lastLibrary?: Pick<LastLibrary, 'directory' | 'opened'>
 }
 
 interface CreationPlanRecord {
@@ -173,7 +176,7 @@ export function createActiveLibraryHost(
 ): ActiveLibraryHost {
   let state: ActiveLibraryHostProjection = { state: 'unopened', identity: null, generation: null }
   let binding: Binding | undefined
-  let selectedDirectory: string | undefined
+  let selectedDirectory: string | undefined = dependencies.lastLibrary?.directory()
   let creationPlan: CreationPlanRecord | undefined
   const inFlight = new Set<Promise<unknown>>()
   const capturePlanGenerations = new Map<string, string>()
@@ -536,6 +539,10 @@ export function createActiveLibraryHost(
     assertLibraryScope(active,input)
     return readFocusOriginal(active,input.assetId,input.revision,MAX_VIDEO_BYTES)
   })
+  const readOriginalFile:ActiveLibraryHost['readOriginalFile']=input=>run(active=>{
+    assertLibraryScope(active,input)
+    return readOwnedFile(active,input.assetId,MAX_VIDEO_BYTES)
+  })
   const readManagedOriginal = (id: string, revision: string, previewGeneration: string) => run(active => readOwnedOriginal(active, id, revision, previewGeneration))
   const createTag: ActiveLibraryHost['createTag'] = input => run(active => createActiveLibraryTagMetadata(active.database).createTag(input))
   const updateTag: ActiveLibraryHost['updateTag'] = (id, input, expected) => run(active => createActiveLibraryTagMetadata(active.database).updateTag(id, input, expected))
@@ -840,7 +847,7 @@ export function createActiveLibraryHost(
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
     readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readCreativeNote,saveCreativeNote,readAssetUsage,saveAssetUsage,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
     readVectorStatus,readStoredVector,saveVector,
-    workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,
+    workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,readOriginalFile,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
     readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,reviewSimilarAssets,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,
     prepareAddAssets, prepareDroppedAssets, dispatchDroppedAssets, resolveDroppedAssetReferences, dispatchAddAssets, inspectCapture,
@@ -890,6 +897,7 @@ export function createActiveLibraryHost(
         if(recovered.kind!=='completed')throw hostError('library-lock-invalid')
         binding = { notebookSession:randomUUID(), manifestDeclaration:declaration, root, control, managed, staging, previews, identity: declaration.libraryIdentity, generation: store.generation, database, lock: acquired.lock, session, capture, trash }
         selectedDirectory = root
+        dependencies.lastLibrary?.opened(root)
         state = { state: 'ready', identity: declaration.libraryIdentity, generation: store.generation }
         return { identity: declaration.libraryIdentity, generation: store.generation }
       } catch (error) {
@@ -910,7 +918,7 @@ export function createActiveLibraryHost(
       selectLocalFiles: dependencies.selectLocalFiles,
       inspectVideo: async file => {
         if (!dependencies.videoRuntime) return false
-        await dependencies.videoRuntime.probe(file, AbortSignal.timeout(30_000))
+        await dependencies.videoRuntime.probe(file, AbortSignal.timeout(videoDecodeTimeoutMs))
         return true
       },
       generateSystemPreview: preview,
@@ -964,9 +972,10 @@ function refreshTagUsage(database: Database.Database, tagIds: readonly string[])
 
 function readTrash(database: Database.Database): readonly ActiveLibraryTrashEntryProjection[] {
   return database.prepare(`
-    SELECT l.design_asset_identity AS id, l.revision, l.lifecycle_state AS state,
+    SELECT l.design_asset_identity AS id, COALESCE(NULLIF(TRIM(a.title), ''), '未命名素材') AS title, l.revision, l.lifecycle_state AS state,
       l.ownership, l.trashed_at AS trashedAt, c.grid_thumbnail_ref AS thumbnailRef
     FROM asset_lifecycle l
+    LEFT JOIN assets a ON a.id = l.design_asset_identity
     LEFT JOIN promotion_links p ON p.design_asset_identity = l.design_asset_identity
     LEFT JOIN asset_candidates c ON c.candidate_identity = p.candidate_identity
     WHERE l.lifecycle_state = 'trash'

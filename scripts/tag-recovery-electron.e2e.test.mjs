@@ -22,7 +22,7 @@ const options={args:[entry,'--dam-active-library-synthetic-e2e',`--user-data-dir
 const start=async()=>{app=await electron.launch(options);assert.ok((await app.evaluate(({app})=>['userData','sessionData','logs','crashDumps'].map(n=>app.getPath(n)))).every(p=>p.startsWith(root+path.sep)));const page=await app.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',()=>errors.push('renderer-error'));await page.setViewportSize({width:1600,height:1100});await page.getByTestId('formal-library-canvas').waitFor();return page}
 try{
  let page=await start()
- await page.getByTestId('library-create').click();await page.getByTestId('library-create-confirm').click();await page.getByRole('button',{name:'添加图片',exact:true}).click();await page.getByTestId('library-copy-confirm').click();await until(()=>page.locator('.lc-card').count(),n=>n===3)
+ await page.getByTestId('library-create').click();await page.getByTestId('library-create-confirm').click();await page.getByRole('button',{name:'添加素材',exact:true}).first().click();await page.getByTestId('library-copy-confirm').click();await until(()=>page.locator('.lc-card').count(),n=>n===3)
  if(await page.getByRole('button',{name:'关闭资料库管理'}).count())await page.getByRole('button',{name:'关闭资料库管理'}).click()
  const backend={id:'synthetic',name:'隔离恢复验证',type:'openai-compatible',enabled:true,baseUrl:`http://127.0.0.1:${server.address().port}/v1`,defaultModel:'synthetic-model',timeoutMs:5000,priority:1,capabilities:{chat:true,vision:true,embeddings:false,jsonOutput:true,modelList:false,modelManagement:false}}
  await page.evaluate(b=>window.damClient.aiBackendSave(b),backend)

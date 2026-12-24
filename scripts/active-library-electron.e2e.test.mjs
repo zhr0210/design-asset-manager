@@ -247,10 +247,10 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'The minimum desktop viewport must not scroll horizontally.')
   await page.screenshot({ path: path.join(evidenceDirectory, 'workspace-inspector-minimum.png'), fullPage: true, animations: 'disabled' })
   await page.setViewportSize({ width: 1280, height: 900 })
-  const tagInput = inspector.getByPlaceholder('搜索或输入后按回车快速添加标签...')
+  const tagInput = inspector.getByPlaceholder('添加标签，按回车确认')
   await tagInput.fill('manual-blue')
   await tagInput.press('Enter')
-  await inspector.locator('.host-editor').getByText('manual-blue', { exact: true }).waitFor()
+  await inspector.locator('.tag-chip').getByText('manual-blue', { exact: true }).waitFor()
   const firstAssetId = await firstCard.getAttribute('data-asset-id')
   assert.ok(firstAssetId)
   assert.equal((await searchByTag(page, 'manual-blue')).length, 1)
@@ -259,7 +259,7 @@ try {
   milestones.push('manual-tag-created-and-main-search-verified')
 
   await page.evaluate(() => { location.hash = '/tag-manager' })
-  await page.getByRole('heading', { name: '标签', exact: true }).waitFor()
+  await page.getByRole('heading', { name: '标签管理', exact: true }).first().waitFor()
   await page.getByRole('button', { name: '新建标签', exact: true }).click()
   let tagEditor = page.getByRole('dialog', { name: '新建标签', exact: true })
   await tagEditor.getByRole('textbox', { name: '标签名称', exact: true }).fill('Colors')
@@ -335,9 +335,9 @@ try {
   await firstCard.locator('button[id^="asset-card-open-"]').click()
   await openInspectorEditor(page)
   await page.getByRole('region',{name:'素材详细分析'}).waitFor()
-  await inspector.getByPlaceholder('搜索或输入后按回车快速添加标签...').fill('manual-blue')
-  await inspector.getByPlaceholder('搜索或输入后按回车快速添加标签...').press('Enter')
-  await inspector.locator('.host-editor').getByText('manual-blue', { exact: true }).waitFor()
+  await inspector.getByPlaceholder('添加标签，按回车确认').fill('manual-blue')
+  await inspector.getByPlaceholder('添加标签，按回车确认').press('Enter')
+  await inspector.locator('.tag-chip').getByText('manual-blue', { exact: true }).waitFor()
   await inspector.getByText('移到回收站', { exact: true }).click()
   await page.getByTestId('asset-trash-review').waitFor()
   await page.getByText('确认移到回收站', { exact: true }).click()
@@ -736,6 +736,6 @@ async function selectCurrentMode(page, mode) {
 
 async function openLibraryManager(page){const panel=page.getByRole('dialog',{name:'资料库管理',exact:true});if(!await panel.isVisible())await page.getByRole('link',{name:'资料库管理',exact:true}).click()}
 async function closeLibrary(page){await openLibraryManager(page);await page.getByTestId('library-close').click();const confirmSwitch=page.getByRole('button',{name:'保留草稿并继续切库',exact:true});if(await confirmSwitch.waitFor({timeout:2000}).then(()=>true,()=>false))await confirmSwitch.click()}
-async function openInspectorEditor(page){await page.locator('.lc-side-details .host-editor').waitFor()}
+async function openInspectorEditor(page){await page.locator('.lc-side-details').getByPlaceholder('添加标签，按回车确认').waitFor()}
 
 async function clearGalleryFilters(page){await page.getByRole('button',{name:'更多功能菜单',exact:true}).click();await page.getByRole('menuitem',{name:'清除所有筛选',exact:true}).click()}

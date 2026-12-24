@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import { SIMILARITY_LIMIT, type AssetSemanticSearchPage, type RetrievalQualification,
+import { SIMILARITY_LIMIT, retrievalEncoder, type AssetSemanticSearchPage, type RetrievalQualification,
   type SimilarityReview, type SimilarityReviewRequest } from '../../shared/contracts/retrieval-workspace.contract'
 import { projectAssetDiscovery } from '../../shared/workflows/asset-discovery.workflow'
 import { readAssets } from '../library-lifecycle/active-library-asset-queries'
@@ -95,7 +95,8 @@ export function similarityPages(d:{
         const bytes=read.get(space,id,view) as Buffer|undefined
         if(bytes)vectors.push({id,space,view,vector:decodeVector(bytes)})
       }
-      return {spaceId:space,compared:vectors.length,...comparePage(vectors)}
+      const {related,group}=retrievalEncoder(page.space.imageRecipe)
+      return {spaceId:space,related,group,compared:vectors.length,...comparePage(vectors,{related,group})}
     }catch(error){
       if(signal.aborted)throw signal.reason instanceof Error && signal.reason.message.startsWith('RETRIEVAL_')
         ?signal.reason:Error('RETRIEVAL_CANCELLED')

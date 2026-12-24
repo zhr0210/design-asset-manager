@@ -114,7 +114,7 @@ export function assistantCatalog(d: AssistantDevice): AssistantCatalog {
     engine,
     engineVersion: splash ? '1.7.6' : engine ? '0.2.29' : '',
     engineRevision: splash ? pins.splash : engine ? pins.strata : '',
-    archives: engine ? pins[engine] : [],
+    archives: engine && engine !== 'Host' ? pins[engine] : [],
     ...(splash ? { draftRevision: pins.draftRevision } : {}),
     processor: d.processor,
     version: d.version,
@@ -128,7 +128,7 @@ export function assistantCatalog(d: AssistantDevice): AssistantCatalog {
     })),
     eligible: !reason,
     reason,
-    bundles: engine ? assistantQuants.map(quant => assistantBundle(engine, quant)) : [],
+    bundles: engine && engine !== 'Host' ? assistantQuants.map(quant => assistantBundle(engine, quant)) : [],
     recommendation: null,
     active: null,
   }

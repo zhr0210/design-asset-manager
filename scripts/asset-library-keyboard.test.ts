@@ -205,7 +205,7 @@ async function runRealLibraryBrowserTests() {
     await editButton.waitFor({state:'visible'})
     assert.equal(await editButton.count(), 1, 'Caption edit entry must exist in real Inspector')
     await editButton.click({ force: true })
-    const textarea = inspector.locator('textarea[placeholder="请输入画面描述..."]')
+    const textarea = inspector.locator('textarea[aria-label="素材描述"]')
     assert.equal(await textarea.count(), 1, 'Caption textarea must exist after entering edit branch')
     await textarea.focus()
     await textarea.type(' edited')
@@ -229,7 +229,8 @@ async function runRealLibraryBrowserTests() {
     await inspector.waitFor({ state: 'detached' })
 
     const searches=()=>page.evaluate(()=> (window as any).__libraryQA.qa.searches)
-    assert.equal((await searches()).at(-1).tagScope,'confirmed-only')
+    assert.equal((await searches()).at(-1).tagScope,'includes-pending')
+    await page.getByRole('button',{name:'标签筛选',exact:true}).click()
     await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000))
     await page.getByRole('button',{name:'未标签',exact:true}).click()
     await page.getByRole('button',{name:'未标签',exact:true,pressed:true}).waitFor()

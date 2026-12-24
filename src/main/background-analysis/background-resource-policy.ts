@@ -1,6 +1,7 @@
 import type {BackgroundExecutionRule,BackgroundExecutionSnapshot} from '../../shared/contracts/background-analysis.contract'
 
 import type { VisualAdmission } from '../visual-ai/visual-admission'
+import { INFERENCE_HOST_ID } from '../../shared/contracts/inference-host.contract'
 
 export function backgroundResourceWait(status: ReturnType<VisualAdmission['resourceStatus']>) {
  if (status.reason) return status.reason
@@ -10,7 +11,7 @@ export function backgroundResourceWait(status: ReturnType<VisualAdmission['resou
 }
 
 export function reservedCalls(rule:BackgroundExecutionRule) {
- return rule.location==='external' ? 2 : 0
+ return rule.location==='external' && rule.backendId!==INFERENCE_HOST_ID ? 2 : 0
 }
 
 export function withinDailyBudget(rule:BackgroundExecutionRule,snapshot:BackgroundExecutionSnapshot) {

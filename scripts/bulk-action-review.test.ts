@@ -150,7 +150,7 @@ await scenario(
       await dialog.waitFor({ state: 'detached' })
       assert.equal((await getWrites(page)).length, 0, 'Cancelling bulk add tags must not write')
       assert.deepEqual(await getBulkIds(page), ['poster-july', 'poster-june', 'poster-aug'])
-      await page.getByText('已选择 3 份', { exact: true }).waitFor()
+      await page.getByText('3 份已选', { exact: true }).waitFor()
 
       // Re-open, remove hidden item #3 (Tidal 八月版), pick tag 海报, confirm.
       await page.getByRole('button', { name: '批量添加标签', exact: true }).click()
@@ -656,7 +656,7 @@ await scenario(
       await selectAssetsInOrder(page, ['libb-1', 'libb-2'])
       assert.equal(await page.getByTestId('formal-library-canvas').count(),1,'Only the new library canvas may remain')
       assert.equal(await page.locator('#asset-card-select-poster-june').count(),0,'A stale canvas would expose the old library')
-      await page.getByText('已选择 2 份', { exact: true }).waitFor()
+      await page.getByText('2 份已选', { exact: true }).waitFor()
 
       // Now settle Library A's stale in-flight tag write with { success: true }.
       await page.evaluate(async () => {
@@ -671,7 +671,7 @@ await scenario(
       )
       assert.equal(await page.getByTestId('formal-library-canvas').count(),1,'Only the new library canvas may remain')
       assert.equal(await page.locator('#asset-card-select-poster-june').count(),0,'A stale canvas would expose the old library')
-      await page.getByText('已选择 2 份', { exact: true }).waitFor()
+      await page.getByText('2 份已选', { exact: true }).waitFor()
       assert.equal(await page.locator('#asset-card-select-libb-1').isChecked(), true)
       assert.equal(await page.locator('#asset-card-select-libb-2').isChecked(), true)
       assert.equal(
@@ -733,7 +733,7 @@ await scenario(
       await selectAssetsInOrder(page, ['libb-1', 'libb-2'])
       assert.equal(await page.getByTestId('formal-library-canvas').count(),1,'Only the new library canvas may remain')
       assert.equal(await page.locator('#asset-card-select-poster-june').count(),0,'A stale canvas would expose the old library')
-      await page.getByText('已选择 2 份', { exact: true }).waitFor()
+      await page.getByText('2 份已选', { exact: true }).waitFor()
 
       // Settle Library A's stale folder write.
       await page.evaluate(async () => {
@@ -757,7 +757,7 @@ await scenario(
       )
       assert.equal(await page.getByTestId('formal-library-canvas').count(),1,'Only the new library canvas may remain')
       assert.equal(await page.locator('#asset-card-select-poster-june').count(),0,'A stale canvas would expose the old library')
-      await page.getByText('已选择 2 份', { exact: true }).waitFor()
+      await page.getByText('2 份已选', { exact: true }).waitFor()
       assert.equal(await page.getByRole('alert').count(), 0)
     })
   }

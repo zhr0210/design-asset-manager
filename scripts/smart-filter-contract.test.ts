@@ -48,7 +48,7 @@ for(const external of [{grant:'query-file:11111111-1111-4111-8111-111111111111'}
  assert.throws(()=>currentCriteria('','',[],{mode:'lexical',example:external},assets,readyCoverage),/外部例图不能保存/)
 }
 const libraryImage=currentCriteria('','local-file-copy',['tag:七月'],{mode:'lexical',example:{assetId:'asset:one'},mediaType:'image'},assets,readyCoverage)
-assert.deepEqual(libraryImage,{query:'',mode:'image',tagScope:'confirmed-only',sort:'relevance',
+assert.deepEqual(libraryImage,{query:'',mode:'image',tagScope:'includes-pending',sort:'relevance',
  tagQueries:['tag:七月'],sourceSiteId:'local-file-copy',mediaType:'image',spaceId,imageAssetId:'asset:one',imageRevision:'revision:1'})
 assert.throws(()=>currentCriteria('','',[],{mode:'lexical',example:{assetId:'asset:missing'}},assets,readyCoverage),/版本/)
 assert.throws(()=>currentCriteria('','',[],{mode:'lexical',example:{assetId:'asset:one'}},assets,{...readyCoverage,selectedSpaceId:'b'.repeat(64)}),/空间/)

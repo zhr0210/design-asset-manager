@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
+import { createLastLibrary } from '../src/main/local-host/last-library'
 import { createWorkspaceTransitions } from '../src/main/local-host/workspace-transitions'
 
 let revision = 1, writes = 0
@@ -173,4 +177,40 @@ await test('idle review still expires without executing its operation', async co
   assert.equal((await request as { code: string }).code, 'TRANSITION_CANCELLED')
   assert.equal(operations, 0)
   assert.equal(host.busy(), false)
+})
+
+await test('quitting is silent only when nothing is pending and no other window is connected', async () => {
+  for (const [onlyClient, drafts, silent] of [[true, 0, true], [false, 0, false], [undefined, 0, false], [true, 1, false]] as const) {
+    let quits = 0
+    const host = createWorkspaceTransitions({
+      snapshot: async () => ({ fingerprint: 'same', drafts, nativeDrafts: 0, accounts: 0, onlyClient }),
+      flush: async () => {}, notify: () => {},
+    })
+    const operation = host.request('browser:one', 'quit', async () => { quits++ })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.equal(quits, silent ? 1 : 0)
+    assert.equal(host.pending('browser:one') === null, silent)
+    if (!silent) host.cancel('browser:one', host.pending('browser:one')!.id)
+    await operation
+  }
+})
+
+await test('the last library is remembered, except after the owner closes it', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dam-last-library-')), file = path.join(directory, 'last-library.json')
+  try {
+    const first = createLastLibrary(file)
+    assert.equal(first.opensAtStart(), false)
+    first.closed()
+    assert.equal(fs.existsSync(file), false)
+    first.opened('/libraries/one')
+    assert.deepEqual([createLastLibrary(file).directory(), createLastLibrary(file).opensAtStart()], ['/libraries/one', true])
+    assert.equal(fs.statSync(file).mode & 0o077, process.platform === 'win32' ? fs.statSync(file).mode & 0o077 : 0)
+    first.closed()
+    assert.deepEqual([createLastLibrary(file).directory(), createLastLibrary(file).opensAtStart()], ['/libraries/one', false])
+    assert.deepEqual(fs.readdirSync(directory), ['last-library.json'])
+    for (const damaged of ['{', '{"directory":"relative","open":true}', 'null']) {
+      fs.writeFileSync(file, damaged)
+      assert.equal(createLastLibrary(file).opensAtStart(), false)
+    }
+  } finally { fs.rmSync(directory, { recursive: true }) }
 })
