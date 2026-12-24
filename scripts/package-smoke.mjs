@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import os from 'node:os'
+import { hasAppUuid } from './macos-app-uuid.mjs'
 import { smokeOrdinaryPackageStartup } from './package-startup-smoke.mjs'
 import {
   resolvePackageSmokeArtifactPlan,
@@ -275,6 +276,14 @@ async function smokeInstallDmg() {
       detail: sealed ? 'Installed bundle matches its signature; signer and notarization are not checked.' : 'Installed bundle does not match its signature; macOS may call it damaged.'
     })
     if (!sealed) process.exitCode = 1
+
+    const ownIdentity = hasAppUuid(await fs.readFile(installedBinary), packageManifest.build.appId)
+    report.checks.push({
+      id: 'dmg-installed-identity',
+      status: ownIdentity ? 'passed' : 'failed',
+      detail: ownIdentity ? 'macOS can tell the application apart from other Electron applications.' : 'The executable UUID is shared with other Electron applications; the local network permission will not hold.'
+    })
+    if (!ownIdentity) process.exitCode = 1
 
     const launched = await launchPackagedBinary(installedBinary, sandboxHome)
     report.checks.push({
