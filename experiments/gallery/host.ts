@@ -13,10 +13,12 @@ export type Infer = (
   signal: AbortSignal,
   onProgress?: (event: Progress) => void,
 ) => Promise<string>
-import { detail, editTags, suggestions, type Tagger } from './tags.ts'
-import type { TagResult } from './sdk.ts'
+import { detail, editTags, sameTags, satisfied, suggestions, type Tagger, type TagStore } from './tags.ts'
+import type { TagAction, TagResult } from './sdk.ts'
 interface Options {
   tagger?: Tagger
+  /** When set, this store owns tags and gallery.json no longer contains them. The caller closes it. */
+  tagStore?: TagStore
   size?: 101 | 10000
   similarity?: Similarity
   model?: string
@@ -25,6 +27,7 @@ interface Options {
   clock?: () => number
 }
 interface Library {
+  tagOwner?: 'store'
   assets: Asset[]
   receipts: Record<string, { caller: string; result: Receipt; target?: string }>
 }
@@ -61,6 +64,9 @@ export class Host {
       file && existsSync(file)
         ? JSON.parse(readFileSync(file, 'utf8'))
         : { assets: await corpus(), receipts: {} }
+    const store = options.tagStore
+    if (!store && library.tagOwner) throw Error('TAG_STORE_REQUIRED')
+    if (store && options.size) throw Error('INVALID')
     for (const asset of library.assets) {
       asset.palette ??= await measurePalette(Buffer.from(asset.png, 'base64'))
     }
@@ -71,7 +77,17 @@ export class Host {
         id: String(i),
       }))
     }
-    return new Host(library, options)
+    const host = new Host(library, options)
+    if (store) {
+      await store.include(library.assets)
+      for (const asset of library.assets) {
+        if (!library.tagOwner) await store.seed(asset)
+        Object.assign(asset, await store.read(asset))
+      }
+      library.tagOwner = 'store'
+      host.persist(library)
+    }
+    return host
   }
   warm(warmup: (assets: readonly SimilarityAsset[]) => Promise<unknown>) {
     return this.track(warmup(this.library.assets))
@@ -95,7 +111,7 @@ export class Host {
   }
   switchToEmptyLibrary() {
     this.close()
-    this.options = { ...this.options, dir: undefined }
+    this.options = { ...this.options, dir: undefined, tagStore: undefined }
     this.library = { assets: [], receipts: {} }
     for (const listener of this.libraryListeners) listener()
   }
@@ -150,6 +166,7 @@ export class Host {
           ? { state: 'conflict', current: current[field] ?? '', draft: p.prompt }
           : { state: 'committed' }
     const next = {
+      ...this.library,
       assets:
         result.state === 'committed'
           ? p.addition
@@ -175,7 +192,60 @@ export class Host {
     this.pending.delete(id)
     return { ...result }
   }
-  private persist(next: Library) {
+  private tagWrites: Promise<unknown> = Promise.resolve()
+  private exclusive<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.tagWrites.then(operation)
+    this.tagWrites = run.catch(() => {})
+    return this.track(run)
+  }
+  /** Shows what the store holds now. Reviews may have replaced the asset while the store was writing. */
+  private async publishTags(store: TagStore, a: Asset) {
+    const saved = await store.read(a)
+    const current = this.options.tagStore === store && this.library.assets.find((row) => row.id === a.id)
+    if (!current) throw Error('STALE')
+    if (sameTags(current, saved)) return { asset: current, saved, changed: false }
+    const asset = { ...current, ...saved, version: current.version + 1 }
+    this.library = {
+      ...this.library,
+      assets: this.library.assets.map((row) => (row === current ? asset : row)),
+    }
+    this.persist(this.library)
+    return { asset, saved, changed: true }
+  }
+  private async saveTags(store: TagStore, owner: string, a: Asset, action: TagAction, check: () => void) {
+    check()
+    if (!this.library.assets.includes(a)) throw Error('CONFLICT')
+    await store.include([a])
+    if ((await this.publishTags(store, a)).changed) throw Error('CONFLICT')
+    editTags(a, action)
+    const steps = [
+      ...(action.accept ?? []).map((tag) => () => store.decide(owner, a, tag, 'confirm', check)),
+      ...(action.reject ?? []).map((tag) => () => store.decide(owner, a, tag, 'reject', check)),
+      ...(action.add ?? []).map((tag) => () => store.add(a, tag)),
+      ...(action.remove ?? []).map((tag) => () => store.remove(a, tag)),
+    ]
+    let failure: unknown
+    try {
+      for (const step of steps) {
+        check()
+        await step()
+      }
+    } catch (error) {
+      failure = error
+    }
+    const { asset, saved, changed } = await this.publishTags(store, a)
+    check()
+    // A lost acknowledgement is not a failure when the saved state already matches the request.
+    if (failure && !satisfied(action, saved)) throw changed ? Error('PARTIAL', { cause: failure }) : failure
+    return asset
+  }
+  private persist(library: Library) {
+    const next = library.tagOwner
+      ? {
+          ...library,
+          assets: library.assets.map(({ tags: _, pendingTags: __, ...rest }) => ({ ...rest, tag: '' })),
+        }
+      : library
     if (this.options.dir) {
       const file = join(this.options.dir, 'gallery.json')
       writeFileSync(file + '.tmp', JSON.stringify(next), { mode: 0o600, flush: true })
@@ -216,6 +286,8 @@ export class Host {
       { ref: string; controller: AbortController; promise: Promise<TagResult> }
     >()
     const edits = new Map<string, { key: string; result: { ref: string; version: number } }>()
+    const saves = new Map<string, { key: string; promise: Promise<{ ref: string; version: number }> }>()
+    const owner = randomUUID()
     const cancelled = new Set<string>()
     function validId(id: string) {
       if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw Error('INVALID')
@@ -234,6 +306,8 @@ export class Host {
         for (const entry of requests.values()) entry.controller.abort()
         requests.clear()
         edits.clear()
+        saves.clear()
+        this.options.tagStore?.cancel(owner)
         cancelled.clear()
         refs.clear()
         temps.clear()
@@ -285,7 +359,7 @@ export class Host {
         validId(id)
         const existing = requests.get(id)
         if (cancelled.has(id)) throw Error('CANCELLED')
-        if ((existing && existing.ref !== ref) || edits.has(id)) throw Error('INVALID')
+        if ((existing && existing.ref !== ref) || edits.has(id) || saves.has(id)) throw Error('INVALID')
         const a = resolve(ref)
         const tagger = host.options.tagger
         if (!tagger) throw Error('UNAVAILABLE')
@@ -294,10 +368,40 @@ export class Host {
           const promise = host.track(
             Promise.resolve().then(async () => {
               controller.signal.throwIfAborted()
+              const current = () => {
+                check('analyze')
+                controller.signal.throwIfAborted()
+                if (resolve(ref) !== a) throw Error('STALE')
+              }
+              const store = host.options.tagStore
+              if (store) {
+                const attempt = await host.exclusive(async () => {
+                  await store.include([a])
+                  current()
+                  return store.begin(a, id)
+                })
+                try {
+                  const output = await tagger(a.png, controller.signal)
+                  await host.exclusive(async () => {
+                    current()
+                    suggestions(a, output, clock())
+                    await attempt.commit(output, controller.signal)
+                    // Suggestions do not change the asset version. Edits stay behind this in the same queue.
+                    const { pendingTags } = await store.read(a)
+                    const row = host.library.assets.find((item) => item.id === a.id)
+                    if (row) row.pendingTags = pendingTags
+                  })
+                  return output
+                } catch (error) {
+                  // The attempt may already be settled, for example when only the acknowledgement was lost.
+                  await host
+                    .exclusive(() => attempt.finish(controller.signal.aborted ? 'cancelled' : 'failed'))
+                    .catch(() => {})
+                  throw error
+                }
+              }
               const output = await tagger(a.png, controller.signal)
-              check('analyze')
-              controller.signal.throwIfAborted()
-              if (resolve(ref) !== a) throw Error('STALE')
+              current()
               const pendingTags = suggestions(a, output, clock())
               host.persist({
                 ...host.library,
@@ -323,6 +427,7 @@ export class Host {
       applyTags(ref, action) {
         check('propose')
         if (!trusted) throw Error('DENIED')
+        if (host.options.tagStore) throw Error('INVALID')
         const id = action.requestId ?? randomUUID()
         validId(id)
         const key = JSON.stringify([ref, action])
@@ -342,6 +447,26 @@ export class Host {
         const result = { ref: reference(updated), version: updated.version }
         edits.set(id, { key, result })
         return { ...result }
+      },
+      async editTags(ref, action) {
+        check('propose')
+        if (!trusted) throw Error('DENIED')
+        const store = host.options.tagStore
+        if (!store) return this.applyTags(ref, action)
+        const id = action.requestId ?? randomUUID()
+        validId(id)
+        const key = JSON.stringify([ref, action])
+        const old = saves.get(id)
+        if (requests.has(id) || (old && old.key !== key)) throw Error('INVALID')
+        if (old) return { ...(await old.promise) }
+        const a = refs.get(ref)
+        if (!a) throw Error('STALE')
+        const input = structuredClone(action)
+        const promise = host
+          .exclusive(() => host.saveTags(store, owner, a, input, () => check('propose')))
+          .then((asset) => ({ ref: reference(asset), version: asset.version }))
+        saves.set(id, { key, promise })
+        return { ...(await promise) }
       },
       latest(ref) {
         check('details')

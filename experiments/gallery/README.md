@@ -32,7 +32,26 @@ npm start
 
 本机标签功能另需 #37 的 MiniCPM-V 4.7 1B Q4_K_M、F16 投影和 b13360 引擎。使用 `npm start -- --local`，点「AI 反推标签」才会在 Gemma 预热结束后按需启动本机服务。默认启动禁用此按钮。关闭或切换侧栏会中止尚未完成的标签请求。固定 JSON 最多 8 个中文短词，目标为 6–8 个。完全恒定的图片不显示建议。标签可能误读，请人工核实。已生成的建议可以逐条采纳、忽略或全部采纳。忽略只清除此建议，重新分析可能再次出现。点击已确认标签在全部文件夹执行文字检索。修改标签产生新版本，另一端刷新后核对。旧版本附件必须重新核对。如遇失联，先刷新读取状态，避免重复提交。
 
-`detail` 按需读取详情。`fullImage` 要求 details 和 copy，工作台通过会话和库代次保护的 /asset/ 路由取图。外部 details 授权单独不能取得原件。`inferTags` 要求 analyze 和明确同意，仅生成待确认建议。`applyTags` 限可信工作台及 propose 权限，提交须携带当前版本。两者使用会话内 UUID 去重，失效会话不能重放。建议不进入实验文字索引。
+`detail` 按需读取详情。`fullImage` 要求 details 和 copy，工作台通过会话和库代次保护的 /asset/ 路由取图。外部 details 授权单独不能取得原件。`inferTags` 要求 analyze 和明确同意，仅生成待确认建议。`editTags` 限可信工作台及 propose 权限，提交须携带当前版本，同步的 `applyTags` 只用于标签存于快照的实验库。两者使用会话内 UUID 去重，失效会话不能重放。建议不进入实验文字索引。
+
+## 标签写入正式素材库
+
+默认演示把标签存在画廊自己的快照里。以下入口改由正式 Host 保存标签，见 [#82](https://github.com/zhr0210/design-asset-manager/issues/82)。从仓库根目录运行，窗口关闭后清除本轮临时库。不带 `--local` 时建议来自固定替身。
+
+```sh
+ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron scripts/run-ts-test.mjs experiments/gallery/formal-lab.ts
+ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron scripts/run-ts-test.mjs experiments/gallery/formal-lab.ts --local
+npm run test-gallery-formal-tags
+```
+
+[适配层](formal-tags.ts)只在传入目录下的 `formal-library` 子目录建库，无法直接指向用户已有的库。
+
+- 采纳和忽略逐条走正式的标签决定与回执，添加和删除走正式人工标签接口。标签以正式库读回的结果为准，`gallery.json` 不再保存标签，也不能脱离正式库打开。
+- 「全部采纳」逐条提交。中途失败时，已提交的保留，界面显示库中现状并提示只保存了一部分。回执丢失但库中已符合要求时按成功处理。
+- 忽略的标签在同一图片内容上不再出现。新一轮反推会替换旧建议。删除已采纳的标签后，它会重新成为建议。
+- 首次忽略会备份并把库升级到 v11。实验库自动确认这一步，正式界面仍须先向用户说明。
+- 旧快照的已确认标签会转入正式库，旧的待确认建议不转入，需要重新反推。
+- 建议来源记为实验后端 `dam-gallery-lab`，不对应用户配置的连接。
 
 ## 再现实验
 

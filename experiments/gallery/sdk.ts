@@ -52,7 +52,10 @@ export interface Client {
   fullImage(ref: AssetRef): Buffer
   inferTags(ref: AssetRef, consent: true, requestId?: string): Promise<TagResult>
   cancelTags(id: string): void
+  /** Only for a gallery that keeps tags in its own snapshot. */
   applyTags(ref: AssetRef, action: TagAction): { ref: AssetRef; version: number }
+  /** Works with either tag owner. PARTIAL means some of the action was saved: read latest() before going on. */
+  editTags(ref: AssetRef, action: TagAction): Promise<{ ref: AssetRef; version: number }>
   stage(png: string, origin: { parent: AssetRef } | { source: string }): Promise<TemporaryRef>
   discard(ref: TemporaryRef): void
   offer(temp: TemporaryRef, requestId?: ProposalId): ProposalId
@@ -110,10 +113,12 @@ export interface TagResult {
   rawLength: number
   formatValid: boolean
 }
-export type PendingTag = Pick<TagResult, 'model' | 'elapsedMs'> & {
+export type PendingTag = Pick<TagResult, 'model'> & {
   tag: string
   at: number
-  inputVersion: number
+  /** Known only to galleries that keep tags in their own snapshot. */
+  elapsedMs?: number
+  inputVersion?: number
 }
 export interface TagAction {
   accept?: string[]
