@@ -51,7 +51,7 @@ await withLibraryRoute(async page=>{
   assert.equal(await button('打开筛选 冷色').count(),0)
   assert.equal(await input('筛选名称').inputValue(),'冷色')
   const firstWrite=(await writes())[0]
-  assert.deepEqual(firstWrite.command.criteria,{mode:'lexical',query:'Blue',tagScope:'confirmed-only',sort:'relevance'})
+  assert.deepEqual(firstWrite.command.criteria,{mode:'lexical',query:'Blue',tagScope:'includes-pending',sort:'relevance'})
   await button('核对保存结果').click()
   await button('打开筛选 冷色').waitFor()
   assert.equal((await writes()).length,1)

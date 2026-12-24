@@ -229,7 +229,7 @@ async function runRealLibraryBrowserTests() {
     await inspector.waitFor({ state: 'detached' })
 
     const searches=()=>page.evaluate(()=> (window as any).__libraryQA.qa.searches)
-    assert.equal((await searches()).at(-1).tagScope,'confirmed-only')
+    assert.equal((await searches()).at(-1).tagScope,'includes-pending')
     await page.getByRole('button',{name:'标签筛选',exact:true}).click()
     await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000))
     await page.getByRole('button',{name:'未标签',exact:true}).click()

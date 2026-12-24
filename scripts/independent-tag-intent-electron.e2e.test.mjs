@@ -31,7 +31,7 @@ const start=async()=>{
 try {
   let page=await start()
   await page.getByTestId('library-create').click();await page.getByTestId('library-create-confirm').click()
-  await page.getByRole('button',{name:'添加图片',exact:true}).click();await page.getByTestId('library-copy-confirm').click();await page.locator('.lc-card').first().waitFor()
+  await page.getByRole('button',{name:'添加素材',exact:true}).first().click();await page.getByTestId('library-copy-confirm').click();await page.locator('.lc-card').first().waitFor()
   if(await page.getByRole('button',{name:'关闭资料库管理'}).count())await page.getByRole('button',{name:'关闭资料库管理'}).click()
   const scope=await page.evaluate(async()=>{const s=await window.damClient.library.inspect(),a=(await window.damClient.listAssets())[0];return{libraryIdentity:s.identity,generation:s.generation,assetId:a.id}})
   const read=()=>page.evaluate(s=>window.damClient.independentTags.read(s),scope)

@@ -136,7 +136,7 @@ await test('an unrelated palette edit keeps loaded depth, selection and exact ma
   const detail=page.locator('[data-asset-id="fixture-blue"] .lc-match')
   assert.match(await detail.innerText(),/精确/)
   assert.match(await detail.innerText(),/画面相符/)
-  assert.equal(await detail.getAttribute('title'),await detail.innerText())
+  assert.match(await detail.getAttribute('title')??'',/^精确命中 .*画面含义 · SigLIP2 · cosine 0\.720$/)
 }))
 
 await test('a canceled request stays stopped through a connection loss and late response',()=>run(async page=>{
