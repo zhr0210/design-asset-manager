@@ -47,7 +47,7 @@ export default function AssetCardPanel({ asset, promptDraft, onPromptDraft, desc
     <header className="asset-card-chrome"><button aria-label="关闭卡片" disabled={dirty || saving} onClick={onClose}><X size={13} /></button><span>{asset.title}</span>
       {onPin && <button aria-label={pinned ? '取消窗口置顶' : '窗口置顶'} aria-pressed={pinned} onClick={onPin}><Pin size={14} /></button>}
       {onPopout && <button className="asset-card-popout" disabled={dirty || saving} onClick={onPopout}>在桌面悬浮<Maximize2 size={14} /></button>}
-      {onFocus && <button aria-label="返回专注查看" disabled={dirty || saving} onClick={onFocus}><Maximize2 size={14} /></button>}
+      {onFocus && <button aria-label="返回素材详情" disabled={dirty || saving} onClick={onFocus}><Maximize2 size={14} /></button>}
     </header>
     <div className="asset-card-scroll">
       <div className="asset-card-image">{imageFailed ? <p role="alert">预览暂时不可用</p> : <img src={asset.previewSrc} alt={asset.title} onError={() => setImageFailed(true)} style={{ transform: `rotate(${rotation}deg)` }} />}

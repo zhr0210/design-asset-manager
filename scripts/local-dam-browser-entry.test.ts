@@ -6,7 +6,11 @@ const source = await fs.readFile('src/main/index.ts', 'utf8')
 const start = source.indexOf("  registerWorkspaceCommand('app:prepare-browser-entry'")
 const end = source.indexOf("  registerWorkspaceCommand('app:open-browser'", start)
 assert.ok(start > 0 && end > start)
-assert.match(source, /browserDeniedChannels = new Set\(\['app:prepare-browser-entry'/)
+const deniedMatch = source.match(/const browserDeniedChannels = new Set\(\[[\s\S]*?\]\)/)
+assert.ok(deniedMatch, 'browserDeniedChannels set must be defined in src/main/index.ts')
+const deniedChannels = vm.runInNewContext(`(() => { ${deniedMatch[0]}; return browserDeniedChannels })()`) as Set<string>
+assert.ok(deniedChannels.has('app:prepare-browser-entry'), 'browserDeniedChannels must deny app:prepare-browser-entry')
+assert.match(source, /channels:\s*\(\)\s*=>\s*\[\.\.\.workspaceHandlers\.keys\(\)\]\.filter\(channel => !browserDeniedChannels\.has\(channel\)\)/)
 let handler!: (event: { browser?: boolean; trusted?: boolean }) => Promise<{entry:string;expiresAt:string}>
 let launches = 0
 const context = vm.createContext({

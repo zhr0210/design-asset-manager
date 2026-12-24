@@ -29,11 +29,28 @@ export const ocrText=(result:OcrObservation)=>result.blocks.map(b=>b.text).join(
 export interface OcrScope {libraryIdentity:string;generation:string;assetId:string}
 export interface OcrEvidence {id:string;assetId:string;assetRevision:string;sourceRef:string;inputSha256:string;createdAt:string;observation:OcrObservation}
 export interface OcrSummary {evidenceId:string;revision:number;text:string;sourceText:string;edited:boolean;engine:string;version:string;createdAt:string;blockCount:number}
-export interface OcrSnapshot {sessionToken:string;revision:number;requiresUpgrade:boolean;evidence:OcrEvidence|null;editedText:string|null}
+export interface VisualTranscription {
+ id:string; model:string; createdAt:string; text:string; inputSha256:string; sourceRef:string
+}
+export interface OcrSnapshot {
+ sessionToken:string;revision:number;requiresUpgrade:boolean;schemaVersion?:number;assetRevision?:string
+ evidence:OcrEvidence|null;visual?:VisualTranscription;editedText:string|null
+}
+export const transcriptionId=(s:OcrSnapshot)=>s.evidence?.id??s.visual?.id
+export const transcriptionSource=(s:OcrSnapshot)=>s.evidence?ocrText(s.evidence.observation):s.visual?.text??''
+export const effectiveTranscription=(s:OcrSnapshot)=>s.editedText??transcriptionSource(s)
 export interface OcrCommit extends OcrScope {sessionToken:string;expectedRevision:number;allowUpgrade:boolean;evidence:OcrEvidence;basicClaim?:import('./basic-analysis.contract').BasicClaim;background?:import('./background-analysis.contract').BackgroundExecutionClaim}
-export interface OcrCorrection extends OcrScope {sessionToken:string;expectedRevision:number;evidenceId:string;text:string|null}
-export interface OcrJob {id:string;libraryIdentity:string;generation:string;state:'running'|'completed'|'partial'|'failed'|'cancelled';items:Array<{assetId:string;state:'queued'|'running'|'completed'|'failed'|'cancelled';error?:string}>}
-export interface OcrReview {receipt:string;count:number;requiresUpgrade:boolean;runtimeLabel:string}
+export interface OcrCorrection extends OcrScope {
+ sessionToken:string;expectedRevision:number;evidenceId:string;text:string|null
+ expectedSchemaVersion?:number;allowUpgrade?:boolean;expectedAssetRevision?:string
+}
+export interface OcrRegion {left:number;top:number;width:number;height:number}
+export interface OcrSupplement {
+ region:OcrRegion;assetRevision:string;revision:number;evidenceId:string;text:string;width:number;height:number
+}
+export interface OcrPreparation extends Omit<OcrScope,'assetId'> {assetIds:string[];region?:OcrRegion}
+export interface OcrJob {supplement?:OcrSupplement;id:string;libraryIdentity:string;generation:string;state:'running'|'completed'|'partial'|'failed'|'cancelled';items:Array<{assetId:string;state:'queued'|'running'|'completed'|'failed'|'cancelled';error?:string}>}
+export interface OcrReview {region?:OcrRegion;assetRevision?:string;receipt:string;count:number;requiresUpgrade:boolean;runtimeLabel:string}
 export type OcrResponse<T>={ok:true;value:T}|{ok:false;error:string}
 export interface OcrStatus {configured:boolean;label:string;job:OcrJob|null}
 export interface OcrApi {
@@ -41,9 +58,9 @@ export interface OcrApi {
  configure():Promise<OcrResponse<OcrStatus>>
  deactivate():Promise<OcrResponse<OcrStatus>>
  read(scope:OcrScope):Promise<OcrResponse<OcrSnapshot>>
- prepare(input:Omit<OcrScope,'assetId'>&{assetIds:string[]}):Promise<OcrResponse<OcrReview>>
+ prepare(input:OcrPreparation):Promise<OcrResponse<OcrReview>>
  run(receipt:string):Promise<OcrResponse<OcrJob>>
- cancel():Promise<OcrResponse<OcrJob|null>>
+ cancel(receipt?:string):Promise<OcrResponse<OcrJob|null>>
  correct(input:OcrCorrection):Promise<OcrResponse<OcrSnapshot>>
  onChanged(listener:(scope:OcrScope)=>void):()=>void
  onRuntimeChanged(listener:()=>void):()=>void

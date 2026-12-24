@@ -2,15 +2,30 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Search, Shuffle, Tags, Folder, SlidersHorizontal, MoreHorizontal, X, Plus, Moon, Palette, RotateCcw } from 'lucide-react'
 
 type MenuItem = { id:string; label:string; Icon:React.ComponentType<any> }
-export function BottomDock({assetActions=true,query,setQuery,tags,chosen,toggleTag,quick,toggleQuick,shuffle,category,setCategory,menuAction,menuItems,searchRef,unclassifiedUnavailable,searchUnavailable,searchControl,searchStatus,searchMethodLabel}:{
-  assetActions?:boolean; query:string; setQuery:(v:string)=>void; tags:string[]; chosen:string[]; toggleTag:(v:string)=>void;
+export function BottomDock({assetActions=true,query,setQuery,submitSearch,tags,chosen,toggleTag,quick,toggleQuick,shuffle,category,setCategory,menuAction,menuItems,searchRef,unclassifiedUnavailable,searchUnavailable,searchControl,searchStatus,searchMethodLabel,suggestedColor,dismissColor}:{
+  suggestedColor?:{hex:string};dismissColor?:()=>void
+  assetActions?:boolean; submitSearch?:()=>void; query:string; setQuery:(v:string)=>void; tags:string[]; chosen:string[]; toggleTag:(v:string)=>void;
   quick:string[]; toggleQuick:(v:string)=>void; shuffle:()=>void; category:string; setCategory:(v:string)=>void;
   menuAction:(v:string)=>void; menuItems?:MenuItem[]; searchRef?:React.Ref<HTMLInputElement>;
   unclassifiedUnavailable?:string; searchUnavailable?:string; searchControl?:React.ReactNode; searchStatus?:React.ReactNode; searchMethodLabel?:string
 }) {
+  const composing=useRef(false)
+  const [composition,setComposition]=useState<string|null>(null)
   const [filterOpen,setFilterOpen]=useState(false),[menuOpen,setMenuOpen]=useState(false),[searchOpen,setSearchOpen]=useState(false)
   const [ghosts,setGhosts]=useState<{id:number;tag:string;x:number;y:number}[]>([])
   const timers=useRef<ReturnType<typeof setTimeout>[]>([]),root=useRef<HTMLDivElement>(null),lastTrigger=useRef<HTMLElement|null>(null)
+  const wasOpen=useRef(false)
+  useEffect(()=>{
+    if(!suggestedColor)return
+    lastTrigger.current=root.current?.querySelector<HTMLButtonElement>('.search-method')??null
+    setFilterOpen(false)
+    setMenuOpen(false)
+    setSearchOpen(true)
+  },[suggestedColor])
+  useEffect(()=>{
+    if(wasOpen.current&&!searchOpen)dismissColor?.()
+    wasOpen.current=searchOpen
+  },[searchOpen,dismissColor])
   const close = (restore=false) => {setFilterOpen(false);setMenuOpen(false);setSearchOpen(false);if(restore)lastTrigger.current?.focus()}
   useEffect(()=>()=>timers.current.forEach(clearTimeout),[])
   useEffect(()=>{
@@ -19,8 +34,12 @@ export function BottomDock({assetActions=true,query,setQuery,tags,chosen,toggleT
     return()=>document.removeEventListener('pointerdown',out)
   },[])
   useEffect(()=>{
+    if(searchOpen&&suggestedColor){
+      root.current?.querySelector<HTMLInputElement>('.search-color-fields input')?.focus()
+      return
+    }
     if(filterOpen||menuOpen||searchOpen)root.current?.querySelector<HTMLElement>('[data-dock-popup]:not([hidden]) :is(button:not(:disabled),input:not(:disabled),select:not(:disabled))')?.focus()
-  },[filterOpen,menuOpen,searchOpen])
+  },[filterOpen,menuOpen,searchOpen,suggestedColor])
   useEffect(()=>{
     if(!filterOpen&&!menuOpen&&!searchOpen)return
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();close(true)}}
@@ -30,9 +49,10 @@ export function BottomDock({assetActions=true,query,setQuery,tags,chosen,toggleT
   useEffect(()=>{
     const element=root.current,main=element?.closest<HTMLElement>('.main-view')
     if(!element||!main)return
-    const observer=new ResizeObserver(()=>main.style.setProperty('--search-reserve',`${element.getBoundingClientRect().height+28}px`))
+    const shell=main.closest<HTMLElement>('.app-shell')??main
+    const observer=new ResizeObserver(()=>shell.style.setProperty('--search-reserve',`${element.getBoundingClientRect().height+28}px`))
     observer.observe(element)
-    return()=>{observer.disconnect();main.style.removeProperty('--search-reserve')}
+    return()=>{observer.disconnect();shell.style.removeProperty('--search-reserve')}
   },[])
   const open=(kind:'filter'|'menu'|'search',event:React.MouseEvent<HTMLButtonElement>)=>{
     lastTrigger.current=event.currentTarget
@@ -43,7 +63,7 @@ export function BottomDock({assetActions=true,query,setQuery,tags,chosen,toggleT
     if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
     const id=Date.now()+Math.random();setGhosts(v=>[...v,{id,tag,x:r.left+r.width/2,y:r.top+r.height/2}]);timers.current.push(setTimeout(()=>setGhosts(v=>v.filter(x=>x.id!==id)),450))
   }
-  const actions=menuItems||[{id:'clear',label:'清除所有筛选',Icon:RotateCcw},{id:'new-set',label:'将所选素材加入工作集',Icon:Plus},{id:'palettes',label:'打开色板文件夹',Icon:Palette},{id:'tags',label:'标签管理',Icon:Tags},{id:'theme',label:'切换明暗外观',Icon:Moon}]
+  const actions=menuItems||[{id:'clear',label:'清除所有筛选',Icon:RotateCcw},{id:'palettes',label:'打开色板文件夹',Icon:Palette},{id:'tags',label:'标签管理',Icon:Tags},{id:'theme',label:'切换明暗外观',Icon:Moon}]
   return <div ref={root} className="bottom-dock" onKeyDown={e=>{
     if(e.key==='Escape'&&(filterOpen||menuOpen||searchOpen)){e.preventDefault();e.stopPropagation();close(true)}
     if(menuOpen&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)&&(e.target as HTMLElement).closest('[role=menu]')){
@@ -55,7 +75,16 @@ export function BottomDock({assetActions=true,query,setQuery,tags,chosen,toggleT
     <div className="dock-tag-row"><button disabled={!assetActions} title={assetActions?'按标签筛选素材':'进入素材文件夹后筛选标签'} className={`glass ${filterOpen?'active':''}`} onClick={e=>open('filter',e)} aria-expanded={filterOpen}><SlidersHorizontal/>标签筛选</button>
       {chosen.map(t=><button className="tag-chip glass" key={t} onClick={e=>remove(e,t)} aria-label={`取消筛选 tag:${t}`}><span>{t}</span><X size={13}/></button>)}{!chosen.length&&<span className="dock-hint">以颜色、内容或灵感寻找</span>}
     </div>
-    <div className="dock-search-row glass"><label className="dock-search"><Search size={20}/><input type="text" ref={searchRef} disabled={Boolean(searchUnavailable)} title={searchUnavailable} aria-label="搜索素材" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索你的素材…"/>{query&&<button className="icon" aria-label="清除搜索" onClick={()=>setQuery('')}><X size={15}/></button>}</label>
+    <div className="dock-search-row glass"><label className="dock-search"><Search size={20}/><input type="text" ref={searchRef} disabled={Boolean(searchUnavailable)} title={searchUnavailable} aria-label="搜索素材" value={composition??query}
+        onCompositionStart={e=>{composing.current=true;setComposition(e.currentTarget.value)}}
+        onCompositionEnd={e=>{composing.current=false;setComposition(null);setQuery(e.currentTarget.value)}}
+        onChange={e=>composing.current?setComposition(e.target.value):setQuery(e.target.value)}
+        onKeyDown={e=>{
+          if(e.key==='Enter'&&!composing.current&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){
+            e.preventDefault()
+            submitSearch?.()
+          }
+        }} placeholder="搜索你的素材…"/>{query&&<button className="icon" aria-label="清除搜索" onClick={()=>setQuery('')}><X size={15}/></button>}</label>
       <div className="dock-actions">
         {searchControl&&<button className="search-method" aria-label="查找方式与检索筛选" aria-expanded={searchOpen} aria-controls="retrieval-popover" onClick={e=>open('search',e)}><SlidersHorizontal/>{searchMethodLabel||'查找方式'}</button>}
         <button disabled={!assetActions} aria-label="随机打乱" title="随机打乱" onClick={shuffle}><Shuffle/></button>

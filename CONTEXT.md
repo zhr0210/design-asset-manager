@@ -5134,11 +5134,11 @@ A former set of color references belonging to a Work Set. Work Sets no longer in
 _Avoid_: Image color measurement, global palette deletion, automatic recoloring
 
 **Single-Asset Card**:
-A floating reference view dedicated to one Design Asset, with its asset information, description editing and prompt drafts. It is distinct from a Work Window presenting a saved Work Set.
+A floating reference view dedicated to one Design Asset, with its asset information, description editing and prompt drafts. This card remains available after retirement of the multi-asset Work Window.
 _Avoid_: Work Window, Work Set, asset-grid thumbnail
 
 **Work Mode**:
-The core creation-facing mode that keeps selected visual references available beside ongoing design work through floating Work Windows; the product-facing name is provisional.
+Retired in [ADR 0495](docs/adr/0495-retire-focus-and-work-sets.md). The Work Set and Work Window terms below describe historical storage and behavior. A floating image collection plugin is deferred until the plugin system is ready.
 _Avoid_: Library organization mode, embedded browser, recording plugin
 
 **Work Set**:

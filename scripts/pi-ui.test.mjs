@@ -21,7 +21,7 @@ try{
   await page.getByLabel('提供方').selectOption('google');await page.getByText(/Google 原生适配器不支持当前受控传输/).waitFor();assert.equal(await page.getByRole('button',{name:'核对生成图片能力验证'}).isDisabled(),true);assert.deepEqual(await page.evaluate(()=>window.calls),['save'])
   // Task assignment moved to its shared formal component. A saved restricted
   // provider must remain unavailable there, while an admitted local fixture is selectable.
-  await page.getByRole('button',{name:'保存连接'}).click();assert.equal(await page.getByRole('link',{name:'设置任务默认模型'}).getAttribute('href'),'#/ai/task-models');await page.evaluate(()=>window.showTaskSettings());await page.getByRole('heading',{name:'任务用哪个模型'}).waitFor()
+  await page.getByRole('button',{name:'保存连接'}).click();assert.equal(await page.getByRole('link',{name:'设置任务默认模型'}).getAttribute('href'),'#/settings/ai/task-models');await page.evaluate(()=>window.showTaskSettings());await page.getByRole('heading',{name:'任务用哪个模型'}).waitFor()
   for(const label of ['视觉分析与标签连接','提示词反推连接','独立标签连接']){
    const select=page.getByLabel(label,{exact:true});await select.locator('option[value="allowed-local"]').waitFor({state:'attached'});assert.equal(await select.locator('option[value="fixture"]').count(),0);await select.selectOption('allowed-local');assert.equal(await select.inputValue(),'allowed-local')
   }

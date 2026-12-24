@@ -15,7 +15,7 @@ const source = path.join(root, 'source.png')
 await sharp({ create: { width: 20, height: 20, channels: 4, background: '#44aaff' } }).png().toFile(source)
 const sourceBefore = await fs.readFile(source)
 const deps = createProductionActiveLibraryHostDependencies({
-  selectLibraryDirectory: async () => ({ kind: 'selected', directory: target }),
+  selectLibraryDirectory: async purpose => ({ kind: 'selected', directory: purpose==='backup-destination'?root:target }),
   selectLocalFiles: async () => ({ kind: 'selected', files: [{ filePath: source }] })
 })
 const host = createActiveLibraryHost(deps)
@@ -69,7 +69,14 @@ assert.equal((await invoke('library:media:read-preview', event(), { assetId: ass
 assert.equal((await invoke('library:create:confirm', event(), { receipt: createPlan.value.plan.receipt, targetPath: '/private' })).code, 'library-operation-failed')
 assert.equal((await fs.readFile(path.join(target, '.dam', 'library.sqlite'))).equals(negativeDatabaseBefore), true)
 assert.equal((await fs.readFile(source)).equals(negativeSourceBefore), true)
+assert.equal((await invoke('library:backup',event())).success,false)
 await invoke('library:close', event())
+assert.equal((await invoke('library:backup',event(),{destination:'/untrusted'})).success,false)
+assert.equal((await invoke('library:backup',event(8))).success,false)
+const copy=await invoke('library:backup',event())
+assert.equal(copy.success,true)
+assert.equal(copy.value.originals,1)
+assert.ok(!JSON.stringify(copy).includes(root))
 assert.equal((await invoke('library:reopen', event())).success, true)
 await host.close()
 console.log('Active Library IPC integration passed')

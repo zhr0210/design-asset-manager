@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import os from 'node:os'
 import { performance } from 'node:perf_hooks'
 import Database from 'better-sqlite3'
 import { createManagedVisionRuntime, MANAGED_VISION_ID } from '../../src/main/services/ai-runtime/managed-vision-runtime'
@@ -74,10 +73,6 @@ const basic = createBasicAnalysisController({ host, settings: () => settings, pr
   resourceReadiness: rule => rule.backendId === MANAGED_VISION_ID ? runtime.backgroundReadiness() : undefined,
   upgrade: async () => { throw Error('F_SOAK_REQUIRES_ALREADY_UPGRADED_LIBRARY') }, changed() {} })
 const background = createBackgroundAnalysisController({ host, admission, basic,
-  // No telemetry value grants model qualification/admission. Unknown platform
-  // signals stay unknown; actual admission samples OS RAM and device resources.
-  telemetry: () => ({ memory: { kind: 'known', value: { free: os.freemem(), total: os.totalmem() }, sampledAt: performance.now() },
-    battery: { kind: 'unknown' }, lowPower: { kind: 'unknown' }, thermal: { kind: 'unknown' }, idle: { kind: 'unknown' }, visible: { kind: 'unknown' }, gpuFree: { kind: 'unknown' } }),
   holdOcr: () => ocr.holdForMaintenance(),
   visuals: { suspendAndDrain: async () => { await Promise.all([basic.suspendAndDrain(), tags.suspendAndDrain(), visual.suspendAndDrain()]) },
     resume: () => { basic.resume(); tags.resume(); visual.resume(); ocr.resume() } } })
@@ -98,7 +93,8 @@ try {
   assert.ok((await ocrRuntime.current())?.qualification, 'Actual OCR image qualification required')
   const scope = { libraryIdentity: host.inspect().identity!, generation: host.inspect().generation! }
   const current = await host.readBackgroundExecution(scope)
-  const review = await background.prepareExecution('main', { ...scope, enabled: true, capabilities: { tags: false, caption: true, ocr: true },
+  const activePlan = await host.readBackgroundAnalysis(scope)
+  const review = await background.prepareExecution('main', { ...scope, sessionToken: activePlan.sessionToken, expectedPlanRevision: activePlan.policy.revision, enabled: true, capabilities: { tags: false, caption: true, ocr: true },
     backendId: MANAGED_VISION_ID, model: runtime.status().model!, dailyCallLimit: 1, expectedRevision: current.policy.revision })
   await background.confirmExecution('main', review.receipt)
   await background.suspendAndDrain()
@@ -138,7 +134,8 @@ try {
     assert.ok(captions.length > 0)
     outputs.push({ assetId, caption: captions.at(-1), ocr: text })
   }
-  const pause = await background.prepareExecution('main', { ...scope, enabled: false, capabilities: { tags: false, caption: true, ocr: true },
+  const pausePlan = await host.readBackgroundAnalysis(scope)
+  const pause = await background.prepareExecution('main', { ...scope, sessionToken: pausePlan.sessionToken, expectedPlanRevision: pausePlan.policy.revision, enabled: false, capabilities: { tags: false, caption: true, ocr: true },
     backendId: MANAGED_VISION_ID, model: runtime.status().model!, dailyCallLimit: 1, expectedRevision: snapshot.policy.revision })
   await background.confirmExecution('main', pause.receipt)
   await runtime.drain()

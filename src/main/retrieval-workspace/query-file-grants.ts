@@ -1,52 +1,175 @@
 import fs from 'node:fs/promises'
 import {constants} from 'node:fs'
 import path from 'node:path'
+import sharp from 'sharp'
 import {randomUUID,createHash} from 'node:crypto'
 import type {VisualAdmission} from '../visual-ai/visual-admission'
 import type {RetrievalScope,QueryFileReview} from '../../shared/contracts/retrieval-workspace.contract'
 import {readBoundedPreviewBytes} from '../library-lifecycle/bounded-preview-reader'
+
+const lifetime=5*60_000
+const maxBytes=4*1024**2
+const expired=()=>Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
+
+async function readSelection(file:string,check:()=>void){
+  if(!['.png','.jpg','.jpeg','.webp'].includes(path.extname(file).toLowerCase()))throw Error('RETRIEVAL_IMAGE_UNSUPPORTED')
+  const before=await fs.lstat(file).catch(()=>null)
+  check()
+  if(!before||!before.isFile()||before.isSymbolicLink())throw Error('RETRIEVAL_SOURCE_CHANGED')
+  if(before.size<1||before.size>maxBytes)throw Error('RETRIEVAL_QUERY_FILE_TOO_LARGE')
+  try{
+    const reader=await fs.open(file,constants.O_RDONLY|(constants.O_NOFOLLOW??0))
+    try{
+      const held=await reader.stat()
+      check()
+      if(held.ino!==before.ino||held.dev!==before.dev||held.size!==before.size||held.ctimeMs!==before.ctimeMs)throw Error()
+      const bytes=await readBoundedPreviewBytes(reader,maxBytes)
+      const after=await reader.stat(),named=await fs.lstat(file)
+      if(bytes.length!==before.size||after.mtimeMs!==held.mtimeMs||after.ctimeMs!==held.ctimeMs||
+        named.isSymbolicLink()||named.ino!==held.ino||named.dev!==held.dev)throw Error()
+      return bytes
+    }finally{await reader.close()}
+  }catch{
+    check()
+    throw Error('RETRIEVAL_SOURCE_CHANGED')
+  }
+}
+
+async function checkSingleFrame(bytes:Uint8Array){
+  const metadata=await sharp(bytes,{limitInputPixels:50_000_000}).metadata().catch(()=>null)
+  if(!metadata||!['png','webp','jpeg'].includes(metadata.format)||
+    metadata.width*metadata.height>50_000_000||(metadata.pages??1)!==1)throw Error('RETRIEVAL_IMAGE_UNSUPPORTED')
+  if(metadata.format==='png'){
+    // libpng can report the first page only, including for animated PNG.
+    const png=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+    for(let i=8;i+12<=png.length;i+=12+png.readUInt32BE(i)){
+      const chunk=png.toString('ascii',i+4,i+8)
+      if(chunk==='IDAT')break
+      if(chunk==='acTL')throw Error('RETRIEVAL_IMAGE_UNSUPPORTED')
+    }
+  }
+}
+
 export function createQueryFileGrants(d:{admission:VisualAdmission;select():Promise<string|null>;
+  canSelect?():Promise<boolean>
   current():{state:string;identity:string|null;generation:string|null}}) {
-  interface Grant {owner:string;scope:RetrievalScope;bytes:Uint8Array;sha:string;expires:number;users:number;valid:boolean;permit:{release():void};timer:ReturnType<typeof setTimeout>}
+  interface Grant {
+    id:string
+    pickerId:string
+    owner:string
+    scope:RetrievalScope
+    bytes:Uint8Array
+    expires:number
+    users:number
+    authorization:AbortController
+    permit:{release():void}
+    timer:ReturnType<typeof setTimeout>
+  }
   const grants=new Map<string,Grant>()
-  const validScope=(scope:RetrievalScope)=>{const c=d.current();return c.state==='ready'&&c.identity===scope.libraryIdentity&&c.generation===scope.generation}
-  const revoke=(id:string,grant:Grant)=>{grants.delete(id);grant.valid=false;clearTimeout(grant.timer);if(!grant.users){grant.bytes=new Uint8Array();grant.permit.release()}}
-  const prune=()=>{for(const [id,grant] of grants)if(grant.expires<Date.now()||!validScope(grant.scope))revoke(id,grant)}
+  const pending=new Map<string,{pickerId:string;controller:AbortController}>()
+  const validScope=(scope:RetrievalScope)=>{
+    const c=d.current()
+    return c.state==='ready'&&c.identity===scope.libraryIdentity&&c.generation===scope.generation
+  }
+  const releaseMaterial=(grant:Grant)=>{
+    if(!grant.users&&grant.authorization.signal.aborted){
+      grant.bytes=new Uint8Array()
+      grant.permit.release()
+    }
+  }
+  const revoke=(grant:Grant)=>{
+    if(!grants.delete(grant.id))return
+    clearTimeout(grant.timer)
+    grant.authorization.abort(expired())
+    releaseMaterial(grant)
+  }
+  const prune=()=>{
+    for(const grant of grants.values())if(grant.expires<=Date.now()||!validScope(grant.scope))revoke(grant)
+  }
+  const cancelPicker=(owner:string)=>{
+    pending.get(owner)?.controller.abort(expired())
+    pending.delete(owner)
+  }
   return {
-    async select(owner:string,scope:RetrievalScope):Promise<QueryFileReview|null>{
-      prune();if(!validScope(scope))throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
-      const file=await d.select();if(!file)return null
-      if(!validScope(scope))throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
-      if(grants.size>=4)throw Error('RETRIEVAL_QUERY_BUSY')
-      const signal=AbortSignal.timeout(60000),permit=await d.admission.reserveLocalWork('retrieval',32*1024**2,signal)
-      let reader:fs.FileHandle|undefined,bytes:Buffer
-      try{
-        if(!['.png','.jpg','.jpeg','.webp'].includes(path.extname(file).toLowerCase()))throw Error('RETRIEVAL_IMAGE_UNSUPPORTED')
-        const before=await fs.lstat(file)
-        if(!before.isFile()||before.isSymbolicLink()||before.size<1||before.size>4*1024**2)throw Error('RETRIEVAL_QUERY_FILE_TOO_LARGE')
-        reader=await fs.open(file,constants.O_RDONLY|(constants.O_NOFOLLOW??0))
-        const held=await reader.stat();if(held.ino!==before.ino||held.dev!==before.dev||held.size!==before.size)throw Error('RETRIEVAL_SOURCE_CHANGED')
-        bytes=Buffer.from(await readBoundedPreviewBytes(reader,4*1024**2));const after=await reader.stat(),named=await fs.lstat(file)
-        if(bytes.length!==before.size||after.mtimeMs!==held.mtimeMs||after.ctimeMs!==held.ctimeMs||named.isSymbolicLink()||named.ino!==held.ino||named.dev!==held.dev||!validScope(scope))throw Error('RETRIEVAL_SOURCE_CHANGED')
-      }finally{await reader?.close();permit.release()}
-      const material=d.admission.retainQueryMaterial(bytes!.length),id='query-file:'+randomUUID(),expires=Date.now()+300000
-      const grant:Grant={owner,scope:{...scope},bytes:bytes!,sha:createHash('sha256').update(bytes!).digest('hex'),expires,users:0,valid:true,permit:material,timer:undefined!}
-      grant.timer=setTimeout(()=>revoke(id,grant),300000);grant.timer.unref?.();grants.set(id,grant)
-      return {grant:id,name:path.basename(file),bytes:bytes!.length,expiresAt:expires,inputSha256:grant.sha}
+    cancelSelection(owner:string,pickerId:string){
+      if(pending.get(owner)?.pickerId===pickerId)cancelPicker(owner)
+      for(const grant of grants.values())if(grant.owner===owner&&grant.pickerId===pickerId)revoke(grant)
     },
-    async use<T>(owner:string,scope:RetrievalScope,id:string,action:(bytes:Uint8Array)=>Promise<T>):Promise<T>{
-      prune();const grant=grants.get(id)
-      if(!grant||grant.owner!==owner||grant.scope.libraryIdentity!==scope.libraryIdentity||grant.scope.generation!==scope.generation||!validScope(scope))throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
+    async select(owner:string,scope:RetrievalScope,pickerId:string=randomUUID()):Promise<QueryFileReview|null>{
+      prune()
+      if(!validScope(scope))throw expired()
+      cancelPicker(owner)
+      const selection=new AbortController()
+      pending.set(owner,{pickerId,controller:selection})
+      const check=()=>{
+        if(selection.signal.aborted||!validScope(scope))throw expired()
+      }
+      const checkEligibility=async()=>{
+        if(d.canSelect){
+          const ready=await d.canSelect()
+          check()
+          if(!ready)throw Error('RETRIEVAL_NOT_QUALIFIED')
+        }
+      }
+      try{
+        if(d.canSelect)await checkEligibility()
+        check()
+        const file=await d.select().catch(()=>{throw Error('RETRIEVAL_QUERY_FILE_UNAVAILABLE')})
+        check()
+        if(!file)return null
+        const signal=AbortSignal.any([selection.signal,AbortSignal.timeout(60_000)])
+        const permit=await d.admission.reserveLocalWork('media',32*1024**2,signal)
+        let bytes:Uint8Array
+        try{
+          check()
+          await checkEligibility()
+          check()
+          bytes=await readSelection(file,check)
+          check()
+          await checkSingleFrame(bytes)
+        }finally{permit.release()}
+        check()
+        prune()
+        const prior=[...grants.values()].find(item=>item.owner===owner)
+        if(!prior&&grants.size>=4)throw Error('RETRIEVAL_QUERY_BUSY')
+        const id='query-file:'+randomUUID(),expires=Date.now()+lifetime
+        const material=d.admission.retainQueryMaterial(bytes.length)
+        const grant:Grant={id,pickerId,owner,scope:{...scope},bytes,expires,users:0,authorization:new AbortController(),
+          permit:material,timer:setTimeout(()=>revoke(grant),lifetime)}
+        grant.timer.unref?.()
+        if(prior)revoke(prior)
+        grants.set(id,grant)
+        return {grant:id,name:path.basename(file),bytes:bytes.length,expiresAt:expires,
+          inputSha256:createHash('sha256').update(bytes).digest('hex')}
+      }finally{
+        if(pending.get(owner)?.controller===selection)pending.delete(owner)
+      }
+    },
+    async use<T>(owner:string,scope:RetrievalScope,id:string,action:(bytes:Uint8Array,signal:AbortSignal)=>Promise<T>):Promise<T>{
+      prune()
+      const grant=grants.get(id)
+      if(!grant||grant.owner!==owner||grant.scope.libraryIdentity!==scope.libraryIdentity||
+        grant.scope.generation!==scope.generation||!validScope(scope))throw expired()
       grant.users++
       try{
-        const result=await action(grant.bytes)
-        if(!grant.valid||grant.expires<=Date.now()||!validScope(grant.scope))throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
+        const result=await action(grant.bytes,grant.authorization.signal)
+        prune()
+        grant.authorization.signal.throwIfAborted()
         return result
-      }finally{grant.users--;if(!grant.users&&!grant.valid){grant.bytes=new Uint8Array();grant.permit.release()}}
+      }finally{grant.users--;releaseMaterial(grant)}
     },
-    release(owner:string,id:string){const grant=grants.get(id);if(grant?.owner===owner)revoke(id,grant)},
-    revoke(owner:string){for(const [id,grant] of grants)if(grant.owner===owner)revoke(id,grant)},
-    clear(){for(const [id,grant] of grants)revoke(id,grant)},
+    release(owner:string,id:string){
+      const grant=grants.get(id)
+      if(grant?.owner===owner)revoke(grant)
+    },
+    revoke(owner:string){
+      cancelPicker(owner)
+      for(const grant of grants.values())if(grant.owner===owner)revoke(grant)
+    },
+    clear(){
+      for(const owner of pending.keys())cancelPicker(owner)
+      for(const grant of grants.values())revoke(grant)
+    }
   }
 }
 export type QueryFileGrants=ReturnType<typeof createQueryFileGrants>

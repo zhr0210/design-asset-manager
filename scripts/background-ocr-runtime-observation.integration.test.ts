@@ -32,11 +32,12 @@ async function fixture(){
  let fingerprint:string|null='synthetic-A',calls=0,delayCount=1,nextRuntime:(()=>Promise<any>)|undefined
  const observation:OcrObservation={engine:'rapidocr-onnxruntime',version:'1.4.4',recipe:'rapidocr-preview-v1',modelSha256:{det:'a'.repeat(64),cls:'b'.repeat(64),rec:'c'.repeat(64)},width:80,height:80,elapsedMs:1,threshold:.5,blocks:[]}
  const runtime={configure:async()=>{},current:async()=>{if(nextRuntime&&--delayCount<=0){const pending=nextRuntime;nextRuntime=undefined;return pending()}return fingerprint===null?null:{label:'synthetic-only',fingerprint,run:async()=>{calls++;return observation}}}}
- const admission=createVisualAdmission()
+ const memory=()=>({free:8*1024**3,total:16*1024**3})
+ const admission=createVisualAdmission({memory})
  const ocr=createOcrController({host,runtime,reserve:(bytes,signal)=>admission.reserveOcr(bytes,signal),changed:()=>{}})
  const known=<T>(value:T)=>({kind:'known' as const,value,sampledAt:performance.now()})
  const background=createBackgroundOcrController({host,ocr,runtime,schedule:()=>()=>{},
-  telemetry:()=>({memory:known({free:8*1024**3,total:16*1024**3}),battery:known(false),lowPower:known(false),thermal:known('nominal' as const),idle:known('idle' as const),visible:known(true),gpuFree:{kind:'unknown'}}),
+  telemetry:()=>({memory:known(memory()),battery:known(false),lowPower:known(false),thermal:known('nominal' as const),idle:known('idle' as const),visible:known(true),gpuFree:{kind:'unknown'}}),
   qualify:r=>({runtimeFingerprint:r.fingerprint,evidenceId:'synthetic-test-only',envelope:{ownership:'host-owned',verified:true,peakRamBytes:OCR_HOST_RESERVE_BYTES+128*1048576,accelerator:'cpu',lightOnBattery:false}})
  })
  const authorize=async()=>background.confirm((await background.prepare(scope)).receipt)

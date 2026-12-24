@@ -23,6 +23,7 @@ export function registerVisualAiIpc(deps: { controller?: ReturnType<typeof creat
     } catch (error) {
       const code = error instanceof Error ? error.message : ''
       const messages: Record<string, string> = {
+        AI_LOCATION_UNCONFIRMED: '无法确认处理位置。请在模型服务配置中核对本机处理或外部转发，本次未发送素材。',
         VISUAL_CODEC_UNQUALIFIED: '当前平台或图像组件尚未通过视觉预处理资格验证。请等待对应平台支持；本次未发送素材，OCR 与模型探测仍按各自资格检查。',
         VISUAL_CODEC_ESTIMATE_EXCEEDED: '图像处理的资源证据不安全，已暂停共享资源申请。请退出并检查环境后重试。',
         VISUAL_ADMISSION_SUSPENDED: '共享资源申请已暂停，请先完成资料库切换或检查资源安全状态。'

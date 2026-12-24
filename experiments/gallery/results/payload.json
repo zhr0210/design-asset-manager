@@ -1,0 +1,51 @@
+{
+  "originalShaVerified": true,
+  "before": [
+    134435,
+    153827,
+    105333,
+    127540,
+    100366,
+    93762
+  ],
+  "after": [
+    30435,
+    34298,
+    26466,
+    36516,
+    25035,
+    25308
+  ],
+  "previewPixels": {
+    "before": [
+      "83e7ccfbf19518ca8ea5fe589844386fe51e1f6d89522012c26f91f34ef3ee00",
+      "36386301a9faa1da0ecb071d756be5389be72aed89ce2b7e9b86c403193a9ef7",
+      "819328cdbed1babd66d86908b9e6ac545419fc5d519412d12b602c42ef637d44",
+      "426816b63c271ca330eec9270c45612ee338172b011d4e312ea148e9a7222f9a",
+      "1fe974c6d82676ec86970813035608090fc9dfbe82d77373014828babd78b7e0",
+      "bb4b7c79078cf3d1030d3aa623028223ae89953f8a132d6f542261374b27c213"
+    ],
+    "after": [
+      "770930af29385d41f2c96a17d933af01a7c76f4f9b5b3b0dfcf13f46eb4ab73b",
+      "906fb09fb27f900d7975da3d210581a732d0ffea1873bc4070f8d43039891849",
+      "3434c6f82b47f077a4d537c803e3b1b4ba49361c1dc4e8adcf8b716d69c79f37",
+      "d52a9c9cd5e840971e5a5551d3dd08ed782ac94b0f301600b8e00ceae12dbbc7",
+      "dfe94c7854d42d5a8ad1f40299e506a05a95cc9ffbe13a7154864f7002512323",
+      "dc3cba72ae386dd597d0152a171bb3629263a1eebaab538e9d682e8468943f73"
+    ]
+  },
+  "pages": [
+    {
+      "count": 80,
+      "inline": 12797601,
+      "paletteInline": 3187921,
+      "metadata": 14533
+    },
+    {
+      "count": 100,
+      "inline": 15972971,
+      "paletteInline": 3987927,
+      "metadata": 18147
+    }
+  ]
+}

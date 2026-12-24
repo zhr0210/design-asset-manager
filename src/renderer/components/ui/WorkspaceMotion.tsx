@@ -24,7 +24,7 @@ export function PresencePanel({ kind = 'popover', children, style, ...props }: H
 export function WorkspaceEntrance({ children, route }: { children: React.ReactNode; route: string }) {
   const reduced = useReducedMotion()
   return <motion.div key={route} className="workspace-route-surface" data-workspace-route={route}
-    initial={reduced ? false : { opacity: 0, y: 7 }} animate={{ opacity: 1, y: 0 }}
+    initial={reduced || route === '/library' ? false : { opacity: 0, y: 7 }} animate={{ opacity: 1, y: 0 }}
     transition={{ duration: reduced ? 0 : 0.22, ease: workspaceEase }}>
     {children}
   </motion.div>

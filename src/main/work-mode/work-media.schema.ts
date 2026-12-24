@@ -32,6 +32,19 @@ export function applyWorkMediaSchema(db: Database.Database) {
     if (Number(db.pragma('user_version', { simple: true })) >= 15)
         return;
     applyBasicAnalysisSchema(db);
+    rebuildCaptureFormats(db, 15);
+    const enroll = (db.prepare("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='background_analysis_enroll'").get() as {
+        sql: string;
+    }).sql;
+    db.exec('DROP TRIGGER background_analysis_enroll');
+    db.exec(enroll.replace('AND policy.singleton=1', "AND r.source_format IN ('png','jpeg','webp') AND policy.singleton=1"));
+    db.exec(WORK_MEDIA_SQL);
+    if ((db.pragma('foreign_key_check') as unknown[]).length)
+        throw Error('视频升级未通过关联检查，修改已回滚。');
+    db.pragma('user_version=15');
+}
+
+export function rebuildCaptureFormats(db: Database.Database, version: 15 | 19) {
     const tables = ['capture_requests', 'asset_candidates', 'promotion_links'];
     const objects = db.prepare("SELECT sql FROM sqlite_schema WHERE type IN ('index','trigger') AND tbl_name IN ('capture_requests','asset_candidates','promotion_links') AND sql IS NOT NULL").all() as Array<{
         sql: string;
@@ -43,28 +56,20 @@ export function applyWorkMediaSchema(db: Database.Database) {
             table: string;
         }>;
         if (!tables.includes(row.name) && keys.some(key => tables.includes(key.table)))
-            throw Error('视频升级遇到未支持的第三方表，原库保持不变。');
+            throw Error('素材格式升级遇到未支持的第三方表，原库保持不变。');
     }
     for (const name of tables)
-        db.exec(`CREATE TEMP TABLE dam_media_${name} AS SELECT * FROM ${name}`);
+        db.exec(`CREATE TEMP TABLE dam_capture_${name} AS SELECT * FROM ${name}`);
     for (const name of [...tables].reverse())
         db.exec(`DROP TABLE ${name}`);
-    db.exec(CREATE_CAPTURE_REQUESTS_TABLE.replace("('jpeg', 'png', 'webp')", "('jpeg', 'png', 'webp', 'mp4')"));
+    const formats = version === 15 ? "('jpeg', 'png', 'webp', 'mp4')" : "('jpeg', 'png', 'webp', 'mp4', 'svg')";
+    db.exec(CREATE_CAPTURE_REQUESTS_TABLE.replace("('jpeg', 'png', 'webp')", formats));
     db.exec(CREATE_ASSET_CANDIDATES_TABLE);
     db.exec(CREATE_PROMOTION_LINKS_TABLE);
     for (const name of tables) {
-        db.exec(`INSERT INTO ${name} SELECT * FROM temp.dam_media_${name}`);
-        db.exec(`DROP TABLE temp.dam_media_${name}`);
+        db.exec(`INSERT INTO ${name} SELECT * FROM temp.dam_capture_${name}`);
+        db.exec(`DROP TABLE temp.dam_capture_${name}`);
     }
     for (const object of objects)
         db.exec(object.sql);
-    const enroll = (db.prepare("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='background_analysis_enroll'").get() as {
-        sql: string;
-    }).sql;
-    db.exec('DROP TRIGGER background_analysis_enroll');
-    db.exec(enroll.replace('AND policy.singleton=1', "AND r.source_format IN ('png','jpeg','webp') AND policy.singleton=1"));
-    db.exec(WORK_MEDIA_SQL);
-    if ((db.pragma('foreign_key_check') as unknown[]).length)
-        throw Error('视频升级未通过关联检查，修改已回滚。');
-    db.pragma('user_version=15');
 }

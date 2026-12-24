@@ -30,6 +30,7 @@ export default function TagSelector({
         </span>
         {onClose && (
           <button
+            aria-label="关闭标签选择"
             onClick={onClose}
             className="w-6 h-6 rounded-lg hover:bg-slate-50 flex items-center justify-center text-slate-400 hover:text-slate-600 transition-colors"
           >
@@ -44,6 +45,7 @@ export default function TagSelector({
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
           <input
             type="text"
+            aria-label="搜索标签或别名"
             placeholder="搜索标签或别名..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -66,6 +68,7 @@ export default function TagSelector({
                   return (
                     <button
                       key={option.tag.id}
+                      aria-pressed={isSelected}
                       onClick={() => onToggleTag(option.tag.id)}
                       className={`inline-flex items-center gap-1 px-3 py-1 rounded-xl text-[11px] font-semibold transition-all border ${
                         isSelected

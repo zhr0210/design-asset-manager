@@ -74,7 +74,6 @@ try{
  assert.equal(asset.ai_caption,'人工说明保留');assert.deepEqual(asset.tagAnalysis.tags,['最新标签']);assert.deepEqual(asset.visualAi.tags,['迟到旧标签'])
  const denied=await card.evaluate(s=>window.tagExecutionAPI.read({...s,assetId:'not-current-card'}),scope);assert.equal(denied.ok,false)
  await card.evaluate(async()=>{const r=await window.assetCardAPI.inspect();await window.assetCardAPI.act({token:r.state.token,kind:'close'})}).catch(()=>{})
- await page.getByTestId('asset-quick-look').waitFor();await page.keyboard.press('Escape');await page.getByTestId('asset-quick-look').waitFor({state:'detached'})
  milestones.push('main-combined-card-tags-shared-two-slots-late-history-no-current-takeover')
  mode='cancel'
  const cancelled=await page.evaluate(async s=>{const saved=await window.damClient.independentTags.prepare({...s,requestId:'cancel-request',backendId:'synthetic',model:'synthetic-model'});if(!saved.ok)throw Error(saved.error);await window.damClient.independentTags.confirm(saved.value.receipt);const r=await window.damClient.tagExecution.prepare({...s,requestId:'cancel-request'});if(!r.ok)throw Error(r.error);return window.damClient.tagExecution.run(r.value.receipt)},scope)

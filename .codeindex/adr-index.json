@@ -532,7 +532,9 @@
       "ids": [
         "0485",
         "0489",
-        "0493"
+        "0493",
+        "0494",
+        "0495"
       ],
       "keywords": [
         "悬浮窗",
@@ -13406,6 +13408,35 @@
         "v16",
         "迁移",
         "work set",
+        "retirement"
+      ]
+    },
+    {
+      "id": "0495",
+      "title": "移除专注模式和工作集，悬浮图片集合待插件系统完成后开发",
+      "path": "docs/adr/0495-retire-focus-and-work-sets.md",
+      "topics": [
+        "work-mode"
+      ],
+      "facets": [
+        "product",
+        "compatibility",
+        "interaction"
+      ],
+      "classification": "Supporting",
+      "status": "accepted",
+      "detail": null,
+      "references": [
+        "0489",
+        "0493",
+        "0494"
+      ],
+      "keywords": [
+        "专注模式",
+        "工作集",
+        "悬浮图片集合",
+        "插件系统",
+        "移除",
         "retirement"
       ]
     }

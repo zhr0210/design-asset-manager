@@ -51,7 +51,7 @@ function mainLaunchHarness(initial: Entry, openBrowser: () => Promise<void>, ser
     repeat: (entry: Entry) => secondInstance({}, entry === 'browser' ? ['--dam-browser'] : []) }
 }
 
-async function mainStartup(failAt: 'storage' | 'server' | 'browser') {
+async function mainStartup(failAt: 'storage' | 'server' | 'browser' | null) {
   const effects: string[] = [], notices: { title: string; message: string }[] = [], logs: unknown[][] = [], quitApproved: boolean[] = []
   const handlers = new Map<string, (event?: { preventDefault(): void }, argv?: string[]) => void>()
   const failure = Error('DO_NOT_REPORT_SYNTHETIC_STARTUP_DETAIL')
@@ -69,19 +69,26 @@ async function mainStartup(failAt: 'storage' | 'server' | 'browser') {
     requestedProfile: 'SYNTHETIC_PROFILE', SettingsService: { configureProfile: () => {} },
     aiDeviceSampler: undefined, visualAdmission: undefined, managedModels: undefined, retrievalModels: undefined,
     retrievalRuntime: undefined, queryFileGrants: undefined,
-    createLocalAiDeviceSampler: () => ({ read: () => [], stop: async () => {} }),
-    createVisualAdmission: () => ({}), powerMonitor: { getSystemIdleState: () => 'idle' },
+    createLocalAiDeviceSampler: () => ({
+      refresh: () => sample,
+      read: () => [],
+      memory: () => ({ free: 8 * 1024 ** 3, total: 16 * 1024 ** 3 }),
+      stop: async () => { effects.push('stop-device-sampler') }
+    }),
+    bindDevicePower: () => () => {},
+    createVisualAdmission: () => ({}), powerMonitor: { getSystemIdleState: () => 'idle', on: () => {}, off: () => {} },
     createWindowsVideoRuntime: () => ({}),
     createWorkFileHandoffs: () => ({}), createWorkMediaController: () => ({}),
     mainWindow: null, workspaceClients: new Map([['client:synthetic', { send: () => {} }]]),
     join: path.join, __dirname: 'SYNTHETIC_BUILD', randomUUID: () => 'synthetic-device',
-    beforeWorkspaceWindowClose: () => {}, screen: { on: () => {} },
+    beforeWorkspaceWindowClose: () => {}, screen: { on: () => {}, off: () => {} },
     app: {
       whenReady: () => ({ then: (callback: typeof readyCallback) => { readyCallback = callback } }),
       getPath: () => 'SYNTHETIC_PROFILE',
       getAppPath: () => 'SYNTHETIC_APP', isPackaged: false,
       getVersion: () => '1.0.0',
       on: (name: string, handler: (event?: { preventDefault(): void }, argv?: string[]) => void) => { handlers.set(name, handler) },
+      once: (name: string, handler: (event?: { preventDefault(): void }, argv?: string[]) => void) => { handlers.set(name, handler) },
       quit: () => {
         effects.push('quit'); quitApproved.push(context.approvedExit)
         handlers.get('before-quit')?.({ preventDefault: () => { effects.push('prevent-quit') } })
@@ -99,7 +106,7 @@ async function mainStartup(failAt: 'storage' | 'server' | 'browser') {
     createWorkspaceDrafts: () => ({ flush: async () => { effects.push('flush-drafts') } }),
     nativeShelfCandidate: false, clipboard: {},
     createWorkMemberTools: () => ({}), createNativeClipboardImageReader: () => async () => null,
-    createWorkWindowController: () => ({}), createAssetCardController: () => ({}),
+    createAssetCardController: () => ({}),
     createLegacyReadOnlyRuntime: () => ({ drain: async () => { effects.push('drain-legacy') }, registerProtocols: () => { effects.push('register-legacy-preview') } }),
     setupIpcHandlers: () => { effects.push('register-ipc') },
     createLocalDamServer: async () => {
@@ -119,7 +126,13 @@ async function mainStartup(failAt: 'storage' | 'server' | 'browser') {
     ShutdownCoordinator
   })
   vm.runInContext(launchComposition + '\n' + startupComposition, context)
-  await readyCallback()
+  let finish!: () => void
+  const sample = new Promise<void>(resolve => { finish = resolve })
+  const startup = readyCallback()
+  await new Promise<void>(resolve => setImmediate(resolve))
+  effects.push('first-sample')
+  finish()
+  await startup
   await new Promise<void>(resolve => setImmediate(resolve))
   return { effects, notices, logs, quitApproved, handlers, state: vm.runInContext('shutdownCoordinator.state', context),
     get browserAttempts() { return browserAttempts }, get desktopCreations() { return desktopCreations } }
@@ -277,13 +290,20 @@ await test('Main startup failure reports fixed safe guidance, approves cleanup e
     assert.ok(result.effects.indexOf('feedback') < result.effects.indexOf('quit'))
     assert.equal(result.effects.filter(effect => effect === 'prevent-quit').length, 1)
     assert.ok(result.effects.includes('cancel-files') && result.effects.includes('drain-library'))
+    assert.ok(result.effects.includes(`create-${failAt}`), `startup must reach the injected ${failAt} failure point rather than failing earlier on missing harness wiring`)
     if (failAt === 'server') {
-      assert.ok(result.effects.includes('flush-drafts') && result.effects.includes('drain-legacy') && result.effects.includes('close-storage'), 'partly initialized resources use the existing shutdown drain')
+      assert.ok(result.effects.includes('flush-drafts') && result.effects.includes('drain-legacy') && result.effects.includes('stop-device-sampler') && result.effects.includes('close-storage'), 'partly initialized resources use the existing shutdown drain')
     }
     assert.ok(!result.effects.some(effect => ['configure-workspace', 'register-preview', 'open-browser', 'create-desktop', 'review-exit'].includes(effect)))
     assert.equal(result.handlers.has('activate'), false)
     assert.doesNotMatch(JSON.stringify([result.notices, result.logs]), /DO_NOT_REPORT_SYNTHETIC_STARTUP_DETAIL/)
   }
+})
+
+await test('a pending hardware sample does not delay opening the workspace', async () => {
+  const result = await mainStartup(null)
+  assert.equal(result.desktopCreations, 1)
+  assert.ok(result.effects.indexOf('create-desktop') < result.effects.indexOf('first-sample'))
 })
 
 await test('Main cold Browser presentation failure keeps activation and repeated launch recovery available', async () => {

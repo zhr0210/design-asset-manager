@@ -20,7 +20,7 @@ console.log('Settings route '+(sourceRoot?'frozen-source-root':'working-tree')+'
 console.log('Settings regression source sha256='+createHash('sha256').update(await fs.readFile(new URL(import.meta.url))).digest('hex'))
 await build({absWorkingDir:process.cwd(),bundle:true,platform:'browser',format:'iife',outfile:fixture,logLevel:'silent',plugins:[{name:'actual-settings-caller-snapshot',setup(builder){builder.onLoad({filter:/routes[\\/]Settings\.tsx$/},args=>({contents:source,loader:'tsx',resolveDir:path.dirname(args.path)}))}}],stdin:{resolveDir:process.cwd(),loader:'jsx',contents:`
  import React from'react';import{createRoot}from'react-dom/client';
- import{MemoryRouter,Routes,Route,Link}from'react-router-dom';
+ import{createMemoryRouter,RouterProvider,Link}from'react-router-dom';
  import{installWorkspaceClient}from'./src/renderer/workspace-client';
  import{WorkspaceConnectionError}from'./src/shared/client/workspace-connection-error';
  import{hasTransientWorkspaceEdits}from'./src/renderer/workspace-edit-guards';
@@ -45,11 +45,17 @@ await build({absWorkingDir:process.cwd(),bundle:true,platform:'browser',format:'
   defaults={...clone(useSettingsStore.getState().settings),libraryPath:'Synthetic/Library/Base',modelRootDir:'Synthetic/Models/Base'};
   stored=clone(defaults);
   const app=createRoot(document.getElementById('root'));
-  function App(){return<MemoryRouter initialEntries={['/settings?section=library']}><Routes><Route path='/settings' element={<Settings/>}/><Route path='/library' element={<main><h1>Fixture workspace</h1><Link to='/settings?section=library'>重新打开设置</Link></main>}/></Routes></MemoryRouter>}
+  function App(){
+   const [router]=React.useState(()=>createMemoryRouter([
+    {path:'/settings',element:<Settings/>},
+    {path:'/library',element:<main><h1>Fixture workspace</h1><Link to='/settings?section=library'>重新打开设置</Link></main>}
+   ],{initialEntries:['/settings?section=library']}))
+   return <RouterProvider router={router}/>
+  }
   window.fixture={inspect:()=>clone({stored,writes,selections,loads,pendingWrite,editing:hasTransientWorkspaceEdits(),settings:useSettingsStore.getState().settings}),
    remote:async(patch,notify=true)=>{stored={...stored,...clone(patch)};if(notify)await useSettingsStore.getState().loadSettings()},
-   hold:()=>{holdWrite=true},release:()=>{holdWrite=false;releaseWrite?.();releaseWrite=null},fail:()=>{failNext=true},loseReply:(failFollowingRead=false)=>{loseNextReply=true;failRead=failFollowingRead},
-   reset:async()=>{app.render(null);await new Promise(resolve=>setTimeout(resolve,0));stored=clone(defaults);writes.length=0;selections.length=0;loads=0;holdWrite=false;pendingWrite=false;releaseWrite=null;failNext=false;loseNextReply=false;failRead=false;useSettingsStore.setState({settings:clone(defaults)});app.render(<App key={++renderVersion}/>)}
+   offline:value=>{failRead=value},hold:()=>{holdWrite=true},release:()=>{holdWrite=false;releaseWrite?.();releaseWrite=null},fail:()=>{failNext=true},loseReply:(failFollowingRead=false)=>{loseNextReply=true;failRead=failFollowingRead},
+   reset:async()=>{app.render(null);await new Promise(resolve=>setTimeout(resolve,0));stored=clone(defaults);writes.length=0;selections.length=0;loads=0;holdWrite=false;pendingWrite=false;releaseWrite=null;failNext=false;loseNextReply=false;failRead=false;useSettingsStore.setState({settings:clone(defaults),pathDraft:undefined});app.render(<App key={++renderVersion}/>)}
   };
  });
 `}})
@@ -105,16 +111,41 @@ try{
   const saved=await inspect();assert.equal(saved.writes[1].expected.libraryPath,'Synthetic/Library/ChangedBeforeSave');assert.equal(saved.stored.libraryPath,'Synthetic/Library/Local');assert.equal(saved.editing,false)
  })
 
- await test('return cancels transient editing ownership and reopening reads the saved preference',async()=>{
+ await test('explicit discard on return cancels transient editing ownership and reopening reads the saved preference',async()=>{
   await reset();await pathInput().fill('Synthetic/Library/Cancelled');await page.waitForFunction(()=>window.fixture.inspect().editing)
-  await page.getByRole('link',{name:'返回素材工作区',exact:true}).click();await page.getByRole('heading',{name:'Fixture workspace',exact:true}).waitFor();await page.waitForFunction(()=>!window.fixture.inspect().editing)
+  await page.getByRole('link',{name:'返回素材工作区',exact:true}).click()
+  await page.getByRole('button',{name:'继续编辑',exact:true}).click()
+  assert.equal(await pathInput().inputValue(),'Synthetic/Library/Cancelled')
+  await page.getByRole('link',{name:'返回素材工作区',exact:true}).click()
+  await page.getByRole('button',{name:'放弃修改并返回',exact:true}).click()
+  await page.getByRole('heading',{name:'Fixture workspace',exact:true}).waitFor();await page.waitForFunction(()=>!window.fixture.inspect().editing)
   const cancelled=await inspect();assert.deepEqual(cancelled.writes,[]);assert.equal(cancelled.stored.libraryPath,'Synthetic/Library/Base')
   await page.getByRole('link',{name:'重新打开设置',exact:true}).click();await pathInput().waitFor();assert.equal(await pathInput().inputValue(),'Synthetic/Library/Base');assert.equal(await save().isDisabled(),true)
  })
 
+ await test('a paused path retains its original baseline and explicit cancel returns to the remote value',async()=>{
+  await reset();await pathInput().fill('Synthetic/Library/Local')
+  await page.getByRole('link',{name:'返回素材工作区'}).click()
+  await page.getByRole('button',{name:'暂存输入并返回'}).click()
+  await page.getByRole('heading',{name:'Fixture workspace'}).waitFor()
+  await page.evaluate(()=>window.fixture.remote({libraryPath:'Synthetic/Library/Remote'}))
+  await page.getByRole('link',{name:'重新打开设置'}).click()
+  await page.getByText('另一界面已保存新的偏好，当前输入仍保留。',{exact:true}).waitFor()
+  assert.equal(await save().isDisabled(),true)
+  assert.equal(await pathInput().inputValue(),'Synthetic/Library/Local')
+  await page.getByRole('button',{name:'取消修改'}).click()
+  assert.equal(await pathInput().inputValue(),'Synthetic/Library/Remote')
+  assert.deepEqual((await inspect()).writes,[])
+  await page.getByRole('link',{name:'返回素材工作区'}).click()
+  await page.getByRole('link',{name:'重新打开设置'}).click()
+  assert.equal(await pathInput().inputValue(),'Synthetic/Library/Remote')
+ })
  await test('input entered during save stays unsaved and the next commit uses the returned saved baseline',async()=>{
   await reset();await pathInput().fill('Synthetic/Library/Submitted');await page.evaluate(()=>window.fixture.hold());await save().click();await page.waitForFunction(()=>window.fixture.inspect().pendingWrite)
-  await pathInput().fill('Synthetic/Library/LaterInput');await page.evaluate(()=>window.fixture.release());await page.getByText('偏好已保存。',{exact:true}).waitFor()
+  await pathInput().fill('Synthetic/Library/LaterInput')
+  await page.getByRole('link',{name:'返回素材工作区'}).dispatchEvent('click')
+  assert.ok(await pathInput().isVisible(),'navigation is held while saving')
+  await page.evaluate(()=>window.fixture.release());await page.getByText('偏好已保存。',{exact:true}).waitFor()
   const first=await inspect();assert.equal(first.stored.libraryPath,'Synthetic/Library/Submitted');assert.equal(await pathInput().inputValue(),'Synthetic/Library/LaterInput');assert.equal(first.editing,true);assert.equal(await save().isEnabled(),true)
   assert.deepEqual(first.writes,[{patch:{libraryPath:'Synthetic/Library/Submitted'},expected:{libraryPath:'Synthetic/Library/Base'}}])
   await save().click();await page.waitForFunction(()=>window.fixture.inspect().writes.length===2&&!window.fixture.inspect().editing)
@@ -125,7 +156,15 @@ try{
   await save().click();await page.getByRole('alert').waitFor()
   const notice=await page.getByRole('alert').innerText();assert.match(notice,/操作结果尚未确认/);assert.match(notice,/检查保存结果，勿重复提交/);assert.equal(notice.includes('偏好未保存'),false)
   const state=await inspect();assert.equal(state.stored.libraryPath,'Synthetic/Library/CommittedBeforeLostResponse');assert.equal(await pathInput().inputValue(),'Synthetic/Library/CommittedBeforeLostResponse');assert.equal(state.writes.length,1)
-  if(failedRead)assert.equal(state.editing,true)
+  if(failedRead){
+   assert.equal(state.editing,true)
+   assert.ok(await save().isDisabled())
+   await page.evaluate(()=>window.fixture.offline(false))
+   await page.getByRole('button',{name:'重新读取偏好'}).click()
+   await page.waitForFunction(()=>!window.fixture.inspect().editing)
+   assert.equal(await save().isDisabled(),true)
+   assert.equal((await inspect()).writes.length,1)
+  }
   else{await page.getByRole('link',{name:'返回素材工作区',exact:true}).click();await page.getByRole('link',{name:'重新打开设置',exact:true}).click();await pathInput().waitFor();assert.equal(await pathInput().inputValue(),'Synthetic/Library/CommittedBeforeLostResponse');assert.equal((await inspect()).writes.length,1)}
  })
  assert.deepEqual(errors,[],'isolated Settings route must not emit React/runtime errors')

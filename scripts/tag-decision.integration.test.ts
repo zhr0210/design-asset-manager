@@ -180,3 +180,58 @@ await test('v11 preserves OCR edits, notebook, work layout, organization and dow
  }finally{await f.close()}
 })
 
+
+await test('correction reviews the exact pending suggestion, saves a separate manual tag and hides only its source family',async()=>{
+  const f=await fixture(),admission=createVisualAdmission()
+  const c=createTagDecisionController({host:f.host,admission,visuals:{suspendAndDrain:async()=>{},resume:()=>{}},changed:()=>{}})
+  const input={...f.scope,evidenceId:f.current.evidenceId,tag:'几何',decision:'correct' as const,replacement:'  蓝色海报  '}
+  const original=createHash('sha256').update(await fs.readFile(f.source)).digest('hex')
+  try {
+    for(const replacement of ['',undefined,'  ','几何','海\n报','Ａ'.repeat(81)]) {
+      await assert.rejects(c.prepare('main',{...input,replacement} as never))
+    }
+    await assert.rejects(c.prepare('main',{...input,decision:'reject'}))
+    const first=await c.prepare('main',input)
+    assert.equal(first.requiresUpgrade,true)
+    assert.equal(first.replacement,'蓝色海报')
+    c.discard('main',first.receipt)
+    await assert.rejects(c.confirm('main',first.receipt))
+    assert.equal((await f.host.readTagIntentContext(f.scope)).schemaVersion,10)
+    const fault=await c.prepare('main',input)
+    f.hooks.beforeCommit=()=>{throw Error('ROLLBACK')}
+    await assert.rejects(c.confirm('main',fault.receipt))
+    delete f.hooks.beforeCommit
+    assert.deepEqual((await f.host.listAssets())[0].tags,[])
+    assert.deepEqual((await f.host.readTagExecution(f.scope)).current?.pendingTags,['蓝色','几何'])
+    const ready=await c.prepare('main',input)
+    const stale=await c.prepare('client:second',{...input,replacement:'冲突草稿'})
+    const confirm={...f.scope,evidenceId:f.current.evidenceId,tag:'几何',decision:'confirm' as const}
+    const previous=await c.prepare('client:third',confirm)
+    await assert.rejects(c.confirm('client:second',ready.receipt))
+    const corrected=await c.confirm('main',ready.receipt)
+    assert.equal(corrected.schemaVersion,11)
+    assert.deepEqual(corrected.current?.tags,['蓝色'])
+    await assert.rejects(c.confirm('client:second',stale.receipt))
+    await assert.rejects(c.confirm('client:third',previous.receipt),/SOURCE_CHANGED/)
+    await assert.rejects(c.prepare('client:third',confirm),/SOURCE_CHANGED/)
+    await assert.rejects(c.confirm('main',ready.receipt))
+    const read=async()=>{
+      const [row]=await f.host.listAssets()
+      assert.deepEqual(row.tags,['蓝色海报'])
+      assert.ok(!row.tagAnalysis?.pendingTags.includes('几何'))
+      assert.equal((await f.host.readAiFolders({libraryIdentity:f.scope.libraryIdentity,generation:f.scope.generation})).some(d=>d.id==='ai:tag:几何'),false)
+      const db=new Database(f.dbFile,{readonly:true})
+      try {
+        assert.equal(db.prepare("SELECT count(*) FROM asset_tags WHERE status='confirmed' AND source='manual'").pluck().get(),1)
+        assert.deepEqual(JSON.parse(db.prepare('SELECT tags_json FROM independent_tag_evidence WHERE id=?').pluck().get(f.current.evidenceId) as string),['蓝色','几何'])
+      } finally {db.close()}
+    }
+    await read()
+    await f.publish('again-corrected',['几何','蓝色','蓝色海报'])
+    await read()
+    await f.host.close()
+    await f.host.reopen()
+    await read()
+    assert.equal(createHash('sha256').update(await fs.readFile(f.source)).digest('hex'),original)
+  } finally {c.invalidate();admission.invalidate();await f.close()}
+})

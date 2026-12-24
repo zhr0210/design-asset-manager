@@ -79,6 +79,31 @@ try{
  await assert.rejects(files.prepare('fixture-actor',{...firstRequest,generation:'generation:stale'}))
  const mediaStatus=await host.workMediaStatus(scope)
  await host.enableWorkMedia({...scope,...mediaStatus,expectedSchemaVersion:mediaStatus.schemaVersion,allowUpgrade:true})
+ // Bind assistance to the exact, orientation-corrected preview held by the production library.
+ const ocrScope={...scope,assetId:second.id},ocrBefore=await host.readOcr(ocrScope)
+ const inputPreview=await host.readPreview(second.id),dims=await sharp(inputPreview).metadata()
+ assert.equal(dims.width,60)
+ assert.equal(dims.height,100)
+ const detected=await host.commitOcr({...ocrScope,sessionToken:ocrBefore.sessionToken,expectedRevision:ocrBefore.revision,allowUpgrade:true,
+   evidence:{id:'ocr:coordinate',assetId:second.id,assetRevision:second.revision,sourceRef:second.thumbnailRef,inputSha256:sha(inputPreview),createdAt:new Date().toISOString(),
+   observation:{engine:'rapidocr-onnxruntime',version:'1.4.4',recipe:'rapidocr-preview-v1',modelSha256:{det:'a'.repeat(64),cls:'b'.repeat(64),rec:'c'.repeat(64)},
+   width:dims.width!,height:dims.height!,elapsedMs:1,threshold:.5,blocks:[{text:'controlled',confidence:.95,polygon:[[0,0],[.25,0],[.25,.25],[0,.25]]}]}}})
+ const toEdit={...request(second.id,png),expectedSources:[{assetId:second.id,revision:second.revision}]}
+ const positioned=await files.reviewImage('fixture-actor',toEdit)
+ assert.equal(positioned.positions?.blocks[0]?.text,'controlled')
+ const assisted={...toEdit,imageTransform:{...png,rotation:90 as const,mirror:true,ocr:{evidenceId:'ocr:coordinate',revision:detected.revision},
+   annotations:[{kind:'redact' as const,color:'#000000',...positioned.positions!.blocks[0].rect}]}}
+ const proof=await files.reviewImage('fixture-actor',assisted)
+ assert.deepEqual([proof.image.width,proof.image.height],[60,36])
+ const sent=await files.prepare('fixture-actor',{...assisted,reviewDigest:proof.digest})
+ assert.equal(sent.sha256,proof.sha256)
+ const pixels=await sharp((await files.readFile(sent.id)).bytes).removeAlpha().raw().toBuffer()
+ assert.deepEqual([...pixels.subarray(0,3)],[0,0,0])
+ assert.ok(pixels.at(-1)!>160)
+ await host.correctOcr({...ocrScope,sessionToken:detected.sessionToken,expectedRevision:detected.revision,evidenceId:'ocr:coordinate',text:'Corrected'})
+ assert.equal((await files.reviewImage('fixture-actor',toEdit)).positions,undefined)
+ await assert.rejects(files.prepare('fixture-actor',{...assisted,reviewDigest:proof.digest}),/文字/)
+ await assert.rejects(files.readFile(sent.id),/文字/)
  db=new Database(path.join(library,'.dam','library.sqlite'),{fileMustExist:true})
  const link=db.prepare('SELECT c.capture_request_identity AS requestId,c.managed_original_ref AS originalRef,r.source_generation AS generation,r.source_format AS format FROM promotion_links p JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity WHERE p.design_asset_identity=?').get(first.id) as {requestId:string;originalRef:string;generation:string;format:string}
  // Production Host supplies video type after a controlled temporary SQLite format fault.
@@ -116,7 +141,10 @@ try{
  assert.equal('note' in reopenedSet,false);assert.deepEqual(reopenedSet.assetIds,[second.id,big.id])
  const reopenedFiles=createWorkFileHandoffs(options)
  assert.deepEqual(Buffer.from((await reopenedFiles.readFile(orientedReceipt.id)).bytes),Buffer.from(orientedFile.bytes))
- assert.equal((await reopenedFiles.list({...reopenedScope,setId:set.id,assetId:second.id}))[0].image?.format,'webp')
+ const history=await reopenedFiles.list({...reopenedScope,setId:set.id,assetId:second.id})
+ assert.equal(history.find(entry=>entry.id===orientedReceipt.id)?.image?.format,'webp')
+ assert.match(history.find(entry=>entry.id===sent.id)?.unavailable??'',/文字/)
+ assert.equal(history.find(entry=>entry.id===sent.id)?.processing?.transform.rotation,90)
  await assert.rejects(reopenedFiles.readFile(firstReceipt.id),/参考已移除/)
  for(const [i,file] of sources.entries())assert.equal(sha(await fs.readFile(file)),sourceHashes[i])
  assert.equal(sha(await fs.readFile(original)),sourceHashes[0])

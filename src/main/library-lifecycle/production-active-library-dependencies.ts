@@ -7,7 +7,7 @@ import {createVisualAdmission, type VisualAdmission} from '../visual-ai/visual-a
 import {createWindowsSchemaMaintenanceStorage} from '../platform/windows-schema-backup.internal'
 
 export interface ProductionLibraryDialogAdapter {
-  selectLibraryDirectory(): Promise<{ kind: 'cancelled' } | { kind: 'selected'; directory: string }>
+  selectLibraryDirectory(purpose?:'backup-destination'|'restore-source'|'restore-destination'): Promise<{ kind: 'cancelled' } | { kind: 'selected'; directory: string }>
   selectLocalFiles(): Promise<{ kind: 'cancelled' } | { kind: 'selected'; files: readonly { filePath: string }[] }>
 }
 

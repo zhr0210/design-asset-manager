@@ -10,11 +10,11 @@ type ResumableDrainable = Drainable & { resume(): void }
 export interface LibraryQuiescenceParticipants {
   visualAdmission?: { hold(): Release }
   activeLibraryHost?: Pick<ActiveLibraryHost, 'inspect' | 'readVisualSession' | 'holdBusinessAdmission' | 'close'> & Partial<Pick<ActiveLibraryHost,'suspendRetrievalWork'>>
-  workWindows?: { drain(): Completion }
   assetCard?: { invalidate(): void }
   tagDecisions?: { invalidate(): void }
   tagBatches?: ResumableDrainable & { invalidate(): void }
   tagRecovery?: { invalidate(): void; flush(scope: LibraryScope): Completion }
+  assistant?: ResumableDrainable
   visualAi?: ResumableDrainable
   tagExecution?: ResumableDrainable
   tagIntents?: { invalidate(): void }
@@ -39,7 +39,6 @@ export interface LibraryQuiescenceParticipants {
 export interface LibraryQuiescenceDependencies {
   current(): LibraryQuiescenceParticipants
   isShutdownIdle(): boolean
-  confirmSwitchDraftDiscard(): void
 }
 
 /**
@@ -71,6 +70,7 @@ export function createLibraryQuiescence(dependencies: LibraryQuiescenceDependenc
     current().backgroundAnalysis?.suspendAndDrain(),
     current().basicAnalysis?.suspendAndDrain(),
     current().tagBatches?.suspendAndDrain(),
+    current().assistant?.suspendAndDrain(),
     current().visualAi?.suspendAndDrain(),
     current().tagExecution?.suspendAndDrain(),
     current().ocr?.suspendAndDrain(),
@@ -90,14 +90,13 @@ export function createLibraryQuiescence(dependencies: LibraryQuiescenceDependenc
     current().aiConnections?.resume()
     current().aiAcceptance?.resume()
     current().retrievalRuntime?.resume()
+    current().assistant?.resume()
   }
 
   return {
     async onAuthorityWillChange(): Promise<void> {
-      dependencies.confirmSwitchDraftDiscard()
       authorityBarrierRelease = current().visualAdmission?.hold()
       suspendOwners(false)
-      await current().workWindows?.drain()
       authorityBusinessRelease = current().activeLibraryHost!.holdBusinessAdmission()
       await drainOwners(false)
       invalidateIntents()
@@ -148,7 +147,6 @@ export function createLibraryQuiescence(dependencies: LibraryQuiescenceDependenc
       // Exit holds are independent of authority-cycle holds and never resumed.
       current().visualAdmission?.hold()
       suspendOwners(true)
-      await current().workWindows?.drain()
       current().assetCard?.invalidate()
       current().activeLibraryHost?.holdBusinessAdmission()
       await drainOwners(true)

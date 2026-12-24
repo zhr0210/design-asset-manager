@@ -24,6 +24,8 @@ SHASUMS 校验，Pi 0.99.1 按本目录原锁文件重新安装，并重新生�
 
 ## 准备和完整性
 
+开发环境核对完整清单。安装版先校验同一份封印，再从预期依赖中排除 `node_modules/` 下后缀为 `.ts`、`.mts`、`.cts`、`.map` 的文件，与打包过滤规则一致。Node、Worker、运行时 JavaScript、配置、锁文件、许可证和允许的链接仍随包分发。安装目录中额外出现被排除的文件也会拒绝启动。升级依赖时须用[打包测试](../scripts/pi-runtime-packaging.test.ts)和实际安装目录检查离线模型目录与受控调用。
+
 `node scripts/prepare-pi-runtime.mjs` 默认仅显示离线计划；明确批准后带 `--approved` 才下载固定官方 Node、验证摘要、安装锁定依赖并封印。模型权重、真实账号和素材均不参与该步骤。指定支持平台使用 `--target=darwin-arm64`（其他值见脚本）。第三方下载和平台准备仍遵守项目授权边界。
 
 `npm run pi:seal` 对 Worker、锁文件、Node/许可证及所有普通依赖文件及允许的符号链接生成 `release.json`，并生成 `src/main/ai-gateway/pi-runtime-release.ts` 中的固定摘要。修改 Worker 或依赖后必须重新封印、重新构建 Main，再重验资源副本；不能仅修改摘要文件绕过验证。Runtime Host 以 Main 编译绑定的摘要校验完整文件清单和实际依赖 inventory，拒绝未封印的嵌套依赖或符号链接，不使用系统 Node。生产通过 extraResources 从 `resources/pi-runtime` 读取；开发从编译 Main 的相对资源根定位。

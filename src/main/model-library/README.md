@@ -56,6 +56,13 @@ revalidates committed Blob bytes and container structure, and reproduces exact
 idempotent receipts. Tracer-only interruption points prove both sides of the
 commit boundary without entering `ModelLibrary`.
 
+`managed-directory.internal.ts` owns the two directory rules that differ by
+platform. Windows directories carry no execute bit, so only the write bit
+decides whether one is read-only. Windows also rejects flushing a directory
+handle, so that flush is skipped there while file contents are still flushed. A
+power loss on Windows can therefore drop the newest directory entry; reopening
+still reconciles transactions and revalidates every committed record.
+
 ## Model Storage Root Authority Validated Tracer
 
 `createModelStorageAuthorityTracer()` adds an isolated Main-process authority

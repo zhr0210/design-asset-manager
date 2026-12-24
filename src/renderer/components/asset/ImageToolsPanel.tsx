@@ -2,10 +2,12 @@ import { getWorkspaceClient } from '../../workspace-client'
 import React, { useEffect, useRef, useState } from 'react'
 import { SlidersHorizontal, Save } from 'lucide-react'
 import type { ImageToolsApi, ImageToolOptions, ImageToolReview, ImageToolScope } from '../../../shared/contracts/image-tools.contract'
+import {StoredVectorPanel} from './StoredVectorPanel'
+import {VectorTraceTool} from './VectorTraceTool'
 import ImageCropEditor from './ImageCropEditor'
 
 const defaults: ImageToolOptions = { rotation: 0, mirror: false, crop: 'original', maxEdge: 1600 }
-export default function ImageToolsPanel({ scope }: { scope: ImageToolScope }) {
+export default function ImageToolsPanel({scope,revision,fileType}:{scope:ImageToolScope;revision?:string;fileType?:string|null}) {
   const api = (window as Window & { imageToolsAPI?: ImageToolsApi; damClient?: { imageTools?: ImageToolsApi } }).imageToolsAPI ?? getWorkspaceClient()?.imageTools as ImageToolsApi | undefined
   const [options, setOptions] = useState<ImageToolOptions>(defaults)
   const [review, setReview] = useState<ImageToolReview | null>(null)
@@ -52,7 +54,11 @@ export default function ImageToolsPanel({ scope }: { scope: ImageToolScope }) {
     finally { if (current === version.current) { pending.current = false; setBusy(false) } }
   }
   const original = options.source === 'original'
-  return <details className="image-tools-panel"><summary><SlidersHorizontal size={15} />图片工具 <span>裁剪 · 旋转 · 缩放</span></summary>
+  const vectors=getWorkspaceClient()?.vectors
+  if (vectors && revision && fileType?.toLowerCase()==='svg') {
+    return <StoredVectorPanel key={identity+revision} api={vectors} input={{...scope,revision}}/>
+  }
+  return <><details className="image-tools-panel"><summary><SlidersHorizontal aria-hidden="true" size={15} />图片工具 <span>裁剪 · 旋转 · 缩放</span></summary>
     <section aria-label="图片副本工具"><p>{original ? '从库内受管原件生成 PNG 派生副本，最长边可至 8192 像素，不放大输入。' : '使用受控预览制作 PNG 副本，最长边不超过 1600 像素。'}不会修改来源素材。</p>
       <fieldset disabled={busy || !api}><div className="image-tools-fields">
         <label>输入来源<select aria-label="副本输入来源" value={options.source ?? 'preview'} onChange={event => { const source = event.target.value as 'preview' | 'original'; patch({ source, maxEdge: source === 'original' ? 8192 : 1600 }, true) }}><option value="preview">受控预览 · 快速</option><option value="original">受管原件 · 原分辨率</option></select></label>
@@ -70,6 +76,9 @@ export default function ImageToolsPanel({ scope }: { scope: ImageToolScope }) {
       {message && <p role={failed ? 'alert' : 'status'}>{message}</p>}
     </section>
   </details>
+  {vectors&&revision&&!['mp4','video','svg'].includes(fileType?.toLowerCase()??'')&&
+    <VectorTraceTool key={identity+revision} api={vectors} revision={revision} scope={scope}/>}
+  </>
 }
 function useImageUrl(review: ImageToolReview | null) {
   const [url, setUrl] = useState('')

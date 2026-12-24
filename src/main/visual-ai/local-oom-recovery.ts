@@ -5,7 +5,7 @@ export class ConfirmedLocalOomError extends Error {
   recoveryCode?:string
   constructor(readonly failure:{id:string;backendId:string;model:string;executionId:string;fingerprint:string}){super('LOCAL_OOM')}
 }
-export interface LocalRecoveryScope {operationId?:string;mayRecover?():Promise<boolean>}
+export interface LocalRecoveryScope {operationId?:string;checkBinding?():void;mayRecover?():Promise<boolean>}
 export interface LocalRecoveryOutcome {
   state:'not-retried'|'recovery-incomplete'|'retry-response-received'|'retry-failed'
   physicalCalls:number
@@ -20,7 +20,7 @@ export function createInferenceCallBudget(scope:LocalRecoveryScope={},result?:(p
     get used(){return used},get remaining(){return 2-used},
     async invoke(input:VisionInvocation,provider:VisionProvider):Promise<unknown>{
       if(used>=2)throw Error('AI_CALL_LIMIT')
-      input.signal.throwIfAborted();used++
+      input.signal.throwIfAborted();scope.checkBinding?.();used++
       try{const payload=await provider.invokeOnce({...input,operationId:scope.operationId});result?.(payload);return payload}
       catch(error){result?.(undefined);if(input.signal.aborted){if(error instanceof ConfirmedLocalOomError)throw error;input.signal.throwIfAborted()}
         if(!(error instanceof ConfirmedLocalOomError)||used>=2||recovered||!scope.mayRecover||!provider.recoverLocal)throw error
@@ -36,6 +36,7 @@ export function createInferenceCallBudget(scope:LocalRecoveryScope={},result?:(p
         try{ready=await provider.recoverLocal(error,{...input,operationId:scope.operationId})}catch(e){
           error.recoveryCode=code(e);finish('recovery-incomplete',error.recoveryCode);throw error}
         if(input.signal.aborted||!ready){finish('not-retried',input.signal.aborted?'LOCAL_RECOVERY_CANCELLED':'LOCAL_NO_VALIDATED_LOWER_PLAN');throw error}
+        scope.checkBinding?.()
         used++
         try{const payload=await provider.invokeOnce({...input,operationId:scope.operationId});result?.(payload);finish('retry-response-received');return payload}
         catch(e){result?.(undefined);finish('retry-failed',code(e));throw e}

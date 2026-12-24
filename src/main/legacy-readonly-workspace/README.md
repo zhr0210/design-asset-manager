@@ -7,12 +7,12 @@ SHM or rollback journal before SQLite opens, starts a read transaction with
 confirmation and reads.
 
 Its path-free Interface exposes summary, list, lexical search and controlled
-preview bytes. It never calls `initDatabase`, schema initialization, legacy
+preview bytes. The separate original action uses original_path when declared and file_path for rows with no retained original reference. It returns image bytes and a SHA-256 digest after checking the selected roots, database, path and file identity again. It never calls `initDatabase`, schema initialization, legacy
 migration, `setDatabase`, Active Library Host or any writer. Old content is not
 automatically copied into Managed Library.
 
-Preview references are resolved only within a separately selected asset root.
-Historical `~/` references use the explicitly selected tilde root. Preview
+Image references are resolved only within a separately selected asset root.
+Historical `~/` references use the explicitly selected tilde root. Both image
 reads use `O_NOFOLLOW`, verify the opened file handle and selected roots, cap
 bytes at 32 MiB, and accept only PNG, JPEG, GIF or WebP signatures.
 

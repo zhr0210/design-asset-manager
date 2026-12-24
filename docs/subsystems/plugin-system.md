@@ -1,5 +1,7 @@
 # 插件与扩展子系统
 
+悬浮图片集合在插件系统完成后另行开发。本轮仅按 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md) 移除内置集合与窗口，未实现插件，也未赋予插件访问旧库或窗口的权限。
+
 **状态：目标架构／尚未交付。** 本轮只建立文档和检索入口，不实现公共SDK、MCP Client/Server、插件安装器或隔离运行时，也不执行第三方代码。当前五个运行系统见[软件目录](README.md)，本系统在目录中单列为规划。目标依据为[产品基准](../product/PRODUCT-FOUNDATION.md)、[0483核心边界](../adr/0483-ai-plus-core-product-and-extension-boundaries.md)及[0484现行修订](../adr/0484-extension-contracts-and-deferred-agent-development-access.md)。
 
 ## 按问题定位

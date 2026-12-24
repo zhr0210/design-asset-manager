@@ -50,6 +50,10 @@ AI读取材料改变含义、适用范围或检索链路时，批次结束按[�
 
 ## 验证与维护
 
+Codex 的 DAM 双端验收入口为 [`$verify-dam`](../../.codex/skills/verify-dam/SKILL.md)。按[功能地图](../../.codex/skills/verify-dam/features/README.md)选择命令，图片笔记用 `notes`，图片收录用 `intake`，视频收录与播放用 `motion`。核实删减后的用户路径时，不复用旧版专注、集合或交付报告。
+
+搜索专项的缺模型场景只评现有结果、选区和说明。助手专项验证空配置下的附件、草稿与发送限制。标签与文字案例使用独立回环答复，不能据此判断实际模型质量。
+
 以下是相关聚焦检查入口，按改动风险选择，不自动执行整组：
 
 - `npm run test-agent-context-router`

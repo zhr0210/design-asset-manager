@@ -23,7 +23,17 @@ export function writeWorkSet(a:Binding,input:WorkSetWrite,deviceId:string,layout
  if((c.kind==='save'||c.kind==='fork'&&c.move)&&previous!.revision>=Number.MAX_SAFE_INTEGER)fail('工作集修订达到安全上限，未覆盖内容。')
  if(catalog.requiresUpgrade&&!r.allowUpgrade)throw new ActiveLibraryHostError('work-set-upgrade-required','工作集更新需明确升级至 v16并清理历史备注/用色；旧版应用将无法打开。')
  if((c.kind==='create'||c.kind==='fork')&&catalog.sets.length>=200)fail('工作集数量达到当前上限。')
- if(c.kind!=='delete')for(const id of c.value.assetIds){const state=db.prepare('SELECT lifecycle_state AS state FROM asset_lifecycle WHERE design_asset_identity=?').get(id) as {state:string}|undefined;if(!state||(state.state!=='active'&&!previous?.assetIds.includes(id)))fail('部分素材不可用，请刷新选择。')}
+ if(c.kind!=='delete'){
+   const expected=new Map(r.expectedSources?.map(s=>[s.assetId,s.revision]))
+   const read=db.prepare('SELECT lifecycle_state AS state, revision FROM asset_lifecycle WHERE design_asset_identity=?')
+   for(const id of c.value.assetIds){
+     const current=read.get(id) as {state:string;revision:string}|undefined
+     if(expected.has(id)&&(current?.state!=='active'||expected.get(id)!==current.revision)){
+       throw new ActiveLibraryHostError('work-set-conflict','比较的素材不可用或来源版本已变化，请重新核对后再加入。')
+     }
+     if(!current||(current.state!=='active'&&!previous?.assetIds.includes(id)))fail('部分素材不可用，请刷新选择。')
+   }
+ }
  if(Number(db.pragma('user_version',{simple:true}))<16)throw new ActiveLibraryHostError('work-set-upgrade-required','请先完成有备份的工作集退役升级。')
  if(c.kind==='delete')db.prepare('DELETE FROM work_sets WHERE id=?').run(c.id)
  else {if(c.kind==='fork'&&c.value.assetIds.some(id=>!previous!.assetIds.includes(id)))fail('转入新工作集仅支持当前集合成员。');const id=(c.kind==='create'||c.kind==='fork')?'work-set:'+randomUUID():c.id,v=c.value;if(c.kind==='create'||c.kind==='fork')db.prepare('INSERT INTO work_sets(id,name,columns_count,revision,created_at) VALUES(?,?,?,?,?)').run(id,v.name,v.columns,1,new Date().toISOString());else db.prepare('UPDATE work_sets SET name=?,columns_count=?,revision=revision+1 WHERE id=?').run(v.name,v.columns,id)

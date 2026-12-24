@@ -6,25 +6,15 @@ import type { Asset } from '../src/renderer/stores/asset.store'
 import type { AssetDiscoveryMatch } from '../src/shared/workflows/asset-discovery.workflow'
 
 // 1. Install synthetic window and damClient BEFORE importing store
-let initialAutoLoadSettled!: () => void
-const initialAutoLoadPromise = new Promise<void>((resolve) => {
-  initialAutoLoadSettled = resolve
-})
-
-let isInitialImport = true
+const initialRequests: string[] = []
 let mockListAssets: (params?: any) => Promise<any> = async () => {
-  if (isInitialImport) {
-    isInitialImport = false
-    queueMicrotask(() => {
-      queueMicrotask(() => {
-        initialAutoLoadSettled()
-      })
-    })
-    return []
-  }
+  initialRequests.push('assets')
   return []
 }
-let mockTagList: () => Promise<any> = async () => ({ success: true, tags: [] })
+let mockTagList: () => Promise<any> = async () => {
+  initialRequests.push('tags')
+  return { success: true, tags: [] }
+}
 let mockAssetTagListByAsset: (assetId: string) => Promise<any> = async () => ({ success: true, relations: [] })
 let mockAssetTagAdd: (assetId: string, tagId: string) => Promise<any> = async () => ({ success: true })
 
@@ -40,9 +30,9 @@ const mockApi = {
   damClient: mockApi
 }
 
-// 2. Import store and deterministically await initial auto load
+// Only the active session may initiate the first load.
 const { useAssetStore } = await import('../src/renderer/stores/asset.store')
-await initialAutoLoadPromise
+assert.deepEqual(initialRequests, [], 'An empty workspace must not request library data at module import')
 
 function createMockDbAsset(id: string, overrides: Record<string, any> = {}) {
   return {
@@ -753,7 +743,40 @@ async function runTests() {
       for(let refresh=0;refresh<25;refresh++)await useAssetStore.getState().loadAssets()
       assert.equal(requests.length,25)
       assert.ok(requests.every(request=>request.retainSnapshot===false),'Background row refreshes must not leak unused paging snapshots')
+      const ids=Array.from({length:523},(_,i)=>'page-'+i)
+      let added=false
+      useAssetStore.setState({bulkSelectedAssetIds:ids})
+      Object.assign(mockApi,{readSearchAssets:async({ids:chunk}:{ids:string[]})=>{
+        assert.ok(chunk.length<=500)
+        if(!added){
+          added=true
+          useAssetStore.getState().toggleBulkSelectedAssetId('midflight')
+          useAssetStore.getState().toggleBulkSelectedAssetId(ids[0])
+        }
+        return chunk.filter(id=>id!==ids[31]).map(id=>({id,revision:1,fileName:id+'.png',title:id,tags:[],tagAliases:[]}))
+      }})
+      await useAssetStore.getState().loadAssets()
+      assert.deepEqual(useAssetStore.getState().bulkSelectedAssetIds,[...ids.slice(1).filter(id=>id!==ids[31]),'midflight'],
+        'refresh keeps still-authorized cross-page selections in click order, including new selections while awaiting a page')
+      assert.equal(useAssetStore.getState().assets.some(a=>a.id==='midflight'),true)
       assert.equal(useAssetStore.getState().assetLoadStatus,'ready')
+      let legacyReads=0
+      mockListAssets=async()=>{legacyReads++;return []}
+      let inspected='closed'
+      Object.assign(mockApi,{library:{inspect:async()=>({state:inspected,identity:null,generation:null})}})
+      for (inspected of ['closed','quiescing','unopened','recovery-required']){
+        useAssetStore.getState().resetForLibraryTransition()
+        await useAssetStore.getState().loadAssets()
+        assert.equal(legacyReads,0,'Scoped clients must not fall back to listing an unready library')
+        assert.equal(useAssetStore.getState().assetLoadStatus,'idle')
+      }
+      const pages=requests.length
+      Object.assign(mockApi,{library:{inspect:async()=>{
+        useAssetStore.getState().resetForLibraryTransition()
+        return {state:'ready',identity:'prior',generation:'prior-generation'}
+      }}})
+      await useAssetStore.getState().loadAssets()
+      assert.equal(requests.length,pages,'Do not use the previous scope after switching libraries during inspect')
     }finally{for(const key of ['library','searchAssetsPage','readSearchAssets'])Reflect.deleteProperty(mockApi,key)}
   }
   console.log('--- All asset-store-loading behavior tests PASSED successfully ---')

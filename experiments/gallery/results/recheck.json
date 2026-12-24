@@ -1,0 +1,92 @@
+[
+  {
+    "id": "doctor-JvvDJL",
+    "mode": "doctor",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "5204bd1257d6d8e5899bb0e2137756006d06dac1",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 5
+    }
+  },
+  {
+    "id": "search-5EhmUM",
+    "mode": "search",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "5204bd1257d6d8e5899bb0e2137756006d06dac1",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 39
+    }
+  },
+  {
+    "id": "assistant-sOWLzo",
+    "mode": "assistant",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "5204bd1257d6d8e5899bb0e2137756006d06dac1",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 35
+    }
+  },
+  {
+    "id": "navigation-GCM0z8",
+    "mode": "navigation",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "5204bd1257d6d8e5899bb0e2137756006d06dac1",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 32
+    }
+  },
+  {
+    "id": "reconnect-XhAphj",
+    "mode": "reconnect",
+    "build": "dam-0b467bcfcda63846",
+    "revision": "5204bd1257d6d8e5899bb0e2137756006d06dac1",
+    "electron": "30.5.1",
+    "browser": "Chrome 159.0.8154.59",
+    "passed": true,
+    "foreignRequests": 0,
+    "pageErrors": 0,
+    "cleanup": {
+      "normalExit": true,
+      "hostStopped": true,
+      "browserStopped": true,
+      "tempRemoved": true,
+      "evidenceVerified": 30
+    }
+  }
+]

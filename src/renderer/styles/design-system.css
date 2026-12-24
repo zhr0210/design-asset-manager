@@ -327,7 +327,7 @@
 .ui-detail-disclosure > div { padding: 0 18px 18px; }
 @media (max-width: 1279px) { .ui-bulk-dock { left: 16px; right: 16px; gap: 9px; padding-inline: 12px; } .ui-bulk-dock button { padding-inline: 10px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } .ui-switch::after, .ui-tool-page *, .ui-bulk-dock * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
-.ai-workspace .ai-section-tabs { position: sticky; top: 0; z-index: 20; background: var(--glass-dense); backdrop-filter: var(--glass-blur); padding: 5px; border: 1px solid var(--glass-edge); }
+.ai-workspace .ai-section-tabs { background: var(--glass-dense); backdrop-filter: var(--glass-blur); padding: 5px; border: 1px solid var(--glass-edge); }
 .ai-section-tabs button { transition: color var(--motion-fast),background var(--motion-fast); }
 .ai-section-tabs button[aria-pressed='true'] { background: var(--ui-accent-soft); color: var(--ui-accent); box-shadow: inset 0 1px 0 var(--glass-highlight); border-color: transparent; }
 .ai-workspace > div > main > section:first-child { border: none; padding: 0 0 10px; background: transparent !important; box-shadow: none; }

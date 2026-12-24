@@ -43,13 +43,31 @@ function routeFixture(t) {
 test('selected routes keep related open problems, common lessons and one cross-module record', () => {
   const entries = loadDevelopmentFeedback(ROOT, knownRoutes)
   const search = selectDevelopmentFeedback(entries, ['asset-discovery', 'asset-workspace'])
-  assert.deepEqual(search.problems.map(entry => entry.id), ['DAM-P001', 'DAM-P003'])
+  assert.equal(entries.find(entry => entry.id === 'DAM-P003')?.status, 'resolved')
+  assert.ok(!search.problems.some(entry => entry.id === 'DAM-P003'))
+  const reopened = entries.filter(entry => entry.id === 'DAM-P003').map(entry => ({...entry,status:'needs-reproduction'}))
+  assert.deepEqual(selectDevelopmentFeedback(reopened,['asset-workspace','desktop-shell']).problems.map(entry=>entry.id),['DAM-P003'])
   assert.equal(search.lessons.filter(entry => entry.id === 'DAM-L005').length, 1)
   assert.ok(search.lessons.some(entry => entry.group === 'common'))
   assert.ok(!search.problems.some(entry => entry.id === 'DAM-P002'))
   const packaging = selectDevelopmentFeedback(entries, ['release-packaging'])
-  assert.deepEqual(packaging.problems, [])
+  for (const item of packaging.problems) assert.deepEqual(item.matchedRoutes, ['release-packaging'])
   assert.deepEqual(packaging.lessons.map(entry => entry.id), ['DAM-L001'])
+})
+
+test('an open first-launch issue reaches both owners once and leaves both after verification', t => {
+  const root = fixture(t)
+  const file = path.join(root, 'docs/agents/DEVELOPMENT-PROBLEMS.md')
+  const owners = ['release-packaging', 'desktop-shell']
+  for (const status of ['open', 'resolved']) {
+    fs.writeFileSync(file, problem('DAM-P019', owners.join(', '), status) + problem('DAM-P020', 'asset-discovery'))
+    const entries = loadDevelopmentFeedback(root, knownRoutes)
+    for (const routes of [[owners[0]], [owners[1]], owners]) {
+      const { problems } = selectDevelopmentFeedback(entries, routes)
+      assert.deepEqual(problems.map(item => [item.id, item.matchedRoutes]),
+        status === 'open' ? [['DAM-P019', routes]] : [])
+    }
+  }
 })
 
 test('a local update changes the next read and a resolved problem leaves the active set', t => {
@@ -88,7 +106,14 @@ test('the real context route consumes feedback and keeps it inside its token bud
   const pack = buildContextPack({ ...context, root: ROOT, explicitRoute: 'asset-discovery',
     snapshot: { head: 'fixed-test', dirty: true } })
   assert.equal(pack.ok, true, JSON.stringify(pack.error))
-  assert.ok(pack.feedback.problems.some(entry => entry.id === 'DAM-P001'))
+  assert.ok(!pack.feedback.problems.some(entry => entry.id === 'DAM-P001'), 'verified fixes stay in the evidence register')
+  const selected = selectDevelopmentFeedback(loadDevelopmentFeedback(ROOT, knownRoutes), ['asset-discovery'])
+  assert.deepEqual(pack.feedback.problems, selected.problems.slice(0,pack.feedback.problems.length))
+  assert.equal(pack.feedback.problems.length + pack.feedback.lessons.length + pack.feedback.deferred,
+    selected.problems.length + selected.lessons.length + selected.deferred)
+  const workspace = buildContextPack({ ...context, root: ROOT, explicitRoute: 'asset-workspace',
+    snapshot: { head: 'fixed-test', dirty: true } })
+  assert.ok(!workspace.feedback.problems.some(entry => entry.id === 'DAM-P003'))
   assert.ok(pack.feedback.lessons.some(entry => entry.id === 'DAM-L005' && entry.check.includes('测试替身')))
   assert.equal(pack.feedback.writeBack.problems, 'docs/agents/DEVELOPMENT-PROBLEMS.md')
   assert.ok(pack.budget.estimatedTokens <= pack.budget.maxEstimatedTokens)

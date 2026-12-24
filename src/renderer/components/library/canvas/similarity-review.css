@@ -1,0 +1,42 @@
+.gallery-design dialog.organization-modal.similarity-review {
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  width: min(700px, calc(100vw - 32px));
+  font-size: 13px;
+  line-height: 1.6;
+}
+.gallery-design .similarity-review header { margin-bottom: 8px; }
+.similarity-review .similarity-detail { color: color-mix(in srgb, var(--ink) 30%, var(--muted)); font-size: 12px; }
+.similarity-review p { margin: 8px 0; }
+.similarity-switch {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  margin: 4px 0 12px;
+  background: var(--surface-soft);
+  border-radius: 13px;
+}
+.gallery-design .similarity-review button { min-height: 34px; padding: 6px 12px; border-radius: 10px; }
+.gallery-design .similarity-review button.icon { width: 34px; padding: 0; }
+.gallery-design .similarity-switch button { background: transparent; }
+.gallery-design .similarity-switch button[aria-pressed=true] { color: var(--surface); background: var(--ink); }
+.similarity-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
+.similarity-images figure { margin: 0; min-width: 0; }
+.similarity-images figure > div {
+  display: grid;
+  place-items: center;
+  height: clamp(120px, min(29vh, 39vw), 300px);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+.similarity-images img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.similarity-images figcaption, .similarity-images small { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.similarity-images figcaption { margin-top: 8px; font-weight: 500; }
+.similarity-images small { color: color-mix(in srgb, var(--ink) 30%, var(--muted)); font-size: 12px; }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .gallery-design dialog.organization-modal.similarity-review { background: var(--surface); }
+}
+@media (forced-colors: active) {
+  .similarity-switch button[aria-pressed=true] { outline: 2px solid Highlight; }
+}

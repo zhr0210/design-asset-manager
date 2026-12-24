@@ -12,6 +12,7 @@ const backend = {
   name: "Fixture",
   type: "openai-compatible",
   enabled: true,
+  processingLocation: "local-service",
   baseUrl: "http://127.0.0.1:1/v1",
   defaultModel: "fixture",
   timeoutMs: 1000,
@@ -30,7 +31,10 @@ const context = {
 };
 function controller(
   read = async () => context,
-  settings = () => ({
+  settings: () => {
+    aiBackends: (typeof backend)[];
+    aiTaskModels: { analyze?: { backendId: string; model: string } };
+  } = () => ({
     aiBackends: [backend],
     aiTaskModels: { analyze: { backendId: backend.id, model: backend.defaultModel } },
   }),
@@ -73,7 +77,7 @@ function controller(
 const tick = () => new Promise<void>((r) => setImmediate(r));
 
 await test("an unset or disabled default requires an explicit choice instead of falling back to cloud", async () => {
-  const cloud = { ...backend, id: "cloud", baseUrl: "https://example.invalid/v1" };
+  const cloud = { ...backend, id: "cloud", processingLocation: "external-service", baseUrl: "https://example.invalid/v1" };
   const missing = controller(undefined, () => ({ aiBackends: [cloud], aiTaskModels: {} }));
   await assert.rejects(missing.api.resolveRule("caption"), /MODEL_UNAVAILABLE/);
   assert.equal(missing.sends(), 0);
@@ -86,6 +90,16 @@ await test("an unset or disabled default requires an explicit choice instead of 
   assert.equal(chosen.backendId, cloud.id);
   assert.equal(chosen.location, "external");
   assert.equal(revoked.sends(), 0);
+});
+
+await test("a loopback backend without an explicit processing location cannot be silently trusted", async () => {
+  const unconfirmed = { ...backend, processingLocation: "" };
+  const { api, sends } = controller(undefined, () => ({
+    aiBackends: [unconfirmed],
+    aiTaskModels: { analyze: { backendId: backend.id, model: backend.defaultModel } },
+  }));
+  await assert.rejects(api.resolveRule("caption"), /AI_LOCATION_UNCONFIRMED/);
+  assert.equal(sends(), 0);
 });
 
 await test("closing an owner during asynchronous review never recreates its discarded plan", async () => {

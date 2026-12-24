@@ -7,13 +7,12 @@ export type CardDraft = { warmth: number; rotation: number; editRequest: string;
 export const defaultCardDraft: CardDraft = { warmth: 0, rotation: 0, editRequest: '', prompt: '', tool: null }
 export const previewFilter = (warmth: number) => `sepia(${warmth / 160}) saturate(${1 + warmth / 150}) contrast(${1 + warmth / 600})`
 
-export function FloatingAssetCard({ asset, artwork, draft, onDraft, onClose, onFocus, onPrevious, onNext, onCopy, tell }: {
+export function FloatingAssetCard({ asset, artwork, draft, onDraft, onClose, onPrevious, onNext, onCopy, tell }: {
   asset?: { id: number; title: string; format: string; tags: string[] }
   artwork: React.ReactNode
   draft: CardDraft
   onDraft(value: CardDraft): void
   onClose(): void
-  onFocus(): void
   onPrevious(): void
   onNext(): void
   onCopy(): void
@@ -41,7 +40,6 @@ export function FloatingAssetCard({ asset, artwork, draft, onDraft, onClose, onF
         <span className="rp-card-filename">{asset ? `${asset.title}.${asset.format.toLowerCase()}` : '素材卡片'}</span>
         <GripHorizontal className="rp-card-grip" size={16} aria-label="拖动卡片标题栏" />
         <button aria-label={pinned ? '取消固定卡片位置' : '固定卡片位置'} aria-pressed={pinned} onClick={() => setPinned(!pinned)}><Pin size={14} /></button>
-        <button aria-label="进入专注查看" onClick={onFocus}><Maximize2 size={14} /></button>
       </header>
       {asset ? <div className="rp-card-scroll">
         <div className="rp-card-image">

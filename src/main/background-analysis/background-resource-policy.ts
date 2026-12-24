@@ -1,3 +1,23 @@
+import type {BackgroundExecutionRule,BackgroundExecutionSnapshot} from '../../shared/contracts/background-analysis.contract'
+
+import type { VisualAdmission } from '../visual-ai/visual-admission'
+
+export function backgroundResourceWait(status: ReturnType<VisualAdmission['resourceStatus']>) {
+ if (status.reason) return status.reason
+ if (status.pressure) return '内存压力尚未解除，等待余量持续稳定。'
+ if (status.work.active || status.work.ocrRequests) return '本机检索或推理正在执行，结束后继续。'
+ return null
+}
+
+export function reservedCalls(rule:BackgroundExecutionRule) {
+ return rule.location==='external' ? 2 : 0
+}
+
+export function withinDailyBudget(rule:BackgroundExecutionRule,snapshot:BackgroundExecutionSnapshot) {
+ const units=reservedCalls(rule)
+ return !units || snapshot.budgetUsed+units<=snapshot.policy.dailyCallLimit
+}
+
 export type Signal<T>={kind:'known';value:T;sampledAt:number}|{kind:'unknown'}
 export interface BackgroundTelemetry {memory:Signal<{free:number;total:number}>;battery:Signal<boolean>;lowPower:Signal<boolean>;thermal:Signal<'nominal'|'fair'|'serious'|'critical'>;idle:Signal<'active'|'idle'|'locked'>;visible:Signal<boolean>;gpuFree:Signal<number>}
 /** A trusted adapter must supply qualification. B01 production supplies null, never a backend URL. */

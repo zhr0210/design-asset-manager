@@ -31,6 +31,38 @@ assert.equal(transitions.busy(), true, 'successful quit never admits a new nativ
 await assert.rejects(transitions.request('browser:one', 'switch-library', async () => { writes++ }), /请先完成/)
 console.log('PASS transition checks all drafts, rejects another owner, reviews late edits again, and preserves cancellation')
 
+for (const drafts of [0,1]) {
+  for (const fail of [false,true]) {
+    await test(`coalesce refreshes until the switch ends (drafts ${drafts}, failed ${fail})`,async()=>{
+      const seen:string[]=[]
+      const host=createWorkspaceTransitions({
+        snapshot:async()=>({fingerprint:'same',drafts,nativeDrafts:0,accounts:0}),
+        flush:async()=>{},notify:(_,frozen)=>{if(!frozen)seen.push('unfreeze')}
+      })
+      const operation=host.request('browser:other','switch-library',async()=>{
+        host.afterApply('workspace',()=>seen.push('stale'))
+        host.afterApply('assistant:other',()=>seen.push('other'))
+        host.afterApply('workspace',()=>seen.push(host.applying()?'blocked':'refreshed'))
+        assert.deepEqual(seen,drafts?['unfreeze']:[])
+        if(fail)throw Error('SWITCH_FAILED')
+        return 'ready'
+      })
+      const checked=fail?assert.rejects(operation,/SWITCH_FAILED/):operation
+      if(drafts){
+        await new Promise(resolve=>setImmediate(resolve))
+        const confirmation=host.confirm('browser:other',host.pending('browser:other')!.id)
+        if(fail)await assert.rejects(confirmation,/SWITCH_FAILED/)
+        else await confirmation
+      }
+      await checked
+      assert.deepEqual(seen.filter(v=>v!=='unfreeze'),['refreshed','other'])
+      assert.equal(seen[seen.indexOf('refreshed')-1],'unfreeze')
+      host.afterApply('workspace',()=>seen.push('immediate'))
+      assert.equal(seen.at(-1),'immediate')
+    })
+  }
+}
+
 const expiryMs = 5 * 60_000
 const settle = () => new Promise<void>(resolve => setImmediate(resolve))
 function deferred<T>() {

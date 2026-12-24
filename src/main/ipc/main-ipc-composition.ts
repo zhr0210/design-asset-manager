@@ -20,10 +20,7 @@ import {registerAssetOcrIpc} from './asset-ocr.ipc'
 import { registerTagIntentIpc } from './independent-tag-intent.ipc'
 import type { createTagIntentController } from '../independent-tags/tag-intent-controller'
 import type {createOcrController} from '../ocr/ocr-controller'
-import * as WorkChannels from '../../shared/contracts/work-set.contract'
-import {registerWorkSetIpc} from './work-set.ipc'
 import {registerWorkMediaIpc} from './work-media.ipc'
-import type {createWorkWindowController} from '../work-mode/work-window-controller'
 import { registerImageToolsIpc } from './image-tools.ipc'
 import type { createImageToolsController } from '../image-tools/image-tools-controller'
 import { registerActiveLibraryIpc, type ActiveLibraryIpcDependencies } from './active-library.ipc'
@@ -42,15 +39,13 @@ import { registerVisualAiIpc } from './visual-ai.ipc'
 import type { createVisualAiController } from '../visual-ai/visual-ai-controller'
 
 export interface MainIpcCompositionDependencies {
-  workMedia?:ReturnType<typeof import('../work-mode/work-media-controller').createWorkMediaController>
-  workMediaOwner?:(event:import('../local-host/client-context').MainInvokeContext)=>string
+  videoImportHost?:import('../../shared/contracts/active-library.contract').ActiveLibraryHost
   aiAcceptance?:ReturnType<typeof createAcceptanceService>;aiConnections?:AiConnectionService
   openAuthUrl?:(url:string)=>Promise<void>
   settingsService: SettingsServicePort
   selectSettingsFolder: SettingsFolderSelectionPort
   modelLibraryWorkspace: CreateModelLibraryWorkspaceIpcHandlersInput
   activeLibrary: ActiveLibraryIpcDependencies
-  workWindows?:ReturnType<typeof createWorkWindowController>
   assetCard?: ReturnType<typeof createAssetCardController>
   imageTools?: ReturnType<typeof createImageToolsController>
   ocr?:ReturnType<typeof createOcrController>
@@ -72,9 +67,7 @@ export interface MainIpcCompositionDependencies {
 
 /** Registers the production Main invoke/event surface exactly once per channel. */
 export function registerMainIpcComposition(dependencies: MainIpcCompositionDependencies): void {
-  registerWorkMediaIpc({controller:dependencies.workMedia,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,owner:event=>dependencies.workMediaOwner?.(event)??'workspace'})
-  if(dependencies.workWindows)registerWorkSetIpc({controller:dependencies.workWindows,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true})
-  else for(const channel of [WorkChannels.WORK_SET_READ,WorkChannels.WORK_SET_WRITE,WorkChannels.WORK_WINDOWS_LIST,WorkChannels.WORK_WINDOWS_CONTROL,WorkChannels.WORK_WINDOW_OPEN,WorkChannels.WORK_WINDOW_RESTORE,WorkChannels.WORK_WINDOW_RECOVER,WorkChannels.WORK_WINDOW_HIDE_MAIN,WorkChannels.WORK_WINDOW_INSPECT,WorkChannels.WORK_WINDOW_ACTION,WorkChannels.WORK_WINDOW_NOTE_READ,WorkChannels.WORK_WINDOW_NOTE_SAVE])dependencies.handle(channel,()=>({success:false,error:'工作窗口服务不可用。'}))
+  if(dependencies.videoImportHost)registerWorkMediaIpc({host:dependencies.videoImportHost,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true})
   registerSettingsIpc(dependencies.settingsService, dependencies.selectSettingsFolder, dependencies.handle,event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,()=>dependencies.aiConnections?.configurationChanged())
   if(dependencies.aiAcceptance)registerAiAcceptanceIpc({service:dependencies.aiAcceptance,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true})
   if(dependencies.aiConnections)registerAiConnectionIpc({service:dependencies.aiConnections,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,openAuthUrl:dependencies.openAuthUrl})

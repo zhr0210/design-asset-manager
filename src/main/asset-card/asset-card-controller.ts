@@ -5,6 +5,7 @@ import type { AssetCardAction, AssetCardContext, AssetCardOpenRequest, AssetCard
 
 export interface AssetCardWindow {
   publish(state: AssetCardSnapshot | null): void
+  recoverDisplays?(): void
   show(): void
   setPinned(value: boolean): void
   close(): void
@@ -176,7 +177,8 @@ export function createAssetCardController(deps: {
     publish()
     return { ok: true, state: inspect() }
   })
-  return { open, act, syncDraft, inspect, refresh, invalidate, close, isTrusted: (event: unknown) => Boolean(window?.isTrusted(event)) }
+  const recoverDisplays=()=>{if(state&&matches(state.context))window?.recoverDisplays?.()}
+  return { recoverDisplays, open, act, syncDraft, inspect, refresh, invalidate, close, isTrusted: (event: unknown) => Boolean(window?.isTrusted(event)) }
 }
 
 const opaque = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(value)

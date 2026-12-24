@@ -1,3 +1,8 @@
+import {applyCreativeSchema} from './creative-notes.schema'
+import {applyTranscriptionSchema} from '../ocr/transcription.schema'
+import {applyVectorLibrarySchema} from './vector-library.schema'
+import {applyAssetUsageSchema} from './asset-usage.schema'
+import {applySmartFilterSchema} from './smart-filter.schema'
 import {applyBackgroundOcrSchema} from '../background-ocr/background-ocr.schema'
 import {applyBasicAnalysisSchema} from '../background-analysis/basic-analysis.schema'
 import {applyBackgroundAnalysisSchema} from '../background-analysis/background-analysis.schema'
@@ -228,7 +233,12 @@ export function assertLibraryDataSchema(database: Database.Database): void {
     })
     initializeLibraryDataSchema(expected)
     const version = database.pragma('user_version', { simple: true })
-    if(version===16)applyWorkSetRetirementSchema(expected)
+    if(version===21)expected.transaction(()=>applyCreativeSchema(expected))()
+    else if(version===20)expected.transaction(()=>applyTranscriptionSchema(expected))()
+    else if(version===19)expected.transaction(()=>applyVectorLibrarySchema(expected))()
+    else if(version===18)applyAssetUsageSchema(expected)
+    else if(version===17)applySmartFilterSchema(expected)
+    else if(version===16)applyWorkSetRetirementSchema(expected)
     else if(version===15)applyWorkMediaSchema(expected)
     else if(version===14)applyBasicAnalysisSchema(expected)
     else if(version===13){applyTagExecutionSchema(expected);applyTagDecisionSchema(expected);applyBackgroundAnalysisSchema(expected);applyBackgroundOcrSchema(expected)}

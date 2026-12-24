@@ -64,7 +64,7 @@ await test('user pause/cancel survives policy toggles, Trash restoration and fre
   await configure(f);const a=await f.add(),scope={...f.scope,assetId:a.id},s=await f.host.readBackgroundAnalysis(scope),tag=s.intents.find(i=>i.capability==='tags')!,ocr=s.intents.find(i=>i.capability==='ocr')!
   const pause={...scope,id:tag.id,sessionToken:s.sessionToken,expectedRevision:tag.revision,action:'pause' as const};await f.host.changeBackgroundIntent(pause);await assert.rejects(f.host.changeBackgroundIntent(pause))
   await f.host.changeBackgroundIntent({...scope,id:ocr.id,sessionToken:s.sessionToken,expectedRevision:ocr.revision,action:'cancel'});await configure(f,false);await configure(f,true)
-  const asset=(await f.host.listAssets())[0],plan=await f.host.prepareTrash({kind:'move-design-asset-to-trash',designAssetIdentity:a.id,expectedRevision:asset.revision});const trash=await f.host.dispatchTrash({kind:'confirm-plan',planReceipt:plan.plan.receipt});await f.host.dispatchTrash({kind:'restore-design-asset',designAssetIdentity:a.id,expectedRevision:trash.revision})
+  const asset=(await f.host.listAssets())[0],plan=await f.host.prepareTrash({designAssetIdentity:a.id,expectedRevision:asset.revision});const trash=await f.host.dispatchTrash({kind:'confirm-plan',planReceipt:plan.plan.receipt});await f.host.dispatchTrash({kind:'restore-design-asset',designAssetIdentity:a.id,expectedRevision:trash.revision})
   await f.host.close();await f.host.reopen();const restored=await f.host.readBackgroundAnalysis(scope);assert.equal(restored.intents.length,3);assert.equal(restored.intents.find(i=>i.capability==='tags')!.state,'user-paused');assert.equal(restored.intents.find(i=>i.capability==='ocr')!.state,'cancelled')
   await assert.rejects(f.host.changeBackgroundIntent({...pause,expectedRevision:2,action:'resume'}));await assert.rejects(f.host.changeBackgroundIntent({...scope,id:ocr.id,sessionToken:restored.sessionToken,expectedRevision:2,action:'resume'}))
   const resumed=await f.host.changeBackgroundIntent({...pause,sessionToken:restored.sessionToken,expectedRevision:2,action:'resume'});assert.equal(resumed.intents.find(i=>i.capability==='tags')!.state,'waiting');await f.host.changeBackgroundIntent({...pause,sessionToken:restored.sessionToken,expectedRevision:3})
@@ -88,10 +88,9 @@ await test('OCR maintenance rejects in-flight configure, blocks new operations a
  const configuring=ocr.configure();await started;assert.throws(()=>ocr.holdForMaintenance());release();await configuring
  const a=ocr.holdForMaintenance(),b=ocr.holdForMaintenance();await assert.rejects(ocr.configure());await assert.rejects(ocr.prepare({libraryIdentity:'fixture',generation:'fixture',assetIds:['fixture']}));await assert.rejects(ocr.run('expired'));a();await assert.rejects(ocr.configure());b();assert.equal(calls,0)
 })
-const unknownTelemetry=()=>({memory:{kind:'unknown' as const},battery:{kind:'unknown' as const},lowPower:{kind:'unknown' as const},thermal:{kind:'unknown' as const},idle:{kind:'unknown' as const},visible:{kind:'unknown' as const},gpuFree:{kind:'unknown' as const}})
 await test('controller and formal IPC keep card members scoped and reject late owner reads',async()=>{
  const f=await fixture(),admission=createVisualAdmission();let release!:()=>void,entered!:()=>void,delay=false
- const gate=new Promise<void>(r=>{release=r}),started=new Promise<void>(r=>{entered=r}),host={...f.host,readBackgroundAnalysis:async(...args:Parameters<typeof f.host.readBackgroundAnalysis>)=>{const v=await f.host.readBackgroundAnalysis(...args);if(delay){entered();await gate}return v}},c=createBackgroundAnalysisController({host,admission,telemetry:unknownTelemetry,holdOcr:()=>()=>{},visuals:{suspendAndDrain:async()=>{},resume:()=>{}}}),handlers=new Map<string,any>(),main={}as any,card={}as any
+ const gate=new Promise<void>(r=>{release=r}),started=new Promise<void>(r=>{entered=r}),host={...f.host,readBackgroundAnalysis:async(...args:Parameters<typeof f.host.readBackgroundAnalysis>)=>{const v=await f.host.readBackgroundAnalysis(...args);if(delay){entered();await gate}return v}},c=createBackgroundAnalysisController({host,admission,holdOcr:()=>()=>{},visuals:{suspendAndDrain:async()=>{},resume:()=>{}}}),handlers=new Map<string,any>(),main={}as any,card={}as any
  try{
   await configure(f);const a=await f.add(),scope={...f.scope,assetId:a.id}
   registerBackgroundAnalysisIpc({controller:c,card:{isTrusted:(e:any)=>e===card,inspect:()=>({token:'one',context:scope})}as any,isMain:e=>e===main,handle:(name,handler)=>{handlers.set(name,handler)}})
@@ -137,8 +136,8 @@ await test('the frozen v11 reader refuses v12 without changing database bytes',a
 })
 await test('policy receipts expire or lose authority, and overlapping barriers are not released by an upgrade',async()=>{
  const f=await fixture(),admission=createVisualAdmission();let now=0,held=false,resumes=0
- const c=createBackgroundAnalysisController({host:f.host,admission,telemetry:unknownTelemetry,now:()=>now,holdOcr:()=>{held=true;return()=>{held=false}},visuals:{suspendAndDrain:async()=>{assert.equal(held,true)},resume:()=>{resumes++}}})
- const input={...f.scope,enabled:true,capabilities:{tags:true,caption:true,ocr:true},expectedRevision:0}
+ const c=createBackgroundAnalysisController({host:f.host,admission,now:()=>now,holdOcr:()=>{held=true;return()=>{held=false}},visuals:{suspendAndDrain:async()=>{assert.equal(held,true)},resume:()=>{resumes++}}})
+ const input={...f.scope,sessionToken:(await f.host.readBackgroundAnalysis(f.scope)).sessionToken,enabled:true,capabilities:{tags:true,caption:true,ocr:true},expectedRevision:0}
  try{const old=await c.prepare('main',input);now=300001;await assert.rejects(c.confirm('main',old.receipt));const revoked=await c.prepare('main',input);c.invalidate();await assert.rejects(c.confirm('main',revoked.receipt));const good=await c.prepare('main',input),other=admission.hold();await c.confirm('main',good.receipt);assert.equal(resumes,1);assert.equal(held,false);assert.equal(admission.inspect().accepting,false);other()}finally{c.invalidate();admission.invalidate();await f.close()}
 })
 await test('OCR preparation is fenced, and a real prepared review is invalidated by the idle maintenance lock',async()=>{

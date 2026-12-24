@@ -21,7 +21,7 @@
 | [极简素材画布与首页视频研究](MINIMAL-CANVAS-20260914.md) | 日期化设计/实施来源 |
 | [单层原生磨砂与工作窗口交互](NATIVE-WORK-MATERIAL-20260920.md) | 日期化设计/实施来源 |
 | [Design Asset Manager · 功能与 UI/UX 交接报告](UI-UX-HANDOFF-20260911.md) | 日期化设计/实施来源 |
-| [B悬浮工作窗交互规格](INTERACTIONS.md#work-window) | 现行用户交互契约 |
+| [集合窗口退役说明](INTERACTIONS.md#work-window) | 历史边界 |
 | [主工作台与独立大预览交互规格](INTERACTIONS.md#workspace) | 现行用户交互契约 |
 | [工作台动效与全局交互](WORKSPACE-MOTION.md) | 日期化设计/实施来源 |
 | [素材工作台：交互与 UI 设计系统](WORKSPACE-UI-SYSTEM.md) | 日期化设计/实施来源 |

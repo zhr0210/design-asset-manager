@@ -29,22 +29,36 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
  const clone=value=>structuredClone(value),scope={libraryIdentity:'library:fixture',generation:'generation:fixture',assetId:'asset:one'},draftScope={...scope,kind:'ocr',entityId:scope.assetId};
  const evidence={id:'evidence:one',assetId:scope.assetId,assetRevision:'asset-revision:one',sourceRef:'source:fixture',inputSha256:'1'.repeat(64),createdAt:'2026-10-02T00:00:00.000Z',observation:{engine:'rapidocr-onnxruntime',version:'1.4.4',recipe:'rapidocr-preview-v1',modelSha256:{det:'2'.repeat(64),cls:'3'.repeat(64),rec:'4'.repeat(64)},width:100,height:100,elapsedMs:1,threshold:.5,blocks:[{text:'Original recognition',confidence:.9,polygon:[[0,0],[1,0],[1,1],[0,1]]}]}};
  let saved={sessionToken:'session:fixture',revision:1,requiresUpgrade:false,evidence,editedText:null},pending=null,holdRead=0;const pendingReads=[],reads=[],writes=[],draftPuts=[],draftRemoves=[],listeners=new Set();let show=()=>{},reopen=()=>{};
- const asset=()=>({id:scope.assetId,title:'Synthetic OCR asset',aiOcrText:saved.editedText??'Original recognition',ocr:{evidenceId:evidence.id,revision:saved.revision,text:saved.editedText??'Original recognition',sourceText:'Original recognition',edited:saved.editedText!==null,engine:'rapidocr-onnxruntime',version:'1.4.4',createdAt:evidence.createdAt,blockCount:1}});
+ const visualMode=location.hash==='#visual'
+ if(visualMode)saved={...saved,revision:0,schemaVersion:14,evidence:null,visual:{id:'vision:one',model:'Fixture 1',text:'JULV',createdAt:evidence.createdAt,sourceRef:'preview:one',inputSha256:'b'.repeat(64)}}
+ const asset=()=>visualMode?{id:scope.assetId,title:'Tidal',aiOcrText:'Stale projection'}:({id:scope.assetId,title:'Synthetic OCR asset',aiOcrText:saved.editedText??'Original recognition',ocr:{evidenceId:evidence.id,revision:saved.revision,text:saved.editedText??'Original recognition',sourceText:'Original recognition',edited:saved.editedText!==null,engine:'rapidocr-onnxruntime',version:'1.4.4',createdAt:evidence.createdAt,blockCount:1}});
+ const plans=[],cancelled=[],jobs=[]
+ if(location.hash==='#region')saved={...saved,assetRevision:'first'}
  const api={
-  status:async()=>({ok:true,value:{configured:true,label:'Synthetic OCR environment',job:null}}),
+  prepare:async input=>{plans.push(clone(input));return {ok:true,value:{receipt:'review-'+plans.length,count:input.assetIds.length,
+   requiresUpgrade:false,runtimeLabel:'Local',region:input.region,assetRevision:'first'}}},
+  cancel:async receipt=>{cancelled.push(receipt);return {ok:true,value:null}},
+  run:async receipt=>{
+   jobs.push(receipt)
+   const region=plans.at(-1).region
+   return {ok:true,value:{id:'one',state:'completed',items:[{assetId:scope.assetId,state:'completed'}],
+    supplement:{region,text:jobs.length===1?'':'PIER 09',revision:saved.revision,assetRevision:'first',evidenceId:evidence.id,width:450,height:1000}}}
+  },
+  status:async()=>({ok:true,value:{configured:!visualMode,label:'Synthetic OCR environment',job:null}}),
   read:async()=>{const snapshot=clone(saved);reads.push({revision:snapshot.revision,text:snapshot.editedText});if(holdRead){holdRead--;return new Promise(resolve=>{pendingReads.push({snapshot,resolve})})}return{ok:true,value:snapshot}},
   onChanged:listener=>{listeners.add(listener);return()=>listeners.delete(listener)},
-  correct:input=>{writes.push(clone(input));if(pending)throw Error('SYNTHETIC_CORRECTION_BUSY');if(input.expectedRevision!==saved.revision||input.evidenceId!==evidence.id)return Promise.resolve({ok:false,error:'SYNTHETIC_OCR_CONFLICT'});return new Promise(resolve=>{pending={input:clone(input),resolve}})},
+  correct:input=>{writes.push(clone(input));if(pending)throw Error('SYNTHETIC_CORRECTION_BUSY');if(input.expectedRevision!==saved.revision||input.evidenceId!==(saved.visual?.id??evidence.id))return Promise.resolve({ok:false,error:'SYNTHETIC_OCR_CONFLICT'});return new Promise(resolve=>{pending={input:clone(input),resolve}})},
   configure:async()=>({ok:true,value:{configured:true,label:'Synthetic OCR environment',job:null}})
  };
  installWorkspaceClient({assetOcr:api,transitions:{ready:async()=>{}},drafts:{put:async input=>{draftPuts.push(clone(input));return input},remove:async input=>{draftRemoves.push(clone(input));return{success:true}}}});
  import('./src/renderer/components/library/canvas/DedicatedOcrPanel').then(({DedicatedOcrPanel})=>{
-  function App(){const [current,setCurrent]=useState(asset()),[epoch,setEpoch]=useState(0);show=()=>setCurrent(asset());reopen=()=>{setCurrent(asset());setEpoch(value=>value+1)};return <DedicatedOcrPanel key={epoch} asset={current} scope={scope}/>}
-  window.fixture={inspect:()=>clone({saved,reads,writes,draftPuts,draftRemoves,pending:Boolean(pending),pendingRead:pendingReads.length>0,pendingReads:pendingReads.map(value=>value.snapshot.revision),ocrDraft:getOcrDraft(ocrDraftKey(scope))??null,workspaceDraft:currentWorkspaceDraft(draftScope)??null,unsaved:hasUnsavedOcrDrafts()}),flush:()=>flushWorkspaceDrafts(),reopen:()=>reopen(),
+  function App(){const [current,setCurrent]=useState(asset()),[epoch,setEpoch]=useState(0);show=()=>setCurrent(asset());reopen=()=>{setCurrent(asset());setEpoch(value=>value+1)};return <DedicatedOcrPanel key={epoch} asset={current} scope={scope} assetIds={location.hash==='#region'?['another',scope.assetId]:undefined}/>}
+  window.fixture={inspect:()=>clone({plans,cancelled,jobs,saved,reads,writes,draftPuts,draftRemoves,pending:Boolean(pending),pendingRead:pendingReads.length>0,pendingReads:pendingReads.map(value=>value.snapshot.revision),ocrDraft:getOcrDraft(ocrDraftKey(scope))??null,workspaceDraft:currentWorkspaceDraft(draftScope)??null,unsaved:hasUnsavedOcrDrafts()}),flush:()=>flushWorkspaceDrafts(),reopen:()=>reopen(),
+   fresh:()=>{saved={...saved,visual:{...saved.visual,id:'vision:two',text:'JULY 2026'}};for(const listener of listeners)listener(scope)},
    notify:()=>{for(const listener of listeners)listener(scope)},
    peer:text=>{saved={...saved,revision:saved.revision+1,editedText:text};show();for(const listener of listeners)listener(scope)},holdRead:()=>{holdRead++},
    releaseRead:(index=0)=>{const operation=pendingReads.splice(index,1)[0];if(!operation)throw Error('NO_PENDING_READ');operation.resolve({ok:true,value:clone(operation.snapshot)})},
-   release:(notify=false)=>{if(!pending)throw Error('NO_PENDING_CORRECTION');const operation=pending;pending=null;saved={...saved,revision:saved.revision+1,editedText:operation.input.text};show();if(notify)for(const listener of listeners)listener(scope);operation.resolve({ok:true,value:clone(saved)})},
+   release:(notify=false)=>{if(!pending)throw Error('NO_PENDING_CORRECTION');const operation=pending;pending=null;saved={...saved,...(visualMode?{schemaVersion:20}:{}),revision:saved.revision+1,editedText:operation.input.text};show();if(notify)for(const listener of listeners)listener(scope);operation.resolve({ok:true,value:clone(saved)})},
    reject:()=>{if(!pending)throw Error('NO_PENDING_CORRECTION');const operation=pending;pending=null;operation.resolve({ok:false,error:'SYNTHETIC_CORRECTION_FAILED'})}
   };
   createRoot(document.getElementById('root')).render(<App/>);
@@ -200,5 +214,126 @@ try {
     await input().fill('Correction from revision three'); await save().click(); await rendered(); const state = await inspect()
     assert.equal(state.writes[0]?.expectedRevision, 3); assert.equal(state.pending, true); await page.evaluate(() => window.fixture.release()); await settled()
   }))
+  await test('visual transcript uses the current read, keeps a draft across replacement and saves only after reviewed upgrade',async()=>{
+    const page=await context.newPage()
+    page.setDefaultTimeout(3500)
+    page.on('pageerror',error=>errors.push(error.message))
+    try {
+      await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}}}))
+      await page.goto(pathToFileURL(path.join(root,'index.html')).href+'#visual')
+      const button=name=>page.getByRole('button',{name,exact:true})
+      const input=page.getByRole('textbox',{name:'修订识别文字'})
+      const inspect=()=>page.evaluate(()=>window.fixture.inspect())
+      await page.getByText('JULV',{exact:true}).waitFor()
+      assert.equal(await page.getByText('Stale projection').count(),0)
+      assert.equal(await button('识别文字').isDisabled(),true)
+      await button('复制文字').click()
+      assert.equal(await page.evaluate(()=>window.copied),'JULV')
+      await button('修订识别文字').click()
+      await input.fill('JULY 七月版')
+      const consent=page.getByRole('checkbox',{name:/v20/})
+      assert.equal(await consent.isChecked(),false)
+      assert.equal(await button('保存文字修订').isEnabled(),false)
+      await consent.check()
+      await page.evaluate(()=>window.fixture.fresh())
+      const adopt=button('核对后采用当前识别版本')
+      await adopt.waitFor()
+      assert.equal(await input.inputValue(),'JULY 七月版')
+      await page.getByText('JULY 2026',{exact:true}).first().waitFor()
+      assert.equal(await button('保存文字修订').isEnabled(),false)
+      assert.equal((await inspect()).writes.length,0)
+      await adopt.click()
+      assert.equal(await consent.isChecked(),false)
+      await consent.check()
+      await button('保存文字修订').click()
+      await page.waitForFunction(()=>window.fixture.inspect().pending)
+      const [write]=(await inspect()).writes
+      assert.deepEqual([write.evidenceId,write.expectedRevision,write.expectedSchemaVersion,write.allowUpgrade],['vision:two',0,14,true])
+      await page.evaluate(()=>window.fixture.release(true))
+      await button('复制文字').click()
+      assert.equal(await page.evaluate(()=>window.copied),'JULY 七月版')
+      await page.getByText('查看原识别文字',{exact:true}).click()
+      await button('恢复原识别文字').click()
+      await page.waitForFunction(()=>window.fixture.inspect().pending)
+      assert.equal((await inspect()).writes[1].text,null)
+      await page.evaluate(()=>window.fixture.release(true))
+      await button('复制文字').click()
+      assert.equal(await page.evaluate(()=>window.copied),'JULY 2026')
+    }finally{await page.close()}
+  })
+
+  await test('partial reads are reviewed on one asset, never auto-applied or retained across a peer change',async()=>{
+    const page=await context.newPage()
+    page.setDefaultTimeout(3300)
+    page.on('pageerror',error=>errors.push(error.message))
+    try{
+      await page.goto(pathToFileURL(path.join(root,'index.html')).href+'#region')
+      const inspect=()=>page.evaluate(()=>window.fixture.inspect())
+      const button=name=>page.getByRole('button',{name,exact:true})
+      const review=async()=>{
+        await button('补读局部').click()
+        await button('下半部').click()
+        await button('核对补读范围').click()
+        const panel=page.getByRole('region',{name:'确认局部补读'})
+        await panel.waitFor()
+        assert.equal(await page.getByRole('button',{name:/^(重新)?识别文字/}).isDisabled(),true)
+        assert.equal(await button('选择本地 OCR 环境').isDisabled(),true)
+        assert.match(await panel.innerText(),/受管原件/)
+        assert.match(await panel.innerText(),/不.*(改写|替换|保存)/)
+        assert.deepEqual((await inspect()).plans.at(-1).assetIds,['asset:one'])
+        assert.deepEqual((await inspect()).plans.at(-1).region,{left:0,top:50,width:100,height:50})
+      }
+      await review()
+      await button('取消补读').click()
+      await page.waitForFunction(()=>window.fixture.inspect().cancelled.length===1)
+      assert.deepEqual((await inspect()).cancelled,['review-1'])
+      assert.equal(await page.getByRole('button',{name:/^(重新)?识别文字/}).isEnabled(),true)
+      assert.equal((await inspect()).jobs.length,0)
+      await review()
+      await button('确认补读').click()
+      await page.getByText(/该区域未检出文字/).waitFor()
+      assert.equal((await inspect()).writes.length,0)
+      assert.equal((await inspect()).draftPuts.length,0)
+      await button('关闭补读').click()
+      await review()
+      await button('确认补读').click()
+      await button('追加到修订草稿').waitFor()
+      await page.evaluate(()=>window.fixture.peer('Peer edit'))
+      await page.getByText('Peer edit',{exact:true}).first().waitFor()
+      assert.equal(await button('追加到修订草稿').count(),0)
+      await review()
+      await button('确认补读').click()
+      await button('追加到修订草稿').click()
+      const editor=page.getByRole('textbox',{name:'修订识别文字'})
+      assert.equal(await editor.inputValue(),'Peer edit\nPIER 09')
+      const before=await inspect()
+      assert.equal(before.writes.length,0)
+      assert.equal(before.ocrDraft.text,'Peer edit\nPIER 09')
+      await button('保存文字修订').click()
+      await page.waitForFunction(()=>window.fixture.inspect().pending)
+      const sent=(await inspect()).writes[0]
+      assert.equal(sent.expectedRevision,2)
+      assert.equal(sent.expectedAssetRevision,'first')
+      assert.equal(sent.text,'Peer edit\nPIER 09')
+      assert.equal(sent.evidenceId,'evidence:one')
+      await page.evaluate(()=>window.fixture.release(true))
+      await editor.waitFor({state:'hidden'})
+    }finally{await page.close()}
+  })
+
+  await test('closing a full batch review releases the pending permit without starting recognition',async()=>{
+    const page=await context.newPage()
+    page.setDefaultTimeout(3300)
+    try{
+      await page.goto(pathToFileURL(path.join(root,'index.html')).href)
+      await page.getByRole('button',{name:'重新识别文字',exact:true}).click()
+      await page.getByRole('button',{name:'取消识别',exact:true}).click()
+      await page.waitForFunction(()=>window.fixture.inspect().cancelled.length===1)
+      const data=await page.evaluate(()=>window.fixture.inspect())
+      assert.deepEqual(data.cancelled,['review-1'])
+      assert.deepEqual(data.jobs,[])
+    }finally{await page.close()}
+  })
+
   assert.deepEqual(errors, []); assert.deepEqual(external, []); await context.close()
 } finally { await browser.close(); await fs.rm(root, { recursive: true, force: true }) }

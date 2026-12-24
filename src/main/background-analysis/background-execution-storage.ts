@@ -14,6 +14,7 @@ import {
   tagIntentFail,
   type TagIntentBinding,
 } from "../independent-tags/tag-intent-storage";
+import { reservedCalls, withinDailyBudget } from "./background-resource-policy";
 import { basicReceipt } from "./basic-analysis-storage";
 export interface BackgroundAuthority {
   claims: Map<string, BackgroundExecutionClaim>;
@@ -364,9 +365,8 @@ export function markBackgroundSent(
   const { row } = validateBackgroundClaim(a, c);
   if (row.state !== "claimed" || !row.request_id)
     fail("BACKGROUND_CLAIM_EXPIRED");
-  const units = c.rule.location === "external" ? 2 : 0,
-    p = readExecution(a, c);
-  if (units && p.budgetUsed + units > p.policy.dailyCallLimit)
+  const units = reservedCalls(c.rule);
+  if (!withinDailyBudget(c.rule, readExecution(a, c)))
     fail("BACKGROUND_DAILY_BUDGET");
   if (units)
     a.database
@@ -415,7 +415,7 @@ export function recoverBackground(
   a: ExecutionBinding,
   r: BackgroundRecoveryDecision,
 ) {
-  check(a, r);
+  const plan = check(a, r).policy;
   const row = a.database
     .prepare(
       "SELECT * FROM background_analysis_executions WHERE intent_id=? AND attempt_id=?",
@@ -437,6 +437,13 @@ export function recoverBackground(
     !["reconcile", "keep", "abandon", "rerun"].includes(r.action)
   )
     fail("BACKGROUND_CONFLICT");
+  if (r.action === "rerun") {
+    const policy = readExecution(a, r).policy;
+    if (policy.revision !== r.expectedRevision || plan.revision !== r.expectedPlanRevision ||
+        !policy.enabled || !plan.enabled || !eligible(a, r.intentId) ||
+        !policy.rules.some(rule => rule.enabled && rule.capability === intent.capability))
+      fail("BACKGROUND_CONFLICT");
+  }
   // Receipt-first readback; never infer remotely just to reconcile an interrupted attempt.
   if (r.action === "reconcile" && row.request_id && row.state !== "succeeded") {
     const source = readTagIntentContext(a, {

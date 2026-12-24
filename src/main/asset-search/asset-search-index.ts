@@ -5,10 +5,10 @@ import Database from 'better-sqlite3'
 import type { AssetSearchRequest, AssetSearchPage, AssetSearchIndexStatus,AssetColorFilter,AssetColorCoverage } from '../../shared/contracts/asset-search.contract'
 import type {AssetDiscoveryEvidence} from '../../shared/workflows/asset-discovery.workflow'
 import type { ActiveLibraryAssetProjection } from '../../shared/contracts/active-library.contract'
-import { assetDiscoveryRank, assetDiscoverySearchText, projectAssetDiscovery,refreshAssetDiscoveryMatch } from '../../shared/workflows/asset-discovery.workflow'
+import { assetMediaType, createDiscoveryScorer, assetDiscoverySearchText, projectAssetDiscovery,refreshAssetDiscoveryMatch } from '../../shared/workflows/asset-discovery.workflow'
 import { readAssets } from '../library-lifecycle/active-library-asset-queries'
 import type { VisualAdmission } from '../visual-ai/visual-admission'
-import {searchFolderMembers} from './folder-scope'
+import {hasFolderAssignments,searchFolderMembers} from './folder-scope'
 import {measurePreviewHistogram,PREVIEW_HISTOGRAM_RECIPE,type PreviewColorHistogram} from '../library-lifecycle/measure-preview-colors'
 import {matchPreviewColor} from './color-match'
 
@@ -16,7 +16,7 @@ const APP_ID = 0x44414d53, BATCH = 100
 const normalize = (v: string) => v.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
 const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 function searchProjection(a: ActiveLibraryAssetProjection) {
-  return { id: a.id, revision: a.revision, title: a.title, fileName: a.fileName, thumbnailRef: a.thumbnailRef,
+  return { id: a.id, revision: a.revision, title: a.title, fileName: a.fileName, fileType:a.fileType, thumbnailRef: a.thumbnailRef,
     sourceSiteId: a.sourceSiteId, createdAt: a.createdAt, tags: a.tags, tagAliases: a.tagAliases,
     aiCaption: a.aiCaption,aiCaptionIsUserEdited:a.aiCaptionIsUserEdited,aiCaptionSource:a.aiCaptionSource, aiOcrText: a.aiOcrText, tagAnalysis: a.tagAnalysis, visualAi: a.visualAi }
 }
@@ -40,8 +40,9 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
   const registry = path.join(d.control, '.dam-asset-search.json')
   let index: Database.Database, store: { version: number; identity: string; file: string; storeId: string }
   let error: string | null = null, trackerFailed = false, building = false, trackingSuspended = false
-  const snapshots = new Map<string, { query: AssetSearchRequest; key: string; generation: string; total: number; expires: number }>()
-  const cursors = new Map<string, { snapshot: string; offset: number; key: string; expires: number }>()
+  let nextSnapshot = 0
+  const snapshots = new Map<number, { query: AssetSearchRequest; key: string; generation: string; total: number; expires: number }>()
+  const cursors = new Map<string, { snapshot: number; offset: number; key: string; expires: number }>()
   const installed = new Set<string>()
   const readRegistry = () => {
     const stat = fs.lstatSync(registry)
@@ -94,11 +95,25 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
   }
   const meta = (k: string) => String(index.prepare('SELECT value FROM meta WHERE key=?').pluck().get(k))
   const set = (k: string,v: string) => index.prepare('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k,v)
-  if(meta('field-policy')!=='sources-v2'){set('seed','');set('seeded','0');set('field-policy','sources-v2')}
+  if(meta('field-policy')!=='sources-v3'){set('seed','');set('seeded','0');set('field-policy','sources-v3')}
   if (meta('clean') !== '1') { set('seed',''); set('seeded','0') }
   set('clean','0')
   index.exec('CREATE TABLE IF NOT EXISTS colors(id TEXT PRIMARY KEY,view TEXT NOT NULL,recipe TEXT NOT NULL,sample TEXT,error TEXT)')
-  index.exec('CREATE TEMP TABLE snapshot_hits(snapshot TEXT NOT NULL,id TEXT NOT NULL,fingerprint TEXT NOT NULL,rank INTEGER NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(snapshot,id)); CREATE INDEX snapshot_order ON snapshot_hits(snapshot,rank DESC,created_at DESC,id)')
+  index.function('dam_media_type', { deterministic: true }, type => assetMediaType(String(type)) ?? null)
+  index.exec(`CREATE TEMP TABLE snapshot_hits(
+    snapshot INTEGER NOT NULL,id TEXT NOT NULL,fingerprint TEXT NOT NULL,rank INTEGER NOT NULL,created_at TEXT NOT NULL,
+    PRIMARY KEY(snapshot,rank DESC,created_at DESC,id)
+  ) WITHOUT ROWID`)
+  index.pragma('temp.cache_size = -8192')
+  index.pragma('temp.journal_mode = MEMORY')
+  const journalPageLimit = 16 * 1024 ** 2 / Number(index.pragma('temp.page_size', { simple:true }))
+  let diskJournal = false
+  function checkSnapshotSize() {
+    if (!diskJournal && Number(index.pragma('temp.page_count', { simple:true })) > journalPageLimit) {
+      index.pragma('temp.journal_mode = DELETE')
+      diskJournal = true
+    }
+  }
   const mark = (id: unknown) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(id)) return
     try { index.transaction(() => { const seq = Number(meta('seq')) + 1; set('seq', String(seq));
@@ -108,7 +123,7 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
   d.database.function('dam_search_dirty', id => { mark(id); return null })
   const columns: Record<string,string> = { assets: 'id', asset_lifecycle: 'design_asset_identity', promotion_links: 'design_asset_identity',
     asset_tags: 'asset_id', tag_suggestions: 'asset_id', visual_ai_evidence: 'asset_id', independent_tag_current: 'asset_id',
-    independent_tag_evidence: 'asset_id', independent_tag_decisions: 'asset_id', asset_ocr_state: 'asset_id',
+    independent_tag_evidence: 'asset_id', independent_tag_decisions: 'asset_id', asset_ocr_state: 'asset_id', visual_transcription_edits: 'asset_id',
     asset_ocr_evidence: 'asset_id', basic_analysis_current: 'asset_id', basic_analysis_requests: 'asset_id' }
   const installTracking = () => {
     if (trackingSuspended) return
@@ -154,6 +169,8 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
     building = true
     try {
       installTracking()
+      const generationsToWrite = meta('building') && !index.prepare('SELECT 1 FROM docs WHERE gen=? LIMIT 1').get(meta('active'))
+        ? [meta('building')] : generations()
       if (trackerFailed) { set('seed',''); set('seeded','0'); trackerFailed = false }
       for (;;) {
         signal.throwIfAborted(); d.assertAuthority()
@@ -168,7 +185,7 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
           index.transaction(() => {
             for (const row of rows) {
               const a = assets.get(row.id)
-              for (const gen of generations()) {
+              for (const gen of generationsToWrite) {
                 const hash = a ? fingerprint(a) : ''
                 if (hash && index.prepare('SELECT fingerprint FROM docs WHERE gen=? AND id=?').pluck().get(gen,row.id) === hash) continue
                 index.prepare('DELETE FROM docs WHERE gen=? AND id=?').run(gen,row.id)
@@ -191,12 +208,16 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
       }
     } finally { building = false }
   }
+  let lastRetainedGenerations=''
   function expire() {
     for (const [id,snapshot] of snapshots) if (snapshot.expires < Date.now()) { snapshots.delete(id); index.prepare('DELETE FROM snapshot_hits WHERE snapshot=?').run(id) }
     for (const [id,cursor] of cursors) if (cursor.expires < Date.now() || !snapshots.has(cursor.snapshot)) cursors.delete(id)
     const keep = [...new Set([...generations(), ...[...snapshots.values()].map(s=>s.generation)])]
+    const retained=keep.join(',')
+    if(retained===lastRetainedGenerations)return
     index.prepare(`DELETE FROM docs WHERE gen NOT IN (${keep.map(()=>'?').join(',')})`).run(...keep)
     index.prepare(`DELETE FROM grams WHERE gen NOT IN (${keep.map(()=>'?').join(',')})`).run(...keep)
+    lastRetainedGenerations=retained
   }
   function colorCoverage():AssetColorCoverage {
     const row=index.prepare(`SELECT COUNT(*) AS total,
@@ -234,6 +255,59 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
     }
     return matches
   }
+  async function fillSnapshot(snapshotId:number,gen:string,input:AssetSearchRequest,terms:string[],signal:AbortSignal) {
+    const site=input.sourceSiteId?'AND d.site=?':''
+    if (!input.query.trim() && !input.aiFolderId && !input.tagQueries?.length && !input.color &&
+        !input.folderId && !(input.unclassified && hasFolderAssignments(d.database))) {
+      const media = input.mediaType ? "AND dam_media_type(json_extract(projection,'$.fileType'))=?" : ''
+      const tags = input.untagged ? "AND coalesce(json_array_length(projection,'$.tags'),0)=0" : ''
+      const {changes} = index.prepare(`INSERT INTO snapshot_hits
+        SELECT ?,id,json_array(revision,json_extract(projection,'$.thumbnailRef')),0,created_at
+        FROM docs d WHERE gen=? ${site} ${media} ${tags} LIMIT 200001`)
+        .run(snapshotId,gen,...(input.sourceSiteId?[input.sourceSiteId]:[]),...(input.mediaType?[input.mediaType]:[]))
+      checkSnapshotSize()
+      if (changes > 200000) throw Error('ASSET_SEARCH_RESULT_LIMIT')
+      return changes
+    }
+    const pivots = [...new Set(terms.map(term => Array.from(term).slice(0,3).join('')))]
+    const selectivity=index.prepare('SELECT count(*) FROM grams WHERE gen=? AND scope=? AND gram=?').pluck()
+    const pivot=pivots.map(gram=>({gram,count:Number(selectivity.get(gen,input.tagScope,gram))}))
+      .sort((a,b)=>a.count-b.count)[0]
+    const source=pivot
+      ? `FROM grams g CROSS JOIN docs d ON d.gen=g.gen AND d.id=g.id
+        WHERE g.gen=? AND g.scope=? AND g.gram=? ${site} AND g.id>? ORDER BY g.id`
+      : `FROM docs d WHERE d.gen=? ${site} AND d.id>? ORDER BY d.id`
+    const candidates=index.prepare(`SELECT d.id,d.projection,d.created_at ${source} LIMIT ${BATCH}`)
+    const args=[gen,...(pivot?[input.tagScope,pivot.gram]:[]),...(input.sourceSiteId?[input.sourceSiteId]:[])]
+    const score=createDiscoveryScorer(input)
+    let count = 0
+    const insert = index.prepare('INSERT INTO snapshot_hits VALUES(?,?,?,?,?)')
+    let after = ''
+    for (;;) {
+      const rows=candidates.all(...args,after) as Array<{id:string;projection:string;created_at:string}>
+      if(!rows.length)break
+      after=rows.at(-1)!.id
+      const members=input.folderId||input.unclassified
+        ?searchFolderMembers(d.database,{folderId:input.folderId,unclassified:input.unclassified},rows.map(row=>row.id)):null
+      const hits=rows.flatMap(row=>{
+        if(members&&!members.has(row.id))return []
+        const asset=JSON.parse(row.projection) as ActiveLibraryAssetProjection
+        const rank=score(asset)
+        return rank===null?[]:[{id:row.id,view:viewKey(asset),rank,created:row.created_at}]
+      })
+      const colors=input.color?await filterColors(hits.map(row=>row.id),input.color,signal):null
+      signal.throwIfAborted()
+      index.transaction(()=>{
+        for(const hit of hits){
+          if(colors&&!colors.has(hit.id))continue
+          if(++count>200000)throw Error('ASSET_SEARCH_RESULT_LIMIT')
+          insert.run(snapshotId,hit.id,hit.view,hit.rank,hit.created)
+        }
+      })()
+      checkSnapshotSize()
+    }
+    return count
+  }
   return {
     installTracking, suspendTracking, status,filterColors,colorCoverage,sync,
     async search(input: AssetSearchRequest, cancellation?: AbortSignal): Promise<AssetSearchPage> {
@@ -241,7 +315,7 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
       const deadline = AbortSignal.timeout(60000)
       const key = digest({ ...input, cursor: undefined }), signal = cancellation ? AbortSignal.any([deadline,cancellation]) : deadline
       const retainSnapshot = input.retainSnapshot !== false
-      let snapshotId: string, offset = 0
+      let snapshotId: number, offset = 0
       if (input.cursor) {
         const cursor = cursors.get(input.cursor)
         if (!cursor || cursor.key !== key || cursor.expires < Date.now()) throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
@@ -252,7 +326,8 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
         // it in index order instead of materializing every match in the library.
         // Filtered/user queries retain their existing snapshot semantics below.
         if (!retainSnapshot && !input.query.trim() && !input.sourceSiteId && !input.folderId &&
-            !input.aiFolderId && !input.color && !input.tagQueries?.length) {
+            !input.aiFolderId && !input.color && !input.tagQueries?.length &&
+            !input.untagged && !input.unclassified && !input.mediaType && !input.sort) {
           const permit = await d.admission?.reserveLocalWork('index',32 * 1024 ** 2,signal,'foreground')
           try {
             signal.throwIfAborted(); d.assertAuthority()
@@ -279,35 +354,17 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
           } finally {permit?.release()}
         }
         if (retainSnapshot && [...snapshots.values()].filter(snapshot => snapshot.query.retainSnapshot !== false).length >= 16) throw Error('ASSET_SEARCH_BUSY')
-        snapshotId = randomUUID()
+        snapshotId = ++nextSnapshot
         const gen = meta('active'), terms = [...new Set(normalize(input.query).split(/[\s,，。！？!?；;：:、]+/u).filter(Boolean))]
         if (terms.length > 64) throw Error('ASSET_SEARCH_QUERY_TOO_COMPLEX')
-        const pivots = [...new Set(terms.map(term => Array.from(term).slice(0,3).join('')))]
-        const candidates = index.prepare(`SELECT d.* FROM docs d WHERE d.gen=? ${input.sourceSiteId ? 'AND d.site=?' : ''}
-          ${pivots.length ? `AND d.id IN (SELECT id FROM grams WHERE gen=? AND scope=? AND gram IN (${pivots.map(()=>'?').join(',')}) GROUP BY id HAVING COUNT(DISTINCT gram)=?)` : ''} AND d.id>? ORDER BY d.id LIMIT ${BATCH}`)
-        const args = [gen,...(input.sourceSiteId ? [input.sourceSiteId] : []),...(pivots.length ? [gen,input.tagScope,...pivots,pivots.length] : [])]
-        let count = 0
+        let count: number
         const permit = await d.admission?.reserveLocalWork('index',(input.color?64:32) * 1024 ** 2,signal,'foreground')
         try {
-          const insert = index.prepare('INSERT INTO snapshot_hits VALUES(?,?,?,?,?)')
-          let after = ''
-          for (;;) {
-          const rows = candidates.all(...args,after) as Array<{ id: string; fingerprint: string; projection: string; created_at: string }>
-          if (!rows.length) break
-          after = rows.at(-1)!.id
-          const members=searchFolderMembers(d.database,input.folderId,rows.map(r=>r.id),input.aiFolderId)
-          const colors=await filterColors(rows.filter(r=>members.has(r.id)).map(r=>r.id),input.color,signal)
-          index.transaction(()=>{
-          for (const row of rows) {
-            if(!members.has(row.id)||!colors.has(row.id))continue
-            signal.throwIfAborted()
-            const asset = JSON.parse(row.projection) as ActiveLibraryAssetProjection
-            if (!projectAssetDiscovery({ assets:[asset], query: input.query, sourceSiteId: input.sourceSiteId, tagScope: input.tagScope, tagQueries: input.tagQueries,fields:input.fields }).matches.length) continue
-            if (++count > 200000) throw Error('ASSET_SEARCH_RESULT_LIMIT')
-            insert.run(snapshotId,row.id,viewKey(asset),assetDiscoveryRank(asset,input.query,input.tagScope,input.fields),row.created_at)
-          }
-          })()
-          }
+          signal.throwIfAborted()
+          d.assertAuthority()
+          count = await fillSnapshot(snapshotId,gen,input,terms,signal)
+          signal.throwIfAborted()
+          d.assertAuthority()
         } catch(failure){index.prepare('DELETE FROM snapshot_hits WHERE snapshot=?').run(snapshotId);throw failure} finally { permit?.release() }
         snapshots.set(snapshotId, { query: input, key, generation: gen, total: count, expires: Date.now()+300000 })
       }
@@ -315,23 +372,30 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
       if (!snapshot) throw Error('ASSET_SEARCH_CURSOR_EXPIRED')
       const matches: AssetSearchPage['matches'] = []
       let scanned = 0
+      const ordering = input.sort === 'oldest' ? 'created_at ASC,id DESC'
+        : input.sort === 'newest' ? 'created_at DESC,id' : 'rank DESC,created_at DESC,id'
       while (matches.length < input.limit && offset < snapshot.total && scanned < 500) {
-        const rows = index.prepare('SELECT id,fingerprint FROM snapshot_hits WHERE snapshot=? ORDER BY rank DESC,created_at DESC,id LIMIT ? OFFSET ?').all(snapshotId,input.limit-matches.length,offset) as {id:string;fingerprint:string}[]
-        const initial = new Map(readAssets(d.database,rows.map(r=>r.id)).map(a=>[a.id,a]))
-        const permit=input.color?await d.admission?.reserveLocalWork('index',32*1024**2,signal,'foreground'):undefined
-        let colors:Map<string,AssetDiscoveryEvidence|null>
-        try{colors=await filterColors(rows.filter(row=>{const a=initial.get(row.id);return a&&viewKey(a)===row.fingerprint}).map(row=>row.id),input.color,signal,false)}finally{permit?.release()}
+        const rows = index.prepare(`SELECT id,fingerprint FROM snapshot_hits WHERE snapshot=? ORDER BY ${ordering} LIMIT ? OFFSET ?`).all(snapshotId,input.limit-matches.length,offset) as {id:string;fingerprint:string}[]
+        let colors:Map<string,AssetDiscoveryEvidence|null>|undefined
+        if (input.color) {
+          const initial = new Map(readAssets(d.database,rows.map(r=>r.id)).map(a=>[a.id,a]))
+          const permit=await d.admission?.reserveLocalWork('index',32*1024**2,signal,'foreground')
+          try {
+            const ids=rows.filter(row=>{const a=initial.get(row.id);return a&&viewKey(a)===row.fingerprint}).map(row=>row.id)
+            colors=await filterColors(ids,input.color,signal,false)
+          } finally {permit?.release()}
+        }
         signal.throwIfAborted();d.assertAuthority()
         const assets = new Map(readAssets(d.database,rows.map(r=>r.id)).map(a=>[a.id,a]))
-        const members=searchFolderMembers(d.database,input.folderId,rows.map(r=>r.id),input.aiFolderId)
+        const members=searchFolderMembers(d.database,input,rows.map(r=>r.id))
         offset += rows.length; scanned += rows.length
         for (const row of rows) {
           const a = assets.get(row.id)
           // Lifecycle, edits, view revision and current AI decisions are checked
           // against authority immediately before returning any frozen hit.
-          if (!a || !members.has(row.id) || viewKey(a) !== row.fingerprint||!colors.has(row.id)) continue
-          const match = projectAssetDiscovery({ assets:[a],query:input.query,tagScope:input.tagScope,tagQueries:input.tagQueries,sourceSiteId:input.sourceSiteId,fields:input.fields }).matches[0]
-          if (match) {const color=colors.get(row.id);matches.push({asset:a,explanation:color?{lane:'lexical',evidence:[color,...(match.explanation?.evidence??[])]}:match.explanation})}
+          if (!a || !members.has(row.id) || viewKey(a) !== row.fingerprint || (colors && !colors.has(row.id))) continue
+          const match = projectAssetDiscovery({ ...input, assets:[a] }).matches[0]
+          if (match) {const color=colors?.get(row.id);matches.push({asset:a,explanation:color?{lane:'lexical',evidence:[color,...(match.explanation?.evidence??[])]}:match.explanation})}
         }
       }
       let nextCursor: string | null = null
@@ -342,18 +406,21 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
       // A page can span several awaits while skipping invalid frozen hits.
       // Revalidate the complete accumulated page after the final await.
       signal.throwIfAborted();d.assertAuthority()
+      if (!input.color) return { matches,total:snapshot.total,nextCursor,index:status() }
       const latest=new Map(readAssets(d.database,matches.map(m=>m.asset.id)).map(a=>[a.id,a]))
-      const members=searchFolderMembers(d.database,input.folderId,matches.map(m=>m.asset.id),input.aiFolderId)
+      const members=searchFolderMembers(d.database,input,matches.map(m=>m.asset.id))
       const safe=matches.flatMap(match=>{const asset=latest.get(match.asset.id)
         if(!asset||!members.has(asset.id)||viewKey(asset)!==viewKey(match.asset))return[]
         const current=refreshAssetDiscoveryMatch(match,asset,input);return current?[current]:[]})
-      return { matches:safe,total:snapshot.total,nextCursor,index:status(),...(input.color?{colors:colorCoverage()}:{}) }
+      return { matches:safe,total:snapshot.total,nextCursor,index:status(),colors:colorCoverage() }
     },
     async rebuild() {
       d.assertAuthority(); if (building) throw Error('ASSET_SEARCH_INDEX_BUSY')
       index.prepare('DELETE FROM colors WHERE error IS NOT NULL').run()
       set('building',randomUUID()); set('seed',''); set('seeded','0')
-      await sync(AbortSignal.timeout(60000)); return status()
+      await sync(AbortSignal.timeout(60000))
+      expire()
+      return status()
     },
     close() { snapshots.clear(); cursors.clear(); if (!trackerFailed && !building) set('clean','1'); index.close() },
   }

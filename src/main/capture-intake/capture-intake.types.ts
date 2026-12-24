@@ -9,13 +9,13 @@ export type CaptureIdentityKind =
   | 'design-asset'
   | 'promotion-link'
 
-export type SupportedCaptureFormat = 'jpeg' | 'png' | 'webp' | 'mp4'
+export type SupportedCaptureFormat = 'jpeg' | 'png' | 'webp' | 'mp4' | 'svg'
 
 export type CopyPlanItemEligibility =
   | { kind: 'eligible' }
   | {
       kind: 'excluded'
-      code: 'not-a-regular-file' | 'source-unreadable' | 'unsupported-format'
+      code: import('../../shared/contracts/active-library.contract').ActiveLibraryExclusionCode
       message: string
     }
 
@@ -160,6 +160,7 @@ export interface ActiveLibraryContext {
 }
 
 export interface SystemPreviewEvidence {
+  dimensions?: {width:number;height:number}
   sourceGeneration: string
   format: SupportedCaptureFormat
 }
@@ -211,6 +212,7 @@ export interface CapturePersistenceAdapter {
     managedOriginalRef: string
   }): Promise<CaptureBatchSnapshot>
   commitReadyPromotion(input: {
+    dimensions?: SystemPreviewEvidence['dimensions']
     captureRequestIdentity: string
     previewGenerationIdentity: string
     gridThumbnailRef: string
@@ -257,6 +259,7 @@ export interface CaptureGateway {
 }
 
 export interface CaptureIntakeDependencies {
+  approvedTrace?: {path:string;digest:string}
   sourceKind?: 'local-file' | 'clipboard'
   inspectVideo?(file:string):Promise<boolean>
   /** Internal explicit recovery only; ordinary plan replay remains read-only. */

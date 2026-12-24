@@ -1,4 +1,7 @@
-import {ORGANIZATION_COLORS,validateColorRequest,ORGANIZATION_READ,ORGANIZATION_WRITE,validateOrganizationScope,validateOrganizationWrite} from '../../shared/contracts/library-organization.contract'
+import {CREATIVE_READ,CREATIVE_SAVE,validateCreativeRead,validateCreativeSave,type CreativeApproval,type CreativeSave} from '../../shared/contracts/creative-notes.contract'
+import {ASSET_USAGE_READ,ASSET_USAGE_SAVE,validateUsageRead,validateUsageSave} from '../../shared/contracts/asset-usage.contract'
+import {SMART_FILTER_READ,SMART_FILTER_WRITE,validateSmartRead,validateSmartWrite} from '../../shared/contracts/smart-filter.contract'
+import {AI_FOLDERS_READ,ORGANIZATION_COLORS,validateColorRequest,ORGANIZATION_READ,ORGANIZATION_WRITE,validateOrganizationScope,validateOrganizationWrite} from '../../shared/contracts/library-organization.contract'
 import {NOTEBOOK_READ,NOTEBOOK_SAVE,validateNotebook,type NotebookScope,type NotebookSaveRequest} from '../../shared/contracts/asset-notebook.contract'
 import { validateAssetSearchRequest } from '../../shared/contracts/asset-search.contract'
 
@@ -12,6 +15,8 @@ import {
   CHANNEL_LIBRARY_INSPECT,
   CHANNEL_LIBRARY_MEDIA_READ_PREVIEW,
   CHANNEL_LIBRARY_OPEN,
+  CHANNEL_LIBRARY_BACKUP,
+  CHANNEL_LIBRARY_RESTORE,
   CHANNEL_LIBRARY_REOPEN,
   CHANNEL_LIBRARY_TRASH_DISPATCH,
   CHANNEL_LIBRARY_TRASH_INSPECT,
@@ -25,11 +30,25 @@ import {
 
 const OPAQUE_ID = /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/u
 
+export async function workspaceRetrievalQuery<T>(query: () => Promise<T>): Promise<T> {
+  try {
+    return await query()
+  } catch (error) {
+    if (error instanceof ActiveLibraryHostError) {
+      if (error.code === 'smart-filter-conflict') throw Error('RETRIEVAL_SMART_FILTER_CONFLICT')
+      if (error.code === 'smart-filter-paused') throw Error('RETRIEVAL_SMART_FILTER_PAUSED')
+    }
+    throw error
+  }
+}
+
 export interface ActiveLibraryCommandDependencies {
   host: ActiveLibraryHost
   onAuthorityWillChange?(): void | Promise<void>
   onAuthorityDidChange?(): void | Promise<void>
   onAssetsChanged?(): void
+  authorizeCreative?(request:CreativeSave):Promise<CreativeApproval>
+  onWorkSetFieldsRetired?(libraryIdentity:string):Promise<void>
 }
 
 export interface ActiveLibraryCommands {
@@ -49,7 +68,7 @@ export function createActiveLibraryCommands(
     handlers.set(channel, handler)
   }
   const changedChannels = new Set([
-    CHANNEL_LIBRARY_ADD_DISPATCH, ORGANIZATION_WRITE, NOTEBOOK_SAVE,
+    CHANNEL_LIBRARY_ADD_DISPATCH, ORGANIZATION_WRITE, SMART_FILTER_WRITE, CREATIVE_SAVE, ASSET_USAGE_SAVE, NOTEBOOK_SAVE,
     'library-recovery:run', CHANNEL_LIBRARY_TRASH_DISPATCH, 'tag:create', 'tag:update', 'asset-tag:add',
     'asset-tag:remove', 'asset-tag:batch-add', 'asset-tag:batch-remove', 'asset-tag:replace',
     'assets:update-caption', 'assets:reset-caption-edited',
@@ -77,7 +96,51 @@ export function createActiveLibraryCommands(
       return { success: false, error: 'The Active Library operation failed.', code: 'LIBRARY_OPERATION_FAILED' }
     }
   }
+  handle(CREATIVE_READ,input=>invoke(async()=>{
+    const scope=validateCreativeRead(input)
+    const result=await dependencies.host.readCreativeNote(scope)
+    if(result.receipt)await dependencies.onWorkSetFieldsRetired?.(scope.libraryIdentity)
+    return result
+  }))
+  handle(CREATIVE_SAVE,input=>invoke(async()=>{
+    const request=validateCreativeSave(input)
+    let approval:CreativeApproval|undefined
+    if(request.mode==='review'){
+      try{
+        approval=await dependencies.authorizeCreative?.(request)
+        if(!approval)throw Error()
+      }catch{ throw new ActiveLibraryHostError('creative-revoked','助手会话、模型或图片已变化，请核对后重新送审。') }
+    }
+    const result=await dependencies.host.saveCreativeNote(request,approval)
+    if(request.allowUpgrade)await dependencies.onWorkSetFieldsRetired?.(request.libraryIdentity)
+    return result
+  }))
+  handle(ASSET_USAGE_READ,input=>invoke(async()=>{
+    const scope=validateUsageRead(input)
+    const result=await dependencies.host.readAssetUsage(scope)
+    if(result.receipt)await dependencies.onWorkSetFieldsRetired?.(scope.libraryIdentity)
+    return result
+  }))
+  handle(ASSET_USAGE_SAVE,input=>invoke(async()=>{
+    const request=validateUsageSave(input)
+    const result=await dependencies.host.saveAssetUsage(request)
+    if(request.allowUpgrade)await dependencies.onWorkSetFieldsRetired?.(request.libraryIdentity)
+    return result
+  }))
+  handle(SMART_FILTER_READ,input=>invoke(async()=>{
+    const scope=validateSmartRead(input)
+    const catalog=await dependencies.host.readSmartFilters(scope)
+    if(catalog.receipt)await dependencies.onWorkSetFieldsRetired?.(scope.libraryIdentity)
+    return catalog
+  }))
+  handle(SMART_FILTER_WRITE,input=>invoke(async()=>{
+    const request=validateSmartWrite(input)
+    const catalog=await dependencies.host.writeSmartFilter(request)
+    if(request.allowUpgrade)await dependencies.onWorkSetFieldsRetired?.(request.libraryIdentity)
+    return catalog
+  }))
   handle(ORGANIZATION_COLORS,(input)=>invoke(()=>dependencies.host.measurePreviewColors(validateColorRequest(input))))
+  handle(AI_FOLDERS_READ,(input)=>invoke(()=>dependencies.host.readAiFolders(validateOrganizationScope(input))))
   handle(ORGANIZATION_READ,(input)=>invoke(()=>dependencies.host.readOrganization(validateOrganizationScope(input))))
   handle(ORGANIZATION_WRITE,(input)=>invoke(()=>dependencies.host.writeOrganization(validateOrganizationWrite(input))))
   handle(NOTEBOOK_READ,(input)=>invoke(()=>dependencies.host.readNotebook(requireNotebookRequest(input,false) as NotebookScope)))
@@ -93,6 +156,12 @@ export function createActiveLibraryCommands(
   handle(CHANNEL_LIBRARY_CREATE_CONFIRM, (request: unknown) => invoke(() => { const receipt = requireReceipt(request); return changingAuthority(() => dependencies.host.confirmCreate(receipt)) }))
   handle(CHANNEL_LIBRARY_OPEN, () => invoke(() => changingAuthority(() => dependencies.host.open())))
   handle(CHANNEL_LIBRARY_CLOSE, () => invoke(() => changingAuthority(() => dependencies.host.close())))
+  for (const [channel,kind] of [[CHANNEL_LIBRARY_BACKUP,'backup'],[CHANNEL_LIBRARY_RESTORE,'restore']] as const) {
+    handle(channel,(...args)=>invoke(()=>{
+      if (args.length) throw Error('ARCHIVE_REQUEST_INVALID')
+      return dependencies.host.archive(kind)
+    }))
+  }
   handle(CHANNEL_LIBRARY_REOPEN, () => invoke(() => changingAuthority(() => dependencies.host.reopen())))
   handle(CHANNEL_LIBRARY_ADD_PREPARE, () => invoke(() => dependencies.host.prepareAddAssets()))
   handle(CHANNEL_LIBRARY_ADD_DISPATCH, (request: unknown) => invoke(() => dependencies.host.dispatchAddAssets(requireReceipt(request))))
@@ -139,8 +208,8 @@ export function createActiveLibraryCommands(
   handle('asset-tag:list-by-asset', (request: unknown) => invoke(() => dependencies.host.listAssetTags(requireSingleId(request, 'assetId'))))
   handle('asset-tag:add', (request: unknown) => invoke(() => dependencies.host.addTagToAsset(requireId(request, 'assetId'), requireId(request, 'tagId'))))
   handle('asset-tag:remove', (request: unknown) => invoke(() => dependencies.host.removeTagFromAsset(requireId(request, 'assetId'), requireId(request, 'tagId'))))
-  handle('asset-tag:batch-add', (request: unknown) => invoke(() => { const parsed = requireBatchTagRequest(request); return dependencies.host.batchAddTagsToAssets(parsed.assetIds, parsed.tagIds) }))
-  handle('asset-tag:batch-remove', (request: unknown) => invoke(() => { const parsed = requireBatchTagRequest(request); return dependencies.host.batchRemoveTagsFromAssets(parsed.assetIds, parsed.tagIds) }))
+  handle('asset-tag:batch-add', (request: unknown) => invoke(() => { const parsed = requireBatchTagRequest(request); return dependencies.host.batchAddTagsToAssets(parsed.assetIds, parsed.tagIds, parsed.scope) }))
+  handle('asset-tag:batch-remove', (request: unknown) => invoke(() => { const parsed = requireBatchTagRequest(request); return dependencies.host.batchRemoveTagsFromAssets(parsed.assetIds, parsed.tagIds, parsed.scope) }))
   handle('asset-tag:replace', (request: unknown) => invoke(() => { const parsed = requireReplaceTagRequest(request); return dependencies.host.replaceTagForAssets(parsed.assetIds, parsed.oldTagId, parsed.newTagId) }))
   handle('tag:create', (request: unknown) => invoke(async () => ({ tag: await dependencies.host.createTag({ name: requireString(request, 'name'), type: optionalString(request, 'type'), color: optionalString(request, 'color') }) })))
   handle('tag:update', (request: unknown) => invoke(() => { const parsed = requireTagUpdateRequest(request); return dependencies.host.updateTag(parsed.id, parsed.input, parsed.expected) }))
@@ -219,11 +288,11 @@ function requireStringArray(value: unknown): string[] {
   return value
 }
 
-function requireBatchTagRequest(value: unknown): { assetIds: string[]; tagIds: string[] } {
-  rejectExtraFields(value, ['assetIds', 'tagIds', 'options'])
-  const record = value as { assetIds?: unknown; tagIds?: unknown }
+function requireBatchTagRequest(value: unknown) {
+  rejectExtraFields(value, ['assetIds', 'tagIds', 'options', 'scope'])
+  const record = value as { assetIds?: unknown; tagIds?: unknown; scope?: unknown }
   if (!Array.isArray(record.assetIds) || !Array.isArray(record.tagIds) || record.assetIds.some((id) => typeof id !== 'string') || record.tagIds.some((id) => typeof id !== 'string')) throw new ActiveLibraryHostError('library-operation-failed', 'The request shape is invalid.')
-  return { assetIds: record.assetIds, tagIds: record.tagIds }
+  return { assetIds: record.assetIds, tagIds: record.tagIds, scope: record.scope === undefined ? undefined : validateOrganizationScope(record.scope) }
 }
 
 function requireReplaceTagRequest(value: unknown): { assetIds: string[]; oldTagId: string; newTagId: string } {

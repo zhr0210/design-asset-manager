@@ -85,6 +85,7 @@ export interface ActiveLibrarySession {
 }
 
 export interface ActiveLibraryCaptureDependencies {
+  approvedTrace?: {path:string;digest:string}
   sourceKind?: 'local-file' | 'clipboard'
   inspectVideo?(file:string):Promise<boolean>
   resumeAccepted?: boolean
@@ -191,6 +192,7 @@ export function createActiveLibrarySession(
         createAddAssetsWorkflow({
           selectLocalFiles: dependencies.selectLocalFiles,
           sourceKind: dependencies.sourceKind,
+          approvedTrace: dependencies.approvedTrace,
           inspectVideo:dependencies.inspectVideo,
           resolveActiveLibrary: async () => createCaptureContext(binding),
         persistence: createSqliteCapturePersistenceAdapter(binding.database, {

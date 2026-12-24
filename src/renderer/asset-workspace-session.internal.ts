@@ -12,17 +12,20 @@ export type WorkspaceEvent =
 export interface WorkspaceSnapshot {
   projection: ActiveLibraryHostProjection
   error: string
+  locationError?: string
+  cardPreview?: Asset
   reset: { kind: 'revoked' | 'inspection-failed'; revision: number } | null
 }
 
 interface WorkspaceAdapters {
   inspect(): Promise<ActiveLibraryHostProjection>
+  navigationBlocked?(): boolean
   view: {
     getScope(): string | null
     setScope(scope: string | null): void
     acceptDrafts(assetId: string, patch: Pick<AssetCardDraftRequest, 'promptDraft' | 'descriptionDraft'>): void
     setDesktopAsset(assetId: string | null): void
-    setMode(mode: 'focus'): void
+    setMode(mode: 'library'): void
   }
   assets: {
     reset(): void
@@ -30,7 +33,7 @@ interface WorkspaceAdapters {
     loadTags(): Promise<void>
     loadAssetTags(assetId: string): Promise<void>
     selectedId(): string | undefined
-    find(assetId: string): Asset | undefined
+    find(assetId:string, scope:Scope): Promise<Asset | undefined>
     select(asset: Asset): void
   }
   drafts: {
@@ -50,6 +53,7 @@ const projectionScope = (projection: ActiveLibraryHostProjection) => projection.
 
 /** Renderer presentation only. Host identity/generation and write authority stay in Main. */
 export function createAssetWorkspaceSession(adapters: WorkspaceAdapters) {
+  let windowRequest=0, navigation=0
   let snapshot: WorkspaceSnapshot = { projection: unopened, error: '', reset: null }
   let inspectionSequence = 0, lifetime = 0, routeLifetime = 0, appLifetime = 0, resetRevision = 0
   const listeners = new Set<() => void>()
@@ -107,23 +111,41 @@ export function createAssetWorkspaceSession(adapters: WorkspaceAdapters) {
       reset: { kind: 'revoked', revision: ++resetRevision } })
     adapters.assets.reset()
   }
-  const receive = async (event: WorkspaceEvent) => {
-    if (event.kind === 'card-return') {
-      const epoch = lifetime, app = appLifetime, sequence = inspectionSequence, context = event.context
-      try {
-        const current = await adapters.inspect()
-        if (epoch !== lifetime || app !== appLifetime || sequence !== inspectionSequence
-          || current?.state !== 'ready' || current.identity !== context.libraryIdentity || current.generation !== context.generation) return
-        adoptScope(scopeKey(context))
-        adapters.view.acceptDrafts(context.assetId, context)
-        adapters.view.setDesktopAsset(null)
-        adapters.view.setMode('focus')
-        const asset = adapters.assets.find(context.assetId)
-        if (asset) adapters.assets.select(asset)
-        adapters.navigate(context.configureAi ? 'ai-console' : 'library')
-      } catch { /* A failed authority check must not restore stale window state. */ }
+  const returnFromWindow = async (event: Extract<WorkspaceEvent,{kind:'card-return'}>) => {
+    const {libraryIdentity,generation,assetId}=event.context
+    const request=++windowRequest, epoch=lifetime, app=appLifetime, sequence=inspectionSequence
+    const current=()=>request===windowRequest && epoch===lifetime && app===appLifetime && sequence===inspectionSequence
+    const scope={libraryIdentity,generation}
+    const originalSelection=adapters.assets.selectedId(),origin=navigation
+    let projection:ActiveLibraryHostProjection
+    try{projection=await adapters.inspect()}catch{return}
+    if(!current()||projection?.state!=='ready'||projection.identity!==libraryIdentity||projection.generation!==generation)return
+    let asset:Asset|undefined
+    try{if(assetId)asset=await adapters.assets.find(assetId,scope)}catch{asset=undefined}
+    if(!current())return
+    adoptScope(scopeKey(scope))
+    adapters.view.acceptDrafts(event.context.assetId,event.context)
+    adapters.view.setDesktopAsset(null)
+    if(navigation!==origin||originalSelection!==adapters.assets.selectedId())return
+    if(adapters.navigationBlocked?.()){
+      publish({...snapshot,locationError:'请先完成或取消当前编辑，再重新定位。卡片输入已保留。'})
       return
     }
+    if(assetId && asset?.id!==assetId){
+      publish({...snapshot,locationError:'卡片对应的素材暂不可用。已保留输入，请核对素材后重新定位。'})
+    }else{
+      if(snapshot.locationError)publish({...snapshot,locationError:undefined})
+      if(asset){
+        adapters.view.setMode('library')
+        adapters.assets.select(asset)
+        publish({...snapshot,cardPreview:asset})
+      }
+    }
+    adapters.navigate(event.context.configureAi ? 'ai-console' : 'library')
+  }
+
+  const receive = async (event: WorkspaceEvent) => {
+    if(event.kind==='card-return')return returnFromWindow(event)
     const scope = 'scope' in event ? event.scope : event.context
     if (adapters.view.getScope() !== scopeKey(scope)) return
     switch (event.kind) {
@@ -145,7 +167,9 @@ export function createAssetWorkspaceSession(adapters: WorkspaceAdapters) {
   }
   return {
     refresh, revoke, receive,
+    navigated:()=>{navigation++},
     getSnapshot: () => snapshot,
+    dismissLocationError:()=>publish({...snapshot,locationError:undefined}),
     subscribe: (listener: () => void) => {
       listeners.add(listener)
       return () => { listeners.delete(listener); routeLifetime++ }

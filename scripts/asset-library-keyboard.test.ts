@@ -1,15 +1,14 @@
-import os from 'node:os'
 import assert from 'node:assert/strict'
-import fs from 'node:fs/promises'
-import path from 'node:path'
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
-import { chromium, type Browser } from 'playwright'
+import { withLibraryRoute } from './test-support/library-route'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { WorkspaceEntrance } from '../src/renderer/components/ui/WorkspaceMotion'
 import AssetWaterfallGrid from '../src/renderer/components/library/AssetWaterfallGrid'
 import type { Asset } from '../src/renderer/stores/asset.store'
 import type { AssetDiscoveryMatch } from '../src/shared/workflows/asset-discovery.workflow'
+
+const home=renderToStaticMarkup(React.createElement(WorkspaceEntrance,{route:'/library',children:React.createElement('button',null,'打开已有素材库')}))
+assert.doesNotMatch(home,/opacity:\s*0|translate[XY]\(/,'the first open button must start visible at its final position')
 
 function createSyntheticAsset(id: string, overrides: Partial<Asset> = {}): Asset {
   return {
@@ -116,131 +115,8 @@ type LibraryQaWindow = Window & {
   }
 }
 
-function createRouteEntry(repoRoot: string): string {
-  const routePath = `/@fs/${repoRoot}/src/renderer/routes/Library.tsx`
-  return `
-import React from 'react'
-import { createRoot } from 'react-dom/client'
-import { MemoryRouter, Routes, Route } from 'react-router-dom'
-
-const rows = [
-  {
-    id: 'fixture-blue', title: 'Blue poster', file_name: 'blue.png',
-    file_path: 'https://fixture.invalid/blue.svg', thumbnail_path: 'https://fixture.invalid/blue.svg',
-    source_site_id: 'fixture', source_site_name: 'Fixture', source_page_url: 'https://fixture.invalid/blue',
-    original_url: 'https://fixture.invalid/blue.svg', width: 320, height: 200, file_size: 100,
-    file_type: 'SVG', dominant_color: '#336699', ai_caption: 'Blue fixture caption',
-    ai_caption_is_user_edited: 0, ai_analysis_json: '', tags: [], created_at: '2026-09-08T00:00:00.000Z'
-  },
-  {
-    id: 'fixture-red', title: 'Red cover', file_name: 'red.png',
-    file_path: 'https://fixture.invalid/red.svg', thumbnail_path: 'https://fixture.invalid/red.svg',
-    source_site_id: 'fixture', source_site_name: 'Fixture', source_page_url: 'https://fixture.invalid/red',
-    original_url: 'https://fixture.invalid/red.svg', width: 320, height: 200, file_size: 100,
-    file_type: 'SVG', dominant_color: '#993333', ai_caption: 'Red fixture caption',
-    ai_caption_is_user_edited: 0, ai_analysis_json: '', tags: [], created_at: '2026-09-07T00:00:00.000Z'
-  }
-]
-
-const qa = { rows, calls: [] as unknown[], listeners: {} as Record<string, (value: any) => unknown>,
-  projection: {state:'ready',identity:'qa-library',generation:'qa-generation'} as any,
-  inspect: () => Promise.resolve(qa.projection) }
-const subscribers = new Map<string, Set<(value: any) => unknown>>()
-const listen = (name: string) => (callback: (value: any) => unknown) => {
-  const group=subscribers.get(name)??new Set();subscribers.set(name,group);group.add(callback)
-  qa.listeners[name]=(value:any)=>Promise.all([...group].map(cb=>cb(value)))
-  return () => { group.delete(callback) }
-}
-const settings = {
-  selectedPromptModelId: '', promptReverseTemplates: [], aiBackends: [],
-  promptReverseSettings: {
-    backendMode: 'llama-openai', selectedExternalModel: '', selectedExternalBackendId: '',
-    maxNewTokens: 256, maxImageSize: 1024, temperature: 0.6, topP: 0.9
-  }
-}
-;(window as any).damClient = {
-  connectionState: () => ({connected:true,reconciling:false}),
-  onConnectionChanged: listen('connection'), onWorkspaceChanged: listen('workspace'),
-  onSettingsChanged: listen('settings'), onNavigate: listen('navigate'),
-  onDraftsChanged: listen('drafts'),
-  drafts: {list:async()=>[],put:async()=>({}),remove:async()=>{}},
-  onReconcile: () => () => {},
-  library: { inspect: () => qa.inspect(), close: async () => { qa.projection={state:'closed',identity:null,generation:null};return {success:true} }, notebookRead: async () => ({success:true,value:{book:{pages:[],active:null},revision:0,sessionToken:'qa-session',sourceRef:'preview:qa',requiresUpgrade:false}}) },
-  retrieval:{coverage:async()=>null},
-  retrievalModels:{read:async()=>({entries:[]})},
-  imageTools: { onSaved: listen('tools') },
-  assetOcr: { onChanged: listen('ocr'), read: async()=>({ok:false,error:'Synthetic OCR unavailable'}), status: async()=>({ok:false,error:'Synthetic OCR unavailable'}) },
-  visualAi: { onChanged: listen('ai'), backends: async()=>({ok:true,value:[]}), results: async()=>({ok:true,value:[]}) },
-  assetCard: { onChanged: listen('card'), onReturn: listen('return'), updateDraft: async () => ({ok:true,state:null}) },
-  listAssets: async (request: unknown) => { qa.calls.push(request); return qa.rows },
-  tagList: async () => ({ success: true, tags: [] }),
-  assetTagListByAsset: async () => ({ success: true, relations: [] }),
-  onAiTaskSynced: () => () => {},
-  settingsLoad: async () => settings,
-  aiModelList: async () => [],
-  llamaRuntimeListLocalModels: async () => [],
-  assetsGetCustomCategory: async () => ({ success: false }),
-  aiRoutingPreview: async () => ({ success: false }),
-  updateAssetCaption: async () => ({ success: true }),
-  resetAssetCaptionEdited: async () => ({ success: true }),
-  assetsSaveCustomCategory: async () => ({ success: true }),
-  showItemInFolder: () => {}
-}
-
-const { useAssetStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/stores/asset.store.ts`)})
-const { default: Library } = await import(${JSON.stringify(routePath)})
-const { default: AppShell } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/components/layout/AppShell.tsx`)})
-const { useLibraryViewStore } = await import(${JSON.stringify(`/@fs/${repoRoot}/src/renderer/stores/library-view.store.ts`)})
-;(window as any).__libraryQA = { store: useAssetStore, view: useLibraryViewStore, qa }
-createRoot(document.getElementById('root')!).render(React.createElement(MemoryRouter, {initialEntries:['/library']},
-  React.createElement(Routes, null, React.createElement(Route, {element:React.createElement(AppShell)},
-    React.createElement(Route, {path:'/library',element:React.createElement(Library)})))))
-`
-}
-
 async function runRealLibraryBrowserTests() {
-  const repoRoot = process.cwd()
-  const tempRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-library-keyboard-real-')))
-  await fs.writeFile(path.join(tempRoot, 'index.html'), '<!doctype html><html lang="zh-CN"><body><div id="root" style="height:100vh"></div><script type="module" src="/entry.tsx"></script></body></html>')
-  await fs.writeFile(path.join(tempRoot, 'entry.tsx'), createRouteEntry(repoRoot))
-  await fs.symlink(path.join(repoRoot, 'node_modules'), path.join(tempRoot, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
-
-  const require = createRequire(path.join(repoRoot, 'package.json'))
-  const vitePackage = require.resolve('vite/package.json')
-  const { createServer } = await import(pathToFileURL(path.join(path.dirname(vitePackage), 'dist/node/index.js')).href)
-  const server = await createServer({
-    configFile: false,
-    root: tempRoot,
-    cacheDir: path.join(tempRoot, 'vite-cache'),
-    logLevel: 'error',
-    resolve: { dedupe: ['react', 'react-dom'] },
-    server: { host: '127.0.0.1', port: 0, fs: { allow: [tempRoot, repoRoot] } }
-  })
-  await server.listen()
-  const address = server.httpServer.address()
-  assert.ok(address && typeof address !== 'string')
-  const url = `http://127.0.0.1:${address.port}`
-  let browser: Browser | undefined
-  const pageErrors: string[] = []
-  try {
-    browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] })
-    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } })
-    await context.route('**/*', (route) => {
-      const requestUrl = new URL(route.request().url())
-      if (requestUrl.hostname === '127.0.0.1') return route.continue()
-      if (requestUrl.hostname === 'fixture.invalid') {
-        return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#94a3b8"/></svg>' })
-      }
-      return route.abort()
-    })
-    const page = await context.newPage()
-    page.on('pageerror', (error) => pageErrors.push(error.message))
-    page.on('console', (message) => {
-      if (message.type() === 'error') pageErrors.push(`console: ${message.text()}`)
-    })
-    const response = await page.goto(url)
-    assert.ok(response?.ok(), `Vite harness index did not load: ${response?.status()}`)
-
+  await withLibraryRoute(async page => {
     const cardOpen = page.locator('#asset-card-open-fixture-blue')
     await cardOpen.waitFor({ state: 'visible', timeout: 15000 })
     const search = page.getByRole('textbox', { name: '搜索素材' })
@@ -267,26 +143,23 @@ async function runRealLibraryBrowserTests() {
     await inspector.waitFor({ state: 'detached' })
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'asset-card-open-fixture-blue')
 
-    // Space opens Quick Look and restores focus; the sibling checkbox only selects.
     await page.keyboard.press('Space')
-    const quickLook = page.getByRole('dialog', { name: '专注模式' })
-    await quickLook.waitFor({ state: 'visible' })
-    assert.equal(await inspector.count(), 0)
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Shift+Tab')
-    assert.equal(await quickLook.evaluate(el => el.contains(document.activeElement)), true)
-    await page.keyboard.press('Escape')
-    await quickLook.waitFor({ state: 'detached' })
+    await inspector.waitFor()
+    await dismiss.click()
+    await inspector.waitFor({state:'detached'})
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'asset-card-open-fixture-blue')
     await page.keyboard.press('Control+f')
     assert.equal(await search.evaluate(el => el === document.activeElement), true)
     await cardOpen.dblclick()
-    await quickLook.waitFor({ state: 'visible' })
-    await page.keyboard.press('Escape')
-    await quickLook.waitFor({ state: 'detached' })
     await inspector.waitFor({ state: 'visible' })
+    await page.clock.install()
+    await page.clock.pauseAt(new Date(Date.now() + 1000))
+    await cardOpen.click()
     await dismiss.click()
     await inspector.waitFor({ state: 'detached' })
+    await page.clock.runFor(500)
+    assert.equal(await inspector.count(), 0, 'Closing the inspector supersedes a pending click on the same card')
+    await page.clock.resume()
     await cardOpen.focus()
     await page.keyboard.press('Tab')
     const cardSelect = page.locator('#asset-card-select-fixture-blue')
@@ -344,10 +217,10 @@ async function runRealLibraryBrowserTests() {
     // The real viewer button and its global Escape priority must be exercised.
     await cardOpen.click()
     await inspector.waitFor({ state: 'visible' })
-    const viewLarge = page.getByRole('button', { name: '专注查看', exact: true })
-    assert.equal(await viewLarge.count(), 1, 'Large-view entry must exist in real Inspector')
+    const viewLarge = page.getByRole('button', { name: '图片笔记', exact: true })
+    assert.equal(await viewLarge.count(), 1, 'Notebook entry must exist in real Inspector')
     await viewLarge.click({ force: true })
-    const modal = page.getByRole('dialog', { name: '专注模式' })
+    const modal = page.getByRole('dialog', { name: '图片笔记' })
     await modal.waitFor({ state: 'visible' })
     await page.keyboard.press('Escape')
     await modal.waitFor({ state: 'detached' })
@@ -355,12 +228,128 @@ async function runRealLibraryBrowserTests() {
     await dismiss.click()
     await inspector.waitFor({ state: 'detached' })
 
+    const searches=()=>page.evaluate(()=> (window as any).__libraryQA.qa.searches)
+    assert.equal((await searches()).at(-1).tagScope,'confirmed-only')
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000))
+    await page.getByRole('button',{name:'未标签',exact:true}).click()
+    await page.getByRole('button',{name:'未标签',exact:true,pressed:true}).waitFor()
+    for(let frame=0;frame<5 && !(await searches()).at(-1).untagged;frame++) await page.clock.runFor(16)
+    assert.ok((await searches()).at(-1).untagged,'explicit filters must not wait for the typing debounce')
+    await page.clock.resume()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).untagged)
+    await page.getByRole('button',{name:'未标签',exact:true}).click()
+    await page.waitForFunction(()=>!(window as any).__libraryQA.qa.searches.at(-1).untagged)
+    await search.focus()
+    const beforeComposition=(await searches()).length
+    await search.dispatchEvent('compositionstart')
+    await page.keyboard.insertText('chao')
+    await search.press('Enter')
+    await page.waitForTimeout(230)
+    assert.equal((await searches()).length,beforeComposition,'IME selection must not submit uncommitted text')
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000))
+    await search.fill('潮汐')
+    await search.dispatchEvent('compositionend',{data:'潮汐'})
+    await page.clock.runFor(32)
+    assert.equal((await searches()).at(-1).query,'潮汐','a complete phrase should not wait for the typing delay')
+    await search.fill('潮汐图')
+    await page.clock.runFor(32)
+    assert.equal((await searches()).length,beforeComposition+1,'one typed character must still wait')
+    await search.fill('old')
+    await page.clock.runFor(32)
+    assert.equal((await searches()).at(-1).query,'old','replacing a phrase should dispatch promptly')
+    await page.clock.resume()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).query==='old')
+    await search.fill('b')
+    await search.fill('bl')
+    await search.fill('blue')
+    const submittedAt=await page.evaluate(()=>performance.now())
+    await search.press('Enter')
+    await cardOpen.waitFor({state:'visible'})
+    await page.waitForTimeout(470)
+    const requests=(await searches()).slice(beforeComposition)
+    assert.deepEqual(requests.map((r:any)=>r.query),['潮汐','old','blue'])
+    assert.ok(requests.at(-1).time-submittedAt<180,'Explicit submit should flush only the pending search')
+    assert.equal(await cardOpen.isVisible(),true,'Late completion must not replace the submitted result')
+    await search.clear()
+    await page.getByRole('button',{name:'查找方式与检索筛选'}).click()
+    const include=page.getByRole('checkbox',{name:'包含待确认的 AI 建议标签'})
+    await include.check()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).tagScope==='includes-pending')
+    await include.uncheck()
+    await page.getByRole('button',{name:'收起检索设置'}).click()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).tagScope==='confirmed-only')
+    page.setDefaultTimeout(4000)
+    const byButton=(name:string)=>page.getByRole('button',{name,exact:true})
+    const byCheckbox=(name:string)=>page.getByRole('checkbox',{name,exact:true})
+    await byCheckbox('选择 Red cover').press('Space')
+    await byCheckbox('选择 Blue poster').press('Space')
+    await search.fill('Blue')
+    await search.press('Enter')
+    await byCheckbox('选择 Red cover').waitFor({state:'detached'})
+    await page.getByText('当前未显示 1 份',{exact:true}).waitFor({timeout:2500})
+    await byButton('核对已选素材').click()
+    const review=page.getByRole('dialog',{name:'核对已选素材'})
+    assert.deepEqual(await review.getByRole('listitem').locator('strong').allTextContents(),['Red cover','Blue poster'])
+    await review.getByRole('button',{name:'移除 Red cover'}).click()
+    assert.equal(await review.getByRole('listitem').count(),1)
+    await page.keyboard.press('Escape')
+    await review.waitFor({state:'detached'})
+    await byButton('查找方式与检索筛选').click()
+    const sort=page.getByRole('combobox',{name:'结果排序'})
+    await sort.selectOption('oldest')
+    await byButton('收起检索设置').click()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).sort==='oldest')
+    await cardOpen.press('Enter')
+    await inspector.waitFor()
+    await byButton('文件夹').click()
+    await byButton('后退').click()
+    await cardOpen.waitFor()
+    await page.waitForFunction(()=>document.activeElement?.id==='asset-card-open-fixture-blue',{},{timeout:2500})
+    assert.equal(await search.inputValue(),'Blue')
+    assert.equal((await searches()).at(-1).sort,'oldest')
+    assert.equal(await byCheckbox('选择 Blue poster').isChecked(),true)
+    await inspector.waitFor()
+    await dismiss.click()
+    await byButton('取消选择').click()
+    await search.clear()
+    await byCheckbox('选择 Red cover').waitFor()
+    await search.fill('expire')
+    await search.press('Enter')
+    await byButton('加载更多搜索结果').click()
+    await page.getByText('上次结果已到期，已重新查询并从第一页显示。').waitFor()
+    await byButton('查看 Red cover').waitFor()
+    assert.equal(await cardOpen.count(),0,'Expired snapshot may not extend a new page')
+    assert.equal((await searches()).filter((r:any)=>r.query==='expire').length,3)
+    const delays:{submit:boolean;ms:number;calls:number}[]=[]
+    for(let trial=0;trial<3;trial++)for(const submit of [false,true]){
+      const word=submit?'Blue poster':'Red cover'
+      const before=(await searches()).length
+      const start=performance.now()
+      await search.fill(word)
+      if(submit)await search.press('Enter')
+      await byButton('查看 '+word).waitFor()
+      delays.push({submit,ms:Math.round(performance.now()-start),calls:(await searches()).length-before})
+    }
+    console.log('T05 input to actionable result',JSON.stringify(delays))
+    assert.ok(delays.every(attempt=>attempt.calls===1))
+    await search.clear()
+    await byButton('查看 Red cover').waitFor()
+    await cardOpen.press('Enter')
+    await inspector.waitFor()
+    await byButton('文件夹').click()
+    await page.clock.setFixedTime(new Date(Date.now()+20*60*1000))
+    await page.evaluate(()=>{(window as any).__libraryQA.qa.rows.splice(0,1)})
+    await byButton('后退').click()
+    await page.getByText('原素材已不在当前结果中，已定位到相邻素材。').waitFor()
+    await page.waitForFunction(()=>document.activeElement?.id==='asset-card-open-fixture-red',{},{timeout:2500})
+    await dismiss.click()
+    page.setDefaultTimeout(30000)
     // Remove the origin card through the real store projection, then close and fall back to search.
-    await cardOpen.click()
+    await byButton('查看 Red cover').click()
     await inspector.waitFor({ state: 'visible' })
     await page.evaluate(() => (window as LibraryQaWindow).__libraryQA?.store?.getState().setSearchQuery('unmatched-query'))
     await page.getByRole('region', { name: '筛选无匹配素材', exact: true }).waitFor({ state: 'visible' })
-    assert.equal(await page.locator('#asset-card-open-fixture-blue').count(), 0, 'Origin card must leave the real route DOM')
+    assert.equal(await page.locator('#asset-card-open-fixture-red').count(), 0, 'Origin card must leave the real route DOM')
     await dismiss.focus()
     await page.keyboard.press('Escape')
     await inspector.waitFor({ state: 'detached' })
@@ -390,26 +379,7 @@ async function runRealLibraryBrowserTests() {
       if (fixture.view.getState().scope !== null || Object.keys(fixture.view.getState().prompts).length || fixture.store.getState().selectedAsset) throw Error('Old native return restored revoked presentation')
     })
     assert.equal(await page.locator('.lc-card-open').count(), 0)
-    assert.deepEqual(pageErrors, [], 'Real Library route must not emit page errors')
-    await context.close()
-    console.log('[Playwright Browser Layer] Real Library route passed in isolated temporary harness')
-    return { tempRoot }
-  } catch (error) {
-    if (browser) {
-      // Preserve a screenshot and the independent Vite harness for inspection.
-      const pages = browser.contexts().flatMap((context) => context.pages())
-      if (pages[0]) await pages[0].screenshot({ path: path.join(tempRoot, 'failure.png') }).catch(() => undefined)
-    }
-    let pageState = ''
-    if (browser) {
-      const pages = browser.contexts().flatMap((context) => context.pages())
-      pageState = pages[0] ? ` pageErrors=${JSON.stringify(pageErrors)} html=${(await pages[0].content()).slice(0, 1200)}` : ''
-    }
-    throw new Error(`Real Library route keyboard verification failed in ${tempRoot}: ${String(error)}${pageState}`)
-  } finally {
-    await browser?.close().catch(() => undefined)
-    await server.close()
-  }
+  })
 }
 
 async function main() {

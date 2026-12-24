@@ -1,20 +1,18 @@
 // Prototype-only mode choreography. Latest request wins; no queued page transitions.
 import React, { useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { Grid2X2, ScanLine, PictureInPicture2 } from 'lucide-react'
+import { Grid2X2, PictureInPicture2 } from 'lucide-react'
 
-export type WorkspaceMode = 'library' | 'focus' | 'card'
+export type WorkspaceMode = 'library' | 'card'
 export const workspaceModes = [
   { id: 'library', name: '资料库', subtitle: '所有灵感，井然有序', icon: Grid2X2 },
-  { id: 'focus', name: '专注查看', subtitle: '留心每一个细节', icon: ScanLine },
   { id: 'card', name: '悬浮卡片', subtitle: '让参考，留在手边', icon: PictureInPicture2 }
 ] as const
 
 export function readWorkspaceMode(params: URLSearchParams): WorkspaceMode {
   const mode = params.get('mode')
-  if (mode === 'card' || mode === 'focus' || mode === 'library') return mode
-  // Older prototype links stay usable; B is folded into focused browsing.
-  return ['B', 'C'].includes(params.get('variant') || '') ? 'focus' : 'library'
+  if (mode === 'card' || mode === 'library') return mode
+  return 'library'
 }
 
 export function useModeTransition(requested: WorkspaceMode, previewReduced = false) {
@@ -65,8 +63,8 @@ export function ModeDock({ current, onChange, reduced }: { current: WorkspaceMod
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
     const index = workspaceModes.findIndex(mode => mode.id === current)
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? 2
-      : (index + (event.key === 'ArrowLeft' ? -1 : 1) + 3) % 3
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? workspaceModes.length - 1
+      : (index + (event.key === 'ArrowLeft' ? -1 : 1) + workspaceModes.length) % workspaceModes.length
     onChange(workspaceModes[next].id)
     buttons.current[next]?.focus()
   }}>

@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process'
 import {createRequire} from 'node:module'
 import {VISUAL_CODEC_WORKER_SOURCE} from './visual-codec.worker'
 import {requireVisualCodecQualification,isVisualCodecRuntimeQualified} from './visual-codec-qualification.internal'
-import {readOwnedWindowsProcessPeak,WINDOWS_PEAK_FINISH_ALLOWANCE} from '../platform/windows-process-memory.internal'
+import {readOwnedWindowsProcessPeak,WINDOWS_LAUNCH_CLOCK_ALLOWANCE_MS,WINDOWS_PEAK_FINISH_ALLOWANCE} from '../platform/windows-process-memory.internal'
 import type {Writable} from 'node:stream'
 
 const localRequire=createRequire(typeof __filename==='string'?__filename:import.meta.url)
@@ -18,7 +18,7 @@ export async function prepareVisualJpeg(bytes:Uint8Array,signal:AbortSignal):Pro
   const child=spawn(process.execPath,['-e',VISUAL_CODEC_WORKER_SOURCE,String(bytes.length),localRequire.resolve('sharp')],{
    env:{ELECTRON_RUN_AS_NODE:'1',...(process.platform==='win32'?{SystemRoot:process.env.SystemRoot??'C:\\Windows'}:{})},stdio:['pipe','pipe','ignore','pipe','pipe'],windowsHide:true
   })
-  const startedBefore=Date.now()
+  const startedBefore=Date.now()+WINDOWS_LAUNCH_CLOCK_ALLOWANCE_MS
   let chunks:Buffer[]=[],size=0,stats='',failure='',killTimer:ReturnType<typeof setTimeout>|undefined
   let sampling:Promise<void>=Promise.resolve(),sampled=false,closed=false,windowsAdditionalRss:number|undefined
   const stop=(code:string)=>{if(!failure)failure=code;if(closed)return;child.kill('SIGTERM');killTimer??=setTimeout(()=>child.kill('SIGKILL'),3000)}

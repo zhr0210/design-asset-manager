@@ -1,3 +1,4 @@
+import { backgroundResourceWait } from "./background-resource-policy";
 import { randomUUID } from "node:crypto";
 import type { ActiveLibraryHost } from "../../shared/contracts/active-library.contract";
 import type {
@@ -19,6 +20,7 @@ import type { AppSettings } from "../../shared/types/settings.types";
 import {
   backendExecutionBinding,
   backendLocation,
+  executionCostNotice,
 } from "../ai-gateway/backend-binding";
 import { requireBackendInference } from "../../shared/constants/pi-provider-admission";
 import {
@@ -152,29 +154,29 @@ export function createBasicAnalysisController(d: {
         recipe: capability === "tags" ? "independent-tags-v1" : "caption-v1",
       };
     },
+    async verifyBinding(rule: BackgroundExecutionRule) {
+      const current = await api.resolveRule(rule.capability, rule.backendId, rule.model);
+      if (
+        current.backendId !== rule.backendId ||
+        current.model !== rule.model ||
+        current.bindingSha256 !== rule.bindingSha256 ||
+        current.location !== rule.location ||
+        current.recipe !== rule.recipe
+      )
+        throw Error("BASIC_MODEL_CHANGED");
+    },
     async readiness(rule: BackgroundExecutionRule) {
       try {
-        const current = await api.resolveRule(
-          rule.capability,
-          rule.backendId,
-          rule.model,
-        );
-        if (
-          current.bindingSha256 !== rule.bindingSha256 ||
-          current.location !== rule.location ||
-          current.recipe !== rule.recipe
-        )
-          return {
-            ready: false,
-            reason: "模型或配置已变化，请重新核对持续规则。",
-          };
+        await api.verifyBinding(rule);
         if (rule.capability === "ocr" && d.ocr.backgroundAvailability().busy)
           return {
             ready: false,
             reason: "文字识别正在使用，等待当前工作结束。",
           };
         return resourceReadiness(rule);
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message === "BASIC_MODEL_CHANGED")
+          return { ready: false, reason: "模型或配置已变化，请重新核对持续规则。" };
         return {
           ready: false,
           reason:
@@ -227,6 +229,10 @@ export function createBasicAnalysisController(d: {
         notices.push(
           `${capability === "tags" ? "标签" : capability === "caption" ? "短描述" : "OCR"}：${rule.model} · ${rule.location === "external" ? "外部服务" : "本机"}${capability !== "ocr" ? " · " + reasoningNotice(backend(rule.backendId).reasoning) : ""}`,
         );
+        if (rule.location === 'external') {
+          const service = backend(rule.backendId)
+          notices.push(new URL(service.baseUrl).origin + ' · ' + executionCostNotice(service, input.assetIds.length))
+        }
         for (const id of input.assetIds) {
           const asset = context.assets.find((a) => a.id === id);
           if (!asset) throw Error("BASIC_SOURCE_CHANGED");
@@ -465,11 +471,13 @@ export function createBasicAnalysisController(d: {
     return j;
   }
   function resourceReadiness(rule: BackgroundExecutionRule) {
+    const reason = backgroundResourceWait(d.admission.resourceStatus());
+    if (reason) return { ready: false, reason };
     const owned = d.resourceReadiness?.(rule);
     if (owned) return owned;
     const b = rule.capability === "ocr" ? undefined : backend(rule.backendId);
     const ready = rule.capability === "ocr"
-      ? d.admission.canAdmitOcr(OCR_HOST_RESERVE_BYTES)
+      ? d.admission.canAdmitOcr(OCR_HOST_RESERVE_BYTES, "background")
       : d.admission.canAdmitVision({
           workerBytes: b?.transport === "pi" ? VISUAL_ADMISSION_PROFILE.piWorkerBytes : 0,
           computeBytes: b?.runtimeFingerprint ? 1024 ** 3 : 0,
@@ -559,6 +567,10 @@ export function createBasicAnalysisController(d: {
     }
     const request = t.request!,
       b = backend(t.rule.backendId),
+      checkBinding = () => {
+        const current = backend(t.rule.backendId)
+        if (backendLocation(current) !== t.rule.location || backendExecutionBinding(current, t.rule.model) !== t.rule.bindingSha256) throw Error("BASIC_MODEL_CHANGED")
+      },
       abort = new AbortController(),
       cancel = () => abort.abort();
     signal.addEventListener("abort", cancel, { once: true });
@@ -598,11 +610,12 @@ export function createBasicAnalysisController(d: {
         "tags-only",
         abort.signal,
         async (jpeg, permitSignal) => {
+          checkBinding();
           await d.host.markBasicAnalysisSent(claim!, background);
           permitSignal.throwIfAborted();
           sent = true;
           return runCaption(
-            { backend: b, model: t.rule.model, jpeg, signal: permitSignal,operationId:claim!.attemptId,
+            { checkBinding, backend: b, model: t.rule.model, jpeg, signal: permitSignal,operationId:claim!.attemptId,
               mayRecover:async()=>{permitSignal.throwIfAborted();const attempts=await d.host.readBasicAttempts({...scope,assetId:t.assetId})
                 const attempt=attempts.items.find(v=>v.requestId===claim!.requestId&&v.attemptId===claim!.attemptId)
                 return attempts.sessionToken===claim!.sessionToken&&Boolean(attempt?.sourceMatches&&!attempt.hasReceipt&&attempt.state==='sent')} },
@@ -614,6 +627,7 @@ export function createBasicAnalysisController(d: {
       );
       responded = true;
       abort.signal.throwIfAborted();
+      checkBinding();
       await measureAiStage(d.diagnostics,claim.attemptId,'validate-and-commit',()=>d.host.commitCaption(claim!, caption, abort.signal, background));
       try {
         d.changed({ ...scope, assetId: t.assetId });
@@ -642,17 +656,7 @@ export function createBasicAnalysisController(d: {
     }
   }
   async function requireRule(rule: BackgroundExecutionRule) {
-    const current = await api.resolveRule(
-      rule.capability,
-      rule.backendId,
-      rule.model,
-    );
-    if (
-      current.bindingSha256 !== rule.bindingSha256 ||
-      current.location !== rule.location ||
-      current.recipe !== rule.recipe
-    )
-      throw Error("BASIC_MODEL_CHANGED");
+    await api.verifyBinding(rule);
     if (rule.capability === "ocr" && d.ocr.backgroundAvailability().busy)
       throw Error("OCR_BUSY");
   }

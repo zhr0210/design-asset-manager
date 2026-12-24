@@ -7,7 +7,7 @@ import type { AssetCardSnapshot } from '../src/shared/contracts/asset-card.contr
 let authority: ActiveLibraryHostProjection = { state: 'ready', identity: 'library:one', generation: 'generation:one' }
 const assets: ActiveLibraryAssetProjection[] = ['one', 'two'].map(id => ({ id: `asset:${id}`, revision: 'revision:one', title: id, fileName: `${id}.png`, sourceSiteId: '', sourceSiteName: '', width: 10, height: 10, fileSize: 50, fileType: 'png', thumbnailRef: `preview:${id}`, tags: [], createdAt: '', aiCaption: 'original description', aiCaptionIsUserEdited: false }))
 let shown: AssetCardSnapshot | null = null
-let windows = 0
+let windows = 0, restoreCalls=0
 let closed = 0
 let writes = 0
 let gate: Promise<void> | null = null
@@ -23,7 +23,7 @@ const card = createAssetCardController({
       asset.aiCaption = value; writes++
     }
   },
-  createWindow: () => { windows++; return { publish: state => { shown = state }, show: () => {}, setPinned: () => {}, close: () => { closed++ }, isTrusted: event => (event as { role?: string }).role === 'card' } },
+  createWindow: () => { windows++; return { recoverDisplays:()=>{restoreCalls++}, publish: state => { shown = state }, show: () => {}, setPinned: () => {}, close: () => { closed++ }, isTrusted: event => (event as { role?: string }).role === 'card' } },
   returnToWorkspace: (_context, _configure, draft) => { returnDraft = draft },
   onChanged: event => { changes.push(event) }
 })
@@ -49,6 +49,11 @@ assert.equal((await action({ kind: 'prompt-draft', value: 'edited draft' })).ok,
 await action({ kind: 'description-draft', value: 'unsaved description', baseCaption: 'original description' })
 const repeated = await invoke('asset-card:open', 'main', open)
 assert.equal(repeated.state.token, first.state.token)
+card.recoverDisplays()
+assert.equal(restoreCalls,1)
+assert.equal(card.inspect()?.token,first.state.token)
+assert.equal(card.inspect()?.promptDraft,'edited draft')
+assert.equal(windows,1)
 assert.equal(repeated.state.promptDraft, 'edited draft')
 assert.equal(repeated.state.descriptionDraft.value, 'unsaved description')
 assert.equal(changes.some(event => event.assetId === 'asset:one' && event.promptDraft === 'edited draft'), true)

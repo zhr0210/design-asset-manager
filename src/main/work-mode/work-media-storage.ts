@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import type { WorkMediaScope, WorkMediaSnapshot, WorkMediaWrite, WorkMediaFile, ReferenceFrame } from '../../shared/contracts/work-media.contract';
 import { validateWorkMediaScope, validateWorkMediaWrite } from '../../shared/contracts/work-media.contract';
 import { readWorkSets } from '../library-lifecycle/work-sets';
-import { readManagedOriginal } from '../library-lifecycle/managed-original-read';
+import { findManagedSource, readManagedOriginal } from '../library-lifecycle/managed-original-read';
 import { readVerifiedOwnedFile } from '../platform/verified-owned-file';
 import { assertExistingDirectoryInsideManagedRoot } from '../platform/filesystem-guard';
 import { MAX_VIDEO_BYTES, type WorkVideoRuntime } from './windows-video-runtime';
@@ -21,22 +21,13 @@ type Binding = {
     generation: string;
     notebookSession: string;
 };
-type Source = {
-    revision: string;
-    preview: string;
-    sourceGeneration: string;
-    format: string;
-};
 const fail = (message: string): never => { throw new ActiveLibraryHostError('library-operation-failed', message); };
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 function context(active: Binding, input: WorkMediaScope) {
     const scope = validateWorkMediaScope(input), catalog = readWorkSets(active, scope, 'device:media-read'), set = catalog.sets.find(set => set.id === scope.setId);
     if (!set || !set.assetIds.includes(scope.assetId) || set.unavailableIds.includes(scope.assetId))
         return fail('参考已移除或素材不可用，请重新打开工作集。');
-    const source = active.database.prepare(`SELECT l.revision,c.grid_thumbnail_ref AS preview,r.source_generation AS sourceGeneration,r.source_format AS format
-    FROM asset_lifecycle l JOIN promotion_links p ON p.design_asset_identity=l.design_asset_identity
-    JOIN asset_candidates c ON c.candidate_identity=p.candidate_identity JOIN capture_requests r ON r.capture_request_identity=c.capture_request_identity
-    WHERE l.design_asset_identity=? AND l.lifecycle_state='active' AND l.ownership='managed'`).get(scope.assetId) as Source | undefined;
+    const source = findManagedSource(active,scope.assetId);
     if (!source)
         return fail('此来源目前不支持受管视频或原件交付；请使用已允许的来源预览。');
     return { scope, set, source };
@@ -46,7 +37,7 @@ export function readWorkMedia(active: Binding, input: WorkMediaScope): WorkMedia
     const state = schemaVersion >= 15 ? db.prepare('SELECT * FROM work_media_state WHERE set_id=? AND asset_id=?').get(scope.setId, scope.assetId) as Record<string, unknown> | undefined : undefined;
     if (state && state.source_generation !== source.sourceGeneration)
         return fail('视频内容版本已变化，已保存帧保留，请先核对来源。');
-    const frames = schemaVersion >= 15 ? db.prepare(`SELECT id,asset_id AS assetId,source_generation AS sourceGeneration,requested_ticks AS requestedTicks,
+    const frames = schemaVersion >= 15 ? db.prepare(`SELECT id,request_id AS requestId,asset_id AS assetId,source_generation AS sourceGeneration,requested_ticks AS requestedTicks,
     actual_ticks AS actualTicks,time_base AS timeBase,position,note,png_sha256 AS pngSha256,created_at AS createdAt,method,transform
     FROM work_reference_frames WHERE set_id=? AND asset_id=? AND active=1 ORDER BY position,id`).all(scope.setId, scope.assetId) as ReferenceFrame[] : [];
     return { schemaVersion, sessionToken: active.notebookSession, setRevision: set.revision, revision: Number(state?.revision ?? 0), assetId: scope.assetId, sourceGeneration: source.sourceGeneration,
@@ -176,5 +167,5 @@ export async function readWorkMediaFile(active: Binding, input: WorkMediaFile): 
     const original = await readManagedOriginal(active, scope.assetId, before.source.revision, before.source.preview, MAX_VIDEO_BYTES);
     if (JSON.stringify(context(active, scope).source) !== JSON.stringify(before.source))
         return fail('原件已变化，请重新读取。');
-    return { bytes: original.bytes, type: before.source.format === 'mp4' ? 'video/mp4' : before.source.format === 'jpeg' ? 'image/jpeg' : 'image/' + before.source.format, fileName: 'original.' + (before.source.format === 'jpeg' ? 'jpg' : before.source.format), sourceGeneration: before.source.sourceGeneration };
+    return { bytes: original.bytes, type: before.source.format === 'svg' ? 'application/octet-stream' : before.source.format === 'mp4' ? 'video/mp4' : before.source.format === 'jpeg' ? 'image/jpeg' : 'image/' + before.source.format, fileName: 'original.' + (before.source.format === 'jpeg' ? 'jpg' : before.source.format), sourceGeneration: before.source.sourceGeneration };
 }

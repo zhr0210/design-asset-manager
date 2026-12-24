@@ -79,6 +79,7 @@ await test('model replacement forecast credits only fresh owned observations and
 
 await test("eligible background work runs after three foreground units while foreground keeps priority", async () => {
   const admission = createVisualAdmission({
+      memory: () => ({ free: 30 * GiB, total: 32 * GiB }),
       policy: { mode: "quiet", reserveFraction: 0.1 },
     }),
     signal = new AbortController().signal,
@@ -168,3 +169,169 @@ await test("stale residency observations stop admission without clearing ownersh
     /MEMORY_WAIT/,
   );
 });
+
+await test('vision, retrieval encoding and OCR yield one compute slot to foreground work, without blocking a plain lookup', async () => {
+  const timer = clock()
+  const admission = createVisualAdmission({ clock: timer, memory: () => ({ free: 24 * GiB, total: 32 * GiB }) })
+  const signal = new AbortController().signal
+  const active = await admission.reserveManagedProbe(signal)
+  const order: string[] = []
+  const background = admission.reserveOcr(64, signal, 'background').then(permit => { order.push('ocr'); permit.release() })
+  timer.advance(22)
+  const foreground = admission.reserveLocalWork('retrieval', 128, signal).then(permit => { order.push('retrieval'); permit.release() })
+  timer.advance(9)
+  const before = admission.resourceStatus()
+  assert.equal(before.waiting, 2)
+  assert.equal(before.work.active, 'vision')
+  assert.deepEqual(before.work.queue.map(item => [item.priority, item.reason, item.waitMs]),
+    [['background', 'inference', 31], ['foreground', 'inference', 9]])
+  const lookup = await admission.reserveLocalWork('index', 32, signal)
+  lookup.release()
+  active.release()
+  await Promise.all([background, foreground])
+  assert.deepEqual(order, ['retrieval', 'ocr'])
+  const after = admission.resourceStatus()
+  assert.equal(after.requests, 0)
+  assert.deepEqual(after.work.peakWaitMs, { foreground: 9, background: 31 })
+  assert.equal(after.work.active, null)
+})
+
+await test('uncertain process exit blocks new inference, keeps measured peaks and cannot free a subsequent instance', async () => {
+  const timer = clock()
+  const admission = createVisualAdmission({ clock: timer, memory: () => ({ free: 24 * GiB, total: 32 * GiB }) })
+  const signal = new AbortController().signal
+  const owner = admission.reserveResident('retrieval-runtime', 4 * GiB, signal)
+  owner.observe(GiB, 2 * GiB)
+  owner.markUnconfirmed()
+  assert.equal(admission.canAdmitModel({ ramBytes: GiB, gpuBytes: {} }), false)
+  assert.equal(admission.canAdmitVision(), false)
+  assert.throws(() => admission.reserveResident('managed-vision:other', GiB, signal), /AI_MEMORY_WAIT/)
+  const waiting = admission.reserveManagedProbe(signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason, 'exit-unconfirmed')
+  const lookup = await admission.reserveLocalWork('index', 32, signal)
+  lookup.release()
+  timer.advance(300)
+  owner.release()
+  const granted = await waiting
+  granted.release()
+  const next = admission.reserveResident('retrieval-runtime', 3 * GiB, signal)
+  owner.release()
+  owner.markUnconfirmed()
+  const status = admission.resourceStatus()
+  assert.equal(status.residentBytes, 3 * GiB)
+  assert.equal(status.residents[0].unconfirmed, false)
+  assert.equal(status.work.recentReleases[0].peakBytes, 2 * GiB)
+  assert.equal(status.work.recentReleases[0].heldMs, 300)
+  next.release()
+})
+
+await test('telemetry failure suspends expensive work and queue cancellation is immediate', async () => {
+  const timer = clock()
+  const admission = createVisualAdmission({ clock: timer, memory() { throw Error('sampling down') } })
+  assert.equal(admission.resourceStatus().sample.kind, 'unknown')
+  const stop = new AbortController()
+  const queued = admission.reserveLocalWork('retrieval', 32, stop.signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason, 'memory-unknown')
+  stop.abort()
+  await assert.rejects(queued, /ADMISSION_CANCELLED/)
+  assert.equal(admission.resourceStatus().waiting, 0)
+})
+
+await test('wake and wall-clock reversal invalidate observation credit without releasing the resident or its peak',()=>{
+  for(const reason of ['wake','time-change']){
+    const timer=clock()
+    let free=30*GiB
+    const admission=createVisualAdmission({clock:timer,memory:()=>({free,total:32*GiB})})
+    const signal=new AbortController().signal
+    const resident=admission.reserveResident('retrieval-runtime',8*GiB,signal)
+    resident.observe(7*GiB,7.5*GiB)
+    free=6*GiB
+    assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{}}),true)
+    if(reason==='wake')admission.invalidateDeviceObservations()
+    else timer.advance(-1)
+    assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{}}),false)
+    assert.equal(admission.canAdmitVision({residentBytes:7*GiB},false,'retrieval-runtime'),false)
+    assert.equal(admission.resourceStatus().residentBytes,8*GiB)
+    resident.observe(7*GiB)
+    assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{}}),true)
+    resident.release()
+    const after=admission.resourceStatus()
+    assert.equal(after.residentBytes,0)
+    assert.equal(after.work.recentReleases[0].peakBytes,7.5*GiB)
+    assert.ok(after.work.recentReleases[0].heldMs>=0)
+  }
+})
+
+await test('wake clears per-device observation credit, queued cancellation and delayed close still belong to the original owner',async()=>{
+  const timer=clock()
+  let free=8*GiB
+  const admission=createVisualAdmission({clock:timer,memory:()=>({free:24*GiB,total:32*GiB}),
+    devices:()=>[{id:'gpu',name:'discrete',topology:'dedicated',source:'nvidia-smi',state:'known',sampledAt:timer.now(),totalBytes:8*GiB,freeBytes:free}]})
+  const signal=new AbortController().signal
+  const cost={ramBytes:GiB,gpuBytes:{gpu:4*GiB}}
+  const owner=admission.reserveModel('managed-vision:old',cost,signal)
+  owner.observeGpu('gpu',4*GiB)
+  free=5*GiB
+  assert.equal(admission.canAdmitModel(cost),true)
+  admission.invalidateDeviceObservations()
+  assert.equal(admission.canAdmitModel(cost),false)
+  owner.markUnconfirmed()
+  const controller=new AbortController()
+  const queued=admission.reserveLocalWork('retrieval',1024,controller.signal)
+  assert.equal(admission.resourceStatus().work.queue[0].reason,'exit-unconfirmed')
+  controller.abort()
+  await assert.rejects(queued,/CANCELLED/)
+  owner.release()
+  const current=admission.reserveModel('managed-vision:old',cost,signal)
+  owner.release()
+  assert.equal(admission.resourceStatus().residentBytes,GiB)
+  current.release()
+  assert.equal(admission.inspect().waiting,0)
+})
+
+await test('an admitted background OCR job cannot overlap a new encoder or a second background OCR job',async()=>{
+  const admission=createVisualAdmission({memory:()=>({free:24*GiB,total:32*GiB})})
+  const signal=new AbortController().signal
+  const first=await admission.reserveOcr(100,signal,'background')
+  const later=admission.reserveOcr(200,signal,'background')
+  const next=admission.reserveLocalWork('retrieval',300,signal)
+  const waiting=admission.resourceStatus()
+  first.release()
+  const foreground=await next
+  const during=admission.resourceStatus()
+  foreground.release()
+  const last=await later
+  last.release()
+  assert.equal(waiting.waiting,2)
+  assert.equal(during.work.active,'retrieval')
+  assert.equal(during.work.ocrRequests,0)
+  assert.equal(during.waiting,1)
+})
+
+await test('stale, unknown, future and invalid per-card samples cannot support an allocation',()=>{
+  for (const [state,sampledAt] of [['stale',0],['unknown',0],['known',NaN],['known',Infinity],['known',1]] as const) {
+    const admission=createVisualAdmission({clock:clock(),memory:()=>({free:24*GiB,total:32*GiB}),
+      devices:()=>[{id:'gpu',name:'discrete',topology:'dedicated',source:'nvidia-smi',state,sampledAt,totalBytes:8*GiB,freeBytes:7*GiB}]})
+    assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{gpu:2*GiB}}),false)
+  }
+})
+await test('memory responses started before wake or ownership transfer may not credit a replacement',()=>{
+  const timer=clock(),signal=new AbortController().signal
+  let free=24*GiB
+  const admission=createVisualAdmission({clock:timer,memory:()=>({free,total:32*GiB})})
+  const first=admission.reserveResident('retrieval-runtime',8*GiB,signal)
+  const before=first.beginObservation()
+  admission.invalidateDeviceObservations()
+  assert.equal(before(),false)
+  const again=first.beginObservation()
+  assert.equal(again(),true)
+  timer.advance(5000)
+  assert.equal(again(),false)
+  const old=first.beginObservation()
+  first.release()
+  const second=admission.reserveResident('retrieval-runtime',8*GiB,signal)
+  free=6*GiB
+  assert.equal(old(),false)
+  assert.equal(admission.canAdmitModel({ramBytes:GiB,gpuBytes:{}}),false)
+  second.release()
+})

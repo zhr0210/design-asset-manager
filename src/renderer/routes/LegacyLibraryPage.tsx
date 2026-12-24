@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Archive, Check, Database, FolderOpen, Search } from 'lucide-react'
 
 import type {
+  LegacyOriginalDownload,
   LegacyReadOnlyAssetProjection,
   LegacyReadOnlyProjection,
   LegacyReadOnlyReview
@@ -15,6 +16,8 @@ import {
   PageHeader,
   StatusBadge
 } from '../components/ui/WorkspacePrimitives'
+
+class LegacyReadError extends Error {}
 
 const emptyProjection: LegacyReadOnlyProjection = {
   state: 'unconfigured',
@@ -28,37 +31,74 @@ const emptyProjection: LegacyReadOnlyProjection = {
 export default function LegacyLibraryPage() {
   const api = requireWorkspaceClient()?.legacyReadonly
   const [projection, setProjection] = useState<LegacyReadOnlyProjection>(emptyProjection)
+  const [download,setDownload]=useState<{id:string;sha256:string}|null>(null)
   const [review, setReview] = useState<LegacyReadOnlyReview | null>(null)
   const [items, setItems] = useState<readonly LegacyReadOnlyAssetProjection[]>([])
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [readError, setReadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const error = readError ?? actionError
+  const [authorityUnknown, setAuthorityUnknown] = useState(false)
+  const [listReady, setListReady] = useState(false)
   const [initialLoading, setInitialLoading] = useState(true)
   const [brokenPreviews, setBrokenPreviews] = useState<ReadonlySet<string>>(new Set())
   const mediaAuthorityRef = useRef({ identity: null as string | null, generation: null as string | null })
   const refreshEpoch = useRef(0)
 
+  const applyAuthority = (next: LegacyReadOnlyProjection, resetPreviews = false) => {
+    const previous = mediaAuthorityRef.current
+    const changed = previous.identity !== next.identity || previous.generation !== next.generation
+    if (changed) { setDownload(null); setQuery('') }
+    if (resetPreviews || changed) setBrokenPreviews(new Set())
+    mediaAuthorityRef.current = { identity: next.identity, generation: next.generation }
+    setProjection(next)
+    setAuthorityUnknown(false)
+    setItems([])
+    setListReady(false)
+  }
+
   const refresh = async ({ resetPreviews = false }: { resetPreviews?: boolean } = {}) => {
     const epoch = ++refreshEpoch.current
-    if (!api) throw new Error('LEGACY_READONLY_UNAVAILABLE')
-    const next = unwrap<LegacyReadOnlyProjection>(await api.inspect())
-    const listed = next.state === 'ready' ? unwrap<readonly LegacyReadOnlyAssetProjection[]>(await api.list()) : []
-    if(epoch !== refreshEpoch.current)return
-    setProjection(next); setItems(listed)
-    const previousAuthority = mediaAuthorityRef.current
-    const authorityChanged = previousAuthority.identity !== next.identity ||
-      previousAuthority.generation !== next.generation
-    if (resetPreviews || authorityChanged) setBrokenPreviews(new Set())
-    mediaAuthorityRef.current = { identity: next.identity, generation: next.generation }
+    let inspected = false
+    try {
+      if (!api) throw Error('LEGACY_READONLY_UNAVAILABLE')
+      const next = unwrap<LegacyReadOnlyProjection>(await api.inspect())
+      if (epoch !== refreshEpoch.current) return
+      if (!next || next.state === 'unavailable') throw Error('LEGACY_READONLY_UNAVAILABLE')
+      applyAuthority(next, resetPreviews)
+      inspected = true
+      if (next.state !== 'ready') { setReadError(null); return }
+      const rows = unwrap<readonly LegacyReadOnlyAssetProjection[]>(await api.list())
+      if (epoch !== refreshEpoch.current) return
+      if (!Array.isArray(rows)) throw Error('LEGACY_LIST_UNAVAILABLE')
+      setItems(rows)
+      setListReady(true)
+      setReadError(null)
+    } catch {
+      if (epoch !== refreshEpoch.current) return
+      if (!inspected) {
+        setAuthorityUnknown(true)
+        mediaAuthorityRef.current = { identity: null, generation: null }
+        setDownload(null)
+        setListReady(false)
+        setItems([])
+      }
+      const cause = new LegacyReadError(inspected ? 'LEGACY_LIST_UNAVAILABLE' : 'LEGACY_STATE_UNKNOWN')
+      setReadError(safeError(cause))
+      throw cause
+    }
   }
 
   const run = async (label: string, operation: () => Promise<void>) => {
     setBusy(label)
-    setError(null)
+    setActionError(null)
     try {
       await operation()
     } catch (caught) {
-      setError(safeError(caught))
+      if (!(caught instanceof LegacyReadError)) {
+        setActionError(safeError(caught))
+      }
     } finally {
       setBusy(null)
       setInitialLoading(false)
@@ -67,9 +107,28 @@ export default function LegacyLibraryPage() {
 
   useEffect(() => {
     void run('initial-load', refresh)
-    const client=requireWorkspaceClient(),stop=client.onLegacyLibraryChanged(() => { void refresh().catch(() => setError('旧素材状态暂不可读，请刷新重试。')) }),stopReconcile=client.onReconcile(refresh)
-    return()=>{++refreshEpoch.current;stop();stopReconcile()}
+    const client = requireWorkspaceClient()
+    const stop = client.onLegacyLibraryChanged(() => { void refresh().catch(() => {}) })
+    const stopReconcile = client.onReconcile(refresh)
+    return()=>{mediaAuthorityRef.current={identity:null,generation:null};++refreshEpoch.current;stop();stopReconcile()}
   }, [])
+
+  const recover = (item:LegacyReadOnlyAssetProjection) => run('recover',async()=>{
+    const {identity,generation}=projection
+    if (!identity || !generation) throw new Error('请重新打开旧库。')
+    setDownload(null)
+    const file=unwrap<LegacyOriginalDownload>(await api.readOriginal(item.id,identity,generation))
+    const current=mediaAuthorityRef.current
+    if(current.identity!==identity || current.generation!==generation) return
+    const bytes=Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0))
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
+    const name=item.fileName.split(/[\\/]/).pop()?.replace(/\.[^.]+$/,'').replace(/[^\p{L}\p{N}_ -]/gu,'_').slice(0,90)
+    link.download=`${name||'素材'} 原件副本.${file.extension}`
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+    setDownload({id:item.id,sha256:file.sha256})
+  })
 
   const visible = useMemo(() => {
     const value = query.trim().toLocaleLowerCase()
@@ -83,7 +142,7 @@ export default function LegacyLibraryPage() {
     <PageHeader
       eyebrow="LEGACY LIBRARY"
       title="找回旧素材"
-      description="只读查看旧版 Design Asset Manager 素材，不迁移、不复制，也不会写回旧库。"
+      description="只读查看旧版 Design Asset Manager 素材。可按需取回原件副本，旧库保持不变。"
       actions={<>
         <StatusBadge tone="accent">只读访问</StatusBadge>
         {ready && <Button variant="ghost" data-testid="legacy-refresh" disabled={busy !== null} onClick={() => run('refresh', () => refresh({ resetPreviews: true }))}>刷新</Button>}
@@ -93,8 +152,9 @@ export default function LegacyLibraryPage() {
           disabled={busy !== null}
           onClick={() => run('close', async () => {
             unwrap(await api.close())
+            ++refreshEpoch.current
             setReview(null)
-            setItems([])
+            applyAuthority({ ...emptyProjection, state: 'closed' })
             await refresh()
           })}
         >
@@ -115,7 +175,13 @@ export default function LegacyLibraryPage() {
       />
     </section>}
 
-    {!initialLoading && !ready && <section data-testid="legacy-state" className="ui-card">
+    {!initialLoading && authorityUnknown && <section data-testid="legacy-state" className="ui-card">
+      <h2>旧库状态待核对</h2>
+      {busy && <Notice>{busyLabel(busy)}</Notice>}
+      {error && <LegacyError message={error} onRetry={() => run('refresh', () => refresh({ resetPreviews: true }))} />}
+    </section>}
+
+    {!initialLoading && !authorityUnknown && !ready && <section data-testid="legacy-state" className="ui-card">
       <div className="ui-section-heading">
         <div>
           <h2>尚未打开旧 DAM 库</h2>
@@ -135,7 +201,7 @@ export default function LegacyLibraryPage() {
           number="2"
           icon={<FolderOpen />}
           title="选择素材文件夹"
-          description="指定旧素材所在范围，用于安全读取受控预览。"
+          description="限定预览和取回原件的读取范围。"
         />
         <LegacyStep
           number="3"
@@ -167,7 +233,10 @@ export default function LegacyLibraryPage() {
         busy={busy !== null}
         onCancel={() => setReview(null)}
         onConfirm={() => run('confirm', async () => {
-          unwrap(await api.confirm(review.receipt))
+          const opened = unwrap<LegacyReadOnlyProjection>(await api.confirm(review.receipt))
+          if (opened?.state !== 'ready' || !opened.identity || !opened.generation) throw Error('LEGACY_OPEN_UNCONFIRMED')
+          ++refreshEpoch.current
+          applyAuthority(opened)
           setReview(null)
           await refresh()
         })}
@@ -176,11 +245,11 @@ export default function LegacyLibraryPage() {
       {error && <LegacyError message={error} onRetry={() => run('refresh', () => refresh({ resetPreviews: true }))} />}
     </section>}
 
-    {!initialLoading && ready && <section data-testid="legacy-state" className="ui-card">
+    {!initialLoading && !authorityUnknown && ready && <section data-testid="legacy-state" className="ui-card">
       <div className="ui-section-heading">
         <div>
           <h2>旧 DAM 库已只读打开</h2>
-          <p className="ui-muted">可以搜索和预览；当前页面不会编辑、迁移或复制这些素材。</p>
+          <p className="ui-muted">可搜索、预览和取回所选目录内的 PNG、JPEG、GIF、WebP 原件副本，每份上限 32 MiB。</p>
         </div>
         <StatusBadge tone="positive">只读访问</StatusBadge>
       </div>
@@ -193,7 +262,7 @@ export default function LegacyLibraryPage() {
       {error && <LegacyError message={error} onRetry={() => run('refresh', () => refresh({ resetPreviews: true }))} />}
     </section>}
 
-    {ready && <section className="ui-card">
+    {ready && listReady && <section className="ui-card">
       <div className="ui-section-heading">
         <div>
           <h2>旧素材</h2>
@@ -236,10 +305,12 @@ export default function LegacyLibraryPage() {
               <p className="ui-meta" style={{ marginTop: 4 }}>{item.fileName}</p>
               <div className="ui-actions" style={{ marginTop: 8 }}>
                 <StatusBadge tone={item.referencedFileAvailable ? 'positive' : 'warning'}>
-                  {item.referencedFileAvailable ? '素材引用可用' : '素材引用不可用'}
+                  {item.referencedFileAvailable ? '预览引用可用' : '预览引用不可用'}
                 </StatusBadge>
+                <Button disabled={busy!==null} onClick={()=>void recover(item)}>取回原件副本</Button>
                 {item.tags.map((tag) => <StatusBadge key={tag} tone="neutral">{tag}</StatusBadge>)}
               </div>
+              {download?.id===item.id&&<p role="status" style={{overflowWrap:'anywhere'}}>已请求下载，请核对接收文件。SHA-256 {download.sha256}</p>}
             </article>)}
           </div>
         : <EmptyState
@@ -325,21 +396,18 @@ function unwrap<T>(value: any): T {
 
 function safeError(error: unknown) {
   const message = error instanceof Error ? error.message : ''
-  if (message === 'LEGACY_READONLY_UNAVAILABLE') {
-    return '旧素材只读入口暂不可用。请稍后重试。'
-  }
-  if (/LEGACY_READONLY/iu.test(message)) {
-    return '无法只读打开所选旧库。请重新选择旧版数据库和对应素材文件夹。'
-  }
-  return message && message.length < 180 && !/[\\/]|sqlite|path|token/iu.test(message)
-    ? message
-    : '无法读取所选旧库。请确认它是旧版 Design Asset Manager 数据库，并重新选择。'
+  if (message === 'LEGACY_LIST_UNAVAILABLE') return '已只读打开旧库，暂时无法读取素材列表。可重新读取或关闭旧库。'
+  if (message === 'LEGACY_OPEN_UNCONFIRMED') return '旧库打开结果尚未确认，请重新读取。'
+  if (message === 'LEGACY_STATE_UNKNOWN') return '无法核实当前旧库状态，请重新读取。'
+  if (message === 'LEGACY_READONLY_UNAVAILABLE') return '旧素材只读入口暂不可用。请稍后重试。'
+  return '旧库操作未完成，请核对所选数据库和对应素材文件夹后重试。'
 }
 
 function busyLabel(value: string) {
   return ({
     'initial-load': '正在读取旧库状态…',
     refresh: '正在重新读取状态…',
+    recover: '正在只读核对原件…',
     prepare: '正在等待你选择数据库和素材文件夹…',
     confirm: '正在只读打开旧库…',
     close: '正在关闭旧库…'

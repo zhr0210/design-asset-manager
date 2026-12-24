@@ -1,6 +1,8 @@
 import {DAM_BUILD_IDENTITY} from '../shared/build-identity.generated'
+import {parseFocusReference} from '../shared/contracts/focus-media.contract'
 import {workMediaResponse} from './work-mode/media-response'
 import {createAiDiagnostics,measureAiStage} from './local-ai-resources/ai-diagnostics'
+import {workspaceRetrievalQuery} from './local-host/active-library-commands'
 import { createLocalDamServer } from './local-host/local-dam-server'
 import { clientRequestScope, isBrowserContext, type MainInvokeContext } from './local-host/client-context'
 import { createFileSelection } from './local-host/file-selection'
@@ -29,7 +31,7 @@ import {createTagRecoveryController} from './independent-tags/tag-recovery-contr
 import {createTagBatchController} from './independent-tags/tag-batch-controller'
 import {createTagDecisionController} from './independent-tags/tag-decision-controller'
 import {createVisualAdmission,type VisualAdmission} from './visual-ai/visual-admission'
-import {createLocalAiDeviceSampler} from './local-ai-resources/device-sampler'
+import {bindDevicePower,createLocalAiDeviceSampler} from './local-ai-resources/device-sampler'
 import {createTagExecutionController} from './independent-tags/tag-execution-controller'
 import {createOcrController} from './ocr/ocr-controller'
 import { createTagIntentController } from './independent-tags/tag-intent-controller'
@@ -41,21 +43,17 @@ import {createManagedGgufPackages,assertNativeRuntimeUrl} from './services/ai-ru
 import {parseManagedModelAction} from '../shared/contracts/managed-model-library.contract'
 import {createRetrievalModelLibrary,type RetrievalModelLibrary} from './retrieval-workspace/retrieval-model-library'
 import {createRetrievalRuntime,type RetrievalRuntime} from './retrieval-workspace/retrieval-runtime'
-import {parseRetrievalModelAction,parseRetrievalGeneration,parseAssetSemanticSearch,type RetrievalScope} from '../shared/contracts/retrieval-workspace.contract'
+import {canSearchByImage,parseRetrievalModelAction,parseRetrievalGeneration,parseAssetSemanticSearch,parseSimilarityReview,type RetrievalScope} from '../shared/contracts/retrieval-workspace.contract'
 import {createQueryFileGrants,type QueryFileGrants} from './retrieval-workspace/query-file-grants'
 import {OCR_CHANGED, OCR_RUNTIME_CHANGED} from '../shared/contracts/asset-ocr.contract'
 import {randomUUID} from 'node:crypto'
-import {screen,nativeTheme,clipboard} from 'electron'
-import {createNativeClipboardImageReader} from './work-mode/native-clipboard-image'
-import {createWorkWindowController} from './work-mode/work-window-controller'
+import {screen} from 'electron'
+import {createAssistantWindow} from './assistant/assistant-window'
+import {localSplash} from './assistant/splash-runtime'
+import {createAssistantModels} from './assistant/assistant-models'
+import {createAssistantWorkspace} from './assistant/assistant-workspace'
 import {createMacVideoRuntime} from './work-mode/macos-video-runtime'
 import {createWindowsVideoRuntime} from './work-mode/windows-video-runtime'
-import {createWorkFileHandoffs} from './work-mode/work-file-handoff'
-import {createWorkMediaController} from './work-mode/work-media-controller'
-import {createElectronWorkWindow} from './work-mode/electron-work-window'
-import {createNativeShelfWorkWindow} from './work-mode/native-shelf-work-window'
-import {createShelfDraftStore} from './work-mode/shelf-draft-store'
-import {createWorkMemberTools} from './work-mode/work-member-tools'
 import { createImageToolsController } from './image-tools/image-tools-controller'
 import { app, shell, BrowserWindow, ipcMain, protocol, dialog, session, powerMonitor, net } from 'electron'
 import { join } from 'path'
@@ -103,8 +101,6 @@ const syntheticFixtures = syntheticE2e ? readSyntheticFixtures(syntheticE2e.root
 const profileArguments = process.argv.filter(argument => argument.startsWith('--dam-profile='))
 if (profileArguments.length > 1 || (syntheticE2e && profileArguments.length)) throw Error('PROFILE_ARGUMENT_INVALID')
 const requestedProfile = profileArguments[0]?.slice('--dam-profile='.length)
-const nativeShelfCandidate = process.argv.includes('--dam-work-window-candidate=b')
-if(nativeShelfCandidate && process.platform!=='darwin')throw Error('NATIVE_SHELF_PLATFORM_UNAVAILABLE')
 if (requestedProfile) {
   if (!path.isAbsolute(requestedProfile)) throw Error('PROFILE_ARGUMENT_INVALID')
   for (const [name, directory] of [
@@ -139,8 +135,7 @@ let trustedMainFrame: object | null = null
 let appStorage: AppStorage | undefined
 let activeLibraryHost: ReturnType<typeof createProductionActiveLibraryHost> | undefined
 let legacyRuntime: ReturnType<typeof createLegacyReadOnlyRuntime> | undefined
-let workWindows:ReturnType<typeof createWorkWindowController>|undefined
-let workMedia:ReturnType<typeof createWorkMediaController>|undefined
+let assistant: ReturnType<typeof createAssistantWorkspace> | undefined
 let assetCard: ReturnType<typeof createAssetCardController> | undefined
 let imageTools: ReturnType<typeof createImageToolsController> | undefined
 let backgroundOcr:ReturnType<typeof createBackgroundOcrController>|undefined
@@ -170,10 +165,9 @@ const transitionExecution = new AsyncLocalStorage<boolean>()
 const authorityCommands = new Set(['library:open', 'library:close', 'library:reopen', 'library:create:confirm', 'workspace:quit'])
 const workspaceClients = new Map<string, { connected?: boolean; send(channel: string, value: unknown): void }>()
 let flushRound: { id: string; waiting: Set<string>; acknowledge(owner: string, ok: boolean, transient: boolean): void } | undefined
-let workspaceWindowCloseInProgress = false
 let approvedExit = false
 function isTrustedParticipant(context: MainInvokeContext): boolean {
-  return isTrustedWorkspace(context) || (!isBrowserContext(context) && (workWindows?.isTrusted(context) === true || assetCard?.isTrusted(context) === true))
+  return isTrustedWorkspace(context) || (!isBrowserContext(context) && assetCard?.isTrusted(context) === true)
 }
 async function flushAllWorkspaceClients(freeze = false): Promise<void> {
   if (flushRound) throw Error('CLIENT_FLUSH_BUSY')
@@ -199,7 +193,7 @@ const workspaceTransitions = createWorkspaceTransitions({
     await workspaceDrafts?.flush()
     const authority = activeLibraryHost?.inspect(), drafts = await workspaceDrafts?.list('transition-review') ?? []
     const accounts = aiConnections?.activeLogins() ?? []
-    const nativeDrafts = workWindows?.hasUnsaved() ? 1 : 0
+    const nativeDrafts = 0
     return { drafts: drafts.length, nativeDrafts, accounts: accounts.length, fingerprint: JSON.stringify([authority?.identity, authority?.generation, workspaceDrafts?.version(), nativeDrafts, accounts]) }
   },
   notify: (owner, frozen = false) => {
@@ -209,7 +203,7 @@ const workspaceTransitions = createWorkspaceTransitions({
   }
 })
 const workspaceHandlers = new Map<string, MainIpcHandler>()
-const browserDeniedChannels = new Set(['app:prepare-browser-entry','asset-card:inspect', 'asset-card:action', 'work-window:inspect', 'work-window:member', 'work-window:action', 'work-window:note-read', 'work-window:note-save','work-window:media-read','work-window:media-write','work-window:media-cancel','work-window:file-handoff','work-window:open-file','work-window:drag-file','work-window:drag-files'])
+const browserDeniedChannels = new Set(['assistant-window:read','assistant-window:act','app:prepare-browser-entry','asset-card:inspect','asset-card:action'])
 const nativeDraftChannels = new Set(['drafts:put', 'drafts:remove', 'workspace:ready', 'workspace:flush-ack'])
 const nativeCardChannels = new Set([
   'asset-card:inspect', 'asset-card:action', 'tag-decision:prepare', 'tag-decision:confirm', 'tag-decision:discard',
@@ -242,35 +236,20 @@ function isTrustedWorkspace(context: MainInvokeContext): boolean {
     : isTrustedLibrarySender(context, mainWindow, trustedRendererEntryUrl, trustedMainFrame)
 }
 
-async function beforeWorkspaceWindowClose(): Promise<() => void> {
-  if (workspaceWindowCloseInProgress || flushRound || workspaceTransitions.busy()) throw Object.assign(Error('请先完成当前窗口或素材库操作，再关闭工作窗口。'), { code: 'WORK_WINDOW_CLOSE_BUSY' })
-  workspaceWindowCloseInProgress = true
-  const release = () => {
-    workspaceWindowCloseInProgress = false
-    publishWorkspaceEvent('workspace:transition-state', { frozen: false })
-    for (const client of workspaceClients.values()) { try { client.send('workspace:transition-state', { frozen: false }) } catch { /* A returning client reconciles its state. */ } }
-  }
-  try { await flushAllWorkspaceClients(true); return release } catch {
-    release()
-    throw Object.assign(Error('未能核对全部界面的未保存内容，工作窗口已保留。请检查连接，保存或取消尚未完成的编辑，再重试。'), { code: 'WORK_WINDOW_CLOSE_REVIEW_FAILED' })
-  }
-}
-
 function registerWorkspaceCommand(channel: string, handler: MainIpcHandler): void {
   if (workspaceHandlers.has(channel)) throw new Error('DUPLICATE_HOST_COMMAND')
   const invoke: MainIpcHandler = (context, ...args) => {
     if (!isTrustedWorkspace(context)) {
       const nativeAllowed = !isBrowserContext(context) && (
+        (channel.startsWith('assistant-window:') && assistant?.trusted(context)) ||
         (nativeDraftChannels.has(channel) && isTrustedParticipant(context)) ||
-        (nativeCardChannels.has(channel) && assetCard?.isTrusted(context)) ||
-        (channel.startsWith('work-window:') && browserDeniedChannels.has(channel) && workWindows?.isTrusted(context)))
+        (nativeCardChannels.has(channel) && assetCard?.isTrusted(context)))
       if (!nativeAllowed) throw Error('UNTRUSTED_SENDER')
     }
     if (shutdownCoordinator.state !== 'idle') throw Error('HOST_SHUTTING_DOWN')
     if (workspaceTransitions.applying() && !transitionExecution.getStore() && !channel.startsWith('workspace:transition-') && !channel.startsWith('files:')) throw Error('正在切换素材库或退出，请稍候。')
     if (syntheticE2e) requireSyntheticCommand(channel, syntheticFixtures)
     if (authorityCommands.has(channel) && !transitionExecution.getStore()) {
-      if (workspaceWindowCloseInProgress) throw Error('正在检查工作窗口的未保存内容，请稍候。')
       if (!isTrustedWorkspace(context)) throw Error('UNTRUSTED_SENDER')
       return workspaceTransitions.request(draftOwner(context), channel === 'workspace:quit' ? 'quit' : 'switch-library', () => transitionExecution.run(true, () => Promise.resolve(invoke(context, ...args))))
     }
@@ -292,6 +271,11 @@ function registerWorkspaceCommand(channel: string, handler: MainIpcHandler): voi
 }
 
 function publishWorkspaceEvent(channel: string, payload?: unknown): void {
+  if (channel === 'workspace:changed' && workspaceTransitions.applying()) {
+    workspaceTransitions.afterApply(channel, () => publishWorkspaceEvent(channel, payload))
+    return
+  }
+  if (channel === 'workspace:changed') void assistant?.recheck()
   try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload) } catch { /* Commit outcome is independent of notification delivery. */ }
   try { localServer?.publish(channel, payload) } catch { /* Reconnect reconciles a fresh snapshot. */ }
 }
@@ -354,10 +338,19 @@ function createWindow() {
   })
   mainWindow = windowInstance
   if(syntheticE2e?.interactiveDialogs)windowInstance.on('page-title-updated',event=>event.preventDefault())
-  windowInstance.on('close',event=>{if(workWindows&&workWindows.count()>0){event.preventDefault();windowInstance.hide()}})
   const windowOwner = `native:${windowInstance.webContents.id}`
+  const releaseView=()=>{
+    assistant?.release(windowOwner)
+    queryFileGrants?.revoke(windowOwner)
+    activeLibraryHost?.cancelSemanticOwner(windowOwner)
+  }
+  windowInstance.webContents.on('did-start-navigation',(_event,_url,isInPlace,isMainFrame)=>{
+    if(isMainFrame&&!isInPlace)releaseView()
+  })
+  windowInstance.webContents.on('render-process-gone',releaseView)
+  windowInstance.once('closed',releaseView)
   workspaceDrafts?.touch(windowOwner)
-  windowInstance.once('closed', () => { workspaceClients.delete(windowOwner); workspaceDrafts?.release(windowOwner); assetCard?.invalidate(); if (mainWindow === windowInstance) { mainWindow = null; trustedMainFrame = null } })
+  windowInstance.once('closed', () => { ocr?.cancelOwner('main'); workspaceClients.delete(windowOwner); workspaceDrafts?.release(windowOwner); assetCard?.invalidate(); if (mainWindow === windowInstance) { mainWindow = null; trustedMainFrame = null } })
   trustedMainFrame = windowInstance.webContents.mainFrame ?? null
 
   windowInstance.on('ready-to-show', () => {
@@ -394,7 +387,11 @@ app.whenReady().then(async () => {
     ])
     appStorage = createAppStorage(join(app.getPath('userData'), 'app-state'))
     if(!syntheticE2e)aiDeviceSampler=createLocalAiDeviceSampler()
-    visualAdmission = createVisualAdmission({memory:()=>aiDeviceSampler?.memory()??{free:os.freemem(),total:os.totalmem()},devices:()=>aiDeviceSampler?.read()??[],activity:()=>{const idle=powerMonitor.getSystemIdleState(5);return idle==='idle'?'idle':idle==='active'||idle==='locked'?'active':'unknown'}})
+    const memory = syntheticE2e?.controlledResources
+      ? () => ({free:8*1024**3,total:16*1024**3})
+      : () => aiDeviceSampler?.memory()??{free:os.freemem(),total:os.totalmem()}
+    visualAdmission = createVisualAdmission({memory,devices:()=>aiDeviceSampler?.read()??[],activity:()=>{const idle=powerMonitor.getSystemIdleState(5);return idle==='idle'?'idle':idle==='active'||idle==='locked'?'active':'unknown'}})
+    const unbindDevicePower=bindDevicePower(powerMonitor,aiDeviceSampler,visualAdmission)
     const videoRuntime=process.platform==='darwin'?createMacVideoRuntime({admission:visualAdmission}):createWindowsVideoRuntime({directory:join(__dirname,'windows-video'),admission:visualAdmission})
     const libraryPlatform = {videoRuntime,admission: visualAdmission,retrievalRuntime:()=>retrievalRuntime, backupBundleDirectory: app.isPackaged
       ? join(process.resourcesPath, 'windows-backup-runtime', 'win32-x64')
@@ -403,13 +400,26 @@ app.whenReady().then(async () => {
       ? createSyntheticActiveLibraryHost(syntheticE2e, libraryPlatform)
       : createProductionActiveLibraryHost(libraryPlatform)
     workspaceDrafts = createWorkspaceDrafts({ directory: join(app.getPath('userData'), 'recovery'), current: () => activeLibraryHost!.inspect() })
-    appStorage.database.exec('CREATE TABLE IF NOT EXISTS app_device_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL)')
-    appStorage.database.prepare('INSERT OR IGNORE INTO app_device_identity VALUES(1,?)').run('device:'+randomUUID())
-    const deviceId=(appStorage.database.prepare('SELECT identity FROM app_device_identity WHERE singleton=1').get() as {identity:string}).identity
-    const handoffFiles=createWorkFileHandoffs({host:activeLibraryHost,root:join(app.getPath("userData"),"work-file-handoffs"),admission:visualAdmission,open:file=>shell.openPath(file),trash:file=>shell.trashItem(file)})
-    workMedia=createWorkMediaController({host:activeLibraryHost,files:handoffFiles,changed:()=>publishWorkspaceEvent("work-sets:changed")})
-    workWindows=createWorkWindowController({retireWorkSetDrafts:libraryIdentity=>workspaceDrafts!.retireWorkSetFields(libraryIdentity),configureAi:()=>{if(mainWindow&&!mainWindow.isDestroyed()){mainWindow.show();mainWindow.focus()}publishWorkspaceEvent('workspace:navigate',{path:'/ai-console'})},shelfDrafts:nativeShelfCandidate?createShelfDraftStore(join(app.getPath('userData'),'native-shelf-drafts')):undefined,memberTools:createWorkMemberTools({host:activeLibraryHost,visual:()=>visualAi,ocr:()=>ocr}),readClipboardImage:createNativeClipboardImageReader(clipboard),media:workMedia,host:activeLibraryHost,deviceId,beforeWorkspaceClose:beforeWorkspaceWindowClose,areas:()=>screen.getAllDisplays().map(d=>d.workArea),theme:()=>nativeTheme.shouldUseDarkColors?'dark':'light',createWindow:input=>(nativeShelfCandidate?createNativeShelfWorkWindow:createElectronWorkWindow)({...input,entryUrl:trustedRendererEntryUrl,preloadPath:join(__dirname,'../preload/work-window.cjs')}),changed:()=>{publishWorkspaceEvent('work-sets:changed')},hideMain:()=>{mainWindow?.hide()},locate:(scope,setId,assetId)=>{if(mainWindow&&!mainWindow.isDestroyed()){mainWindow.show();mainWindow.focus()}publishWorkspaceEvent('work-sets:locate',{...scope,setId,assetId})}})
-    screen.on('display-removed',()=>{void workWindows?.recover()});screen.on('display-metrics-changed',()=>{void workWindows?.recover()})
+    let displayTimer:ReturnType<typeof setTimeout>|undefined
+    function recoverDisplays(){
+      clearTimeout(displayTimer)
+      displayTimer=setTimeout(()=>{
+        assetCard?.recoverDisplays()
+        assistant?.recoverDisplays()
+      },150)
+    }
+    screen.on('display-added',recoverDisplays)
+    screen.on('display-removed',recoverDisplays)
+    screen.on('display-metrics-changed',recoverDisplays)
+    powerMonitor.on('resume',recoverDisplays)
+    app.once('will-quit',()=>{
+      clearTimeout(displayTimer)
+      screen.off('display-added',recoverDisplays)
+      screen.off('display-removed',recoverDisplays)
+      screen.off('display-metrics-changed',recoverDisplays)
+      powerMonitor.off('resume',recoverDisplays)
+      unbindDevicePower()
+    })
     assetCard = createAssetCardController({
       host: activeLibraryHost,
       createWindow: onClosed => createElectronAssetCardWindow({ entryUrl: trustedRendererEntryUrl, preloadPath: join(__dirname, '../preload/asset-card.cjs'), onClosed }),
@@ -426,21 +436,22 @@ app.whenReady().then(async () => {
       health: () => ({ buildId: DAM_BUILD_IDENTITY.buildId, platform: process.platform, arch: process.arch, version: app.getVersion() }),
       rendererDirectory: join(__dirname, '../renderer'),
       connected: context => { workspaceDrafts?.touch(draftOwner(context)); workspaceClients.set(draftOwner(context), { send: (channel, value) => localServer?.publishToClient(context.id, channel, value) }) },
-      disconnected: context => { const client = workspaceClients.get(draftOwner(context)); if (client) client.connected = false },
-      revoked: context => { workspaceClients.delete(draftOwner(context)); workspaceDrafts?.release(draftOwner(context)); receiptAuthority.release(draftOwner(context)); fileSelection.revoke(context.id);queryFileGrants?.revoke(draftOwner(context));workMedia?.revoke(draftOwner(context));activeLibraryHost?.cancelSemanticOwner(draftOwner(context)) },
+      disconnected: context => {
+        const owner=draftOwner(context)
+        const client=workspaceClients.get(owner)
+        if(client)client.connected=false
+        assistant?.release(owner)
+        queryFileGrants?.revoke(owner)
+        activeLibraryHost?.cancelSemanticOwner(owner)
+      },
+      revoked: context => { assistant?.release(draftOwner(context)); ocr?.cancelOwner(draftOwner(context)); workspaceClients.delete(draftOwner(context)); workspaceDrafts?.release(draftOwner(context)); receiptAuthority.release(draftOwner(context)); fileSelection.revoke(context.id);imageTools?.discardOwner(draftOwner(context));queryFileGrants?.revoke(draftOwner(context));activeLibraryHost?.cancelSemanticOwner(draftOwner(context)) },
       channels: () => [...workspaceHandlers.keys()].filter(channel => !browserDeniedChannels.has(channel)),
       invoke: async (context, channel, args) => {
         if (!isTrustedWorkspace(context)) throw Error('SESSION_EXPIRED')
         return clientRequestScope.run(context, () => Promise.resolve(workspaceHandlers.get(channel)!(context, ...args)))
       },
       media: async (_context, reference) => {
-        if(reference.startsWith('work/')){
-          const parts=reference.split('/').map(decodeURIComponent)
-          if((parts.length!==5&&parts.length!==6)||parts.some(part=>!/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(part)))throw Error('MEDIA_DENIED')
-          const [,libraryIdentity,generation,setId,assetId,frameId]=parts
-          return activeLibraryHost!.readWorkMediaFile({libraryIdentity,generation,setId,assetId,...(frameId?{frameId}:{})})
-        }
-        if(reference.startsWith('handoff/')){const id=decodeURIComponent(reference.slice(8));if(!workMedia)throw Error('MEDIA_DENIED');return workMedia.files.readFile(id)}
+        if(reference.startsWith('focus/'))return activeLibraryHost!.readFocusMedia(parseFocusReference(reference.slice(6)))
         const parts = reference.split('/').map(decodeURIComponent)
         if (parts.length !== 4 || !['active', 'legacy'].includes(parts[0]) || parts.some(part => !/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(part))) throw Error('MEDIA_DENIED')
         const [kind, identity, generation, assetId] = parts
@@ -490,9 +501,13 @@ app.whenReady().then(async () => {
   })
 
   protocol.handle('dam-workmedia',async request=>{
-    try{if(!activeLibraryHost)throw Error();const url=new URL(request.url),parts=url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
-      if(url.host!=='media'||url.search||url.hash||url.username||url.password||url.port||(parts.length!==4&&parts.length!==5))throw Error('MEDIA_DENIED')
-      const [libraryIdentity,generation,setId,assetId,frameId]=parts,file=await activeLibraryHost.readWorkMediaFile({libraryIdentity,generation,setId,assetId,...(frameId?{frameId}:{})})
+    try{
+      if(!activeLibraryHost||!['GET','HEAD'].includes(request.method))throw Error('MEDIA_DENIED')
+      const url=new URL(request.url)
+      if(url.search||url.hash||url.username||url.password||url.port)throw Error('MEDIA_DENIED')
+      const path=url.pathname.slice(1)
+      if(url.host!=='focus')throw Error('MEDIA_DENIED')
+      const file=await activeLibraryHost.readFocusMedia(parseFocusReference(path))
       const result=workMediaResponse(file,request.headers.get('Range'))
       return new Response(request.method==='HEAD'?null:Buffer.from(result.bytes),{status:result.status,headers:result.headers})
     }catch{return new Response('Unavailable',{status:403})}
@@ -536,14 +551,11 @@ app.on('window-all-closed', () => {})
 
 const libraryQuiescence = createLibraryQuiescence({
   current: () => ({
-    visualAdmission, activeLibraryHost, workWindows, assetCard,
+    visualAdmission, activeLibraryHost, assetCard, assistant,
     tagDecisions, tagBatches, tagRecovery, visualAi, tagExecution, tagIntents,
     imageTools, backgroundAnalysis, basicAnalysis, backgroundOcr, ocr, aiConnections, aiAcceptance, managedVision, retrievalRuntime, queryFileGrants
   }),
   isShutdownIdle: () => shutdownCoordinator.state === 'idle',
-  confirmSwitchDraftDiscard: () => {
-    if (!transitionExecution.getStore() && workWindows?.hasUnsaved()) throw Error('WORK_DRAFT_RETAINED')
-  }
 })
 
 const shutdownCoordinator = new ShutdownCoordinator({
@@ -600,7 +612,7 @@ function setupIpcHandlers() {
     registerWorkspaceCommand(`drafts:${name}`, async (context, request) => {
       const scope = request as WorkspaceDraftScope
       const card = assetCard?.inspect()
-      const nativeGrant = !isBrowserContext(context) && (name === 'put' || name === 'remove') && (workWindows?.permitsDraft(context, scope) || (assetCard?.isTrusted(context) && card && ['description', 'prompt'].includes(scope?.kind) && scope.libraryIdentity === card.context.libraryIdentity && scope.generation === card.context.generation && scope.entityId === card.context.assetId))
+      const nativeGrant = !isBrowserContext(context) && (name === 'put' || name === 'remove') && ((assetCard?.isTrusted(context) && card && ['description', 'prompt'].includes(scope?.kind) && scope.libraryIdentity === card.context.libraryIdentity && scope.generation === card.context.generation && scope.entityId === card.context.assetId))
       if ((!isTrustedWorkspace(context) && !nativeGrant) || !workspaceDrafts) throw Error('UNTRUSTED_SENDER')
       const owner = draftOwner(context)
       let result: unknown
@@ -635,6 +647,27 @@ function setupIpcHandlers() {
     })
   }
   if (!appStorage || !activeLibraryHost || !legacyRuntime || !visualAdmission) throw new Error('Main application state is unavailable.')
+  const assistantModels=createAssistantModels({
+    qualified:syntheticE2e ? undefined : localSplash(app.getPath('userData')),
+    device:()=>({platform:process.platform,arch:process.arch,version:process.getSystemVersion(),
+      processor:os.cpus()[0]?.model??'',memory:os.totalmem(),devices:visualAdmission!.resourceStatus().devices}),
+    select:()=>selectRuntimePath('核对本机助手文件（只读，不安装或运行）',true)
+  })
+  const workspaceAssistant = assistant = createAssistantWorkspace({
+    host:activeLibraryHost, admission:visualAdmission, platform:process.platform, models:assistantModels, runtime:assistantModels.runtime,
+    createWindow:options=>createAssistantWindow({...options,entryUrl:trustedRendererEntryUrl,preloadPath:join(__dirname,'../preload/assistant-window.cjs')}),
+    publish:(owner,channel,payload)=>workspaceTransitions.afterApply(owner+':'+channel,
+      ()=>publishToWorkspace(owner,channel,payload)),
+    focusWorkspace:()=>{if(mainWindow&&!mainWindow.isDestroyed()){mainWindow.show();mainWindow.focus()}}
+  })
+  registerWorkspaceCommand('assistant:models',()=>assistantModels.catalog())
+  registerWorkspaceCommand('assistant:check',(context,input)=>assistantModels.check(draftOwner(context),input))
+  registerWorkspaceCommand('assistant:status',()=>workspaceAssistant.status())
+  registerWorkspaceCommand('assistant:open',(context,input)=>workspaceAssistant.open(draftOwner(context),input,isBrowserContext(context)))
+  registerWorkspaceCommand('assistant:read',context=>workspaceAssistant.read(draftOwner(context)))
+  registerWorkspaceCommand('assistant:act',(context,input)=>workspaceAssistant.act(draftOwner(context),input))
+  registerWorkspaceCommand('assistant-window:read',context=>workspaceAssistant.read(workspaceAssistant.ownerOfWindow(context)))
+  registerWorkspaceCommand('assistant-window:act',(context,input)=>workspaceAssistant.act(workspaceAssistant.ownerOfWindow(context),input))
   const settingsService = syntheticE2e ? createSyntheticSettingsService(syntheticE2e, syntheticFixtures) : SettingsService.getInstance()
   aiDiagnostics=createAiDiagnostics(appStorage.database,DAM_BUILD_IDENTITY.buildId)
   appStorage.database.exec('CREATE TABLE IF NOT EXISTS ai_resource_policy(singleton INTEGER PRIMARY KEY CHECK(singleton=1),policy TEXT NOT NULL)')
@@ -659,14 +692,15 @@ function setupIpcHandlers() {
     }
     const changed=()=>{aiConnections?.configurationChanged();visualAi?.invalidate();tagExecution?.invalidate();tagBatches?.invalidate();tagRecovery?.invalidate();basicAnalysis?.invalidate();publishWorkspaceEvent('settings:changed')}
     const modelNetwork=session.fromPartition('dam-public-model-download',{cache:false})
-    managedModels=createManagedModelLibrary({database:appStorage.database,root:join(app.getPath('userData'),'managed-models'),runner,
+    const ggufPackages=createManagedGgufPackages({database:appStorage.database,root:join(app.getPath('userData'),'managed-gguf-runtime'),
+      fetch:createPublicModelFetch(options=>net.request({...options,session:modelNetwork}),assertNativeRuntimeUrl),changed:()=>publishWorkspaceEvent('managed-models:changed')})
+    managedModels=createManagedModelLibrary({ggufPackages,database:appStorage.database,root:join(app.getPath('userData'),'managed-models'),runner,
       fetch:createPublicModelFetch(options=>net.request({...options,session:modelNetwork})),selectModel,selectPython,
       reserve:(id,signal)=>visualAdmission!.reserveResident('model-acquisition:'+id,128*1024**2,signal),changed:()=>publishWorkspaceEvent('managed-models:changed'),admission:visualAdmission})
     managedVision=createManagedVisionRuntime({database:appStorage.database,settings:settingsService,admission:visualAdmission,
       runner,selectModel,selectPython,changed,models:managedModels,diagnostics:aiDiagnostics.record,
       refreshDevices:()=>aiDeviceSampler?.refresh()??Promise.resolve(),
-      ggufPackages:createManagedGgufPackages({database:appStorage.database,root:join(app.getPath('userData'),'managed-gguf-runtime'),
-        fetch:createPublicModelFetch(options=>net.request({...options,session:modelNetwork}),assertNativeRuntimeUrl),changed:()=>publishWorkspaceEvent('managed-models:changed')})})
+      ggufPackages})
     const retrievalChanged=()=>publishWorkspaceEvent('retrieval-models:changed')
     retrievalModels=createRetrievalModelLibrary({database:appStorage.database,root:join(app.getPath('userData'),'retrieval-models'),
       fetch:createPublicModelFetch(options=>net.request({...options,session:modelNetwork})),admission:visualAdmission,changed:retrievalChanged})
@@ -692,7 +726,9 @@ function setupIpcHandlers() {
     }
     return {...retrievalModels.summary(),runtime:retrievalRuntime.status()}
   })
-  queryFileGrants=createQueryFileGrants({admission:visualAdmission,current:()=>activeLibraryHost!.inspect(),select:async()=>{
+  queryFileGrants=createQueryFileGrants({admission:visualAdmission,
+    canSelect:async()=>canSearchByImage(await activeLibraryHost!.readRetrievalCoverage()),
+    current:()=>activeLibraryHost!.inspect(),select:async()=>{
     const result=await showNativeOpenDialog({title:'选择一张图片作为检索示例（不收录，不上传）',properties:['openFile'],filters:[{name:'单帧图片 · 最多4MiB',extensions:['png','jpg','jpeg','webp']}]})
     return result.canceled||result.filePaths.length!==1?null:result.filePaths[0]
   }})
@@ -705,19 +741,38 @@ function setupIpcHandlers() {
   registerWorkspaceCommand('asset-retrieval:coverage',(_context,input)=>{checkRetrievalScope(input);return activeLibraryHost!.readRetrievalCoverage()})
   registerWorkspaceCommand('asset-retrieval:start',(_context,input)=>activeLibraryHost!.startRetrievalGeneration(parseRetrievalGeneration(input)))
   for(const name of ['pause','resume','switch-space','cancel-query'] as const)registerWorkspaceCommand(`asset-retrieval:${name}`,(context,input)=>{
-    if(!input||typeof input!=='object'||Object.keys(input).sort().join(',')!=='generation,id,libraryIdentity'||typeof input.id!=='string')throw Error('RETRIEVAL_ACTION_INVALID')
+    if(!input||typeof input!=='object'||Object.keys(input).sort().join(',')!==(name==='switch-space'?'generation,id,libraryIdentity,reviewId':'generation,id,libraryIdentity')||typeof input.id!=='string')throw Error('RETRIEVAL_ACTION_INVALID')
     const scope=checkRetrievalScope({libraryIdentity:input.libraryIdentity,generation:input.generation})
     if(name==='pause'||name==='resume'){if(!/^retrieval-job:[a-f0-9-]{36}$/.test(input.id))throw Error('RETRIEVAL_ACTION_INVALID');return name==='pause'?activeLibraryHost!.pauseRetrievalGeneration(scope,input.id):activeLibraryHost!.resumeRetrievalGeneration(scope,input.id)}
-    if(name==='switch-space'){if(!/^[a-f0-9]{64}$/.test(input.id))throw Error('RETRIEVAL_ACTION_INVALID');return activeLibraryHost!.switchRetrievalSpace(scope,input.id)}
+    if(name==='switch-space'){
+      if(!/^[a-f0-9]{64}$/.test(input.id)||typeof input.reviewId!=='string'||!/^[a-f0-9]{64}$/.test(input.reviewId))throw Error('RETRIEVAL_ACTION_INVALID')
+      return activeLibraryHost!.switchRetrievalSpace(scope,input.id,input.reviewId)
+    }
     if(!/^[a-f0-9-]{36}$/.test(input.id))throw Error('RETRIEVAL_ACTION_INVALID');return activeLibraryHost!.cancelSemanticQuery(scope,input.id,draftOwner(context))
   })
   registerWorkspaceCommand('asset-retrieval:rebuild-index',(_context,input)=>{checkRetrievalScope(input);return activeLibraryHost!.rebuildRetrievalIndex()})
-  registerWorkspaceCommand('asset-retrieval:query',(context,input)=>{
+  registerWorkspaceCommand('asset-retrieval:query',(context,input)=>workspaceRetrievalQuery(async()=>{
     const value=parseAssetSemanticSearch(input),owner=draftOwner(context)
-    if(value.externalGrant)return queryFileGrants!.use(owner,value,value.externalGrant,bytes=>activeLibraryHost!.searchSemanticPage(value,owner,bytes))
+    if(value.externalGrant)return queryFileGrants!.use(owner,value,value.externalGrant,(bytes,signal)=>activeLibraryHost!.searchSemanticPage(value,owner,bytes,signal))
     return activeLibraryHost!.searchSemanticPage(value,owner)
+  }))
+  registerWorkspaceCommand('asset-retrieval:review-similarity',(context,input)=>workspaceRetrievalQuery(async()=>{
+    const value=parseSimilarityReview(input),owner=draftOwner(context)
+    const {search}=value
+    if(search.externalGrant)return queryFileGrants!.use(owner,search,search.externalGrant,(_bytes,signal)=>
+      activeLibraryHost!.reviewSimilarAssets(value,owner,signal))
+    return activeLibraryHost!.reviewSimilarAssets(value,owner)
+  }))
+  const validatePickerId=(value:unknown)=>{
+    if(typeof value!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value))throw Error('RETRIEVAL_ACTION_INVALID')
+    return value
+  }
+  registerWorkspaceCommand('query-file:select',(context,input)=>{
+    if(!input||typeof input!=='object'||Array.isArray(input))throw Error('RETRIEVAL_ACTION_INVALID')
+    const {pickerId,...scope}=input as Record<string,unknown>
+    return queryFileGrants!.select(draftOwner(context),checkRetrievalScope(scope),validatePickerId(pickerId))
   })
-  registerWorkspaceCommand('query-file:select',(context,input)=>queryFileGrants!.select(draftOwner(context),checkRetrievalScope(input)))
+  registerWorkspaceCommand('query-file:cancel-selection',(context,id)=>queryFileGrants!.cancelSelection(draftOwner(context),validatePickerId(id)))
   registerWorkspaceCommand('query-file:release',(context,id)=>{if(typeof id!=='string'||!/^query-file:[a-f0-9-]{36}$/.test(id))throw Error('RETRIEVAL_ACTION_INVALID');queryFileGrants!.release(draftOwner(context),id)})
   registerWorkspaceCommand('managed-models:read',context=>{
     if(!isTrustedWorkspace(context)||!managedModels)throw Error('LOCAL_RUNTIME_UNAVAILABLE')
@@ -736,6 +791,8 @@ function setupIpcHandlers() {
       case 'cancel-preparation':managedModels.cancelPreparation();break
       case 'refresh-catalog':await managedModels.refreshCatalog();break
       case 'recommend-gguf':await aiDeviceSampler?.refresh();return managedModels.recommendGguf(action.preference)
+      case 'remove':await managedVision.removeModel(action.modelEntryId,action.fingerprint);break
+      case 'set-binding-lock':managedVision.setBindingLock(action.modelEntryId,action.fingerprint,action.locked);break
       case 'auto-select':await managedVision.autoSelect(action.preference);break
       case 'pause':await managedModels.pause(action.taskId);break
       case 'resume':await managedModels.resume(action.taskId);break
@@ -768,15 +825,28 @@ function setupIpcHandlers() {
     if(!isTrustedWorkspace(context)||!visualAdmission)throw Error('AI_RESOURCE_UNAVAILABLE')
     visualAdmission.releaseIdleMaterials();await Promise.all([managedVision?.releaseIdle(),retrievalRuntime?.releaseIdle()]);return visualAdmission.resourceStatus()
   })
-  registerWorkspaceCommand('ai-resources:configure',async(_context,policy)=>{
-    visualAdmission!.configureResources(policy)
-    appStorage!.database.prepare('INSERT INTO ai_resource_policy VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET policy=excluded.policy').run(JSON.stringify(policy))
+  registerWorkspaceCommand('ai-resources:configure',async(_context,policy,expected)=>{
+    visualAdmission!.configureResources(policy, {
+      expected,
+      persist: next => appStorage!.database.prepare(
+        'INSERT INTO ai_resource_policy VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET policy=excluded.policy'
+      ).run(JSON.stringify(next))
+    })
     await Promise.all([managedVision?.rebalance(),retrievalRuntime?.rebalance()]);return visualAdmission!.resourceStatus()
   })
-  imageTools = createImageToolsController({ host: activeLibraryHost, onSaved: scope => {
+  imageTools = createImageToolsController({ host: activeLibraryHost,
+    vector:{
+      worker:join(__dirname,'vector-worker.mjs'),
+      onRetired:identity=>workspaceDrafts!.retireWorkSetFields(identity),
+      chooseFolder:async()=>{
+        const result=await showNativeOpenDialog({title:'选择 SVG 导出文件夹',properties:['openDirectory']})
+        return result.canceled ? undefined : result.filePaths[0]
+      }
+    },
+    onSaved: scope => {
     publishWorkspaceEvent('image-tools:saved', scope)
   } })
-  aiConnections=createAiConnectionService({hostIdentity:createAiHostIdentityStore(join(app.getPath('userData'),'ai-host-identity.v1.json')),managed:managedVision?{owns:id=>id===MANAGED_VISION_ID,prepare:signal=>managedVision!.prepare(signal),invokeOnce:input=>managedVision!.invokeOnce(input),recoverLocal:(error,input)=>managedVision!.recoverLocal(error,input),finishLocalRecovery:(error,outcome)=>managedVision!.finishLocalRecovery(error,outcome)}:undefined,reserveProbe:signal=>visualAdmission!.reservePiProbe(signal),settings:settingsService,vault:createCredentialVault({file:join(app.getPath('userData'),'ai-credentials.v1.json'),protection:syntheticE2e?createSyntheticSecretProtection(app.getPath('userData')):{available:()=>safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'),encrypt:value=>safeStorage.encryptString(value),decrypt:value=>safeStorage.decryptString(value)}}),runtime:createPiRuntimeHost({authorizeRequest:syntheticE2e?(request=>{if(!syntheticFixtures)throw Error('SYNTHETIC_EXECUTION_DENIED');syntheticFixtures.authorizePi(request)}):undefined,root:app.isPackaged?join(process.resourcesPath,'pi-runtime'):join(path.dirname(fileURLToPath(import.meta.url)),'../../pi-runtime')}),changed:()=>{visualAi?.invalidate();tagExecution?.invalidate();tagBatches?.invalidate();tagRecovery?.invalidate();basicAnalysis?.invalidate()}})
+  aiConnections=createAiConnectionService({hostIdentity:createAiHostIdentityStore(join(app.getPath('userData'),'ai-host-identity.v1.json')),managed:managedVision?{owns:id=>id===MANAGED_VISION_ID,prepare:signal=>managedVision!.prepare(signal),invokeOnce:input=>managedVision!.invokeOnce(input),recoverLocal:(error,input)=>managedVision!.recoverLocal(error,input),finishLocalRecovery:(error,outcome)=>managedVision!.finishLocalRecovery(error,outcome)}:undefined,reserveProbe:signal=>visualAdmission!.reservePiProbe(signal),settings:settingsService,vault:createCredentialVault({file:join(app.getPath('userData'),'ai-credentials.v1.json'),protection:syntheticE2e?createSyntheticSecretProtection(app.getPath('userData')):{available:()=>safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'),encrypt:value=>safeStorage.encryptString(value),decrypt:value=>safeStorage.decryptString(value)}}),runtime:createPiRuntimeHost({packaged:app.isPackaged,authorizeRequest:syntheticE2e?(request=>{if(!syntheticFixtures)throw Error('SYNTHETIC_EXECUTION_DENIED');syntheticFixtures.authorizePi(request)}):undefined,root:app.isPackaged?join(process.resourcesPath,'pi-runtime'):join(path.dirname(fileURLToPath(import.meta.url)),'../../pi-runtime')}),changed:()=>{visualAi?.invalidate();tagExecution?.invalidate();tagBatches?.invalidate();tagRecovery?.invalidate();basicAnalysis?.invalidate()}})
   managedVision?.recheck()
   aiAcceptance=createAcceptanceService({directory:join(app.getPath('userData'),'ai-acceptance'),settings:settingsService,connections:aiConnections,admission:visualAdmission,isSynthetic:Boolean(syntheticE2e)})
   visualAi = createVisualAiController({provider:aiConnections.provider, host: activeLibraryHost, admission:visualAdmission, settings: () => settingsService.getSettings(), onChanged: scope => {
@@ -785,8 +855,8 @@ function setupIpcHandlers() {
   } })
   tagExecution=createTagExecutionController({diagnostics:aiDiagnostics.record,provider:aiConnections.provider,host:activeLibraryHost,settings:()=>settingsService.getSettings(),admission:visualAdmission,legacy:visualAi,changed:scope=>{void assetCard?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope)}})
   tagBatches=createTagBatchController({host:activeLibraryHost,settings:()=>settingsService.getSettings(),execution:tagExecution,changed:scope=>{void assetCard?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope)}})
-  tagRecovery=createTagRecoveryController({host:activeLibraryHost,settings:()=>settingsService.getSettings(),batch:tagBatches,changed:async scope=>{await assetCard?.refresh();await workWindows?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope);if(scope.eventId.startsWith('basic:'))publishWorkspaceEvent(OCR_CHANGED,scope)}})
-  tagDecisions=createTagDecisionController({host:activeLibraryHost,admission:visualAdmission,visuals:{suspendAndDrain:async()=>{tagRecovery?.invalidate();await Promise.all([tagBatches!.suspendAndDrain(),visualAi!.suspendAndDrain(),tagExecution!.suspendAndDrain()])},resume:()=>{visualAi!.resume();tagExecution!.resume();tagBatches!.resume()}},changed:scope=>{void assetCard?.refresh();void workWindows?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope)}})
+  tagRecovery=createTagRecoveryController({host:activeLibraryHost,settings:()=>settingsService.getSettings(),batch:tagBatches,changed:async scope=>{await assetCard?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope);if(scope.eventId.startsWith('basic:'))publishWorkspaceEvent(OCR_CHANGED,scope)}})
+  tagDecisions=createTagDecisionController({host:activeLibraryHost,admission:visualAdmission,visuals:{suspendAndDrain:async()=>{tagRecovery?.invalidate();await Promise.all([tagBatches!.suspendAndDrain(),visualAi!.suspendAndDrain(),tagExecution!.suspendAndDrain()])},resume:()=>{visualAi!.resume();tagExecution!.resume();tagBatches!.resume()}},changed:scope=>{void assetCard?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope)}})
   tagIntents = createTagIntentController({ host: activeLibraryHost, settings: () => settingsService.getSettings(), changed: scope => {
     publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED, scope)
   } })
@@ -797,7 +867,7 @@ function setupIpcHandlers() {
   const ocrRuntime = syntheticE2e
     ? syntheticFixtures?.ocrRuntime(syntheticE2e.profileDirectory, selectOcrRoot) ?? {current:async()=>null,configure:async()=>{throw Error('SYNTHETIC_EXECUTION_DENIED')}}
     : createOcrRuntime({database:appStorage.database,runner:app.isPackaged?join(process.resourcesPath,'ai-service/tools/local_ocr_worker.py'):join(__dirname,'ai-service/tools/local_ocr_worker.py'),selectRoot:selectOcrRoot,reserve:(bytes,signal)=>visualAdmission!.reserveOcr(bytes,signal),changed:()=>publishWorkspaceEvent(OCR_RUNTIME_CHANGED)})
-  ocr=createOcrController({host:activeLibraryHost,runtime:ocrRuntime,runtimeChanged:()=>{backgroundOcr?.invalidate();publishWorkspaceEvent(OCR_RUNTIME_CHANGED)},reserve:(bytes,signal,priority)=>visualAdmission!.reserveOcr(bytes,signal,priority),changed:scope=>{void assetCard?.refresh();void workWindows?.refresh();publishWorkspaceEvent(OCR_CHANGED,scope);void tagRecovery?.flush(scope)}})
+  ocr=createOcrController({host:activeLibraryHost,runtime:ocrRuntime,onRetired:identity=>workspaceDrafts!.retireWorkSetFields(identity),runtimeChanged:()=>{backgroundOcr?.invalidate();publishWorkspaceEvent(OCR_RUNTIME_CHANGED)},reserve:(bytes,signal,priority)=>visualAdmission!.reserveOcr(bytes,signal,priority),changed:scope=>{void assetCard?.refresh();publishWorkspaceEvent(OCR_CHANGED,scope);void tagRecovery?.flush(scope)}})
   backgroundOcr=createBackgroundOcrController({host:activeLibraryHost,ocr,runtime:ocrRuntime,qualify:runtime=>runtime.qualification??(syntheticE2e&&process.env.DAM_SYNTHETIC_BACKGROUND_OCR==='1'?{runtimeFingerprint:runtime.fingerprint,evidenceId:'synthetic-stdlib-only',envelope:{ownership:'host-owned',verified:true,peakRamBytes:768*1048576,accelerator:'cpu',lightOnBattery:false}}:null),telemetry:()=>{
     if(syntheticE2e&&process.env.DAM_SYNTHETIC_BACKGROUND_OCR==='1'){const k=<T>(value:T)=>({kind:'known' as const,value,sampledAt:performance.now()});return{memory:k({free:8*1024**3,total:16*1024**3}),battery:k(false),lowPower:k(false),thermal:k('nominal' as const),idle:k('idle' as const),visible:k(true),gpuFree:{kind:'unknown'}}}
     return sampleBackgroundTelemetry(Boolean(mainWindow&&!mainWindow.isDestroyed()&&mainWindow.isVisible()))
@@ -805,8 +875,8 @@ function setupIpcHandlers() {
   basicAnalysis=createBasicAnalysisController({diagnostics:aiDiagnostics.record,host:activeLibraryHost,settings:()=>settingsService.getSettings(),provider:aiConnections.provider,admission:visualAdmission,tags:tagExecution,ocr,ocrRuntime,
     resourceReadiness:rule=>rule.backendId===MANAGED_VISION_ID?managedVision?.backgroundReadiness():undefined,
     upgrade:async(input,signal)=>{if((await activeLibraryHost!.readAssetContext([])).schemaVersion>=14)return;const releaseOcr=ocr!.holdForMaintenance(),release=visualAdmission!.hold();try{await backgroundOcr?.suspendAndDrain();await Promise.all([tagBatches!.suspendAndDrain(),tagExecution!.suspendAndDrain(),visualAi!.suspendAndDrain()]);await activeLibraryHost!.enableBasicAnalysis(input,signal)}finally{tagBatches!.resume();tagExecution!.resume();visualAi!.resume();ocr!.resume();releaseOcr();release()}},
-    changed:scope=>{void assetCard?.refresh();void workWindows?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope);publishWorkspaceEvent(OCR_CHANGED,scope);void tagRecovery?.flush(scope)}})
-  backgroundAnalysis=createBackgroundAnalysisController({basic:basicAnalysis,flush:scope=>tagRecovery!.flush(scope),host:activeLibraryHost,admission:visualAdmission,telemetry:()=>sampleBackgroundTelemetry(Boolean(mainWindow&&!mainWindow.isDestroyed()&&mainWindow.isVisible())),holdOcr:()=>ocr!.holdForMaintenance(),visuals:{suspendAndDrain:async()=>{tagRecovery?.invalidate();await backgroundOcr?.suspendAndDrain();await Promise.all([basicAnalysis!.suspendAndDrain(),tagBatches!.suspendAndDrain(),tagExecution!.suspendAndDrain(),visualAi!.suspendAndDrain()])},resume:()=>{basicAnalysis!.resume();ocr!.resume();tagBatches!.resume();tagExecution!.resume();visualAi!.resume()}}})
+    changed:scope=>{void assetCard?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope);publishWorkspaceEvent(OCR_CHANGED,scope);void tagRecovery?.flush(scope)}})
+  backgroundAnalysis=createBackgroundAnalysisController({basic:basicAnalysis,flush:scope=>tagRecovery!.flush(scope),host:activeLibraryHost,admission:visualAdmission,holdOcr:()=>ocr!.holdForMaintenance(),visuals:{suspendAndDrain:async()=>{tagRecovery?.invalidate();await backgroundOcr?.suspendAndDrain();await Promise.all([basicAnalysis!.suspendAndDrain(),tagBatches!.suspendAndDrain(),tagExecution!.suspendAndDrain(),visualAi!.suspendAndDrain()])},resume:()=>{basicAnalysis!.resume();ocr!.resume();tagBatches!.resume();tagExecution!.resume();visualAi!.resume()}}})
   registerMainIpcComposition({
     aiAcceptance,aiConnections,openAuthUrl:url=>shell.openExternal(url),
     settingsService,
@@ -828,12 +898,17 @@ function setupIpcHandlers() {
       host: activeLibraryHost,
       onAuthorityWillChange: libraryQuiescence.onAuthorityWillChange,
       onAuthorityDidChange: async () => { await libraryQuiescence.onAuthorityDidChange(); publishWorkspaceEvent('workspace:changed', activeLibraryHost?.inspect()) },
-      onAssetsChanged: () => { void assetCard?.refresh();void workWindows?.refresh(); publishWorkspaceEvent('workspace:changed', activeLibraryHost?.inspect()) },
+      authorizeCreative:request=>{
+        const context=clientRequestScope.getStore()
+        if(!context||!isTrustedWorkspace(context))throw Error('UNTRUSTED_SENDER')
+        return workspaceAssistant.authorizeReview(draftOwner(context),request)
+      },
+      onWorkSetFieldsRetired: identity => workspaceDrafts!.retireWorkSetFields(identity),
+      onAssetsChanged: () => { void assetCard?.refresh(); publishWorkspaceEvent('workspace:changed', activeLibraryHost?.inspect()) },
       isTrustedSender: isTrustedWorkspace
     },
     assetCard,
-    workWindows,
-    workMedia,workMediaOwner:draftOwner,
+    videoImportHost:activeLibraryHost,
     visualAi,
     tagIntents,
     tagExecution,
@@ -867,6 +942,7 @@ interface SyntheticE2eConfiguration {
   evidenceDirectory: string
   sourceSelections: readonly (readonly string[])[]
   interactiveDialogs?: boolean
+  controlledResources?: true
 }
 
 function readSyntheticE2eConfiguration(): SyntheticE2eConfiguration | null {
@@ -878,8 +954,9 @@ function readSyntheticE2eConfiguration(): SyntheticE2eConfiguration | null {
   try { value = JSON.parse(encoded) } catch { throw new Error('SYNTHETIC_E2E_CONFIG_INVALID') }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('SYNTHETIC_E2E_CONFIG_INVALID')
   const record = value as Record<string, unknown>
-  const allowed = ['rootDirectory', 'profileDirectory', 'libraryDirectory', 'evidenceDirectory', 'sourceSelections','interactiveDialogs']
+  const allowed = ['rootDirectory', 'profileDirectory', 'libraryDirectory', 'evidenceDirectory', 'sourceSelections','interactiveDialogs','controlledResources']
   if (!['rootDirectory', 'profileDirectory', 'libraryDirectory', 'evidenceDirectory', 'sourceSelections'].every(key=>key in record)||Object.keys(record).some((key) => !allowed.includes(key))||(record.interactiveDialogs!==undefined&&typeof record.interactiveDialogs!=='boolean')) throw new Error('SYNTHETIC_E2E_CONFIG_INVALID')
+  if ('controlledResources' in record && (record.controlledResources !== true || record.interactiveDialogs)) throw Error('SYNTHETIC_E2E_CONFIG_INVALID')
   const rootDirectory = requireAbsoluteString(record.rootDirectory)
   const rootRealPath = fs.realpathSync(rootDirectory)
   const tempRealPath = fs.realpathSync(os.tmpdir())
@@ -895,7 +972,7 @@ function readSyntheticE2eConfiguration(): SyntheticE2eConfiguration | null {
       return filePath
     }))
   fs.mkdirSync(evidenceDirectory, { recursive: true })
-  return Object.freeze({ rootDirectory: rootRealPath, profileDirectory, libraryDirectory, evidenceDirectory, sourceSelections,...(record.interactiveDialogs===true?{interactiveDialogs:true}:{}) })
+  return Object.freeze({ rootDirectory: rootRealPath, profileDirectory, libraryDirectory, evidenceDirectory, sourceSelections,...(record.controlledResources===true?{controlledResources:true as const}:{}),...(record.interactiveDialogs===true?{interactiveDialogs:true}:{}) })
 }
 
 function requireAbsoluteString(value: unknown): string {

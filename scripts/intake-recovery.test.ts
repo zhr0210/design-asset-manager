@@ -46,6 +46,7 @@ try {
   await assert.rejects(host.runIntakeRecovery(prepared.receipt))
   assert.equal((await host.listAssets()).length, 1)
   const asset = (await host.listAssets())[0]
+  assert.deepEqual([asset.width,asset.height],[48,32],'resuming a promotion retains original dimensions')
   const trash = await host.prepareTrash({ designAssetIdentity: asset.id, expectedRevision: asset.revision })
   await host.dispatchTrash({ kind: 'confirm-plan', planReceipt: trash.plan.receipt })
   await assert.rejects(recovery(published.id), 'Promoted/Trash is not a pending intake')

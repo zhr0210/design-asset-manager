@@ -1,0 +1,32 @@
+{
+  "actionableMs": 24762.901792,
+  "firstInteractiveMs": 1582.653125,
+  "hotMs": [
+    92.84966699999859,
+    89.91424999999799,
+    98.57770900000105
+  ],
+  "selectMs": 35.190042000001995,
+  "encoder": {
+    "model": "google/embeddinggemma-2",
+    "revision": "f9972ac22e696a105c482202646979e33e4b5a1e",
+    "starts": 1,
+    "loadMs": 2084,
+    "peakBytes": 3385212928,
+    "images": 6,
+    "texts": 4
+  },
+  "stages": [
+    "正在核对本机资源…",
+    "本机加载 Qwen4-35B-A3B · Splash…",
+    "本机流式生成中…",
+    "已观察流式正文"
+  ],
+  "firstTextMs": 15361.737917000002,
+  "longest": 42,
+  "inferenceMs": 23261.572042000003,
+  "draft": "深绿色背景下的护肤品广告，包含滴管精华瓶与喷雾瓶，展现植物与水分主题，风格简约高级。",
+  "originVerified": true,
+  "peer": true,
+  "externalRequests": 0
+}

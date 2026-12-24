@@ -1,9 +1,13 @@
-import type {WorkScope,WorkSetWrite,WorkResult,WorkWindowControlState,WorkWindowControlInput,WorkWindowControlResult} from '../contracts/work-set.contract'
-import type {WorkMediaScope,WorkMediaWrite,WorkMediaSnapshot,WorkHandoffRequest,WorkHandoffReceipt} from '../contracts/work-media.contract'
+import type { VectorApi } from '../contracts/vector-trace.contract'
+import type { AiResourcePolicy } from '../contracts/local-ai-resources.contract'
+import type {WorkScope,WorkResult} from '../contracts/work-set.contract'
 import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
 import type { WorkspaceDraftApi, WorkspaceDraftInput, WorkspaceDraftScope } from '../contracts/workspace-draft.contract'
 import type { TransitionReview } from '../contracts/workspace-transition.contract'
-import {ORGANIZATION_COLORS,ORGANIZATION_READ,ORGANIZATION_WRITE,type OrganizationScope,type OrganizationWrite} from '../contracts/library-organization.contract'
+import {CREATIVE_READ,CREATIVE_SAVE,type CreativeRead,type CreativeSave,type CreativeSnapshot} from '../contracts/creative-notes.contract'
+import {ASSET_USAGE_READ,ASSET_USAGE_SAVE,type UsageRead,type UsageSave,type UsageSnapshot} from '../contracts/asset-usage.contract'
+import {SMART_FILTER_READ,SMART_FILTER_WRITE,type SmartFilterRead,type SmartFilterWrite,type SmartCatalog} from '../contracts/smart-filter.contract'
+import {AI_FOLDERS_READ,type AiFolderSummary,type PreviewColorRequest,ORGANIZATION_COLORS,ORGANIZATION_READ,ORGANIZATION_WRITE,type OrganizationScope,type OrganizationWrite} from '../contracts/library-organization.contract'
 import {NOTEBOOK_READ,NOTEBOOK_SAVE,type NotebookScope,type NotebookSaveRequest} from '../contracts/asset-notebook.contract'
 import type { WorkspaceTransport, ClientEvent } from './workspace-transport'
 import type { AiBackendConfig } from '../types/ai-backend.types'
@@ -19,6 +23,8 @@ import {
   CHANNEL_LIBRARY_INSPECT,
   CHANNEL_LIBRARY_MEDIA_READ_PREVIEW,
   CHANNEL_LIBRARY_OPEN,
+  CHANNEL_LIBRARY_BACKUP,
+  CHANNEL_LIBRARY_RESTORE,
   CHANNEL_LIBRARY_REOPEN,
   CHANNEL_LIBRARY_TRASH_DISPATCH,
   CHANNEL_LIBRARY_TRASH_INSPECT,
@@ -126,9 +132,19 @@ import { createModelLibraryWorkspacePreloadApi } from
 import { createLegacyReadOnlyWorkspaceClient } from './legacy-readonly-workspace.client'
 
 // Named product operations shared by Desktop and Browser. The transport stays private.
+type SmartFilterResult = {success:true;value:SmartCatalog} | {success:false;error:string;code:string}
+
+import { assistantClient } from './assistant.client'
+
 export function createWorkspaceClient(transport: WorkspaceTransport) {
+type Connection = { connected: boolean; reconciling?: boolean }
+const connectionListeners = new Set<(state: Connection) => void>()
+const connectionChanged = (_event: ClientEvent, state: Connection) => {
+  for (const listener of [...connectionListeners]) listener(state)
+}
 const legacyClient=createLegacyReadOnlyWorkspaceClient({invoke:(channel,request)=>transport.invoke(channel,request)})
 return Object.freeze({
+  assistant: assistantClient(transport),
   transitions: {
     ready: (input: { draftWriterId: string }) => transport.invoke('workspace:ready', input),
     acknowledge: (request: { id: string; ok: boolean; transient: boolean }) => transport.invoke('workspace:flush-ack', request),
@@ -199,11 +215,24 @@ return Object.freeze({
     transport.on('workspace:navigate', receive)
     return () => transport.removeListener('workspace:navigate', receive)
   },
-  onConnectionChanged: (listener: (payload: { connected: boolean; reconciling?: boolean }) => void) => {
-    const receive = (_event: ClientEvent, payload: { connected: boolean; reconciling?: boolean }) => listener(payload)
-    transport.on('workspace:connection', receive)
-    return () => transport.removeListener('workspace:connection', receive)
+  onConnectionChanged: (listener: (payload: Connection) => void) => {
+    const receive = (state: Connection) => listener(state)
+    if (!connectionListeners.size) transport.on('workspace:connection', connectionChanged)
+    connectionListeners.add(receive)
+    return () => {
+      if (connectionListeners.delete(receive) && !connectionListeners.size)
+        transport.removeListener('workspace:connection', connectionChanged)
+    }
   },
+  vectors: {
+    prepare: input => transport.invoke('vectors:prepare',input),
+    export: receipt => transport.invoke('vectors:export',receipt),
+    save: input => transport.invoke('vectors:save',input),
+    status: input => transport.invoke('vectors:status',input),
+    stored: input => transport.invoke('vectors:stored',input),
+    exportStored: input => transport.invoke('vectors:export-stored',input),
+    cancel: requestId => transport.invoke('vectors:cancel',requestId)
+  } satisfies VectorApi,
   imageTools: {
     prepare: (input: unknown) => transport.invoke('image-tools:prepare', input),
     save: (receipt: string) => transport.invoke('image-tools:save', receipt),
@@ -231,7 +260,7 @@ return Object.freeze({
     read:(scope:unknown)=>transport.invoke('asset-ocr:read',scope),
     prepare:(input:unknown)=>transport.invoke('asset-ocr:prepare',input),
     run:(receipt:string)=>transport.invoke('asset-ocr:run',receipt),
-    cancel:()=>transport.invoke('asset-ocr:cancel'),
+    cancel:(receipt?:string)=>receipt===undefined?transport.invoke('asset-ocr:cancel'):transport.invoke('asset-ocr:cancel',receipt),
     correct:(input:unknown)=>transport.invoke('asset-ocr:correct',input),
     onChanged:(listener:(scope:{libraryIdentity:string;generation:string;assetId:string})=>void)=>{const receive=(_e:ClientEvent,scope:any)=>listener(scope);transport.on('asset-ocr:changed',receive);return()=>transport.removeListener('asset-ocr:changed',receive)},
     onRuntimeChanged:(listener:()=>void)=>{const receive=()=>listener();transport.on(OCR_RUNTIME_CHANGED,receive);return()=>transport.removeListener(OCR_RUNTIME_CHANGED,receive)}
@@ -266,7 +295,7 @@ return Object.freeze({
   managedVision:{status:()=>transport.invoke('managed-vision:status'),configure:()=>transport.invoke('managed-vision:configure'),activate:()=>transport.invoke('managed-vision:activate'),deactivate:()=>transport.invoke('managed-vision:deactivate')},
   managedModels:{read:()=>transport.invoke('managed-models:read'),action:(input:import('../contracts/managed-model-library.contract').ManagedModelAction)=>transport.invoke('managed-models:action',input)},
   retrievalModels:{read:()=>transport.invoke('retrieval-models:read'),action:(input:import('../contracts/retrieval-workspace.contract').RetrievalModelAction)=>transport.invoke('retrieval-models:action',input)},
-  aiResources:{read:()=>transport.invoke('ai-resources:read'),diagnostics:():Promise<{stages:import('../contracts/ai-diagnostics.contract').AiStageRecord[];recoveries:Array<Record<string,unknown>>}>=>transport.invoke('ai-resources:diagnostics'),releaseIdle:()=>transport.invoke('ai-resources:release-idle'),configure:(policy:{mode:'quiet'|'normal'|'accelerated';reserveFraction:number})=>transport.invoke('ai-resources:configure',policy)},
+  aiResources:{read:()=>transport.invoke('ai-resources:read'),diagnostics:():Promise<{stages:import('../contracts/ai-diagnostics.contract').AiStageRecord[];recoveries:Array<Record<string,unknown>>}>=>transport.invoke('ai-resources:diagnostics'),releaseIdle:()=>transport.invoke('ai-resources:release-idle'),configure:(policy:AiResourcePolicy,expected:AiResourcePolicy)=>transport.invoke('ai-resources:configure',policy,expected)},
 
   assetCard: {
     open: (request: AssetCardOpenRequest) => transport.invoke(CHANNEL_ASSET_CARD_OPEN, request),
@@ -283,28 +312,20 @@ return Object.freeze({
     }
   },
   ...legacyClient,
-  workSets:{
-    listHandoffs:(scope:WorkMediaScope):Promise<WorkResult<WorkHandoffReceipt[]>>=>transport.invoke('work-files:list',scope),
+  videoImport:{
     mediaStatus:(scope:WorkScope):Promise<WorkResult<{schemaVersion:number;sessionToken:string}>>=>transport.invoke('work-media:status',scope),
     mediaEnable:(input:WorkScope&{sessionToken:string;allowUpgrade:boolean;expectedSchemaVersion:number}):Promise<WorkResult<{schemaVersion:number;sessionToken:string}>>=>transport.invoke('work-media:enable',input),
-    mediaRead:(scope:WorkMediaScope):Promise<WorkResult<WorkMediaSnapshot>>=>transport.invoke('work-media:read',scope),
-    mediaWrite:(input:WorkMediaWrite):Promise<WorkResult<WorkMediaSnapshot>>=>transport.invoke('work-media:write',input),
-    mediaCancel:():Promise<WorkResult<{message:string}>>=>transport.invoke('work-media:cancel',{}),
-    fileHandoff:(input:WorkHandoffRequest):Promise<WorkResult<WorkHandoffReceipt>>=>transport.invoke('work-files:handoff',input),
-    clearHandoff:(id:string):Promise<WorkResult<{message:string}>>=>transport.invoke('work-files:clear',{id,receiverFinished:true}),
-    read:(scope:WorkScope)=>transport.invoke('work-sets:read',scope),
-    write:(input:WorkSetWrite)=>transport.invoke('work-sets:write',input),
-    windows:(scope:WorkScope):Promise<WorkResult<WorkWindowControlState[]>>=>transport.invoke('work-windows:list',scope),
-    control:(input:WorkWindowControlInput):Promise<WorkResult<WorkWindowControlResult>>=>transport.invoke('work-windows:control',input),
-    open:(input:WorkScope & {id:string;theme?:'light'|'dark'})=>transport.invoke('work-windows:open',input),
-    restore:(scope:WorkScope & {theme?:'light'|'dark'})=>transport.invoke('work-windows:restore',scope),
-    recover:()=>transport.invoke('work-windows:recover'),
-    hideLibrary:()=>transport.invoke('work-windows:hide-main'),
-    onChanged:(listener:()=>void)=>{const receive=()=>listener();transport.on('work-sets:changed',receive);return()=>transport.removeListener('work-sets:changed',receive)},
-    onLocate:(listener:(value:WorkScope & {setId:string;assetId?:string})=>void)=>{const receive=(_event:unknown,value:any)=>listener(value);transport.on('work-sets:locate',receive);return()=>transport.removeListener('work-sets:locate',receive)}
   },
   library: {
-    previewColors:(scope:OrganizationScope & {assetId:string})=>transport.invoke(ORGANIZATION_COLORS,scope),
+    previewColors:(scope:PreviewColorRequest)=>transport.invoke(ORGANIZATION_COLORS,scope),
+    creativeNote:(scope:CreativeRead):Promise<WorkResult<CreativeSnapshot>>=>transport.invoke(CREATIVE_READ,scope),
+    saveCreativeNote:(input:CreativeSave):Promise<WorkResult<CreativeSnapshot>>=>transport.invoke(CREATIVE_SAVE,input),
+    assetUsage:(scope:UsageRead):Promise<WorkResult<UsageSnapshot>>=>transport.invoke(ASSET_USAGE_READ,scope),
+    saveAssetUsage:(input:UsageSave):Promise<WorkResult<UsageSnapshot>>=>transport.invoke(ASSET_USAGE_SAVE,input),
+    smartFilters:(scope:SmartFilterRead):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_READ,scope),
+    saveSmartFilter:(input:SmartFilterWrite):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_WRITE,input),
+    aiFolders:(scope:OrganizationScope):Promise<{success:true;value:AiFolderSummary[]}|{success:false;error:string}> =>
+      transport.invoke(AI_FOLDERS_READ,scope),
     organizationRead:(scope:OrganizationScope)=>transport.invoke(ORGANIZATION_READ,scope),
     organizationWrite:(input:OrganizationWrite)=>transport.invoke(ORGANIZATION_WRITE,input),
     notebookRead:(scope:NotebookScope)=>transport.invoke(NOTEBOOK_READ,scope),
@@ -314,6 +335,10 @@ return Object.freeze({
     createConfirm: async (receipt: string) => { const result = await transport.invoke(CHANNEL_LIBRARY_CREATE_CONFIRM, { receipt }); return result?.success ? result.value : result },
     open: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_OPEN); return result?.success ? result.value : result },
     close: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_CLOSE); return result?.success ? result.value : result },
+    archive: async (kind:'backup'|'restore') => {
+      const result=kind==='backup'?await transport.invoke(CHANNEL_LIBRARY_BACKUP):await transport.invoke(CHANNEL_LIBRARY_RESTORE)
+      return result?.success?result.value:result
+    },
     reopen: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_REOPEN); return result?.success ? result.value : result },
     addPrepare: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_ADD_PREPARE); return result?.success ? result.value : result },
     addDispatch: async (receipt: string) => { const result = await transport.invoke(CHANNEL_LIBRARY_ADD_DISPATCH, { receipt }); return result?.success ? result.value : result },
@@ -337,10 +362,12 @@ return Object.freeze({
     pause:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string)=>transport.invoke('asset-retrieval:pause',{...scope,id}) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
     resume:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string)=>transport.invoke('asset-retrieval:resume',{...scope,id}) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
     rebuild:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope)=>transport.invoke('asset-retrieval:rebuild-index',scope) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
-    switchSpace:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string)=>transport.invoke('asset-retrieval:switch-space',{...scope,id}) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
+    switchSpace:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string,reviewId:string)=>transport.invoke('asset-retrieval:switch-space',{...scope,id,reviewId}) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
+    reviewSimilarity:(input:import('../contracts/retrieval-workspace.contract').SimilarityReviewRequest)=>transport.invoke('asset-retrieval:review-similarity',input) as Promise<import('../contracts/retrieval-workspace.contract').SimilarityReview>,
     query:(input:import('../contracts/retrieval-workspace.contract').AssetSemanticSearchRequest)=>transport.invoke('asset-retrieval:query',input) as Promise<import('../contracts/retrieval-workspace.contract').AssetSemanticSearchPage>,
     cancel:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string)=>transport.invoke('asset-retrieval:cancel-query',{libraryIdentity:scope.libraryIdentity,generation:scope.generation,id}),
-    selectFile:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope)=>transport.invoke('query-file:select',scope) as Promise<import('../contracts/retrieval-workspace.contract').QueryFileReview|null>,
+    selectFile:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,pickerId:string)=>transport.invoke('query-file:select',{libraryIdentity:scope.libraryIdentity,generation:scope.generation,pickerId}) as Promise<import('../contracts/retrieval-workspace.contract').QueryFileReview|null>,
+    cancelSelection:(pickerId:string)=>transport.invoke('query-file:cancel-selection',pickerId),
     releaseFile:(grant:string)=>transport.invoke('query-file:release',grant),
   },
   readSearchAssets: async (input: {libraryIdentity:string;generation:string;ids:string[]}) => {
@@ -419,8 +446,8 @@ return Object.freeze({
   // Asset Tags IPC API
   assetTagAdd: async (assetId: string, tagId: string, options?: any) => { const result = await transport.invoke('asset-tag:add', { assetId, tagId, options }); return result?.success ? { success: true, relation: result.value } : result },
   assetTagRemove: async (assetId: string, tagId: string) => { const result = await transport.invoke('asset-tag:remove', { assetId, tagId }); return result?.success ? { success: true } : result },
-  assetTagBatchAdd: (assetIds: string[], tagIds: string[], options?: any) => transport.invoke('asset-tag:batch-add', { assetIds, tagIds, options }),
-  assetTagBatchRemove: (assetIds: string[], tagIds: string[]) => transport.invoke('asset-tag:batch-remove', { assetIds, tagIds }),
+  assetTagBatchAdd: (assetIds: string[], tagIds: string[], options?: any, scope?: OrganizationScope) => transport.invoke('asset-tag:batch-add', { assetIds, tagIds, options, ...(scope && {scope}) }),
+  assetTagBatchRemove: (assetIds: string[], tagIds: string[], scope?: OrganizationScope) => transport.invoke('asset-tag:batch-remove', { assetIds, tagIds, ...(scope && {scope}) }),
   assetTagReplace: (assetIds: string[], oldTagId: string, newTagId: string) => transport.invoke('asset-tag:replace', { assetIds, oldTagId, newTagId }),
   assetTagListByAsset: async (assetId: string) => {
     const result = await transport.invoke('asset-tag:list-by-asset', { assetId })

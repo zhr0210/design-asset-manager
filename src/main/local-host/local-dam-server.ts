@@ -90,7 +90,7 @@ export async function createLocalDamServer(input: LocalDamServerInput) {
         const grant = secret()
         launches.set(grant, Date.now() + 60_000)
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-        response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>正在打开 DAM</title><body data-dam-grant="${grant}"><p>正在连接本机 DAM…</p><script src="/launch.js"></script></body></html>`)
+        response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="icon" href="data:,"><title>正在打开 DAM</title><body data-dam-grant="${grant}"><p>正在连接本机 DAM…</p><script src="/launch.js"></script></body></html>`)
         return
       }
       if (request.method === 'GET' && url.pathname === '/launch.js') {
@@ -124,7 +124,7 @@ export async function createLocalDamServer(input: LocalDamServerInput) {
       if (!session) {
         if (request.method === 'GET' && url.pathname === '/') {
           response.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' })
-          response.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>DAM 尚未连接</title><h1>请使用 DAM 浏览器版入口</h1><p>该入口会启动或连接这台电脑的 DAM，并授权此界面。后台重启后，请重新打开入口。</p></html>')
+          response.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="icon" href="data:,"><title>DAM 尚未连接</title><h1>请使用 DAM 浏览器版入口</h1><p>该入口会启动或连接这台电脑的 DAM，并授权此界面。后台重启后，请重新打开入口。</p></html>')
         } else send(403, { code: 'SESSION_EXPIRED' })
         return
       }
@@ -254,6 +254,9 @@ function publicError(error: unknown): string {
   const known = [
     '请先完成或取消当前切库或退出审查。','内容已变化，请重新发起切库。',
     '另一界面仍有尚未保存的表单或笔记编辑，请先保存或取消编辑。',
+    '附件版本或本机授权已变化，请移除失效图片后重新选择。','助手会话已结束，请从当前素材库重新打开。',
+    '请先停止当前分析，再附加图片。','只能附加图片，请移除视频后重新选择。','最多附加 8 张图片，请缩小选区。',
+    '附件已变化，请重新核对。','状态已变化，请重新核对。','本机模型已变化，请清空后重新附加图片。',
     '另一个界面未回应，暂未切库或退出。请回到该界面检查连接。',
     '草稿尚未暂存成功，暂未切库或退出。','正在切换素材库或退出，请稍候。',
     '选择已失效，请重新打开选择器。','测试模式只能选择合成测试目录。',

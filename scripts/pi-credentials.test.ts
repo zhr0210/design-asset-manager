@@ -41,6 +41,26 @@ await test('Codex rejects unsupported key save and public settings auth before t
  assert.throws(()=>mergePublicBackends(saved.aiBackends!,[{...backend,authMode:'api-key'}]),/AI_AUTH_UNSUPPORTED/)
  assert.equal((await vault.status(backend.id)).configured,false)
 })
+await test('opening the connection list does not probe OS storage for a local service without authentication',async()=>{
+ const settings=createNewInstallAppSettingsDefaults()
+ let probes=0
+ const vault=createCredentialVault({file:path.join(root,'new-install.json'),protection:{...protection,available(){probes++;return false}}})
+ const service=createAiConnectionService({settings:{getSettings:()=>settings,saveSettings:()=>settings},vault,runtime:{} as any,changed:()=>{}})
+ const local=settings.aiBackends![0]
+ for(const authMode of [undefined,'none'] as const){
+  local.authMode=authMode
+  const result=await service.status(local.id)
+  assert.equal(probes,0)
+  assert.deepEqual(result,{configured:false,kind:null,revision:0,legacyPresent:false,storageAvailable:null})
+ }
+ local.authMode='api-key'
+ assert.equal((await service.status(local.id)).storageAvailable,false)
+ assert.equal(probes,1)
+ local.authMode=undefined
+ local.apiKey='legacy-fixture'
+ assert.equal((await service.status(local.id)).legacyPresent,true)
+ assert.equal(probes,2)
+})
 await test('safe storage unavailable has no plaintext fallback',async()=>{
  const file=path.join(root,'unavailable.json'),v=createCredentialVault({file,protection:{...protection,available:()=>false}});await assert.rejects(v.set('one',{type:'api_key',key:'fixture-secret'}));await assert.rejects(fs.access(file));assert.equal((await v.status('one')).storageAvailable,false)
 })

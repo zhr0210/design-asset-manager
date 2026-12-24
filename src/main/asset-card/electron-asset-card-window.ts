@@ -1,4 +1,5 @@
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, screen } from 'electron'
+import { recoverCardBounds } from '../work-mode/work-window-bounds'
 import type { AssetCardSnapshot } from '../../shared/contracts/asset-card.contract'
 import { EVENT_ASSET_CARD_STATE } from '../../shared/contracts/asset-card.contract'
 import { isTrustedLibrarySender } from '../trusted-sender'
@@ -22,6 +23,12 @@ export function createElectronAssetCardWindow(input: { entryUrl: string; preload
   window.once('closed', input.onClosed)
   void window.loadURL(`${input.entryUrl.split('#')[0]}#/asset-card`).catch(() => { if (!window.isDestroyed()) window.close() })
   return {
+    recoverDisplays: () => {
+      if(window.isDestroyed())return
+      const bounds=window.getBounds()
+      const visible=recoverCardBounds(bounds,screen.getAllDisplays().map(d=>d.workArea))
+      if(visible!==bounds)window.setBounds(visible)
+    },
     publish: state => { latest = state; publish() },
     show: () => { if (!window.isDestroyed() && !window.webContents.isLoadingMainFrame()) { window.show(); window.focus() } },
     setPinned: value => { if (!window.isDestroyed()) window.setAlwaysOnTop(value) },

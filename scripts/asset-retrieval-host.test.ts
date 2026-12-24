@@ -6,9 +6,11 @@ import os from 'node:os'
 import {createHash} from 'node:crypto'
 import sharp from 'sharp'
 import Database from 'better-sqlite3'
+import {backupClosedLibrary,restoreLibraryArchive} from '../src/main/library-lifecycle/closed-library-backup'
 import {createActiveLibraryHost} from '../src/main/library-lifecycle'
 import {createProductionActiveLibraryHostDependencies} from '../src/main/library-lifecycle/production-active-library-dependencies'
 import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
+import {parseAssetSemanticSearch} from '../src/shared/contracts/retrieval-workspace.contract'
 import type {RetrievalQualification} from '../src/shared/contracts/retrieval-workspace.contract'
 
 const vector=(index:number)=>Array.from({length:768},(_,i)=>i===index?1:0)
@@ -91,7 +93,20 @@ await test('Host canonical image vectors support filtered multilingual fixture q
     const org=await host.readOrganization(scope()),folder=await host.writeOrganization({...scope(),sessionToken:org.sessionToken,expectedRevision:org.revision,allowUpgrade:true,command:{kind:'create',folderKind:'assets',parentId:null,name:'蓝色范围',assetIds:[assets.find(a=>a.title==='blue')!.id]}})
     const inFolder=await host.searchSemanticPage({...scope(),folderId:folder.folders.find(f=>f.name==='蓝色范围')!.id,query:'a red object',mode:'semantic',tagScope:'includes-pending',limit:100})
     assert.equal(inFolder.total,1);assert.equal(inFolder.matches[0].asset.title,'blue','Semantic ranking cannot widen the explicit folder condition')
+    const hard={...scope(),query:'red',tagScope:'confirmed-only' as const,limit:1,untagged:true,unclassified:true}
+    for(const mode of ['semantic','hybrid'] as const){
+      const result=await host.searchSemanticPage({...hard,mode})
+      assert.equal(result.total,1)
+      assert.equal(result.matches[0].asset.title,'green')
+      assert.equal((await host.searchSemanticPage({...hard,mode,mediaType:'video'})).total,0)
+    }
+    assert.throws(()=>parseAssetSemanticSearch({...hard,mode:'semantic',sort:'oldest'}))
     retrievalAvailable=false
+    const pureImage=await host.searchSemanticPage({...scope(),mode:'image',imageAssetId:red.id,query:'',tagScope:'confirmed-only',limit:10})
+    assert.equal(pureImage.total,0)
+    assert.deepEqual(pureImage.matches,[])
+    assert.match(pureImage.notice!,/以图/)
+    assert.equal((await host.searchSemanticPage({...hard,mode:'semantic'})).total,0)
     const fallback=await host.searchSemanticPage({...scope(),folderId:folder.folders.find(f=>f.name==='蓝色范围')!.id,query:'red',mode:'semantic',tagScope:'includes-pending',limit:100})
     assert.equal(fallback.mode,'lexical-only')
     assert.equal(fallback.total,0,'An unavailable semantic model must not broaden the chosen folder in lexical fallback')
@@ -138,7 +153,29 @@ await test('Host canonical image vectors support filtered multilingual fixture q
     await fs.rename(path.join(library,'.dam',beforeCancelledIndex),path.join(library,'.dam',beforeCancelledIndex+'.retired-check'))
     const generation=first.coverage.indexGeneration
     const rebuilt=await host.rebuildRetrievalIndex();assert.notEqual(rebuilt.indexGeneration,generation);assert.equal(imageCalls,3)
-    await host.close();await host.reopen()
+    await host.close()
+    const archive=await backupClosedLibrary(library,root)
+    assert.equal(archive.vectors,3)
+    const restored=await restoreLibraryArchive(path.join(root,archive.directoryName),root)
+    const separate=path.join(root,restored.directoryName)
+    assert.ok(!(await fs.readdir(path.join(separate,'.dam'))).some(f=>f.startsWith('asset-vector-index-')))
+    const replica=createActiveLibraryHost(createProductionActiveLibraryHostDependencies({
+      selectLibraryDirectory:async()=>({kind:'selected',directory:separate}),selectLocalFiles:async()=>({kind:'cancelled'})
+    },{admission}))
+    try{
+      await replica.open()
+      const s={libraryIdentity:replica.inspect().identity!,generation:replica.inspect().generation!}
+      assert.equal((await replica.searchAssetPage({...s,query:'red',tagScope:'confirmed-only',limit:1})).total,1)
+      const status=await replica.rebuildRetrievalIndex()
+      assert.equal(status.indexed,3)
+      assert.equal(status.spaceId,space.spaceId)
+      assert.equal(imageCalls,3,'Restoring canonical vectors needs no model or inference')
+    } finally {await replica.close()}
+    const canonicalPath=path.join(separate,'.dam',JSON.parse(await fs.readFile(path.join(separate,'.dam','.dam-asset-retrieval.json'),'utf8')).canonical)
+    const damaged=new Database(canonicalPath,{fileMustExist:true})
+    try{damaged.prepare('UPDATE spaces SET qualification=?').run(JSON.stringify({...space,dimension:512}))}finally{damaged.close()}
+    await assert.rejects(backupClosedLibrary(separate,root),'A mismatched model space cannot be advertised as recoverable')
+    await host.reopen()
     assert.equal((await query('红色画面')).matches[0].asset.id,red.id);assert.equal(imageCalls,3,'Reopening keeps canonical results')
     const canonicalFile=path.join(library,'.dam',JSON.parse(await fs.readFile(vectorRegistry,'utf8')).canonical)
     const savedVectors=()=>{const database=new Database(canonicalFile,{readonly:true,fileMustExist:true})
@@ -152,22 +189,49 @@ await test('Host canonical image vectors support filtered multilingual fixture q
     const imageQuery={...scope(),query:'',mode:'image' as const,imageAssetId:red.id,tagScope:'includes-pending' as const,limit:1}
     const imagePage=await host.searchSemanticPage(imageQuery)
     assert.ok(imagePage.nextCursor)
+    assert.equal(imageCalls,3,'a library example must use its current canonical vector without another model run')
+    const folderId=folder.folders.find(f=>f.name==='蓝色范围')!.id
+    const local=await host.searchSemanticPage({...imageQuery,folderId},'desktop')
+    assert.equal(local.matches[0].asset.title,'blue')
+    const grant='query-file:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const request={...scope(),mode:'image' as const,externalGrant:grant,query:'',folderId,tagScope:'includes-pending' as const,limit:1}
+    const closed=new AbortController()
+    closed.abort()
+    await assert.rejects(host.searchSemanticPage(request,'browser',originals[0],closed.signal))
+    assert.equal(imageCalls,3,'revocation before reaching the Host must prevent image encoding')
+    await assert.rejects(host.searchSemanticPage({...imageQuery,imageRevision:'obsolete'}),/EXPIRED/)
+    const external=await host.searchSemanticPage(request,'browser',originals[0],new AbortController().signal)
+    assert.deepEqual(external.matches,local.matches,'both image routes observe the same hard filter and explain the same rankings')
+    assert.equal(external.total,local.total)
+    assert.ok(external.matches[0].explanation?.evidence.some(e=>e.kind==='image-example'))
+    assert.ok(!JSON.stringify(external).includes(grant))
+    assert.equal(imageCalls,4)
+    assert.deepEqual(savedVectors(),canonicalBeforeReuse,'a temporary example has no new durable vector')
     let entered!:()=>void,release!:()=>void
     const enteredPromise=new Promise<void>(resolve=>{entered=resolve})
     imageGate={entered,release:new Promise<void>(resolve=>{release=resolve})}
-    const pendingImage=host.searchSemanticPage({...imageQuery,queryId:'source-changed-during-embedding'})
-    const pendingResult=pendingImage.then(()=>({returned:true,error:''}),error=>({returned:false,error:String(error)}))
+    const access=new AbortController()
+    const lostReceipt=assert.rejects(host.searchSemanticPage(request,'browser',originals[0],access.signal))
     try{
       await enteredPromise
+      access.abort()
+    }finally{release();await lostReceipt;imageGate=undefined}
+
+    const lock=await admission.reserveLocalWork('index',1,new AbortController().signal)
+    const pendingImage=host.searchSemanticPage({...imageQuery,queryId:'source-changed-during-ranking'})
+    const pendingResult=pendingImage.then(()=>({returned:true,error:''}),error=>({returned:false,error:String(error)}))
+    try{
+      for(let i=0;i<120&&admission.resourceStatus().waiting===0;i++)await new Promise(resolve=>setTimeout(resolve,5))
+      assert.ok(admission.resourceStatus().waiting>0)
       const context=(await host.readAssetContext([red.id])).assets[0]
       const trash=await host.prepareTrash({designAssetIdentity:red.id,expectedRevision:context.revision})
       if(trash.kind!=='planned')throw Error('fixture trash')
       await host.dispatchTrash({kind:'move-design-asset-to-trash',planReceipt:trash.plan.receipt,designAssetIdentity:red.id,expectedRevision:context.revision})
-      release()
+      lock.release()
       const outcome=await pendingResult
       assert.equal(outcome.returned,false,'An in-flight image query must reject when its library source is no longer active')
       assert.match(outcome.error,/RETRIEVAL_QUERY_IMAGE_EXPIRED/)
       await assert.rejects(host.searchSemanticPage({...imageQuery,cursor:imagePage.nextCursor!}),/RETRIEVAL_QUERY_IMAGE_EXPIRED/)
-    }finally{release();await pendingResult;imageGate=undefined}
+    }finally{lock.release();await pendingResult}
   }finally{await host.close();admission.invalidate();assert.deepEqual(await Promise.all(sources.map(f=>fs.readFile(f))),originals);await fs.rm(root,{recursive:true,force:true})}
 })

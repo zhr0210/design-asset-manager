@@ -1,6 +1,5 @@
 import { getWorkspaceClient } from '../../workspace-client'
 import {hasUnsavedOcrDrafts} from '../library/canvas/ocr-drafts'
-import {useWorkSetNavigation} from '../../stores/work-set-navigation.store'
 import {hasUnsavedLibraryNotes} from '../library/canvas/notebook-session'
 import React, { useEffect, useRef, useState } from 'react'
 import { MotionConfig } from 'motion/react'
@@ -28,8 +27,10 @@ function AppShellContent() {
   const location = useLocation()
   const library = location.pathname === '/library'
   const settings = location.pathname === '/settings' || location.pathname.startsWith('/settings/')
-  const nativeMac = /Electron/.test(navigator.userAgent) && /Mac/.test(navigator.platform)
-  return <div className="workspace-shell" data-native-mac={nativeMac||undefined} data-library-workspace={library || undefined} data-settings-workspace={settings || undefined} style={{ minWidth: 0, minHeight: DESKTOP_VIEWPORT_POLICY.shell.minContentHeight }}>
+  const desktop = /Electron/.test(navigator.userAgent)
+  const nativeMac = desktop && /Mac/.test(navigator.platform)
+  const bounds = desktop ? { minHeight: DESKTOP_VIEWPORT_POLICY.shell.minContentHeight } : { minHeight: 0 }
+  return <div className="workspace-shell" data-native-mac={nativeMac||undefined} data-library-workspace={library || undefined} data-settings-workspace={settings || undefined} style={{ minWidth: 0, ...bounds }}>
     {nativeMac&&<div className="native-window-drag" aria-hidden="true"/>}
     {!library&&!settings&&<WorkspaceRail />}
     <div className="workspace-stage">
@@ -53,8 +54,8 @@ export default function AppShell() {
   const navigateRef = useRef(navigate)
   navigateRef.current = navigate
   const [session] = useState(() => createElectronAssetWorkspaceSession(destination => navigateRef.current(destination === 'ai-console' ? appPath('ai-console') : '/library')))
+  React.useLayoutEffect(()=>session.navigated(),[session,location.key])
   useEffect(() => () => session.disconnect(), [session])
-  useEffect(()=>{const api=getWorkspaceClient()?.workSets;return api?.onLocate((request:any)=>{useWorkSetNavigation.getState().receive(request);navigate('/library')})},[navigate])
   useEffect(() => {
     const api = getWorkspaceClient()
     const stopReconcile = api?.onReconcile(async()=>{

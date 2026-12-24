@@ -1,5 +1,55 @@
 # DAM 当前可用状态
 
+## 2026-12-23 · #82 画廊标签写入正式 Host
+
+实验画廊可选用正式 Host 保存标签决定，[集成结果与未验项](../../experiments/gallery/REPORT.md#82--标签采纳接入正式数据层2026-12-23)仅覆盖合成图、临时库和标签替身。正式工作台与默认画廊演示不变，真实 MiniCPM 链路未验。
+
+## 2026-12-16 · #74 独立画廊实验
+
+[实验报告与限制](../../experiments/gallery/REPORT.md)记录了合成库双端查询、Qwen4 提示词送审和回读，以及受控扩展、Blender 和 MCP 客户端验证。Gemma 在两道空目标题上均误报。正式版未接入实验 Host，未授予第三方插件运行资格。
+
+## 2026-12-16 · #37 本机 AI 与云端通路
+
+[本机部署与实测](../checkpoints/issue-37-20261216/README.md)覆盖 Apple M2 Max 上的 SC117 Qwen4 与 Splash 1.8.0-m1。DAM-Mac 已登记这组文件，新版后端可用两张合成图提问和停止。更换发布方时需要按[登记方法](../../src/main/assistant/README.md#本机部署)重新核验。MiniCPM、RapidOCR、SigLIP2、EmbeddingGemma 2 均已实际运行，未切换默认分析或检索模型。云端连接未改，仅验证本机回环和受控响应。未运行前端或更新已安装的软件。
+
+Qwen4 在同一登记下可复用[模型文件摘要](../../src/main/assistant/README.md#本机部署)，每次提问仍独立启动。MiniCPM 新增[分项识别对照](../../src/main/services/ai-runtime/README.md#minicpm-本机测量)，只用于离线测量。见[优化记录](../checkpoints/issue-37-20261216/README.md#优化复测)。
+
+## 2026-12-15 · 主库功能删减
+
+按 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md)，桌面与网页不再提供专注浏览、工作集和集合窗口。单张图片由检查器进入图片笔记或单素材卡片，视频可在检查器播放。保留旧库和备份兼容，旧工作集和视频参考草稿不自动恢复。悬浮图片集合插件尚未开发，排在插件系统之后。
+
+[删减后验证](../checkpoints/retire-focus-worksets-20261215/README.md)使用 macOS 隔离开发构建 `dam-0573a4b1cb684aee`。桌面与本机网页已验证检查器、图片笔记、比较、视频播放、关库重开和恢复副本。未验证删减后的安装包和 Windows。
+
+## #37 删减前的分支验证（历史，AI 进展见上）
+
+最新[性能复测](../checkpoints/issue-37-20261213/performance.md)使用 `dam-7f614ea88b1a385c`。M2 Max 的万条合成库中，整段输入命中全库的别名，从填写到试点击结束 p95 为自动 155 毫秒、回车 198 毫秒。双端模式切换最慢 39 毫秒。普通复制后首启 p95 为 2.884 秒，快速克隆后为 3.040 秒。首启仍有超标，16 GB 参考机未验。
+
+[本轮终审](../checkpoints/issue-37-20261213/final-review.md)使用未签名的 macOS arm64 安装副本 `dam-0ce8401b9797f367`。已核对失锁重开、专注草稿归属、升级预检、检索计数和两端键盘指引。下文的升级中断、旧版拒开和向量恢复保留各自构建的证据。未验证 Windows 安装、签名升级、16 GB 参考机、真实读屏或目标用户完成率。
+
+在[两套带向量的合成库](../checkpoints/issue-37-20261213/vector-restore.md)上，macOS 安装版能从完整备份恢复单空间和双空间，复用有效持久数据重建索引。新图和回收后恢复的修订仍需明确补差。没有合格运行器时可以继续文字查找，不能切换图文空间。回收后区分当前显示份数和上次查询总数，重新查询后核对最新命中。
+
+macOS 安装版在[升级事务早期中断](../checkpoints/issue-37-20261213/installation.md#migration-interrupt)后阻止直接打开原库。用卷外完整备份独立恢复，重新确认升级，推出原卷后仍可核对另一笔已提交的修改，没有重复写入。另在[单进程失锁](../checkpoints/issue-37-20261213/installation.md#capacity-recovery)时保住了原库和待核对草稿。升级前明确拒绝时可继续编辑。失锁后须重新打开原库并核对回执。
+
+macOS arm64 [独立安装副本](../checkpoints/issue-37-20261213/installation.md)已从合成旧库取回正确的七月原件。旧版拒绝打开 v19–21 三份恢复库，文件均未变。新版能继续编辑。Inkscape 已核对三份原件和可编辑 SVG。v20 修订可查，v21 已确认的推演与来源可独立恢复。专注页只读已保存内容，检查器保留正在编辑的推演草稿。没有验证旧版可写降级、签名升级或 Windows 安装，保留可用的新版本读取程序。
+
+[本机助手](../checkpoints/issue-37-20261213/README.md#local-assistant)已核对桌面独立窗、网页面板、附件与问题隔离和缺组件时阻止发送。排队、分析、停止与撤权的结果来自临时构建内的受控响应。设置可[核对本地组件](../checkpoints/issue-37-20261213/README.md#assistant-platforms)。当时本机低于 Splash 1.7.6 的芯片要求，Windows 待验。当时没有通过图文验证的 Qwen4 组合，不提供云端或其他模型回退。
+
+[唤醒和后台等待](../checkpoints/issue-37-20261213/README.md#device-wake)已通过受控系统事件、真实临时库与 macOS 双端重开核对。后台不在内存恢复观察期或本机推理占用时新领任务。[受控进程对照](../checkpoints/issue-37-20261213/README.md#residency-comparison)含 Inkscape 处理合成 PNG 共存。保持单项重型执行，不推荐双模型共驻。物理睡眠、真实双模型和 Windows 仍待验。
+
+macOS 隔离工作台已分别从桌面和本机浏览器走通同名海报、笔记竞争、工作集定位与返回、误删恢复、闭库备份及独立副本读回。浏览器下载比对原件字节。空配置的提前加载与浏览器图标 404 已在本次分支复现并修复，详见 [DAM-P003](../agents/DEVELOPMENT-PROBLEMS.md#dam-p003)。各次候选与未验平台见[实施检查点](../checkpoints/issue-37-20261213/README.md)。这些工程结果不授予发布或真实模型资格。
+
+[无模型查找与分页](../checkpoints/issue-37-20261213/README.md#search-continuity)已验证桌面和本机浏览器保留文字命中与勾选。运行期失效、断连、翻页和迟到排序由受控测试覆盖。[先出文字对照](../checkpoints/issue-37-20261213/README.md#search-delivery)仅测了隔离 Chromium 与合成延迟，正式工作台仍采用整页返回和既有倒数排名融合。[检索对照条件](../checkpoints/issue-37-20261213/search-protocol.md)尚未取得真实双模型及人工留出对照。[隔离评估](../checkpoints/issue-37-20261213/README.md#retrieval-encoders)的受控进程、文件和缓存检查已通过。当时没有获准的模型包，EmbeddingGemma 2 尚未实测或启用。
+
+[相似推荐与分组](../checkpoints/issue-37-20261213/README.md#similarity)已用真实临时库、受控编码器和工作台合成数据核对归属、只读范围及操作恢复。没有真人盲评，不启用探索重排。
+
+[图文空间切换与回退](../checkpoints/issue-37-20261213/README.md#space-migration)已用两套同维不同指纹的受控 SigLIP2 契约、真实临时库及合成工作台验证。当前环境缺两套实际合格模型，跨编码器质量、真实切换和设备资源峰值仍未验证。
+
+[以图查找](../checkpoints/issue-37-20261213/README.md#example-search)已在隔离 macOS 桌面和网页核对缺模型的提示、原查询和选区。换图、失效、取消与返回后重选用合成界面和受控 Host 验证。未据此认定真实编码器的检索质量，也未批准自动更换向量空间。
+
+旧视觉文字在无专用模型时也可核对、修订和恢复。macOS 桌面与网页已在空配置下核对[同一图片的修订、搜索和重开](../checkpoints/issue-37-20261213/README.md#ocr-recheck)，答复由自建回环服务合成。首次单独保存此类修订须明确同意备份升级到 v20。局部补读只向当前确认者返回建议，已测合成运行器、受管原件取区和手动追加。尚无本轮真实 RapidOCR 的准确率与小字漏行结论。
+
+双端已在 macOS 隔离构建上从同一受管图片生成并独立导出 SVG，可显式另存为独立素材，双端查找、回收恢复、完整退出后重开和异地备份恢复后仍能导出相同字节。Inkscape 对首次和恢复后的产物均实际修改路径、另存并重开。适用范围见[合成样本对照](../checkpoints/issue-37-20261213/vector-results.md)。未测其他设计软件或端到端模型。
+
 ## 开发协作与双端回归（2026-12-13）
 
 本机 macOS 已在隔离构建 `dam-b2d7e19df3f14841` 上验证[四条生成样本路径](../../.codex/skills/verify-dam/features/README.md)。工程检查、只读试查、手动刷新与重开库的实际范围见[治理检查点](../checkpoints/agent-governance-20261213/README.md)。未验证真实库、真实推理或其他平台。下方旧候选和已知失败仍按原版本保留。
@@ -30,7 +80,7 @@
 
 候选`dam-ebab19b0cac16211`，当前工作树基线a7b7803加本地未提交差异。用户可从更多菜单进入标签管理、仪表盘、找回旧素材与帮助；设置资料库页保留本地库管理及只读旧库找回。旧库运行时、七个IPC和预览协议独立，不依赖已停用的外部集成。源码、文本、插件构建资源及旧菜单路径已清理。
 
-启动：本工作树`npm run start:desktop`，继续预览已选公开副本时使用此前profile-v2；当前已运行的旧进程须正常退出后重开。新候选两端空profile正式入口/菜单/设置/旧库取消/退出已验，真实旧库选择和全素材业务矩阵未新验；控制台空库加载与404提示仍存在。证据与启动命令见[本轮结果](../checkpoints/menu-cleanup-20261014/README.md)。以下是各自旧产物的历史资格，不转记到当前候选。
+启动：本工作树`npm run start:desktop`，继续预览已选公开副本时使用此前profile-v2；当前已运行的旧进程须正常退出后重开。新候选两端空profile正式入口/菜单/设置/旧库取消/退出已验，真实旧库选择和全素材业务矩阵未新验；该次验收仍记录空库加载与 404 提示。证据与启动命令见[本轮结果](../checkpoints/menu-cleanup-20261014/README.md)。以下是各自旧产物的历史资格，不转记到当前候选。
 
 ## Issue31 · 07c2工作树设计候选（2026-10-14）
 

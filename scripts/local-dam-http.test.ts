@@ -31,6 +31,7 @@ try {
   server.authorizeLaunch()
   const page = await fetch(server.origin + '/launch')
   const body = await page.text()
+  assert.ok(body.includes('<link rel="icon" href="data:,">'), 'The temporary launch page must not request an implicit icon')
   const grant = /data-dam-grant="([a-f0-9]+)"/.exec(body)![1]
   const exchange = await fetch(server.origin + '/api/session', {
     method: 'POST', headers: { Origin: server.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ grant })

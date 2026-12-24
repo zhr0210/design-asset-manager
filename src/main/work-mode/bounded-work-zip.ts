@@ -1,4 +1,5 @@
-import path from 'node:path';
+import {workZipEntryNames} from '../../shared/contracts/work-delivery-names'
+export {workZipEntryNames}
 import archiver from 'archiver';
 
 // Locked MIT archiver 7.0.1 is a production dependency. This adapter deliberately
@@ -6,26 +7,6 @@ import archiver from 'archiver';
 export const WORK_ZIP_MAX_BYTES = 96 * 1024 * 1024;
 export interface WorkZipInput { name: string; bytes: Uint8Array }
 export function workHandoffCancelled(message = '文件交付已取消；已完成的副本保持。') { return Object.assign(Error(message), { code: 'WORK_HANDOFF_CANCELLED' }); }
-
-function truncateUtf8(value: string, maximum: number) {
-    let result = '', bytes = 0;
-    for (const char of value) { const size = Buffer.byteLength(char); if (bytes + size > maximum) break; result += char; bytes += size; }
-    return result;
-}
-/** Flat, Unicode-normalized, receiver-safe names; deterministic case-fold collision suffix. */
-export function workZipEntryNames(names: readonly string[]): string[] {
-    const used = new Set<string>();
-    return names.map(name => {
-        const flat = path.posix.basename(name.replace(/\\/g, '/')).normalize('NFC').replace(/[\u0000-\u001f\u007f/:*?"<>|]/g, '-').replace(/[. ]+$/g, '').replace(/^\.+/, '') || '素材';
-        const extension = truncateUtf8(path.posix.extname(flat), 16), rawStem = flat.slice(0, flat.length - path.posix.extname(flat).length);
-        let stem = truncateUtf8(rawStem || '素材', 90);
-        if (/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(stem)) stem = '_' + stem;
-        let candidate = stem + extension, counter = 1;
-        while (used.has(candidate.toLocaleLowerCase('en-US'))) candidate = stem + ' (' + (++counter) + ')' + extension;
-        used.add(candidate.toLocaleLowerCase('en-US'));
-        return candidate;
-    });
-}
 
 export function createBoundedWorkZip(entries: readonly WorkZipInput[], maximumBytes = WORK_ZIP_MAX_BYTES, signal?: AbortSignal): Promise<Buffer> {
     if (signal?.aborted) return Promise.reject(workHandoffCancelled());

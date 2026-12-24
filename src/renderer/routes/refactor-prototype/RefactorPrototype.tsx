@@ -1,5 +1,5 @@
 /** THROWAWAY PROTOTYPE. Three approved workspace modes on the existing hash routes.
- * Library, focused viewing, and a browser simulation of a floating desktop card.
+ * Library and a browser simulation of a floating desktop card.
  * Synthetic in-memory data only. No production App/store/IPC, inference, file or network operations.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -59,7 +59,7 @@ export default function RefactorPrototype() {
   const [previewReduced, setPreviewReduced] = useState(false)
   const transition = useModeTransition(requestedMode, previewReduced)
   const mode = transition.displayed
-  const variant = mode === 'library' ? 'A' : mode === 'focus' ? 'C' : 'F'
+  const variant = mode === 'library' ? 'A' : 'F'
   const page = location.pathname === '/settings' ? 'settings' : location.pathname === '/tools' ? 'tools' : 'library'
   const [assets, setAssets] = useState(seed)
   const [selectedIds, setSelectedIds] = useState<number[]>([1])
@@ -83,7 +83,7 @@ export default function RefactorPrototype() {
   const [showState, setShowState] = useState(false)
   const [cardDrafts, setCardDrafts] = useState<Record<number, CardDraft>>({})
   const galleryRef = useRef<HTMLDivElement>(null)
-  const scrollPositions = useRef({ library: 0, focus: 0 })
+  const scrollPositions = useRef({ library: 0 })
   const searchRef = useRef<HTMLInputElement>(null)
   const modalRef = useRef<HTMLDialogElement>(null)
   const settingsRef = useRef<HTMLElement>(null)
@@ -119,7 +119,6 @@ export default function RefactorPrototype() {
   }
   useEffect(() => {
     if (galleryRef.current && mode === 'library') galleryRef.current.scrollTop = scrollPositions.current.library
-    if (galleryRef.current && mode === 'focus') galleryRef.current.scrollLeft = scrollPositions.current.focus
   }, [mode, page])
   const changeCollection = (next: string) => { setCollection(next); setSelectedIds([]); setQuickLook(false) }
   const select = (asset: Asset, multiple = false) => {
@@ -194,7 +193,6 @@ export default function RefactorPrototype() {
   const empty = <div className="rp-empty"><Search size={28} /><h2>没有匹配的素材</h2><p>试试其他关键词，或调整筛选条件。</p><button onClick={() => { setQuery(''); setFormat('全部格式'); changeCollection('全部素材') }}>查看全部素材</button></div>
   const gallery = <div className="rp-gallery" ref={galleryRef} onScroll={event => {
     if (mode === 'library') scrollPositions.current.library = event.currentTarget.scrollTop
-    if (mode === 'focus') scrollPositions.current.focus = event.currentTarget.scrollLeft
   }} style={{ '--rp-tile': `${size}px` } as React.CSSProperties} aria-label="素材列表">
     {visible.length ? visible.map((asset, index) => <button key={asset.id} className={`rp-asset ${selectedIds.includes(asset.id) ? 'is-selected' : ''}`} aria-label={asset.title} aria-pressed={selectedIds.includes(asset.id)} onClick={event => select(asset, event.ctrlKey || event.metaKey || event.shiftKey)} onDoubleClick={() => { select(asset); setQuickLook(true) }} onKeyDown={event => {
       if (event.key === ' ') { event.preventDefault(); select(asset); setQuickLook(true) }
@@ -233,12 +231,11 @@ export default function RefactorPrototype() {
     <div className="rp-mode-stage">
     <div className={`rp-mode-canvas ${transition.phase === 'frosting' || transition.phase === 'title' ? 'is-frosted' : ''}`} {...(transition.busy ? { inert: '' } : {})} aria-hidden={transition.busy || undefined}>
     {variant === 'A' && <div className="rp-layout-a" {...(page === 'settings' ? { inert: '' } : {})} aria-hidden={page === 'settings' || undefined}><aside className="rp-sidebar">{libraryPicker}{modeNav}{collectionNav}<div className="rp-spacer" />{settingsButton}</aside><main className="rp-center">{page === 'library' || page === 'settings' ? galleryContent : supportingPage}</main>{(page === 'library' || page === 'settings') && inspectorPanel}</div>}
-    {variant === 'C' && <div className="rp-layout-c" {...(page === 'settings' ? { inert: '' } : {})} aria-hidden={page === 'settings' || undefined}><header className="rp-c-top">{libraryPicker}{modeNav}<div className="rp-spacer" />{settingsButton}</header>{page === 'library' || page === 'settings' ? <div className="rp-review-workspace"><aside className="rp-sidebar">{collectionNav}</aside><main className="rp-review-center">{toolbar}{filterBar}<div className="rp-review-stage">{selected && !selected.trashed && visible.some(asset => asset.id === selected.id) || selected && collection === '回收站' && selected.trashed ? <><div className="rp-review-caption"><div><strong>{selected!.title}</strong><span>{selected!.format} · 合成样张</span></div><button onClick={() => setQuickLook(true)}><Maximize2 size={15} />快速查看</button></div><div className="rp-review-art"><Artwork asset={selected!} /></div></> : <div className="rp-empty"><ImageIcon size={30} /><h2>选择一个素材，查看细节</h2><p>底部缩略带保留你的浏览位置。</p></div>}</div><div className="rp-filmstrip">{gallery}</div>{bulkBar}</main>{inspectorPanel}</div> : supportingPage}</div>}
     {mode === 'card' && <div className="rp-layout-floating" {...(page === 'settings' ? { inert: '' } : {})} aria-hidden={page === 'settings' || undefined}>
       {(page === 'library' || page === 'settings') ? <FloatingAssetCard asset={cardAsset}
         artwork={cardAsset && <Artwork asset={{ ...cardAsset, appearance: undefined }} />}
         draft={cardDraft} onDraft={value => { if (cardAsset) setCardDrafts(previous => ({ ...previous, [cardAsset.id]: value })) }}
-        onClose={() => switchMode('library')} onFocus={() => switchMode('focus')}
+        onClose={() => switchMode('library')}
         onPrevious={() => stepAsset(-1)} onNext={() => stepAsset(1)} onCopy={saveCardCopy} tell={tell}
       /> : <div className="rp-layout-c"><header className="rp-c-top">{libraryPicker}{modeNav}<div className="rp-spacer" />{settingsButton}</header>{supportingPage}</div>}
     </div>}
@@ -246,7 +243,7 @@ export default function RefactorPrototype() {
     </div>
     <ModeVeil requested={requestedMode} phase={transition.phase} reduced={transition.reduced} />
     </div>
-    <span className="rp-sr-only" role="status">{transition.busy ? '正在切换视图' : `当前模式：${mode === 'library' ? '资料库' : mode === 'focus' ? '专注查看' : '悬浮卡片'}`}</span>
+    <span className="rp-sr-only" role="status">{transition.busy ? '正在切换视图' : `当前模式：${mode === 'library' ? '资料库' : '悬浮卡片'}`}</span>
     <dialog ref={modalRef} className={quickLook ? 'rp-quick-look' : 'rp-import-review'} onCancel={() => { setQuickLook(false); setAddReview(false) }}>
       <header><strong>{quickLook ? selected?.title : '导入示例素材'}</strong><button aria-label="关闭弹窗" onClick={() => { setQuickLook(false); setAddReview(false) }}><X size={20} /></button></header>
       {quickLook && selected ? <><Artwork asset={selected} /><p>合成预览 · 空格打开 / Esc 关闭</p></> : <><p>体验复制入库的确认流程。不会打开文件选择器或读取磁盘素材。</p><div className="rp-import-item"><ImageIcon size={24} /><div><strong>新的灵感样张.png</strong><small>原型生成 · 1600 × 2000</small></div><Check size={18} /></div><p className="rp-note">保存到「设计灵感库」· 复制到资料库 · 保留来源</p><button className="rp-primary" onClick={() => { const id = Math.max(...assets.map(asset => asset.id)) + 1; setAssets(previous => [{ ...seed[0], id, title: `新的灵感样张 ${id}`, tags: [], folder: '' }, ...previous]); setSelectedIds([id]); setCollection('全部素材'); setFormat('全部格式'); setQuery(''); setAddReview(false); tell('示例素材已加入内存；没有复制真实文件。') }}>确认加入示例</button></>}

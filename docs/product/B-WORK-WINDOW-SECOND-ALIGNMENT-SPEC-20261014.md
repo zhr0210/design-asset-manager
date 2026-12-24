@@ -1,5 +1,7 @@
 # B工作窗第二轮：素材引用、数量尺寸、快速停靠与系统菜单
 
+> 历史设计，原生集合窗口已按 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md) 退役。
+
 2026-10-14，本地规格准备。用户已确认共同理解达成，并明确“补齐调研与规格准备，暂不实施”。该准备状态已由2026-10-15用户显式 implement 替代，授权实施全部15项并在可恢复公开库副本验证；未发布Issue。实施资格见[当前状态](../handoff/CURRENT-STATE.md)。确认来源见[准备稿](B-WORK-WINDOW-SECOND-ALIGNMENT-BRIEF-20261014.md)，原版证据与限制见[对标调研](../../artifacts/reverse-engineering/dropover-5.2.0/second-alignment-20261014/RESEARCH.md)。
 
 ## Problem Statement

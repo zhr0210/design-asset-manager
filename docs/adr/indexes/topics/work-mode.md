@@ -10,3 +10,4 @@
 | [0489 · Work Sets Separate Saved References From Native Window Authority](../../0489-work-sets-separate-saved-references-from-native-window-authority.md) | Supporting | accepted |
 | [0493 · Dropover 式交互允许平台原生实现](../../0493-dropover-style-interaction-allows-platform-native-implementation.md) | Supporting | accepted |
 | [0494 · 工作集只保存素材引用与呈现，退役独立备注和用色](../../0494-work-sets-retire-own-notes-and-palettes.md) | Supporting | 原文未显式标状态 |
+| [0495 · 移除专注模式和工作集，悬浮图片集合待插件系统完成后开发](../../0495-retire-focus-and-work-sets.md) | Supporting | accepted |

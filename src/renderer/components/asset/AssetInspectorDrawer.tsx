@@ -24,6 +24,7 @@ import AssetPromptReversePanel from './AssetPromptReversePanel'
 import AssetDeleteButton from './AssetDeleteButton'
 
 type AssetInspectorDrawerProps = {
+  onSearchTag?: (query:string)=>void
   selectedAsset: Asset;
   settings?: AppSettings;
   activeModelLocal?: any;
@@ -47,6 +48,7 @@ type AssetInspectorDrawerProps = {
 };
 
 export default function AssetInspectorDrawer({
+  onSearchTag,
   selectedAsset,
   settings,
   activeModelLocal,
@@ -246,7 +248,7 @@ export default function AssetInspectorDrawer({
 
         {/* Tag system controls */}
         <div className="border-t border-slate-50 pt-4">
-          <AssetTagPanel assetId={selectedAsset.id} />
+          <AssetTagPanel assetId={selectedAsset.id} onSearchTag={onSearchTag} />
         </div>
 
         {/* 色卡分析 Section */}

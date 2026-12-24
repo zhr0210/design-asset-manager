@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import sharp from 'sharp'
+import Database from 'better-sqlite3'
 import { createActiveLibraryHost } from '../src/main/library-lifecycle'
 import { createProductionActiveLibraryHostDependencies } from '../src/main/library-lifecycle/production-active-library-dependencies'
 import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
@@ -11,10 +12,10 @@ import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
 // These are Host effects/lifecycle tests, independent of desktop load.
 const fixtureAdmission=()=>createVisualAdmission({memory:()=>({free:16*1024**3,total:24*1024**3})})
 
-async function fixture(admission?:ReturnType<typeof createVisualAdmission>) {
+async function fixture(admission?:ReturnType<typeof createVisualAdmission>, count=3) {
   const resources=admission??fixtureAdmission()
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-search-host-'))), library = path.join(root,'library')
-  const files = [1,2,3].map(n=>path.join(root,`generated-${n}.png`))
+  const files = Array.from({length:count},(_,i)=>path.join(root,`generated-${i+1}.png`))
   for (const file of files) await sharp({create:{width:32,height:24,channels:3,background:'#aabbcc'}}).png().toFile(file)
   const sourceBytes = await Promise.all(files.map(file=>fs.readFile(file)))
   const host = createActiveLibraryHost(createProductionActiveLibraryHostDependencies({
@@ -36,6 +37,90 @@ async function fixture(admission?:ReturnType<typeof createVisualAdmission>) {
     await fs.rm(root,{recursive:true,force:true})
   } }
 }
+
+await test('AI folders include unpaged assets, ignore stale generations and track manual confirmation',async()=>{
+  const f=await fixture(undefined,101)
+  try {
+    const { host,scope }=f
+    const first=await f.query('')
+    assert.equal(first.matches.length,100)
+    const last=(await f.query('',100,first.nextCursor!)).matches[0].asset
+    const target={...scope,assetId:last.id},context=await host.readTagIntentContext(target)
+    const common={...target,sessionToken:context.sessionToken,allowUpgrade:true}
+    const requestId='folder-tags-last'
+    await host.saveTagIntent({...common,requestId,expectedSchemaVersion:context.schemaVersion,assetRevision:last.revision,
+      previewGeneration:last.thumbnailRef,backendId:'synthetic',model:'synthetic',backendBindingSha256:'a'.repeat(64),
+      recipeId:'independent-tags-v1',recipeVersion:'1'})
+    await host.enableTagExecution({...common,expectedSchemaVersion:9})
+    const claim=await host.claimTagExecution({...target,sessionToken:common.sessionToken,requestId,inputSha256:'b'.repeat(64),origin:'tags-only'})
+    const attempt={...target,sessionToken:common.sessionToken,requestId,attemptToken:claim.attemptToken}
+    await host.markTagExecutionSent(attempt)
+    await host.commitTagExecution({...attempt,tags:['末页唯一']})
+    const directory=await host.readAiFolders(scope)
+    for(const id of ['ai:analyzed','ai:pending','ai:tag:末页唯一']){
+      const summary=directory.find(f=>f.id===id)
+      assert.equal(summary?.count,1)
+      assert.deepEqual(summary?.coverIds,[last.id])
+      const page=await host.searchAssetPage({...scope,query:'',tagScope:'confirmed-only',aiFolderId:id,limit:100})
+      assert.equal(page.total,1)
+      assert.equal(page.matches[0].asset.id,last.id)
+    }
+    await assert.rejects(host.readAiFolders({...scope,generation:'wrong-generation'}))
+    const tag=await host.createTag({name:'末页唯一'})
+    await host.batchAddTagsToAssets([last.id],[tag.id],scope)
+    assert.equal((await host.readAiFolders(scope)).find(f=>f.id==='ai:pending')?.count,0)
+    assert.equal((await host.readAiFolders(scope)).find(f=>f.id==='ai:tag:末页唯一')?.count,1)
+    await host.close()
+    await host.reopen()
+    assert.equal((await host.readAiFolders(scope)).find(f=>f.id==='ai:pending')?.count,0)
+    assert.ok((await host.listAssetTags(last.id)).some(item=>item.tagId===tag.id))
+  } finally { await f.close() }
+})
+
+await test('Host applies each quick condition before paging, even if the only match is row 81',async()=>{
+  const f=await fixture(undefined,81)
+  try {
+    const page=await f.query('',80)
+    assert.equal(page.total,81)
+    const firstIds=page.matches.map(m=>m.asset.id)
+    const last=(await f.query('',80,page.nextCursor!)).matches[0].asset
+    const tag=await f.host.createTag({name:'入选'})
+    await f.host.batchAddTagsToAssets(firstIds,[tag.id])
+    const org=await f.host.readOrganization(f.scope)
+    const created=await f.host.writeOrganization({...f.scope,sessionToken:org.sessionToken,expectedRevision:org.revision,
+      allowUpgrade:true,command:{kind:'create',folderKind:'assets',parentId:null,name:'入选',assetIds:firstIds}})
+    const folderId=created.folders.find(v=>v.name==='入选')!.id
+    // Media metadata fixture only. No video decoding or MP4 intake is asserted.
+    const db=new Database(path.join(f.library,'.dam','library.sqlite'),{fileMustExist:true})
+    try {db.prepare('UPDATE assets SET file_type=? WHERE id=?').run('mp4',last.id)} finally {db.close()}
+    await f.host.rebuildSearchIndex()
+    const base={...f.scope,query:'',tagScope:'confirmed-only' as const,limit:80}
+    for(const condition of [{untagged:true},{unclassified:true},{mediaType:'video' as const},
+        {untagged:true,unclassified:true,mediaType:'video' as const}]){
+      for(const options of [{},{limit:1,sort:'oldest' as const},{query:'generated',limit:17},{retainSnapshot:false}]){
+        const found=await f.host.searchAssetPage({...base,...condition,...options})
+        assert.equal(found.total,1)
+        assert.deepEqual(found.matches.map(m=>m.asset.id),[last.id])
+        assert.equal(found.nextCursor,null)
+      }
+      assert.equal((await f.host.searchAssetPage({...base,...condition,folderId})).total,0)
+    }
+    const parse=JSON.parse
+    let projections=0
+    JSON.parse=(value,reviver)=>{
+      if(typeof value==='string'&&value.includes('"thumbnailRef"')&&value.includes('"tagAliases"'))projections++
+      return parse(value,reviver)
+    }
+    const first=await f.host.searchAssetPage({...base,limit:1,mediaType:'image'}).finally(()=>{JSON.parse=parse})
+    assert.ok(projections<=1,`one thumbnail should not decode ${projections} full search documents`)
+    assert.equal(first.total,80)
+    assert.ok(first.nextCursor)
+    await assert.rejects(f.host.searchAssetPage({...base,limit:1,mediaType:'video',cursor:first.nextCursor!}))
+    for(const invalid of [{untagged:1},{unclassified:'yes'},{mediaType:'*'},{sort:'random'}]){
+      await assert.rejects(f.host.searchAssetPage({...base,...invalid} as never))
+    }
+  } finally {await f.close()}
+})
 
 await test('Host color filtering measures controlled previews, persists coverage and enforces percentage without a model',async()=>{
   const f=await fixture()

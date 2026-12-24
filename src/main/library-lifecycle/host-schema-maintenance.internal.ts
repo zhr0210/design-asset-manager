@@ -1,3 +1,16 @@
+import {checkCorrection,correctOcr as persistCorrection} from '../ocr/ocr-storage'
+import {applyTranscriptionSchema} from '../ocr/transcription.schema'
+import {isKnownLibrarySchemaVersion} from './library-schema-version'
+import {applyVectorLibrarySchema} from './vector-library.schema'
+import {applyCreativeSchema} from './creative-notes.schema'
+import {checkCreativeSave,persistCreativeNote,revokedReview} from './creative-notes'
+import {validateCreativeSave,type CreativeSave,type CreativeApproval} from '../../shared/contracts/creative-notes.contract'
+import {applyAssetUsageSchema} from './asset-usage.schema'
+import {checkUsageSave,persistAssetUsage} from './asset-usage'
+import {validateUsageSave,type UsageSave} from '../../shared/contracts/asset-usage.contract'
+import {applySmartFilterSchema} from './smart-filter.schema'
+import {checkSmartWrite,writeSmartFilter as persistSmartFilter} from './smart-filters'
+import {validateSmartWrite} from '../../shared/contracts/smart-filter.contract'
 import {applyWorkSetRetirementSchema} from './work-set-retirement.schema'
 import {readWorkSets,writeWorkSet as persistWorkSet} from './work-sets'
 import {validateWorkWrite} from '../../shared/contracts/work-set.contract'
@@ -55,6 +68,9 @@ interface HostMaintenanceAccess<B extends MaintenanceBinding> {
   quarantine(active: B): void
   stateError(state: ActiveLibraryHostState): ActiveLibraryHostError
   hostError(code: ActiveLibraryHostErrorCode): ActiveLibraryHostError
+  smartSpace?(active:B):string|null
+  verifyCreativeSources?(active:B,request:CreativeSave,proof?:CreativeApproval):Promise<void>
+  verifyUsageOriginal?(active:B,request:UsageSave):Promise<void>
   executionBinding(active: B): TagExecutionBinding
   ocrBinding(active: B): B & { ocrAuthority: BackgroundOcrAuthority }
   ocrAuthority: BackgroundOcrAuthority
@@ -102,9 +118,10 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
     } finally { resumeBackupConnection?.(); admissionClosed = false }
   })
 
-  const commit = async <T>(active: B, backup: PreparedHostBackup | null, write: () => T, ocr = false): Promise<T> => {
+  const commit = async <T>(active: B, backup: PreparedHostBackup | null, write: () => T, ocr = false, beforeWrite?:()=>Promise<void>): Promise<T> => {
     let committed = false
     try {
+      if (beforeWrite) await beforeWrite()
       const transaction = () => {
         const value = active.database.transaction(() => {
           backup?.beginTransaction?.()
@@ -190,6 +207,173 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
     return readBackgroundAnalysis(active, input)
   })
 
+  const enableVectorIntake = (input:import('../../shared/contracts/vector-trace.contract').VectorIntake,
+    checkSource:(active:B)=>Promise<void>,signal?:AbortSignal)=>maintain(null,async(active,prepareBackup)=>{
+    const check=()=>{
+      if (!isCurrent(active) || signal?.aborted || input.libraryIdentity!==active.identity ||
+          input.generation!==active.generation || input.sessionToken!==active.notebookSession) {
+        throw access.hostError('library-generation-conflict')
+      }
+    }
+    check()
+    const version=Number(active.database.pragma('user_version',{simple:true}))
+    if (isKnownLibrarySchemaVersion(version,19)) return
+    if (input.expectedSchemaVersion!==version || input.allowUpgrade!==true) {
+      throw new ActiveLibraryHostError('vector-upgrade-required','请核对并确认将素材库升级至 v19。')
+    }
+    const backup=await prepareBackup(check,signal)
+    await commit(active,backup,()=>{
+      check()
+      applyVectorLibrarySchema(active.database)
+      if (version<10) seedTagCurrent(access.executionBinding(active))
+      access.hooks?.afterDdl?.()
+      assertLibraryDataSchema(active.database)
+      access.hooks?.beforeCommit?.()
+    },false,()=>checkSource(active))
+  })
+
+  const correctOcr:ActiveLibraryHost['correctOcr']=async input=>{
+    const needsUpgrade=(active:B)=>{
+      const current=checkCorrection(active,input)
+      if(!current.visual || isKnownLibrarySchemaVersion(current.schemaVersion,20))return false
+      if(input.allowUpgrade!==true || input.expectedSchemaVersion!==current.schemaVersion)
+        throw new ActiveLibraryHostError('library-operation-failed','OCR_EDIT_UPGRADE_REQUIRED')
+      return true
+    }
+    const saved=await access.run(active=>needsUpgrade(active)?null:persistCorrection(active,input))
+    if(saved)return saved
+    return maintain(null,async(active,prepareBackup)=>{
+      const check=()=>{
+        if(!isCurrent(active)||!needsUpgrade(active))throw access.hostError('library-generation-conflict')
+      }
+      check()
+      const backup=await prepareBackup(check)
+      return commit(active,backup,()=>{
+        check()
+        const version=Number(active.database.pragma('user_version',{simple:true}))
+        applyTranscriptionSchema(active.database)
+        if(version<10)seedTagCurrent(access.executionBinding(active))
+        access.hooks?.afterDdl?.()
+        assertLibraryDataSchema(active.database)
+        const result=persistCorrection(active,input)
+        access.hooks?.beforeCommit?.()
+        return result
+      })
+    })
+  }
+
+  const saveCreativeNote:ActiveLibraryHost['saveCreativeNote']=async(input,proof)=>{
+    const request=validateCreativeSave(input)
+    const check=(active:B)=>{
+      if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+      return checkCreativeSave(active,request,proof)
+    }
+    const verify=async(active:B)=>{
+      if(!check(active).entry)return
+      if(!access.verifyCreativeSources)return revokedReview()
+      await access.verifyCreativeSources(active,request,proof)
+    }
+    const write=async(active:B)=>{
+      await verify(active)
+      if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+      return active.database.transaction(()=>persistCreativeNote(active,request,proof))()
+    }
+    const needsUpgrade=await access.run(active=>Number(active.database.pragma('user_version',{simple:true}))<21)
+    if(!needsUpgrade)return access.run(write)
+    return maintain(null,async(active,prepareBackup)=>{
+      const version=check(active).view.schemaVersion
+      if(version>=21)return write(active)
+      const backup=await prepareBackup(()=>{check(active)})
+      return commit(active,backup,()=>{
+        check(active)
+        applyCreativeSchema(active.database)
+        if(version<10)seedTagCurrent(access.executionBinding(active))
+        access.hooks?.afterDdl?.()
+        assertLibraryDataSchema(active.database)
+        const saved=persistCreativeNote(active,request,proof,version)
+        access.hooks?.beforeCommit?.()
+        return saved
+      },false,()=>verify(active))
+    })
+  }
+
+  const saveAssetUsage:ActiveLibraryHost['saveAssetUsage']=async input=>{
+    const request=validateUsageSave(input)
+    const verify=async(active:B)=>{
+      const view=checkUsageSave(active,request)
+      if (!request.entry.checked || view.receipt) return
+      if (!access.verifyUsageOriginal) throw new ActiveLibraryHostError('asset-usage-conflict','原件核对不可用。')
+      await access.verifyUsageOriginal(active,request)
+    }
+    const write=async(active:B)=>{
+      await verify(active)
+      if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+      return active.database.transaction(()=>persistAssetUsage(active,request))()
+    }
+    const needsUpgrade=await access.run(active=>Number(active.database.pragma('user_version',{simple:true}))<18)
+    if(!needsUpgrade)return access.run(write)
+    return maintain(null,async(active,prepareBackup)=>{
+      const check=()=>{
+        if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+        checkUsageSave(active,request)
+      }
+      check()
+      const version=Number(active.database.pragma('user_version',{simple:true}))
+      if(version>=18)return write(active)
+      const backup=await prepareBackup(check)
+      return commit(active,backup,()=>{
+        check()
+        applyAssetUsageSchema(active.database)
+        if(version<10)seedTagCurrent(access.executionBinding(active))
+        access.hooks?.afterDdl?.()
+        assertLibraryDataSchema(active.database)
+        const saved=persistAssetUsage(active,request)
+        access.hooks?.beforeCommit?.()
+        return saved
+      },false,()=>verify(active))
+    })
+  }
+
+  const writeSmartFilter:ActiveLibraryHost['writeSmartFilter']=async input=>{
+    const request=validateSmartWrite(input)
+    const bind=(active:B)=>({...active,smartSpace:()=>access.smartSpace?.(active)??null})
+    const needsUpgrade=await access.run(active=>Number(active.database.pragma('user_version',{simple:true}))<17)
+    if(!needsUpgrade)return access.run(active=>active.database.transaction(()=>persistSmartFilter(bind(active),request))())
+    return maintain(null,async(active,prepareBackup)=>{
+      const check=()=>{
+        if(!isCurrent(active))throw access.hostError('library-generation-conflict')
+        checkSmartWrite(bind(active),request)
+      }
+      check()
+      const version=Number(active.database.pragma('user_version',{simple:true}))
+      if(version>=17)return active.database.transaction(()=>persistSmartFilter(bind(active),request))()
+      const backup=await prepareBackup(check).catch(error=>{
+        if (!(error instanceof Error)) throw error
+        switch (error.message) {
+          case 'TAG_INTENT_SPACE_REQUIRED':
+          case 'BACKUP_SPACE_REQUIRED':
+            throw new ActiveLibraryHostError('library-upgrade-space-required','素材库所在磁盘的备份和升级空间不足。请释放空间后重新保存，筛选尚未写入。')
+          case 'TAG_INTENT_SPACE_UNKNOWN':
+          case 'BACKUP_SPACE_UNKNOWN':
+            throw new ActiveLibraryHostError('library-upgrade-backup-unavailable','无法确认升级所需的磁盘空间。请检查素材库所在磁盘后重试，筛选尚未写入。')
+          case 'TAG_INTENT_BACKUP_UNSUPPORTED':
+            throw new ActiveLibraryHostError('library-upgrade-backup-unavailable','当前存储环境不支持升级前的数据库备份。请先将完整备份恢复到支持升级的位置，筛选尚未写入。')
+          default:
+            throw error
+        }
+      })
+      return commit(active,backup,()=>{
+        check()
+        applySmartFilterSchema(active.database)
+        if(version<10)seedTagCurrent(access.executionBinding(active))
+        access.hooks?.afterDdl?.()
+        assertLibraryDataSchema(active.database)
+        const saved=persistSmartFilter(bind(active),request)
+        access.hooks?.beforeCommit?.()
+        return saved
+      })
+    })
+  }
   const writeWorkSet:ActiveLibraryHost['writeWorkSet']=async(input,device,layout)=>{
     const request=validateWorkWrite(input)
     const needsUpgrade=await access.run(active=>Number(active.database.pragma('user_version',{simple:true}))<16)
@@ -238,7 +422,7 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
   })
 
   const decideTag: ActiveLibraryHost['decideTag'] = (input, signal) => {
-    if (input.decision !== 'reject' || !input.allowUpgrade) return access.run(active => {
+    if (input.decision === 'confirm' || !input.allowUpgrade) return access.run(active => {
       if (signal?.aborted) tagIntentFail('TAG_DECISION_CANCELLED')
       active.database.transaction(() => writeTagDecision(active, input))()
       return readTagExecution(access.executionBinding(active), input)
@@ -291,5 +475,5 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
   const saveTagIntent: ActiveLibraryHost['saveTagIntent'] = (input, signal) => persistTagIntents([input], active => existingTagIntent(active, input), active => insertTagIntent(active, input), signal)
   const saveTagBatch: ActiveLibraryHost['saveTagBatch'] = (input, signal) => persistTagIntents(tagBatchInputs(input), active => existingTagBatch(active, input), active => insertTagBatch(active, input), signal)
 
-  return { writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
+  return { correctOcr,enableVectorIntake,saveCreativeNote,saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
 }

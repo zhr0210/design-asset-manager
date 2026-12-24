@@ -1,3 +1,6 @@
+import {isKnownLibrarySchemaVersion} from './library-schema-version'
+import {verifyTraceMetadata,checkVectorName} from './vector-provenance'
+import {createSharpSystemPreviewAdapter} from '../capture-intake/sharp-system-preview.adapter'
 import {ORIGINALS_DIRECTORY_NAME} from './library-layout.internal'
 import {createCanonicalCaptureEnvelopeDigest} from '../capture-intake/capture-gateway'
 import { recordVariantIntent, completeVariantIntent } from './image-variant-intents'
@@ -32,8 +35,15 @@ export async function importOwnedImage(active: { identity: string; root: string;
   if (!/^[a-zA-Z0-9-]{1,100}$/.test(input.requestId) || !input.bytes.byteLength || input.bytes.byteLength > maximumBytes) throw fail()
   const prefix = input.source.kind === 'download' ? 'download' : clipboard?'clipboard':'variant'
   const assetId = `${prefix}-asset:${input.requestId}`
-  const metadata = await sharp(input.bytes, { limitInputPixels: clipboard?16_000_000:50_000_000,...(clipboard?{failOn:'warning' as const}:{}) }).metadata()
-  if (!['jpeg', 'png', 'webp'].includes(metadata.format ?? '')) throw fail()
+  const trace = input.source.kind==='variant' && input.source.metadata.kind==='vector-trace'
+    ? verifyTraceMetadata(input.source.metadata,input.bytes) : undefined
+  if (trace) {
+    if (!isKnownLibrarySchemaVersion(active.database.pragma('user_version',{simple:true}),19)) throw fail()
+    checkVectorName(input.fileName)
+  }
+  const metadata = trace ? {format:'svg',width:trace.geometry.width,height:trace.geometry.height,pages:1}
+    : await sharp(input.bytes, { limitInputPixels: clipboard?16_000_000:50_000_000,...(clipboard?{failOn:'warning' as const}:{}) }).metadata()
+  if (!trace && !['jpeg', 'png', 'webp'].includes(metadata.format ?? '')) throw fail()
   if(clipboard){if(metadata.format!=='png'||!metadata.width||!metadata.height||metadata.width*metadata.height>16_000_000||(metadata.pages??1)!==1)throw fail();await sharp(input.bytes,{limitInputPixels:16_000_000,failOn:'warning'}).raw().toBuffer()}
   const sourceHash=createHash('sha256').update(input.bytes).digest('hex');let clipboardRecorded=false
   if(clipboard){
@@ -45,8 +55,8 @@ export async function importOwnedImage(active: { identity: string; root: string;
   const originalVariant = input.source.kind === 'variant' && input.source.metadata.kind === 'managed-original-variant'
   const updateMetadata = () => active.database.prepare('UPDATE assets SET title=CASE WHEN title=? THEN ? ELSE title END,file_name=CASE WHEN file_name=? THEN ? ELSE file_name END,source_site_id=?,source_site_name=?,original_url=?,capture_method=?,width=?,height=?,image_metadata_json=? WHERE id=?').run(
     `${prefix}-${input.requestId}`, input.fileName.replace(/\.[^.]+$/, ''), `${prefix}-${input.requestId}.${metadata.format}`, input.fileName, prefix === 'download' ? 'web-download' : clipboard?'clipboard':'image-tools',
-    prefix === 'download' ? 'Web Capture' : clipboard?'剪贴板图片':originalVariant ? '图片工具 · 原件派生副本' : '图片工具 · 预览副本', input.source.kind === 'download' ? input.source.url : null,
-    prefix === 'download' ? 'web-download' : clipboard?'copy-into-library':originalVariant ? 'original-variant' : 'preview-variant', metadata.width ?? null, metadata.height ?? null,
+    prefix === 'download' ? 'Web Capture' : clipboard?'剪贴板图片':trace?'SVG 描摹':originalVariant ? '图片工具 · 原件派生副本' : '图片工具 · 预览副本', input.source.kind === 'download' ? input.source.url : null,
+    prefix === 'download' ? 'web-download' : clipboard?'copy-into-library':trace?'vector-trace':originalVariant ? 'original-variant' : 'preview-variant', metadata.width ?? null, metadata.height ?? null,
     input.source.kind === 'variant' ? JSON.stringify(input.source.metadata) : clipboard?JSON.stringify({kind:'clipboard',requestId:input.requestId,requestFileName:input.fileName,sourceSha256:sourceHash,sourceBytes:input.bytes.byteLength,format:'png'}):null, assetId)
   const lifecycle = active.database.prepare('SELECT lifecycle_state AS state FROM asset_lifecycle WHERE design_asset_identity=?').get(assetId) as { state: string } | undefined
   if (lifecycle && lifecycle.state !== 'active') throw fail()
@@ -64,8 +74,15 @@ export async function importOwnedImage(active: { identity: string; root: string;
   const file = path.join(active.staging, `${prefix}-${input.requestId}.${metadata.format}`)
   try {
     const stageHandle = await fs.open(file, 'wx', 0o600)
-    try { await stageHandle.writeFile(input.bytes); await stageHandle.sync() }
-    finally { await stageHandle.close() }
+    try {
+      const before=await stageHandle.stat({bigint:true})
+      try { await stageHandle.writeFile(input.bytes); await stageHandle.sync() }
+      catch (error) {
+        const current=await fs.lstat(file,{bigint:true})
+        if (current.dev===before.dev && current.ino===before.ino && current.isFile()) await fs.unlink(file)
+        throw error
+      }
+    } finally { await stageHandle.close() }
   }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
@@ -83,7 +100,15 @@ export async function importOwnedImage(active: { identity: string; root: string;
     return identity
   }
   try {
-  const workflow = await createActiveLibraryCaptureWorkflow({ session: active.session, sourceKind:clipboard?'clipboard':'local-file',selectLocalFiles: async () => ({ kind: 'selected', files: [{ filePath: file,...(clipboard?{receivedFileName:input.fileName}:{}) }] }), generateSystemPreview: preview, createIdentity, resumeAccepted: options.resumeAccepted })
+  const workflow = await createActiveLibraryCaptureWorkflow({
+    session: active.session, sourceKind:clipboard?'clipboard':'local-file',
+    selectLocalFiles: async () => ({ kind: 'selected', files: [{ filePath: file,...(clipboard?{receivedFileName:input.fileName}:{}) }] }),
+    approvedTrace: trace ? {path:file,digest:sourceHash} : undefined,
+    generateSystemPreview: trace ? createSharpSystemPreviewAdapter({
+      createIdentity,approvedTrace:{bytes:input.bytes,previewDigest:trace.info.previewDigest},reuseVerifiedExisting:options.resumeAccepted
+    }) : preview,
+    createIdentity, resumeAccepted: options.resumeAccepted
+  })
   const prepared = await workflow.prepare()
   if (prepared.kind !== 'planned' || !prepared.plan.confirmable) throw fail()
   checkSource()

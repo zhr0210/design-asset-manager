@@ -14,6 +14,7 @@ assert.equal(path.dirname(root).toLowerCase(), (await fs.realpath(os.tmpdir())).
 await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', format: 'iife', outfile: path.join(root, 'fixture.js'), logLevel: 'silent', stdin: { resolveDir: process.cwd(), loader: 'jsx', contents: `
  import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
  import {installWorkspaceClient} from './src/renderer/workspace-client';
+ import {useLibraryViewStore} from './src/renderer/stores/library-view.store';
  import './src/renderer/components/gallery/tokens.css';
  const clone=value=>structuredClone(value),writes=[],reads=[];
  const original={revision:1,sessionToken:'session:organization',requiresUpgrade:false,folders:[
@@ -22,7 +23,10 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
   {id:'parent:two',name:'Another parent',kind:'assets',parentId:null,assetIds:[],colors:[]},
   {id:'palette:one',name:'Original palette',kind:'palette',parentId:null,assetIds:[],colors:[{hex:'#112233',sourceAssetId:null}]}
  ]};let saved=clone(original),failNext=false,notifyPeer=()=>{};
- installWorkspaceClient({library:{organizationRead:async input=>{reads.push(clone(input));return{success:true,value:clone(saved)}},
+ const asset={id:'asset:two',title:'Second item',revision:'r1'}
+ const context={scope:'fixture',library:{libraryIdentity:'library:fixture',generation:'generation:fixture'},assets:new Map([[asset.id,asset]]),shown:new Set([asset.id])}
+ useLibraryViewStore.setState({scope:context.scope})
+ installWorkspaceClient({readSearchAssets:async input=>input.ids.includes(asset.id)?[asset]:[],library:{organizationRead:async input=>{reads.push(clone(input));return{success:true,value:clone(saved)}},
   organizationWrite:async input=>{
    writes.push(clone(input));
    if(input.libraryIdentity!=='library:fixture'||input.generation!=='generation:fixture'||input.sessionToken!==saved.sessionToken)return{success:false,error:'SYNTHETIC_SCOPE_EXPIRED'};
@@ -42,9 +46,10 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
   function App(){const [epoch,setEpoch]=useState(0),[intent,setIntent]=useState(null),model=useLibraryOrganization(authority,epoch);notifyPeer=()=>setEpoch(value=>value+1);
    return <><output data-testid="snapshot-revision">{model.snapshot?.revision??-1}</output>
     <button disabled={model.loading||!model.snapshot} onClick={()=>setIntent({kind:'edit',folderId:'folder:one'})}>编辑文件夹</button>
-    <button disabled={model.loading||!model.snapshot} onClick={()=>setIntent({kind:'color',sourceAssetId:'asset:one'})}>收藏颜色</button>
+    <button disabled={model.loading||!model.snapshot} onClick={()=>setIntent({kind:'color',hex:'#445566',sourceAssetId:'asset:one'})}>收藏颜色</button>
+    <button disabled={model.loading||!model.snapshot} onClick={()=>setIntent({kind:'color',sourceAssetId:null})}>添加颜色</button>
     <button disabled={model.loading||!model.snapshot} onClick={()=>setIntent({kind:'assign',assetIds:['asset:two']})}>加入文件夹</button>
-    {intent&&<OrganizationModal model={model} intent={intent} close={()=>setIntent(null)}/>}</>;
+    {intent&&<OrganizationModal context={context} model={model} intent={intent} close={()=>setIntent(null)}/>}</>;
   }
   window.fixture={inspect:()=>clone({saved,writes,reads}),failNext:()=>{failNext=true},
    peer:(folderId,patch,notify=false)=>{const folder=saved.folders.find(value=>value.id===folderId);Object.assign(folder,clone(patch));saved.revision++;if(notify)notifyPeer()},
@@ -115,19 +120,32 @@ try {
     assert.deepEqual(state.writes.map(write => write.expectedRevision), [1, 1]); assert.equal(state.saved.revision, 2)
   })
 
-  await test('Organization adoption retains chosen palette/hex and chosen asset-assignment target', async () => {
-    for (const entry of ['收藏颜色', '加入文件夹']) {
-      const color = entry === '收藏颜色', folderId = color ? 'palette:one' : 'folder:one', peerName = color ? 'Peer palette' : 'Peer assignment folder'
+  await test('Organization adoption retains chosen palette/hex, preserves measured source only when unchanged, and retains asset-assignment target', async () => {
+    const colorCases = [
+      { entry: '收藏颜色', fillHex: null, expectedHex: '#445566', expectedSourceAssetId: 'asset:one' },
+      { entry: '收藏颜色', fillHex: '#A1B2C3', expectedHex: '#A1B2C3', expectedSourceAssetId: null },
+      { entry: '添加颜色', fillHex: '#B1C2D3', expectedHex: '#B1C2D3', expectedSourceAssetId: null }
+    ]
+    for (const { entry, fillHex, expectedHex, expectedSourceAssetId } of colorCases) {
+      const folderId = 'palette:one', peerName = 'Peer palette'
       await reset(entry); await target().selectOption(folderId)
-      if (color) await dialog().getByRole('textbox', { name: '颜色代码', exact: true }).fill('#A1B2C3')
+      if (fillHex) await dialog().getByRole('textbox', { name: '颜色代码', exact: true }).fill(fillHex)
       await page.evaluate(({ folderId, peerName }) => window.fixture.peer(folderId, { name: peerName }, true), { folderId, peerName }); await revision(2)
-      await compare(color ? peerName : `Original parent / ${peerName}`); await adopt().click(); assert.equal(await target().inputValue(), folderId)
-      if (color) assert.equal(await dialog().getByRole('textbox', { name: '颜色代码', exact: true }).inputValue(), '#A1B2C3')
-      await save(color ? '保存颜色' : '加入文件夹').click(); await closeAfterSave(); const state = await inspect()
+      await compare(peerName); await adopt().click(); assert.equal(await target().inputValue(), folderId)
+      assert.equal(await dialog().getByRole('textbox', { name: '颜色代码', exact: true }).inputValue(), expectedHex)
+      await save('保存颜色').click(); await closeAfterSave(); const state = await inspect()
       assert.equal(state.writes[0].expectedRevision, 2); assert.equal(state.writes[0].command.folderId, folderId)
-      if (color) assert.deepEqual(state.writes[0].command, { kind: 'add-color', folderId, hex: '#A1B2C3', sourceAssetId: 'asset:one' })
-      else { assert.deepEqual(state.writes[0].command.assetIds, ['asset:two']); assert.deepEqual(state.saved.folders.find(folder => folder.id === folderId).assetIds, ['asset:one', 'asset:two']) }
+      assert.deepEqual(state.writes[0].command, { kind: 'add-color', folderId, hex: expectedHex, sourceAssetId: expectedSourceAssetId })
+      assert.deepEqual(state.saved.folders.find(folder => folder.id === folderId).colors.at(-1), { hex: expectedHex, sourceAssetId: expectedSourceAssetId })
     }
+    const folderId = 'folder:one', peerName = 'Peer assignment folder'
+    await reset('加入文件夹'); await target().selectOption(folderId)
+    await page.evaluate(({ folderId, peerName }) => window.fixture.peer(folderId, { name: peerName }, true), { folderId, peerName }); await revision(2)
+    await compare(`Original parent / ${peerName}`); await adopt().click(); assert.equal(await target().inputValue(), folderId)
+    await save('加入文件夹').click(); await closeAfterSave(); const state = await inspect()
+    assert.equal(state.writes[0].expectedRevision, 2); assert.equal(state.writes[0].command.folderId, folderId)
+    assert.deepEqual(state.writes[0].command.assetIds, ['asset:two'])
+    assert.deepEqual(state.saved.folders.find(folder => folder.id === folderId).assetIds, ['asset:one', 'asset:two'])
   })
 
   await test('adopting a peer deletion never changes an existing-folder intent into creation', async () => {

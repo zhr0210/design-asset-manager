@@ -1,7 +1,6 @@
 import AboutPage from './routes/AboutPage'
-import WorkSetWindow from './routes/WorkSetWindow'
 import React from 'react'
-import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { createHashRouter, createRoutesFromElements, RouterProvider, Route, Navigate } from 'react-router-dom'
 import AppShell from './components/layout/AppShell'
 import Dashboard from './routes/Dashboard'
 import Library from './routes/Library'
@@ -31,24 +30,23 @@ const routeElements: Record<AppRouteId, React.ReactElement> = {
   'ai-diagnostics':<AiConsolePage embedded />
 }
 
+const router = createHashRouter(createRoutesFromElements(
+  <>
+    <Route path="/asset-card" element={<AssetCardWindow />} />
+    <Route path="/" element={<AppShell />}>
+      <Route index element={<Navigate to={APP_DEFAULT_ROUTE.path} replace />} />
+      <Route path="library" element={<Library />} />
+      <Route path="settings" element={<Settings />}>
+        {APP_NAVIGATION_ITEMS.filter(item => item.id !== 'library' && item.id !== 'settings').map(item =>
+          <Route key={item.id} path={item.routeSegment.slice('settings/'.length)} element={routeElements[item.id]} />
+        )}
+      </Route>
+      {Object.entries(APP_ROUTE_ALIASES).map(([from,to])=><Route key={from} path={from.slice(1)} element={<Navigate to={to} replace/>}/>)}
+      <Route path="*" element={<Navigate to={APP_DEFAULT_ROUTE.path} replace />} />
+    </Route>
+  </>
+))
+
 export default function App() {
-  return (
-    <Router>
-      <Routes>
-        <Route path="/work-window" element={<WorkSetWindow />} />
-        <Route path="/asset-card" element={<AssetCardWindow />} />
-        <Route path="/" element={<AppShell />}>
-          <Route index element={<Navigate to={APP_DEFAULT_ROUTE.path} replace />} />
-          <Route path="library" element={<Library />} />
-          <Route path="settings" element={<Settings />}>
-            {APP_NAVIGATION_ITEMS.filter(item => item.id !== 'library' && item.id !== 'settings').map(item =>
-              <Route key={item.id} path={item.routeSegment.slice('settings/'.length)} element={routeElements[item.id]} />
-            )}
-          </Route>
-          {Object.entries(APP_ROUTE_ALIASES).map(([from,to])=><Route key={from} path={from.slice(1)} element={<Navigate to={to} replace/>}/>)}
-          <Route path="*" element={<Navigate to={APP_DEFAULT_ROUTE.path} replace />} />
-        </Route>
-      </Routes>
-    </Router>
-  )
+  return <RouterProvider router={router} />
 }

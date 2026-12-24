@@ -55,6 +55,7 @@ async function withFixture(run: (fixture: {
   calls: VisionInvocation[]
   clock: ManualClock
   admission:ReturnType<typeof createVisualAdmission>
+  backend: import('../src/shared/types/ai-backend.types').AiBackendConfig
   respond: (fn: VisionProvider['invokeOnce']) => void
 }) => Promise<void>) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-vision-provider-test-')))
@@ -69,10 +70,10 @@ async function withFixture(run: (fixture: {
   const calls: VisionInvocation[] = []
   let respond: VisionProvider['invokeOnce'] = async () => payload()
   const clock = new ManualClock()
-  const admission=createVisualAdmission({clock})
+  const admission=createVisualAdmission({clock, memory: () => ({ free: 16 * 1024 ** 3, total: 24 * 1024 ** 3 })})
   const settings = createNewInstallAppSettingsDefaults()
   settings.aiBackends = [{ id: 'synthetic', name: 'Synthetic', type: 'openai-compatible', enabled: true,
-    baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'SYNTHETIC_PROVIDER_KEY', defaultModel: 'synthetic-model', timeoutMs: 1000, priority: 1,
+    processingLocation: 'local-service', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'SYNTHETIC_PROVIDER_KEY', defaultModel: 'synthetic-model', timeoutMs: 1000, priority: 1,
     capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: true, modelManagement: false } }]
   const ai = createVisualAiController({ host, settings: () => settings, clock,admission,
     provider: { invokeOnce: async input => { calls.push(input); return respond(input) } },
@@ -87,7 +88,7 @@ async function withFixture(run: (fixture: {
     await host.dispatchAddAssets(intake.plan.receipt)
     const asset = (await host.listAssets())[0], scope = host.inspect()
     const input = { libraryIdentity: scope.identity!, generation: scope.generation!, assetIds: [asset.id], backendId: 'synthetic', purpose: 'analyze' as const }
-    await run({ host, ai, input, calls, clock, admission,respond: fn => { respond = fn } })
+    await run({ host, ai, input, backend: settings.aiBackends[0], calls, clock, admission,respond: fn => { respond = fn } })
     assert.equal(createHash('sha256').update(await fs.readFile(source)).digest('hex'), sourceHash)
   } finally {
     ai.invalidate()
@@ -146,13 +147,14 @@ await test('one truncated response is retried by the coordinator and committed o
           width: 100, height: 100, elapsedMs: 1, threshold: .5, blocks: [] } } })
     await host.correctOcr({ ...ocrScope, sessionToken: observed.sessionToken, expectedRevision: observed.revision, evidenceId: observed.evidence!.id, text: 'User-corrected OCR' })
     let attempt = 0
-    respond(async () => ++attempt === 1 ? payload('length') : payload())
+    respond(async () => ({...payload(++attempt === 1 ? 'length' : 'stop'), usage: {prompt_tokens: 100, completion_tokens: 10 * attempt}}))
     const before = calls.length
     const started = await ai.run('main', (await ai.prepare('main', input)).receipt)
     const done = await eventually(() => ai.inspect('main', started.id), terminal)
     assert.equal(done.state, 'completed')
     const invocations = calls.slice(before)
     assert.deepEqual(invocations.map(call => call.maxTokens), [1536, 3072])
+    assert.deepEqual(done.items[0].evidence!.usage, {inputTokens:200,outputTokens:30,costEstimateUsd:null,source:'unpriced'})
     assert.equal(invocations[0].signal, invocations[1].signal)
     assert.equal(invocations[0].imageDataUrl, invocations[1].imageDataUrl)
     assert.equal(invocations[0].endpoint, invocations[1].endpoint)
@@ -272,5 +274,33 @@ await test('public failures and console diagnostics omit provider key, raw respo
     } finally {
       Object.assign(console, original)
     }
+  })
+})
+
+await test('undisclosed relay and contradictory processing location cannot send a preview', async () => {
+  await withFixture(async ({ai,input,backend,calls}) => {
+    delete backend.processingLocation
+    await assert.rejects(ai.prepare('main',input), /AI_LOCATION_UNCONFIRMED/)
+    backend.processingLocation='local-service'
+    backend.baseUrl='https://service.invalid/v1'
+    await assert.rejects(ai.prepare('main',input), /AI_LOCATION_UNCONFIRMED/)
+    assert.equal(calls.length,0)
+  })
+})
+
+await test('a declared relay reviews cost and detects revocation before retrying a truncated response', async () => {
+  await withFixture(async ({ai,input,backend,calls,respond,host}) => {
+    backend.processingLocation='external-service'
+    const review=await ai.prepare('main',input)
+    assert.equal(review.location,'external')
+    assert.match(review.inputDescription,/费用/)
+    assert.match(review.inputDescription,/最多 2 次/)
+    assert.equal(calls.length,0)
+    respond(async () => { backend.enabled=false;return payload('length') })
+    const started=await ai.run('main',review.receipt)
+    const done=await eventually(()=>ai.inspect('main',started.id),terminal)
+    assert.equal(calls.length,1)
+    assert.equal(done.state,'failed')
+    assert.equal((await host.listVisualAiEvidence(input.assetIds[0])).length,0)
   })
 })

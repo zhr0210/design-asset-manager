@@ -1,3 +1,5 @@
+import type { OrganizationScope } from '../../shared/contracts/library-organization.contract'
+import { WorkspaceConnectionError } from '../../shared/client/workspace-connection-error'
 import { getWorkspaceClient } from '../workspace-client'
 import { create } from 'zustand'
 import type { AssetTaggingModelId } from '../../shared/workflows/asset-tagging.workflow'
@@ -134,8 +136,8 @@ interface AssetState {
   loadAssetTags: (assetId: string) => Promise<void>
   addTagToAsset: (assetId: string, tagId: string, options?: any) => Promise<void>
   removeTagFromAsset: (assetId: string, tagId: string) => Promise<void>
-  batchAddTagsToAssets: (assetIds: string[], tagIds: string[], options?: any) => Promise<void>
-  batchRemoveTagsFromAssets: (assetIds: string[], tagIds: string[]) => Promise<void>
+  batchAddTagsToAssets: (assetIds: string[], tagIds: string[], options?: any, scope?: OrganizationScope) => Promise<void>
+  batchRemoveTagsFromAssets: (assetIds: string[], tagIds: string[], scope?: OrganizationScope) => Promise<void>
   replaceTagsForAssets: (assetIds: string[], oldTagId: string, newTagId: string) => Promise<void>
   confirmAiTag: (assetTagId: string, assetId: string) => Promise<void>
   rejectAiTag: (assetTagId: string, assetId: string) => Promise<void>
@@ -242,6 +244,23 @@ function mapDbTagToTag(dbTag: any): Tag {
     createdAt: dbTag.created_at,
     updatedAt: dbTag.updated_at || dbTag.created_at
   }
+}
+
+async function applyBatchTags(get: () => AssetState, ids: string[], write: () => Promise<unknown>) {
+  const epoch = latestLibraryEpoch
+  const check = () => {
+    if (epoch !== latestLibraryEpoch) throw Error('资料库已切换，请重新核对标签。')
+  }
+  if (!api) throw Error('标签服务暂不可用。')
+  const receipt = await write()
+  check()
+  if (!receipt || typeof receipt !== 'object' || !('success' in receipt) || typeof receipt.success !== 'boolean') {
+    throw new WorkspaceConnectionError('标签修改回执不完整，请先核对。')
+  }
+  if (!receipt.success) throw Error('标签修改未完成，请核对素材和标签后重试。')
+  const selected = get().selectedAsset?.id
+  await Promise.all([get().loadAssets(), get().loadTags(), selected && ids.includes(selected) && get().loadAssetTags(selected)])
+  check()
 }
 
 export const useAssetStore = create<AssetState>((set, get) => ({
@@ -360,11 +379,34 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     }
 
     try {
-      const authority = typeof currentApi.searchAssetsPage === 'function' ? await currentApi.library.inspect() : null
-      const scope = authority?.state==='ready' ? {libraryIdentity:authority.identity!,generation:authority.generation!} : null
-      const firstPage = scope ? await currentApi.searchAssetsPage({...scope,query:'',tagScope:'includes-pending',limit:100,retainSnapshot:false}) : null
-      const refs = scope ? [...new Set([...get().bulkSelectedAssetIds,...(get().selectedAsset?[get().selectedAsset!.id]:[])])].slice(0,500) : []
-      const selectedRows = scope && refs.length ? await currentApi.readSearchAssets({...scope,ids:refs}) : []
+      const scoped = typeof currentApi.searchAssetsPage === 'function'
+      const authority = scoped ? await currentApi.library.inspect() : null
+      if (requestId !== latestAssetLoadRequestId) return
+      if (authority && authority.state !== 'ready') {
+        set({ assetLoadStatus: 'idle' })
+        return
+      }
+      if (scoped && (!authority?.identity || !authority.generation)) throw Error('INVALID_LIBRARY_AUTHORITY')
+      const scope = authority ? { libraryIdentity: authority.identity!, generation: authority.generation! } : null
+      const firstPage = scope ? await currentApi.searchAssetsPage({...scope,query:'',tagScope:'confirmed-only',limit:100,retainSnapshot:false}) : null
+      const selectedRows: import('../../shared/contracts/active-library.contract').ActiveLibraryAssetProjection[] = []
+      if (scope && firstPage) {
+        const checked = new Set(firstPage.matches.map(match => match.asset.id))
+        while (requestId === latestAssetLoadRequestId) {
+          const { bulkSelectedAssetIds, selectedAsset } = get()
+          const refs = [...new Set(selectedAsset ? [selectedAsset.id, ...bulkSelectedAssetIds] : bulkSelectedAssetIds)]
+            .filter(id => !checked.has(id))
+          if (!refs.length) break
+          for (let offset = 0; offset < refs.length; offset += 500) {
+            const ids = refs.slice(offset, offset + 500)
+            selectedRows.push(...await currentApi.readSearchAssets({ ...scope, ids }))
+            if (requestId !== latestAssetLoadRequestId) return
+            for (const id of ids) checked.add(id)
+          }
+        }
+      }
+      if (requestId !== latestAssetLoadRequestId) return
+      if (scoped && !firstPage) throw Error('INVALID_ASSET_PAGE')
       const dbAssets = firstPage ? [] : await currentApi.listAssets({ keyword:queries.length?queries.join(' '):undefined,includePending })
 
       if (requestId !== latestAssetLoadRequestId) {
@@ -604,35 +646,11 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     }
   },
 
-  batchAddTagsToAssets: async (assetIds, tagIds, options) => {
-    const epoch = latestLibraryEpoch
-    if (api) {
-      const res = await api.assetTagBatchAdd(assetIds, tagIds, options)
-      if (epoch !== latestLibraryEpoch) return
-      if (res.success) {
-        await get().loadAssets()
-        await get().loadTags()
-        for (const aid of assetIds) {
-          await get().loadAssetTags(aid)
-        }
-      }
-    }
-  },
+  batchAddTagsToAssets: (assetIds, tagIds, options, scope) =>
+    applyBatchTags(get, assetIds, () => api!.assetTagBatchAdd(assetIds, tagIds, options, scope)),
 
-  batchRemoveTagsFromAssets: async (assetIds, tagIds) => {
-    const epoch = latestLibraryEpoch
-    if (api) {
-      const res = await api.assetTagBatchRemove(assetIds, tagIds)
-      if (epoch !== latestLibraryEpoch) return
-      if (res.success) {
-        await get().loadAssets()
-        await get().loadTags()
-        for (const aid of assetIds) {
-          await get().loadAssetTags(aid)
-        }
-      }
-    }
-  },
+  batchRemoveTagsFromAssets: (assetIds, tagIds, scope) =>
+    applyBatchTags(get, assetIds, () => api!.assetTagBatchRemove(assetIds, tagIds, scope)),
 
   replaceTagsForAssets: async (assetIds, oldTagId, newTagId) => {
     const epoch = latestLibraryEpoch
@@ -812,10 +830,6 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     return { success: false, error: 'damClient is offline.' }
   }
 }))
-
-// Auto trigger load on execution
-useAssetStore.getState().loadAssets()
-useAssetStore.getState().loadTags()
 
 // Subscribe to background AI completed task SQLite sync notifications
 if (api && api.onAiTaskSynced) {

@@ -112,6 +112,67 @@ export function createVisualAdmission(
       )
         throw Error("VISUAL_RECEIPT_EXPIRED");
     };
+    async function runRequest<T>(
+      length: number,
+      kind: "combined" | "tags-only" | "assistant",
+      signal: AbortSignal,
+      action: (signal: AbortSignal) => Promise<T>,
+      workerBytes = 0,
+      computeBytes = 0,
+    ): Promise<T> {
+      if (
+        !Number.isSafeInteger(computeBytes) ||
+        computeBytes < 0 ||
+        computeBytes > 4 * 1024 ** 3
+      )
+        throw Error("VISUAL_COMPUTE_BUDGET");
+      if (
+        !Number.isSafeInteger(workerBytes) ||
+        workerBytes < 0 ||
+        workerBytes > p.piWorkerBytes
+      )
+        throw Error("VISUAL_WORKER_BUDGET");
+      valid();
+      if (!consumed) throw Error("VISUAL_REVIEW_REQUIRED");
+      const abort = new AbortController(),
+        cancel = () => abort.abort();
+      signal.addEventListener("abort", cancel, { once: true });
+      controller.signal.addEventListener("abort", cancel, { once: true });
+      if (signal.aborted || controller.signal.aborted) abort.abort();
+      let permit: Permit | undefined,
+        unknownRelease: Promise<void> | undefined;
+      operations++;
+      try {
+        permit = await acquire(
+          kind,
+          p.serializationMultiplier * length +
+            p.responseBytes +
+            workerBytes,
+          abort.signal,
+          computeBytes,
+          priority,
+        );
+        valid();
+        abort.signal.throwIfAborted();
+        const value = await action(abort.signal);
+        abort.signal.throwIfAborted();
+        return value;
+      } catch (error) {
+        if (error instanceof PiProcessUnconfirmedError)
+          unknownRelease = error.released;
+        throw error;
+      } finally {
+        const releaseOperation = () => {
+          permit?.release();
+          operations--;
+          releaseHeld();
+        };
+        if (unknownRelease) void unknownRelease.then(releaseOperation);
+        else releaseOperation();
+        signal.removeEventListener("abort", cancel);
+        controller.signal.removeEventListener("abort", cancel);
+      }
+    }
     const api = {
       id,
       owner,
@@ -204,60 +265,21 @@ export function createVisualAdmission(
         workerBytes = 0,
         computeBytes = 0,
       ): Promise<T> {
-        if (
-          !Number.isSafeInteger(computeBytes) ||
-          computeBytes < 0 ||
-          computeBytes > 4 * 1024 ** 3
-        )
-          throw Error("VISUAL_COMPUTE_BUDGET");
-        if (
-          !Number.isSafeInteger(workerBytes) ||
-          workerBytes < 0 ||
-          workerBytes > p.piWorkerBytes
-        )
-          throw Error("VISUAL_WORKER_BUDGET");
         valid();
-        if (!consumed) throw Error("VISUAL_REVIEW_REQUIRED");
         const jpeg = views.get(assetId);
         if (!jpeg) throw Error("VISUAL_ASSET_UNAVAILABLE");
-        const abort = new AbortController(),
-          cancel = () => abort.abort();
-        signal.addEventListener("abort", cancel, { once: true });
-        controller.signal.addEventListener("abort", cancel, { once: true });
-        if (signal.aborted || controller.signal.aborted) abort.abort();
-        let permit: Permit | undefined,
-          unknownRelease: Promise<void> | undefined;
-        operations++;
-        try {
-          permit = await acquire(
-            kind,
-            p.serializationMultiplier * jpeg.length +
-              p.responseBytes +
-              workerBytes,
-            abort.signal,
-            computeBytes,
-            priority,
-          );
-          valid();
-          abort.signal.throwIfAborted();
-          const value = await action(jpeg, abort.signal);
-          abort.signal.throwIfAborted();
-          return value;
-        } catch (error) {
-          if (error instanceof PiProcessUnconfirmedError)
-            unknownRelease = error.released;
-          throw error;
-        } finally {
-          const releaseOperation = () => {
-            permit?.release();
-            operations--;
-            releaseHeld();
-          };
-          if (unknownRelease) void unknownRelease.then(releaseOperation);
-          else releaseOperation();
-          signal.removeEventListener("abort", cancel);
-          controller.signal.removeEventListener("abort", cancel);
-        }
+        return runRequest(jpeg.length, kind, signal, key => action(jpeg, key), workerBytes, computeBytes);
+      },
+      async withImages<T>(
+        orderedIds: readonly string[],
+        signal: AbortSignal,
+        action: (images: readonly Uint8Array[], signal: AbortSignal) => Promise<T>,
+      ): Promise<T> {
+        const frozenIds = [...views.keys()];
+        if (!orderedIds.length || frozenIds.length !== orderedIds.length ||
+          frozenIds.some((id, i) => orderedIds[i] !== id)) throw Error("VISUAL_ASSET_SELECTION_CHANGED");
+        const images = [...views.values()];
+        return runRequest(bytesHeld, "assistant", signal, key => action(images, key), 0, 0);
       },
       describe(assetId: string) {
         valid();
@@ -281,10 +303,15 @@ export function createVisualAdmission(
 
   return {
     configureResources: governor.configureResources,
+    resourceSampled: governor.resourceSampled,
+    invalidateDeviceObservations(suspended = false) {
+      clearPreparedCache()
+      governor.invalidateDeviceObservations(suspended)
+    },
     reserveLocalWork(kind: 'index' | 'retrieval' | 'media', bytes: number, signal: AbortSignal, priority: AiWorkPriority = 'foreground') {
       if (!['index','retrieval','media'].includes(kind) || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > p.maxLocalBytes)
         return Promise.reject(Error('AI_LOCAL_WORK_BUDGET'))
-      return acquire('combined',bytes,signal,0,priority)
+      return acquire(kind === 'retrieval' ? 'retrieval' : 'combined',bytes,signal,0,priority)
     },
     resourceStatus() {const value=governor.resourceStatus();if(value.pressure)clearPreparedCache();return {...value,preparedCache:{bytes:cacheBytes(),entries:preparedCache.size,hits:cacheHits,misses:cacheMisses}}},
     releaseIdleMaterials: clearPreparedCache,
@@ -311,11 +338,11 @@ export function createVisualAdmission(
         VISUAL_PREPARATION_BYTES,
         (p.serializationMultiplier + 1) * p.maxJpegBytes + p.responseBytes + workerBytes + computeBytes,
       );
-      return canAccept() && governor.poolFits(residentBytes + workBytes, afterReleasingOwner) &&
+      return canAccept() && !governor.exitUnconfirmed() && governor.poolFits(residentBytes + workBytes, afterReleasingOwner) &&
         (!includeExecutionSlots || governor.canExecuteVision());
     },
-    canAdmitOcr(bytes: number) {
-      return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= p.maxLocalBytes && canAccept() && governor.fits("ocr", bytes);
+    canAdmitOcr(bytes: number, priority: AiWorkPriority = 'foreground') {
+      return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= p.maxLocalBytes && canAccept() && governor.fits("ocr", bytes, 0, priority);
     },
     reserveManagedProbe(signal: AbortSignal) {
       return acquire(
@@ -328,7 +355,7 @@ export function createVisualAdmission(
 
     reserveResident: governor.reserveResident,
     canAdmitModel(cost: ModelResourceCost) {
-      return Number.isSafeInteger(cost.ramBytes) && cost.ramBytes > 0 && canAccept() &&
+      return Number.isSafeInteger(cost.ramBytes) && cost.ramBytes > 0 && canAccept() && !governor.exitUnconfirmed() &&
         governor.poolFits(cost.ramBytes) && governor.gpuPoolFits(cost.gpuBytes)
     },
     reserveModel(owner: string, cost: ModelResourceCost, signal: AbortSignal) {

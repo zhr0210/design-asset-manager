@@ -47,6 +47,7 @@ async function writeAll(handle: fs.FileHandle, chunk: Uint8Array, position: numb
 export async function transferModelFile(input: {
   file: VisionModelFile; stage: string; sourceRoot?: string; release?: UpstreamModelRelease; fetch: PublicModelFetch;
   signal: AbortSignal; progress(bytes: number): void;
+  reuse?: () => Promise<string>;
   open?: (offset: number, signal: AbortSignal) => Promise<Response>;
 }) {
   const { file, signal } = input
@@ -61,6 +62,14 @@ export async function transferModelFile(input: {
   }
   try { await verifyTransferredFile(destination, file, signal); input.progress(file.bytes); return }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+  if (input.reuse) {
+    const source = await input.reuse()
+    signal.throwIfAborted()
+    await fs.link(source, destination)
+    await verifyTransferredFile(destination, file, signal)
+    input.progress(file.bytes)
+    return
+  }
   const part = destination + '.part', opened = await partialHandle(part, file.bytes)
   let offset = opened.offset
   try {

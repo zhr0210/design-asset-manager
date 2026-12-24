@@ -4,7 +4,7 @@ import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 const option=process.argv.find(arg=>arg.startsWith('--root='))
 const root=option?path.resolve(option.slice(7)):path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
-const required=['package.json','package-lock.json','electron.vite.config.ts','AGENTS.md','DESIGN.md','TASK.md','src/main/index.ts','src/preload/index.ts','src/renderer/App.tsx','src/shared/contracts/ai-connection.contract.ts','pi-runtime/package-lock.json','pi-runtime/worker.mjs','pi-runtime/auth-protocol.json','scripts/prepare-pi-runtime.mjs','scripts/seal-pi-runtime.mjs','docs/REHOST.md','src/renderer/routes/work-mode-prototype/motion-study.mp4']
+const required=['package.json','package-lock.json','electron.vite.config.ts','AGENTS.md','DESIGN.md','TASK.md','src/main/index.ts','src/preload/index.ts','src/renderer/App.tsx','src/shared/contracts/ai-connection.contract.ts','pi-runtime/package-lock.json','pi-runtime/worker.mjs','pi-runtime/auth-protocol.json','scripts/prepare-pi-runtime.mjs','scripts/seal-pi-runtime.mjs','docs/REHOST.md']
 const present=relative=>fs.existsSync(path.join(root,relative))
 const missing=required.filter(relative=>!present(relative))
 const dependenciesPresent=present('node_modules/electron/package.json')&&present('node_modules/better-sqlite3/package.json')

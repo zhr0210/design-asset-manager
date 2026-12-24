@@ -27,7 +27,7 @@ await build({absWorkingDir:process.cwd(),bundle:true,platform:'browser',format:'
  const clone=value=>structuredClone(value),scope={libraryIdentity:'synthetic-library',generation:'synthetic-generation'};
  let mode='run-unknown',runs=0,cancels=0,confirmations=[],job=null;
  const unknown=()=>new WorkspaceConnectionError('连接中断，操作结果尚未确认。请重新连接并检查保存结果，勿重复提交。');
- const backend={id:'synthetic-backend',name:'Synthetic local service',location:'local',defaultModel:'synthetic-model'};
+ const backend={id:'synthetic-backend',name:'Synthetic local service',location:'local',defaultModel:'synthetic-model',taskModels:{analyze:'synthetic-model',reverse:'synthetic-model'}};
  const asset={id:'asset:one',title:'Synthetic blue asset',fileName:'Synthetic blue asset.png',filePath:'',thumbnailPath:'',sourceSiteId:'',sourceSiteName:'Synthetic source',sourcePageUrl:'',originalUrl:'',width:24,height:16,fileSize:100,fileType:'png',tags:[],aiCaption:'Synthetic caption',createdAt:'2026-10-02T00:00:00Z',visualAi:{evidenceId:'evidence:one',model:'synthetic-model',createdAt:'2026-10-02T00:00:00Z',caption:'Synthetic caption',tags:['blue'],pendingTags:['blue']}};
  const api={backends:async()=>({ok:true,value:[backend]}),results:async()=>({ok:true,value:[]}),
   prepare:async()=>({ok:true,value:{receipt:'synthetic-review',location:'local',backendName:backend.name,providerOrigin:'http://127.0.0.1:1',model:'synthetic-model',assets:[{assetId:'asset:one',title:'Synthetic first'},{assetId:'asset:two',title:'Synthetic second'}],inputDescription:'Controlled synthetic action',storageNotice:'No real model execution'}}),
@@ -47,7 +47,7 @@ try{
  page.on('pageerror',error=>errors.push(error.message));await page.goto(pathToFileURL(path.join(root,'index.html')).href);await page.waitForFunction(()=>Boolean(window.fixture))
  const inspect=()=>page.evaluate(()=>window.fixture.inspect())
  const open=(surface,mode)=>page.evaluate(({surface,mode})=>window.fixture.open(surface,mode),{surface,mode})
- const prepare=async()=>{await page.getByRole('button',{name:'分析 2 个素材',exact:true}).click();await page.getByRole('region',{name:'确认 AI 执行范围',exact:true}).waitFor()}
+ const prepare=async()=>{await page.getByRole('button',{name:'高级反推提示词',exact:true}).click();await page.getByRole('region',{name:'确认 AI 执行范围',exact:true}).waitFor()}
  const assertUnknown=async(role)=>{const notice=page.getByRole(role).filter({hasText:/操作结果尚未确认|操作未完成|标签未能确认/});await notice.waitFor();const text=await notice.innerText();assert.match(text,/操作结果尚未确认/);assert.match(text,/检查保存结果，勿重复提交/);assert.equal(text.includes('操作未完成'),false);assert.equal(text.includes('请重试'),false)}
  await test('AI execution committed before a lost response stays unknown and is not automatically run twice',async()=>{
   await open('visual','run-unknown');await prepare();await page.getByRole('button',{name:'确认执行',exact:true}).click();await assertUnknown('alert')

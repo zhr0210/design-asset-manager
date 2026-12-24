@@ -7,9 +7,13 @@ import type {TagBatchCommit,TagBatchSaved} from './tag-batch.contract'
 import type {TagDecisionPrepare,TagDecisionCommit,TagDecisionContext} from './tag-decision.contract'
 import type {TagExecutionUpgrade,TagClaimRequest,TagAttemptClaim,TagEffectCommit,TagEffectReceipt,TagAttemptFinish,TagExecutionSnapshot,TagAttemptRef,TagExecutionRequest} from './tag-execution.contract'
 import type {WorkScope,WorkSetCatalog,WorkSetWrite,WorkLayoutWrite,WorkWindowLayout} from './work-set.contract'
-import type {OrganizationScope,OrganizationSnapshot,OrganizationWrite,MeasuredPreviewColors} from './library-organization.contract'
+import type {CreativeRead,CreativeSave,CreativeSnapshot,CreativeApproval} from './creative-notes.contract'
+import type {UsageRead,UsageSave,UsageSnapshot} from './asset-usage.contract'
+import type {SmartFilterRead,SmartFilterWrite,SmartCatalog} from './smart-filter.contract'
+import type {AiFolderSummary,PreviewColorRequest,OrganizationScope,OrganizationSnapshot,OrganizationWrite,MeasuredPreviewColors} from './library-organization.contract'
 import type {NotebookScope, NotebookSnapshot, NotebookSaveRequest} from './asset-notebook.contract'
 import type { IntakeRecoveryState, IntakeRecoveryReview } from './intake-recovery.contract'
+import type {VectorLibraryScope,VectorLibraryStatus,VectorIntake,StoredVectorScope,VectorProvenance} from './vector-trace.contract'
 import type { ImageVariantInput } from './image-tools.contract'
 import type { VisualAiEvidence } from './visual-ai.contract'
 import type { TagIntentScope, TagIntentContext, TagIntentCommit, TagIntentSummary, TagIntentSnapshot } from './independent-tag-intent.contract'
@@ -25,6 +29,14 @@ export type ActiveLibraryHostState =
 export type ActiveLibraryHostErrorCode =
   | 'work-set-conflict'
   | 'work-set-upgrade-required'
+  | 'creative-conflict'
+  | 'creative-revoked'
+  | 'creative-upgrade-required'
+  | 'asset-usage-conflict'
+  | 'asset-usage-upgrade-required'
+  | 'smart-filter-conflict'
+  | 'smart-filter-upgrade-required'
+  | 'smart-filter-paused'
   | 'organization-conflict'
   | 'organization-upgrade-required'
   | 'notebook-conflict'
@@ -37,11 +49,14 @@ export type ActiveLibraryHostErrorCode =
   | 'library-lock-invalid'
   | 'library-generation-conflict'
   | 'library-identity-conflict'
+  | 'vector-upgrade-required'
   | 'library-schema-invalid'
   | 'library-target-invalid'
   | 'library-target-not-empty'
   | 'library-plan-not-found'
   | 'library-receipt-stale'
+  | 'library-upgrade-space-required'
+  | 'library-upgrade-backup-unavailable'
   | 'library-operation-failed'
 
 export class ActiveLibraryHostError extends Error {
@@ -49,6 +64,14 @@ export class ActiveLibraryHostError extends Error {
     super(message)
     this.name = 'ActiveLibraryHostError'
   }
+}
+
+export type LibraryArchiveReceipt = {
+  kind:'backup'|'restore'
+  directoryName:string
+  originals:number
+  vectors:number
+  sha256:string
 }
 
 export interface ActiveLibraryHostProjection {
@@ -136,15 +159,19 @@ export interface ActiveLibraryCopyPlan {
   confirmable: boolean
 }
 
+export type ActiveLibraryExclusionCode =
+  | 'not-a-regular-file' | 'source-unreadable' | 'unsupported-format'
+  | 'video-too-large' | 'video-decoder-unavailable' | 'video-resource-busy' | 'video-check-failed'
+
 export interface ActiveLibraryCopyPlanItem {
   planItemIdentity: string
   receivedFileName: string
   sourceScopeLabel: string
   sourceBytes: number
-  detectedFormat: 'jpeg' | 'png' | 'webp' | 'mp4' | null
+  detectedFormat: 'jpeg' | 'png' | 'webp' | 'mp4' | 'svg' | null
   eligibility: { kind: 'eligible' } | {
     kind: 'excluded'
-    code: 'not-a-regular-file' | 'source-unreadable' | 'unsupported-format'
+    code: ActiveLibraryExclusionCode
     message: string
   }
 }
@@ -227,7 +254,14 @@ export interface ActiveLibraryHost {
   readWorkSets(scope:WorkScope,deviceId:string):Promise<WorkSetCatalog>
   writeWorkSet(input:WorkSetWrite,deviceId:string,layout?:WorkWindowLayout):Promise<WorkSetCatalog>
   writeWorkLayout(input:WorkLayoutWrite,deviceId:string):Promise<void>
-  measurePreviewColors(scope:OrganizationScope & {assetId:string}):Promise<MeasuredPreviewColors>
+  measurePreviewColors(scope:PreviewColorRequest):Promise<MeasuredPreviewColors>
+  readCreativeNote(scope:CreativeRead):Promise<CreativeSnapshot>
+  saveCreativeNote(input:CreativeSave,approval?:CreativeApproval):Promise<CreativeSnapshot>
+  readAssetUsage(scope: UsageRead): Promise<UsageSnapshot>
+  saveAssetUsage(input: UsageSave): Promise<UsageSnapshot>
+  readSmartFilters(scope:SmartFilterRead):Promise<SmartCatalog>
+  writeSmartFilter(input:SmartFilterWrite):Promise<SmartCatalog>
+  readAiFolders(scope:OrganizationScope):Promise<AiFolderSummary[]>
   readOrganization(scope:OrganizationScope):Promise<OrganizationSnapshot>
   writeOrganization(input:OrganizationWrite):Promise<OrganizationSnapshot>
   readNotebook(scope:NotebookScope):Promise<NotebookSnapshot>
@@ -277,6 +311,7 @@ export interface ActiveLibraryHost {
   confirmCreate(receipt: string): Promise<CreateLibraryResult>
   open(): Promise<CreateLibraryResult | { kind: 'cancelled' }>
   reopen(): Promise<CreateLibraryResult>
+  archive(kind:'backup'|'restore'): Promise<LibraryArchiveReceipt|{kind:'cancelled'}>
   close(): Promise<void>
   prepareAddAssets(): Promise<ActiveLibraryCapturePrepareResponse>
   /** Main-only explicit native drop; not exposed to Browser/Workspace transport. */
@@ -292,10 +327,11 @@ export interface ActiveLibraryHost {
   startRetrievalGeneration(input:import('./retrieval-workspace.contract').RetrievalGenerationRequest):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   pauseRetrievalGeneration(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   resumeRetrievalGeneration(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
-  searchSemanticPage(input:import('./retrieval-workspace.contract').AssetSemanticSearchRequest,owner?:string,external?:Uint8Array):Promise<import('./retrieval-workspace.contract').AssetSemanticSearchPage>
+  searchSemanticPage(input:import('./retrieval-workspace.contract').AssetSemanticSearchRequest,owner?:string,external?:Uint8Array,authorization?:AbortSignal):Promise<import('./retrieval-workspace.contract').AssetSemanticSearchPage>
+  reviewSimilarAssets(input:import('./retrieval-workspace.contract').SimilarityReviewRequest,owner?:string,authorization?:AbortSignal):Promise<import('./retrieval-workspace.contract').SimilarityReview>
   cancelSemanticQuery(scope:import('./retrieval-workspace.contract').RetrievalScope,queryId:string,owner?:string):Promise<void>
   rebuildRetrievalIndex():Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
-  switchRetrievalSpace(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
+  switchRetrievalSpace(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string,reviewId:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   suspendRetrievalWork():void
   cancelSemanticOwner(owner:string):void
   readSearchIndex(): Promise<import('./asset-search.contract').AssetSearchIndexStatus>
@@ -308,10 +344,14 @@ export interface ActiveLibraryHost {
   readVisualSession(scope:import('./visual-ai.contract').VisualAiScope):Promise<{sessionToken:string;leaseIdentity:string}>
   readVisualPreview(input:import('./tag-execution.contract').TagExecutionScope&{assetRevision:string;previewGeneration:string}):Promise<Uint8Array>
   /** Main-only image tool reader; not exposed as a Preload channel. */
+  readFocusMedia(input:{libraryIdentity:string;generation:string;assetId:string;revision:string}):Promise<{bytes:Uint8Array;type:string}>
   readManagedOriginal(assetId: string, revision: string, previewGeneration: string): Promise<{ bytes: Uint8Array; identity: string }>
   /** Main-only bounded PNG bytes from the explicit clipboard-image action. */
   importClipboardImageFromReader(input: { requestId: string; libraryIdentity: string; generation: string; fileName: string }, read: () => Promise<Uint8Array>): Promise<{ assetId: string }>
   importClipboardImage(input: { requestId: string; libraryIdentity: string; generation: string; fileName: string; bytes: Uint8Array }): Promise<{ assetId: string }>
+  readVectorStatus(scope:VectorLibraryScope,requestId?:string): Promise<VectorLibraryStatus>
+  saveVector(input:VectorIntake,signal?:AbortSignal): Promise<{assetId:string}>
+  readStoredVector(input:StoredVectorScope): Promise<{fileName:string;info:VectorProvenance;bytes:Uint8Array}>
   saveImageVariant(input: ImageVariantInput, signal?: AbortSignal): Promise<{ assetId: string }>
   /** Main-only authority-cycle gate; its release cannot release another cycle. */
   holdBusinessAdmission():()=>void
@@ -337,8 +377,8 @@ export interface ActiveLibraryHost {
   setTagParent(tagId: string, parentId: string | null, expectedParentId?: string | null): Promise<void>
   addTagToAsset(assetId: string, tagId: string): Promise<void>
   removeTagFromAsset(assetId: string, tagId: string): Promise<void>
-  batchAddTagsToAssets(assetIds: readonly string[], tagIds: readonly string[]): Promise<void>
-  batchRemoveTagsFromAssets(assetIds: readonly string[], tagIds: readonly string[]): Promise<void>
+  batchAddTagsToAssets(assetIds: readonly string[], tagIds: readonly string[], scope?: OrganizationScope): Promise<void>
+  batchRemoveTagsFromAssets(assetIds: readonly string[], tagIds: readonly string[], scope?: OrganizationScope): Promise<void>
   replaceTagForAssets(assetIds: readonly string[], oldTagId: string, newTagId: string): Promise<void>
   listAssetTags(assetId: string): Promise<readonly { id: string; tagId: string; tagName: string; status: string }[]>
   updateAssetCaption(assetId: string, caption: string, expectedCaption?: string): Promise<void>
@@ -363,6 +403,8 @@ export const CHANNEL_LIBRARY_INSPECT = 'library:inspect'
 export const CHANNEL_LIBRARY_CREATE_CONFIRM = 'library:create:confirm'
 export const CHANNEL_LIBRARY_OPEN = 'library:open'
 export const CHANNEL_LIBRARY_CLOSE = 'library:close'
+export const CHANNEL_LIBRARY_BACKUP = 'library:backup'
+export const CHANNEL_LIBRARY_RESTORE = 'library:restore-archive'
 export const CHANNEL_LIBRARY_REOPEN = 'library:reopen'
 export const CHANNEL_LIBRARY_ADD_PREPARE = 'library:add:prepare'
 export const CHANNEL_LIBRARY_ADD_DISPATCH = 'library:add:dispatch'

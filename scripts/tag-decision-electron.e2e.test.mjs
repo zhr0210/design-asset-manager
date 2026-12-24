@@ -75,7 +75,6 @@ try{
  assert.equal(rerun.ok,true);await until(()=>page.evaluate(id=>window.damClient.tagExecution.inspect(id),rerun.value.id),r=>r.ok&&r.value.state==='succeeded')
  assert.deepEqual((await read()).value.current.tags,['蓝色海报']);assert.deepEqual((await read()).value.current.pendingTags,[])
  await card.evaluate(async()=>{const r=await window.assetCardAPI.inspect();await window.assetCardAPI.act({token:r.state.token,kind:'close'})}).catch(()=>{})
- await page.getByRole('button',{name:'关闭专注模式',exact:true}).click();await page.getByTestId('asset-quick-look').waitFor({state:'detached'})
  await page.getByRole('textbox',{name:'搜索素材',exact:true}).fill('几何');await until(()=>page.locator('.lc-card').count(),n=>n===0)
  await page.getByRole('textbox',{name:'搜索素材',exact:true}).fill('蓝色海报');await until(()=>page.locator('.lc-card').count(),n=>n===1)
  await page.getByRole('textbox',{name:'搜索素材',exact:true}).fill('')

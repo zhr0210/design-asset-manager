@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { test } from 'node:test'
+import type { AiExecutionUsage } from '../src/shared/contracts/visual-ai.contract'
 import type { AiBackendConfig } from '../src/shared/types/ai-backend.types'
 import { runVisionRequest } from '../src/main/visual-ai/openai-vision.transport'
 import { parseVisionOutput } from '../src/main/visual-ai/vision-response'
@@ -35,7 +36,7 @@ await test('partial, ambiguous, refused and malformed results never become succe
 })
 
 type Request = { model: string; temperature: number; max_tokens: number; messages: any[] }
-async function withService(run: (call: (signal?: AbortSignal) => ReturnType<typeof runVisionRequest>, requests: Request[]) => Promise<void>, respond: (res: http.ServerResponse, index: number) => void) {
+async function withService(run: (call: (signal?: AbortSignal, onUsage?: (usage:AiExecutionUsage)=>void) => ReturnType<typeof runVisionRequest>, requests: Request[]) => Promise<void>, respond: (res: http.ServerResponse, index: number) => void) {
   const requests: Request[] = []
   const server = http.createServer(async (req, res) => {
     assert.equal(req.url, '/v1/chat/completions')
@@ -51,7 +52,7 @@ async function withService(run: (call: (signal?: AbortSignal) => ReturnType<type
     baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1/`, apiKey: ' synthetic-key ', defaultModel: 'synthetic', timeoutMs: 1000, priority: 1,
     capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: true, modelManagement: false } }
   try {
-    await run((signal = new AbortController().signal) => runVisionRequest({ backend, model: 'synthetic', purpose: 'reverse', jpeg: new Uint8Array([1, 2, 3]), signal }), requests)
+    await run((signal = new AbortController().signal, onUsage) => runVisionRequest({ backend, onUsage, model: 'synthetic', purpose: 'reverse', jpeg: new Uint8Array([1, 2, 3]), signal }), requests)
   } finally {
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))
@@ -123,4 +124,28 @@ await test('already cancelled requests never transmit', async () => {
     await assert.rejects(call(abort.signal), error => error instanceof Error && error.name === 'AbortError')
     assert.equal(requests.length, 0)
   }, res => res.end(JSON.stringify(envelope(json))))
+})
+
+await test('chunked compatible response cannot supply Pi pricing or turn missing retry usage into a known cost', async () => {
+  const usage:AiExecutionUsage[]=[]
+  await withService(async (call,requests) => {
+    assert.deepEqual(await call(undefined,summary => usage.push(summary)),expected)
+    assert.equal(requests.length,2)
+    assert.deepEqual(usage,[{inputTokens:null,outputTokens:null,costEstimateUsd:null,source:'unpriced'}])
+  }, (res,index) => {
+    const content=JSON.stringify({
+      ...envelope(json,index===1?'length':'stop'),
+      piUsage:{inputTokens:1,outputTokens:1,costEstimateUsd:0,source:'pi-catalog-estimate'},
+      ...(index===2?{usage:{prompt_tokens:500,completion_tokens:150}}:{})
+    })
+    res.write(content.slice(0,10))
+    setImmediate(()=>res.end(content.slice(10)))
+  })
+})
+
+await test('disconnect after a partial external response does not issue a second request', async () => {
+  await withService(async (call,requests) => {
+    await assert.rejects(call())
+    assert.equal(requests.length,1)
+  },res=>{res.write('{"choices":[');setImmediate(()=>res.destroy())})
 })

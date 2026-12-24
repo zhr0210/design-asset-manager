@@ -48,7 +48,8 @@ export function createGgufLoadPlan(bundle: HuggingFaceModelBundle, mode: GgufLoa
 }
 
 export function recommendGgufBundles(bundles: HuggingFaceModelBundle[], admission: VisualAdmission,
-  preference: ModelRecommendationPreference): GgufModelRecommendation[] {
+  preference: ModelRecommendationPreference,
+  proven: ReadonlyMap<string, { modelEntryId: string; peakRamBytes: number }> = new Map()): GgufModelRecommendation[] {
   const devices = admission.resourceStatus().devices
   const candidates = bundles.filter(bundle => ['2B', '4B', '8B'].includes(bundle.size) && bundle.variant === 'Instruct')
     .map(bundle => {
@@ -59,12 +60,16 @@ export function recommendGgufBundles(bundles: HuggingFaceModelBundle[], admissio
         sourceKind, recommended: false, plans: plans.map(plan => {
           const device = devices.find(device => device.id === plan.deviceId)
           const driverReady=plan.mode==='cpu'||ggufDeviceReady(device)
-          const fits = driverReady&&admission.canAdmitModel(plan.cost) && admission.canAdmitVision({ residentBytes: plan.cost.ramBytes }, false)
+          const proof = proven.get(plan.identity)
+          const ramBytes = Math.max(plan.cost.ramBytes, proof?.peakRamBytes ?? 0)
+          const fits = driverReady && admission.canAdmitModel({ ...plan.cost, ramBytes }) &&
+            admission.canAdmitVision({ residentBytes: ramBytes }, false)
           const reason = plan.mode !== 'cpu' && (device?.state !== 'known'||!driverReady) ? '显存计量或驱动兼容性未知，不能批准 GPU 方案。' : !fits
             ? '当前余量不足以满足完整加载、计算和其他应用预留；执行前会重新核对。'
+            : proof ? '本机已有此方案的双色图验证和进程峰值。启用时仍需复核文件、引擎与设备。'
             : plan.mode === 'cpu' ? '预计 RAM 可容纳；CPU 较慢，安装后须实际验证。'
               : plan.mode === 'hybrid' ? '预计可混合加载；CPU 协同较慢，安装后须实际验证。' : '预计可完整 GPU 加载；安装后须实际验证。'
-          return { plan, fits, reason }
+          return { plan, fits, reason, proof }
         }), bundle }
     })
   const score = (candidate: typeof candidates[number]) => {
@@ -77,7 +82,11 @@ export function recommendGgufBundles(bundles: HuggingFaceModelBundle[], admissio
     return (fits ? 100000 : 0) + (gpuFits ? 10000 : 0) + (candidate.sourceKind === 'official' ? 1000 : 0) + preferred
   }
   candidates.sort((left, right) => score(right) - score(left) || left.bundleId.localeCompare(right.bundleId))
-  const recommended = candidates.find(candidate => candidate.plans.some(value => value.fits))
-  if (recommended) recommended.recommended = true
+  const index = candidates.findIndex(candidate => candidate.plans.some(value => value.fits && value.proof))
+  if (index >= 0) {
+    const [recommended] = candidates.splice(index, 1)
+    recommended.recommended = true
+    candidates.unshift(recommended)
+  }
   return candidates.map(({ bundle: _bundle, ...candidate }) => candidate)
 }

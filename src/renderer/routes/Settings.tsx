@@ -1,14 +1,12 @@
 import { getWorkspaceClient } from '../workspace-client'
 import {appPath, getAppNavigationItem, AI_SECTION_ROUTES} from '../../shared/workflows/app-navigation.workflow'
-import React, { useEffect, useRef, useState } from 'react'
-import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import React, { useEffect, useState } from 'react'
+import { Link, Outlet, useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { FolderOpen, HardDrive, Moon, Sun, Save, Sparkles, ShieldCheck, Keyboard, Tags, LayoutDashboard, Archive, HelpCircle, History, LogOut } from 'lucide-react'
 import { useSettingsStore } from '../stores/settings.store'
 import { useUIStore } from '../stores/ui.store'
-import { Button, Notice, PageHeader } from '../components/ui/WorkspacePrimitives'
+import { Button, Notice, PageHeader, ReviewSheet } from '../components/ui/WorkspacePrimitives'
 import { useTransientWorkspaceEdit } from '../workspace-edit-guards'
-import type { AppSettings } from '../../shared/types/settings.types'
-import type { SettingsExpected } from '../../shared/contracts/settings.contract'
 import { workspaceMutationErrorMessage } from '../../shared/client/workspace-connection-error'
 import BrowserEntryPanel from '../components/settings/BrowserEntryPanel'
 
@@ -24,8 +22,10 @@ const sections = [
   { id: 'about', label: '帮助与关于', Icon: HelpCircle, target: appPath('about') }
 ] as const
 
+const isSettingsPage = (path: string) => path === '/settings' || path.startsWith('/settings/')
+
 export default function Settings() {
-  const { settings, updateSettings, loadSettings } = useSettingsStore()
+  const { settings, pathDraft, readState, updateSettings, loadSettings } = useSettingsStore()
   const { theme, toggleTheme } = useUIStore()
   const [params] = useSearchParams()
   const location = useLocation(), navigate = useNavigate()
@@ -34,52 +34,93 @@ export default function Settings() {
   const section = nested ? (routeId && AI_SECTION_ROUTES.includes(routeId) ? 'ai' : routeId === 'tag-manager' ? 'tags' : routeId === 'dashboard' ? 'overview' : routeId === 'legacy-library' ? 'legacy' : 'about') : ['appearance','library','shortcuts','advanced'].includes(params.get('section') || '') ? params.get('section')! : 'appearance'
   useEffect(() => { if (!nested && params.get('section') === 'ai') navigate(appPath('ai-console'), { replace: true }) }, [nested, params, navigate])
   const [query, setQuery] = useState('')
-  const [libraryPath, setLibraryPath] = useState(settings.libraryPath)
   const [saving, setSaving] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null)
-  const baseline = useRef(settings)
-  useEffect(() => { void loadSettings() }, [])
+  const libraryPath = pathDraft?.value ?? settings.libraryPath
+  const dirty = Boolean(pathDraft) && (saving || libraryPath !== settings.libraryPath)
+  const conflicting = dirty && !saving && pathDraft?.base !== settings.libraryPath
+  const busy = saving || choosing
+  const ready = readState === 'ready'
+  const hasOtherEdits = useTransientWorkspaceEdit(dirty || busy)
+  const blocker = useBlocker(({currentLocation, nextLocation}) => {
+    if (currentLocation.pathname === nextLocation.pathname) return false
+    return hasOtherEdits() || ((busy || dirty) && !isSettingsPage(nextLocation.pathname))
+  })
+  const leave = blocker.state === 'blocked'
+  const leavingSettings = leave && !isSettingsPage(blocker.location.pathname)
+  const pathReview = leavingSettings && dirty
+  const formReview = leave && hasOtherEdits()
   useEffect(() => {
-    const old = baseline.current
-    const rebase = <K extends keyof AppSettings>(key: K, value: AppSettings[K]): AppSettings[K] => {
-      if (value !== old[key]) return value
-      baseline.current = { ...baseline.current, [key]: settings[key] }
-      return settings[key]
-    }
-    setLibraryPath(value => rebase('libraryPath', value))
-  }, [settings])
-  const dirty = libraryPath !== settings.libraryPath
-  const editedValues = { libraryPath }
-  const conflicting = (Object.keys(editedValues) as Array<keyof typeof editedValues>).filter(key => editedValues[key] !== baseline.current[key] && settings[key] !== baseline.current[key])
-  useTransientWorkspaceEdit(dirty)
-  const selectFolder = async (value: string, setValue: (value: string) => void) => {
+    if (blocker.state === 'blocked' && busy) blocker.reset()
+  }, [blocker, busy])
+  useEffect(() => { void loadSettings() }, [loadSettings])
+  useEffect(() => {
+    if (ready && pathDraft && !dirty) useSettingsStore.setState({ pathDraft: undefined })
+  }, [ready, pathDraft, dirty])
+  const editPath = (value: string, base = pathDraft?.base ?? settings.libraryPath) => {
+    useSettingsStore.setState({ pathDraft: { value, base } })
+    setFeedback(null)
+  }
+  const cancel = () => {
+    useSettingsStore.setState({ pathDraft: undefined })
+    setFeedback(null)
+  }
+  const selectFolder = async () => {
+    if (busy || !ready) return
+    setChoosing(true)
     try {
       const api = getWorkspaceClient()
       if (!api?.settingsSelectFolder) { setFeedback({ error: true, text: '当前环境无法打开文件夹选择器。' }); return }
-      const result = await api.settingsSelectFolder({ defaultPath: value })
+      const result = await api.settingsSelectFolder({ defaultPath: libraryPath })
       const selectedPath = typeof result === 'string' ? result : result?.canceled === false && typeof result.path === 'string' ? result.path : ''
-      if (selectedPath) setValue(selectedPath)
+      if (selectedPath) editPath(selectedPath)
     } catch { setFeedback({ error: true, text: '未能选择文件夹，请重试。' }) }
+    finally { setChoosing(false) }
   }
   const handleSave = async (event: React.FormEvent) => {
-    event.preventDefault(); if (saving) return
-    if (conflicting.length > 0) { setFeedback({ error: true, text: '偏好已在另一界面变化，输入仍保留。请核对当前已保存偏好，再明确采用新基准。' }); return }
-    setSaving(true); setFeedback(null)
-    const values = { libraryPath }
-    const patch: Partial<AppSettings> = {}, expected: SettingsExpected = {}
-    for (const key of Object.keys(values) as Array<keyof typeof values>) {
-      if (values[key] !== baseline.current[key]) {
-        Object.assign(patch, { [key]: values[key] }); Object.assign(expected, { [key]: baseline.current[key] ?? null })
-      }
-    }
-    try { await updateSettings(patch, expected); baseline.current = useSettingsStore.getState().settings; setFeedback({ error: false, text: '偏好已保存。' }) }
-    catch (error) { setFeedback({ error: true, text: workspaceMutationErrorMessage(error, '偏好未保存，输入仍保留。设置可能已在另一界面变化，请重新核对后保存。') }); await loadSettings() }
-    finally { setSaving(false) }
+    event.preventDefault()
+    if (busy || !ready || !pathDraft || !dirty || conflicting || leave) return
+    setSaving(true)
+    setFeedback(null)
+    try {
+      await updateSettings({ libraryPath }, { libraryPath: pathDraft.base })
+      const latest = useSettingsStore.getState().pathDraft
+      useSettingsStore.setState({ pathDraft: latest && latest.value !== libraryPath
+        ? { value: latest.value, base: libraryPath } : undefined })
+      setFeedback({ error: false, text: '偏好已保存。' })
+    } catch (error) {
+      setFeedback({ error: true, text: workspaceMutationErrorMessage(error, '偏好未保存，输入仍保留。设置可能已在另一界面变化，请重新核对后保存。') })
+      await loadSettings()
+    } finally { setSaving(false) }
   }
   return <div className="ui-page ui-tool-page preferences-page structured-preferences settings-screen" aria-label="设置">
-    <PageHeader eyebrow="PREFERENCES" title="设置" description="按工作方式组织偏好，清楚知道每一项影响哪里。" actions={<Link className="ui-button ui-button-secondary" to="/library">返回素材工作区</Link>} />
+    <PageHeader eyebrow="PREFERENCES" title="设置" description="按工作方式组织偏好，清楚知道每一项影响哪里。" actions={<Link className="ui-button ui-button-secondary" to="/library" aria-disabled={busy}>返回素材工作区</Link>} />
     {feedback && <Notice tone={feedback.error ? 'danger' : 'positive'}>{feedback.text}</Notice>}
-    {conflicting.length > 0 && <Notice><p>另一界面已保存新的偏好，当前输入仍保留。</p><details><summary>核对当前已保存偏好</summary>{conflicting.map(key => <p key={key}>{({ libraryPath: '素材存储路径偏好' })[key]}：{String(settings[key] ?? '未设置')}</p>)}</details><Button disabled={saving} onClick={() => { baseline.current = settings; setFeedback({ error: false, text: '已采用当前偏好为保存基准。页面输入仍待保存。' }) }}>核对后采用当前偏好为基准</Button></Notice>}
+    {conflicting && <Notice>
+      <p>另一界面已保存新的偏好，当前输入仍保留。</p>
+      <details><summary>核对当前已保存偏好</summary><p>素材存储路径偏好：{settings.libraryPath}</p></details>
+      <Button disabled={busy || !ready} onClick={() => {
+        editPath(libraryPath, settings.libraryPath)
+        setFeedback({ error: false, text: '已采用当前偏好为保存基准。页面输入仍待保存。' })
+      }}>核对后采用当前偏好为基准</Button>
+    </Notice>}
+    {leave && !busy && <ReviewSheet label={pathReview ? '未保存的路径偏好' : '未保存的设置'} onCancel={blocker.reset} transitionSurface>
+      <section className="ui-card"><h2>{pathReview ? '未保存的路径偏好' : '未保存的设置'}</h2>
+        {pathReview && <p>路径输入可以暂存在本窗口，关闭后会丢失。返回工作区不会更改存储位置。</p>}
+        {formReview && <p>离开会放弃当前分类中未保存的修改。已经提交的操作会继续。</p>}
+        <div className="ui-actions">
+          <Button onClick={blocker.reset}>继续编辑</Button>
+          {pathReview && <Button variant="primary" onClick={blocker.proceed}>
+            {formReview ? '暂存路径并放弃本页修改' : '暂存输入并返回'}
+          </Button>}
+          <Button onClick={() => {
+            if (pathReview) cancel()
+            blocker.proceed()
+          }}>{leavingSettings ? '放弃修改并返回' : '放弃修改并离开'}</Button>
+        </div>
+      </section>
+    </ReviewSheet>}
     <div className="preferences-layout"><nav aria-label="设置分类" onKeyDown={event => {
       if ((event.target as HTMLElement).tagName === 'INPUT' || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
       event.preventDefault()
@@ -97,15 +138,24 @@ export default function Settings() {
         <button type="button" onClick={() => window.dispatchEvent(new Event('workspace-quit'))}><LogOut size={17} />退出整个 DAM</button>
       </div>
     </nav><main className="preferences-content">
-      <section hidden={nested || section !== 'appearance'} className="ui-card"><h2>外观与操作</h2><p className="ui-meta">应用外观即时生效，查看模式从素材工作区底部切换。</p><div className="appearance-options">{(['light', 'dark'] as const).map(value => <button type="button" key={value} className="appearance-choice" aria-label={value === 'light' ? '浅色外观' : '深色外观'} aria-pressed={theme === value} onClick={() => { if (theme !== value) toggleTheme() }}><span className={`appearance-miniature ${value}`}><span /><span><i /><i /><i /></span></span><span className="appearance-choice-label">{value === 'light' ? <Sun size={16} /> : <Moon size={16} />}{value === 'light' ? '浅色' : '深色'}</span></button>)}</div><p className="ui-meta">模式切换采用玻璃过渡。开启系统“减少动态效果”后改用短淡入淡出；减少透明度或增强对比度时使用更实的背景。</p></section>
+      <section hidden={nested || section !== 'appearance'} className="ui-card"><h2>外观与操作</h2><p className="ui-meta">应用外观即时生效，在素材工作区左侧选择查看模式。</p><div className="appearance-options">{(['light', 'dark'] as const).map(value => <button type="button" key={value} className="appearance-choice" aria-label={value === 'light' ? '浅色外观' : '深色外观'} aria-pressed={theme === value} onClick={() => { if (theme !== value) toggleTheme() }}><span className={`appearance-miniature ${value}`}><span /><span><i /><i /><i /></span></span><span className="appearance-choice-label">{value === 'light' ? <Sun size={16} /> : <Moon size={16} />}{value === 'light' ? '浅色' : '深色'}</span></button>)}</div><p className="ui-meta">模式切换采用玻璃过渡。开启系统“减少动态效果”后改用短淡入淡出；减少透明度或增强对比度时使用更实的背景。</p></section>
       <form id="workspace-preferences" onSubmit={handleSave}>
-        <section hidden={nested || section !== 'library'} className="ui-card"><h2>资料库</h2><Notice>这里保存默认路径偏好，不切换当前资料库或迁移文件。</Notice><div className="ui-actions"><Link className="ui-button ui-button-secondary" to="/library">打开与管理资料库</Link><Link className="ui-button ui-button-secondary" to={appPath('legacy-library')}>找回旧素材</Link></div><label className="ui-field"><span>素材存储路径偏好</span><span className="ui-actions"><input className="ui-input flex-1 min-w-0" aria-label="素材存储路径偏好" value={libraryPath} onChange={event => setLibraryPath(event.target.value)} required /><Button onClick={() => selectFolder(libraryPath, setLibraryPath)}><FolderOpen />浏览文件夹</Button></span></label></section>
+        <section hidden={nested || section !== 'library'} className="ui-card"><h2>资料库</h2><Notice>这里保存默认路径偏好，不切换当前资料库或迁移文件。</Notice><div className="ui-actions"><Link className="ui-button ui-button-secondary" to="/library" state={{ libraryManage: true }} aria-disabled={busy}>打开与管理资料库</Link><Link className="ui-button ui-button-secondary" to={appPath('legacy-library')}>找回旧素材</Link></div><label className="ui-field"><span>素材存储路径偏好</span><span className="ui-actions"><input className="ui-input flex-1 min-w-0" aria-label="素材存储路径偏好" value={pathDraft || ready ? libraryPath : ''} disabled={choosing || (!ready && !pathDraft)} onChange={event => editPath(event.target.value)} required /><Button disabled={busy || !ready} onClick={selectFolder}><FolderOpen />浏览文件夹</Button></span></label></section>
 
       </form>
-      <section hidden={nested || section !== 'shortcuts'} className="ui-card"><h2>快捷键</h2>{[['搜索素材', '⌘ F / Ctrl F'], ['快速查看', '空格'], ['关闭当前浮层', 'Esc'], ['切换查看模式', '在底部模式条使用左右方向键']].map(([label, shortcut]) => <div className="preference-row" key={label}><span>{label}</span><kbd>{shortcut}</kbd></div>)}</section>
+      <section hidden={nested || section !== 'shortcuts'} className="ui-card"><h2>快捷键</h2>{[['搜索素材', '⌘ F / Ctrl F'], ['打开素材详情', '查看按钮上按空格或回车'], ['勾选或取消选择素材', '勾选框上按空格'], ['本机助手', '⌘ Shift . / Ctrl Shift .'], ['关闭当前浮层', 'Esc'], ['切换查看模式', '左侧模式按钮 · Tab 定位，Enter 切换']].map(([label, shortcut]) => <div className="preference-row" key={label}><span>{label}</span><kbd>{shortcut}</kbd></div>)}</section>
       {!nested && section === 'advanced' && <section><Notice>维护操作会先检查目标与范围。配置外部模型服务不会授权上传素材。</Notice><Link className="ui-button ui-button-secondary" to={appPath('about')}>帮助与当前构建</Link><Link className="ui-button ui-button-secondary" to={appPath('ai-diagnostics')}>查看现行诊断</Link><BrowserEntryPanel /></section>}
       {nested && <div className="settings-feature-content"><Outlet /></div>}
     </main></div>
-    <footer className="preferences-savebar"><span role="status">{saving ? '正在保存…' : dirty ? '有尚未保存的偏好更改' : '路径偏好已同步'}</span><Button type="submit" form="workspace-preferences" variant="primary" disabled={!dirty || saving || conflicting.length > 0}><Save />{saving ? '保存中…' : '保存偏好'}</Button></footer>
+    {!nested && section === 'library' && <footer className="preferences-savebar">
+      <span role="status">{saving ? '正在保存…' : choosing ? '正在选择文件夹…'
+        : readState === 'failed' ? '暂时无法核实已保存的路径偏好' : !ready ? '正在读取路径偏好…'
+        : dirty ? '有尚未保存的偏好更改' : '路径偏好已同步'}</span>
+      <div className="ui-actions">
+        {readState === 'failed' && <Button disabled={busy} onClick={() => void loadSettings()}>重新读取偏好</Button>}
+        {dirty && <Button disabled={busy} onClick={cancel}>取消修改</Button>}
+        <Button type="submit" form="workspace-preferences" variant="primary" disabled={!ready || !dirty || busy || conflicting}><Save />{saving ? '保存中…' : '保存偏好'}</Button>
+      </div>
+    </footer>}
   </div>
 }

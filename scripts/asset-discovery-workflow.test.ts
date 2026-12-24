@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import {
-  projectAssetDiscovery
+  createDiscoveryScorer, projectAssetDiscovery
 } from '../src/shared/workflows/asset-discovery.workflow'
+
+const spelling = { id:'spelling', title:'  ＤＡＭ   海报 ', tagAliases:['春 季'], aiOcrText:'ＤＡＭ   海报' }
+for (const fields of [['name'],['tags'],['ocr'],undefined] as const) {
+  for (const query of ['dam 海报','春 季','海报 春','  ','!!!','不存在']) {
+    const request={fields,query}
+    assert.equal(createDiscoveryScorer(request)(spelling)!==null,
+      projectAssetDiscovery({...request,assets:[spelling]}).matches.length===1)
+  }
+}
+assert.equal(projectAssetDiscovery({assets:[spelling],query:'dam 海报'}).matches[0]?.explanation?.evidence[0].label,'标题：ＤＡＭ 海报')
 
 const filenameMatch = projectAssetDiscovery({
   assets: [
@@ -190,3 +200,8 @@ const {refreshAssetDiscoveryMatch}=await import('../src/shared/workflows/asset-d
 assert.equal(refreshAssetDiscoveryMatch({asset:enriched[0],explanation:{lane:'semantic',evidence:[{kind:'semantic',match:'vector',label:'fixture'}]}},
  {...enriched[0],tagAnalysis:null},{aiFolderId:'ai:pending'}),null,'A retained vector hit loses membership when its current tag evidence is cleared')
 console.log('AI discovery: independent suggestions, evidence labels, prompt search and dynamic references passed')
+
+const pendingOnly = projectAssetDiscovery({assets:enriched,tagQueries:['tag:blue'],tagScope:'includes-pending'})
+assert.equal(pendingOnly.matches[0].explanation?.evidence[0].kind,'ai-tag')
+assert.match(pendingOnly.matches[0].explanation!.evidence[0].label,/AI 建议标签/)
+assert.equal(projectAssetDiscovery({assets:enriched,tagQueries:['tag:blue']}).matches.length,0)

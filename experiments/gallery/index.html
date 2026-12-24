@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>画廊 · DAM 实验室</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="ui.js"></script>
+  </head>
+  <body>
+    <div id="workspace">
+      <nav aria-label="工作台">
+        <button title="导航" id="toggle" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1M9 4v16" /></svg>导航</button>
+        <div id="folders" hidden>
+          <b>资料库</b>
+          <p>合成海报</p>
+          <button id="reset">全部素材</button>
+          <div id="menu"></div>
+        </div>
+        <div id="pins"></div>
+        <button title="设置" id="settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path
+              d="M10 3h4l.7 2.3 2 .9 2.3-.9 2 3.5-1.8 1.8v2.8l1.8 1.8-2 3.5-2.3-.9-2 .9L14 21h-4l-.7-2.3-2-.9-2.3.9-2-3.5 1.8-1.8v-2.8L3 8.8l2-3.5 2.3.9 2-.9z M15.3 12a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 0 1 6.6 0"
+            /></svg>设置</button>
+      </nav>
+      <main>
+        <header>
+          <strong>画廊</strong><button id="colorFilter" title="清除颜色筛选" hidden></button><span id="coverage" role="status"></span>
+          <div id="pager" hidden><button id="prevPage" aria-label="上一页">‹</button><span></span><button id="nextPage" aria-label="下一页">›</button></div>
+          <div class="actions">
+            <button id="contribution" hidden>预览所选</button><button id="separate" hidden>独立预览</button
+            ><button id="refresh" title="重新查询"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" /></svg
+              >重新查询</button><button id="inbox"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13l3-9h12l3 9v6H3zM3 13h5l2 3h4l2-3h5" /></svg
+              >核对外部提案</button>
+          </div>
+        </header>
+        <section id="grid" aria-label="素材"></section>
+        <div id="dock">
+          <div class="selection"><span id="count"></span><button id="clear" hidden>取消勾选</button></div>
+          <section id="assistant" hidden>
+            <div class="row">
+              <b>本机助手</b><button id="update">按当前勾选更新</button><button id="back">返回搜索</button>
+            </div>
+            <ol aria-label="本次附件" id="attachments"></ol>
+            <small id="model"></small>
+            <div id="job" role="status"></div>
+            <button id="review" hidden>送到检查器</button>
+          </section>
+          <div class="row composer">
+            <input aria-label="搜索素材" placeholder="描述画面或输入文件名" id="query" maxlength="500" />
+            <div id="filters">
+              <select aria-label="文件夹" id="folder">
+                <option value="">所有文件夹</option>
+                <option>夜色</option>
+                <option>微光</option>
+                <option>收录</option>
+              </select>
+              <select id="mode" aria-label="检索对照">
+                <option value="guided">本机混合</option>
+                <option value="text">仅文字</option>
+                <option value="rrf">RRF</option>
+              </select>
+            </div>
+            <button id="search" title="搜索"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6" /></svg
+              >搜索</button><button id="ask"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q1.2 8 8 9-6.8 1-8 9-1.2-8-8-9 6.8-1 8-9ZM19 2v6M16 5h6" /></svg
+              >助手</button>
+            <input
+              hidden
+              id="question"
+              aria-label="提问"
+              maxlength="500"
+              placeholder="一起看这几张图 · 回车只编辑"
+            />
+            <button hidden id="send" class="primary">确认发送</button
+            ><button id="resume" hidden>核对任务</button><button id="cancel" hidden>取消任务</button>
+          </div>
+          <div role="alert" id="error"></div>
+        </div>
+      </main>
+      <aside id="assetDetails" aria-label="素材检查器" hidden>
+        <div class="bar"><strong id="assetTitle"></strong><small id="assetVersion"></small><button id="assetDetailsClose" aria-label="关闭素材检查器">×</button></div>
+        <div id="detailBody" hidden>
+          <button id="assetDetailsPreview" aria-label="查看大图"></button>
+          <button id="previewRetry" hidden>预览失败，重试</button>
+          <section id="assetPalette" aria-label="配色与占比"></section>
+          <div id="assetMetadata"></div>
+          <section><h3>已确认标签</h3><div id="assetTags"></div>
+            <form id="addTag"><input aria-label="新标签" placeholder="添加标签" maxlength="32" required /><button>添加</button></form>
+          </section>
+          <section id="tagInference"><h3>AI 标签建议</h3>
+            <small></small>
+            <button id="runTags">AI 反推标签</button>
+            <div id="tagSuggestions"></div>
+          </section>
+          <section><h3>画面描述</h3><p id="assetDescription"></p><h3>OCR</h3><p id="assetOcr"></p></section>
+          <section id="assetCreative"></section>
+        </div>
+        <div id="detailStatus" role="status"></div>
+      </aside>
+    </div>
+    <button id="renew" hidden>重新申请会话</button>
+    <dialog id="inspector">
+      <h2>检查器</h2>
+      <div class="review-images"></div>
+      <select aria-label="保存字段" id="field">
+        <option value="prompt">推演提示词</option>
+        <option value="revision">修改建议</option>
+      </select>
+      <p id="target"></p>
+      <details>
+        <summary>助手原建议</summary>
+        <p id="suggestion"></p>
+      </details>
+      <button id="retryVersion" hidden>重试读取当前版本</button
+      ><button id="rebase" hidden>核对后采用当前版本为基准</button
+      ><button id="bind" hidden>沿用本端草稿核对新建议</button>
+      <textarea rows="5" aria-label="推演提示词" id="draft" maxlength="4096"></textarea>
+      <p id="receipt" role="status"></p>
+      <div class="dialog-actions">
+        <button id="save" class="primary">确认保存</button><button id="lookup" hidden>查回执</button
+        ><button id="dismiss">关闭</button>
+      </div>
+    </dialog>
+    <dialog id="external" aria-label="外部提案">
+      <h2>外部提案</h2>
+      <div id="offers"></div>
+      <button id="exitOffers">关闭</button>
+    </dialog>
+    <dialog id="preview"></dialog>
+    <section id="preferences" hidden>
+      <button id="return"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7" /></svg>返回画廊</button>
+      <h1>设置</h1>
+      <p>实验环境 · 不更改正式工作台配置</p>
+      <details open>
+        <summary>模型与索引</summary>
+        <p id="models"></p>
+      </details>
+      <details>
+        <summary>存储与连接</summary>
+        <p>临时资料库 · 仅限本机 · 关闭实验后清除</p>
+      </details>
+      <details>
+        <summary>插件与固定操作</summary>
+        <div id="commands"></div>
+        <button id="enable">启用参考插件</button>
+        <div id="controls" hidden>
+          <button id="choose">使用清单视图</button><button id="builtin">内置画廊</button
+          ><button id="disable">停用</button><button id="uninstall">卸载</button
+          ><button id="crash">模拟崩溃</button>
+        </div>
+        <p id="pluginStatus" role="status"></p>
+      </details>
+      <details>
+        <summary>诊断</summary>
+        <p>实验协议 0.2 · 未启用云端</p>
+      </details>
+    </section>
+    <dialog id="lightbox" aria-label="图片放大预览">
+      <div class="bar"><strong id="lightboxTitle"></strong><button id="lightboxClose" aria-label="关闭大图">×</button></div>
+      <div id="zoomCanvas"><img alt="" id="lightboxImage" /><span id="zoomError" role="alert"></span></div>
+      <div class="zoomBar"><button id="zoomOut" aria-label="缩小">−</button><output id="zoomLevel"></output><button id="zoomIn" aria-label="放大">+</button><button id="zoomFit">适应窗口</button><button id="zoomReset">100%</button></div>
+    </dialog>
+  </body>
+</html>

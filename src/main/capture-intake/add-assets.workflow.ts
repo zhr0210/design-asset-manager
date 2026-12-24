@@ -162,7 +162,9 @@ async function planSelection(
     }
 
     const evidence = await inspectSource(selection.filePath, stat.size, stat.mtimeMs)
-    if (!evidence.format || evidence.format==='mp4'&&evidence.byteSize>96*1024*1024) {
+    const trace=dependencies.approvedTrace
+    if (trace && trace.path===selection.filePath && trace.digest===evidence.digest && !evidence.format) evidence.format='svg'
+    if (!evidence.format || (trace && evidence.format!=='svg')) {
       return excludedPlanItem(
         planItemIdentity,
         receivedFileName,
@@ -173,7 +175,21 @@ async function planSelection(
       )
     }
 
-    if(evidence.format==='mp4'&&(!dependencies.inspectVideo||!await dependencies.inspectVideo(selection.filePath)))return excludedPlanItem(planItemIdentity,receivedFileName,sourceScopeLabel,evidence.byteSize,'unsupported-format','此 MP4 视频无法由当前本机解码器处理。')
+    if (evidence.format === 'mp4') {
+      const exclude = (code: Parameters<typeof excludedPlanItem>[4], message: string) =>
+        excludedPlanItem(planItemIdentity, receivedFileName, sourceScopeLabel, evidence.byteSize, code, message)
+      if (evidence.byteSize > 96 * 1024 * 1024) return exclude('video-too-large', 'MP4 超过 96 MiB。')
+      try {
+        if (!await dependencies.inspectVideo?.(selection.filePath)) {
+          return exclude('video-decoder-unavailable', '本机视频解码器不可用。')
+        }
+      } catch (error) {
+        if (error instanceof Error && /^(VISUAL_ADMISSION_(BUSY|SUSPENDED)|AI_LOCAL_WORK_BUDGET)$/.test(error.message)) {
+          return exclude('video-resource-busy', '视频检查资源不足，请稍后重新选择。')
+        }
+        return exclude('video-check-failed', '未能核对视频，请确认编码和时长后重试。')
+      }
+    }
 
     return {
       publicItem: {
@@ -213,7 +229,7 @@ function excludedPlanItem(
   receivedFileName: string,
   sourceScopeLabel: string,
   sourceBytes: number,
-  code: 'not-a-regular-file' | 'source-unreadable' | 'unsupported-format',
+  code: import('../../shared/contracts/active-library.contract').ActiveLibraryExclusionCode,
   message: string
 ): { publicItem: CopyIntoLibraryPlanItem; confirmedItem: null } {
   return {

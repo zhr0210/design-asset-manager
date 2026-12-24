@@ -40,5 +40,5 @@
 | [商业首版交付验收](RELEASE-ACCEPTANCE.md) | 有效能力契约（不等于已交付） |
 | [新视觉 AI 后端吸收旧接口经验](VISUAL-AI-BACKEND-HARDENING-20260923.md) | 日期化研究/验收来源 |
 | [内置网页功能移除报告](WEB-COLLECTION-RETIREMENT-20260913.md) | 日期化研究/验收来源 |
-| [工作模式与动态设计参考](WORK-MODE-AND-MOTION-REFERENCE.md) | 有效能力契约（不等于已交付） |
-| [多素材工作集、原生悬浮窗口与布局恢复](WORK-SETS-20260920.md) | 有效能力契约（不等于已交付） |
+| [工作模式与动态设计参考](WORK-MODE-AND-MOTION-REFERENCE.md) | 历史规格，仅供旧库兼容与迁移核对 |
+| [多素材工作集、原生悬浮窗口与布局恢复](WORK-SETS-20260920.md) | 历史规格，仅供旧库兼容与迁移核对 |

@@ -1,0 +1,20 @@
+{
+  "tools": [
+    "search",
+    "start",
+    "status",
+    "cancel",
+    "propose",
+    "receipt"
+  ],
+  "images": 2,
+  "mime": "image/png",
+  "output": "这两张图片展示了极简主义风格的护肤品广告摄影。\n\n**反推摄影提示词：**\n\n一张竖构图的极简主义护肤品广告摄影，分别展示了深绿色玻璃滴管瓶和浅蓝绿色喷雾瓶，瓶身带有细腻的水珠或悬浮喷雾效果，背景为柔和的绿松石色渐变，顶部印有大号白色衬线体英文标题，底部带有品牌标识，呈现出清新、水润且高级的视觉质感。\n\n你可以将以下提示词填入草稿：",
+  "before": {
+    "state": "pending"
+  },
+  "receipt": {
+    "state": "committed"
+  },
+  "peer": true
+}

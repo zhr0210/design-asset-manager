@@ -9,13 +9,18 @@ import Database from 'better-sqlite3'
 import { createActiveLibraryHost } from '../src/main/library-lifecycle'
 import { createProductionActiveLibraryHostDependencies } from '../src/main/library-lifecycle/production-active-library-dependencies'
 import { createVisualAiController } from '../src/main/visual-ai/visual-ai-controller'
+import { createVisualAdmission } from '../src/main/visual-ai/visual-admission'
 import { createNewInstallAppSettingsDefaults } from '../src/main/services/settings/settings-defaults.builder'
 
 const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-visual-ai-intake-integration-')))
 const source = path.join(root, 'source.png')
 const png = await sharp({ create: { width: 1800, height: 1200, channels: 4, background: '#7799bb' } }).png().toBuffer()
 await fs.writeFile(source, png)
-const host = createActiveLibraryHost(createProductionActiveLibraryHostDependencies({ selectLibraryDirectory: async () => ({ kind: 'selected', directory: path.join(root, 'library') }), selectLocalFiles: async () => ({ kind: 'selected', files: [{ filePath: source }] }) }))
+const admission = createVisualAdmission({ memory: () => ({ free: 16 * 1024 ** 3, total: 24 * 1024 ** 3 }) })
+const host = createActiveLibraryHost(createProductionActiveLibraryHostDependencies({
+  selectLibraryDirectory: async () => ({ kind: 'selected', directory: path.join(root, 'library') }),
+  selectLocalFiles: async () => ({ kind: 'selected', files: [{ filePath: source }] })
+}, { admission }))
 const created = await host.prepareCreate(); assert.equal(created.kind, 'planned')
 if (created.kind !== 'planned') throw new Error('create failed')
 await host.confirmCreate(created.plan.receipt)
@@ -45,8 +50,8 @@ const server = http.createServer(async (request, response) => {
 await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
 const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
 let settings = createNewInstallAppSettingsDefaults()
-settings.aiBackends = [{ id: 'synthetic-vision', name: 'Synthetic vision service', type: 'openai-compatible', enabled: true, baseUrl: `${origin}/v1`, defaultModel: 'synthetic-model', timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: true, modelManagement: false } }]
-const ai = createVisualAiController({ host, settings: () => settings, onChanged: () => {} })
+settings.aiBackends = [{ id: 'synthetic-vision', name: 'Synthetic vision service', type: 'openai-compatible', enabled: true, processingLocation: 'local-service', baseUrl: `${origin}/v1`, defaultModel: 'synthetic-model', timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: true, modelManagement: false } }]
+const ai = createVisualAiController({ host, admission, settings: () => settings, onChanged: () => {} })
 try {
   const current = host.inspect(); const scope = { libraryIdentity: current.identity!, generation: current.generation! }
   const input = { ...scope, assetIds: [asset.id], backendId: 'synthetic-vision', purpose: 'reverse' as const }
@@ -152,7 +157,14 @@ try {
   assert.doesNotMatch(newerReview.storageNotice, /升级到 v2/)
   assert.equal((await fs.readFile(source)).equals(png), true)
   console.log('Visual AI: confirmed controlled HTTP execution, durable evidence, manual-state protection, cancellation and v2 reopen passed')
-} catch(error) { console.error('Visual AI fixture failed:', error instanceof Error ? error.message : 'unknown'); throw error } finally { ai.invalidate(); await host.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) }
+} finally {
+  await ai.suspendAndDrain()
+  admission.invalidate()
+  server.closeAllConnections()
+  await new Promise<void>(resolve => server.close(() => resolve()))
+  await host.close()
+  await fs.rm(root, { recursive: true, force: true })
+}
 
 async function eventually<T>(read: () => T, done: (value: T) => boolean): Promise<T> {
   for (let i = 0; i < 300; i++) { const value = read(); if (done(value)) return value; await new Promise(resolve => setTimeout(resolve, 20)) }

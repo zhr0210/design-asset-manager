@@ -1,3 +1,4 @@
+import {verifyVectorBytes} from '../image-tools/vector-document'
 import { createHash } from 'node:crypto'
 import { readVerifiedOwnedFile } from '../platform/verified-owned-file'
 import fs from 'node:fs/promises'
@@ -17,6 +18,7 @@ import type {
 } from './capture-intake.types'
 
 export interface SharpSystemPreviewDependencies {
+  approvedTrace?:{bytes:Uint8Array;previewDigest:string}
   videoRuntime?:import('../work-mode/windows-video-runtime').WorkVideoRuntime
   /** Recovery-owned deterministic identity only; ordinary creation remains EXCL. */
   reuseVerifiedExisting?: boolean
@@ -33,9 +35,12 @@ export function createSharpSystemPreviewAdapter(
 ): (input: GenerateSystemPreviewInput) => Promise<SystemPreviewOutcome> {
   return async (input) => {
     try {
-      const source = dependencies.readSource ? await dependencies.readSource(input) : input.managedOriginalPath
-      const format = await detectInputFormat(source)
-      if (!format) return { kind: 'failed' }
+      const trace=dependencies.approvedTrace?.bytes
+      if (trace && 'sha256:'+createHash('sha256').update(trace).digest('hex')!==input.sourceGeneration) return {kind:'failed'}
+      const source = trace ?? (dependencies.readSource ? await dependencies.readSource(input) : input.managedOriginalPath)
+      const info = trace ? {format:'svg' as const,dimensions:verifyVectorBytes(trace)} : await inspectSource(source)
+      if (!info) return { kind: 'failed' }
+      const { format } = info
       const previewGenerationIdentity = dependencies.createIdentity('capture-attempt')
       const fileName = safePreviewFileName(previewGenerationIdentity, format)
       const previewPath = path.join(input.activeLibrary.requiredPreviewsDirectory, fileName)
@@ -45,9 +50,12 @@ export function createSharpSystemPreviewAdapter(
         input.activeLibrary.libraryRootDirectory,
         input.activeLibrary.requiredPreviewsDirectory
       )
-      const output = format==='mp4'
-        ? await renderSystemPreview((await dependencies.videoRuntime!.frame(input.managedOriginalPath,0,input.activeLibrary.intakeStagingDirectory)).png,'png')
-        : await renderSystemPreview(source, format)
+      const frame = format === 'mp4'
+        ? await dependencies.videoRuntime!.frame(input.managedOriginalPath,0,input.activeLibrary.intakeStagingDirectory)
+        : undefined
+      const dimensions = frame ? {width:frame.metadata.width,height:frame.metadata.height} : info.dimensions
+      const output = frame ? await renderSystemPreview(frame.png,'png') : await renderSystemPreview(source,format)
+      if (trace && createHash('sha256').update(output).digest('hex')!==dependencies.approvedTrace?.previewDigest) return {kind:'failed'}
       try { await fs.writeFile(previewPath, output, { flag: 'wx' }) }
       catch (error) {
         if (!dependencies.reuseVerifiedExisting || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
@@ -60,6 +68,7 @@ export function createSharpSystemPreviewAdapter(
         gridThumbnailPath: previewPath,
         evidence: {
           sourceGeneration: input.sourceGeneration,
+          dimensions,
           format
         }
       }
@@ -74,26 +83,29 @@ export function safePreviewFileName(
   previewGenerationIdentity: string,
   format: SupportedCaptureFormat
 ): string {
-  const extension = format === 'jpeg' ? 'jpg' : format==='mp4'?'png':format
+  const extension = format === 'jpeg' ? 'jpg' : format==='mp4'||format==='svg'?'png':format
   const stem = previewGenerationIdentity.replace(/[^A-Za-z0-9._-]/gu, '-')
   return `${stem}.${extension}`
 }
 
-async function detectInputFormat(filePath: string | Uint8Array): Promise<SupportedCaptureFormat | null> {
+async function inspectSource(filePath: string | Uint8Array) {
   let header:Uint8Array
   if(typeof filePath==='string'){const handle=await fs.open(filePath,'r');try{header=Buffer.alloc(16);await handle.read(header,0,16,0)}finally{await handle.close()}}else header=filePath.subarray(0,16)
-  if(Buffer.from(header.subarray(4,8)).toString('ascii')==='ftyp')return 'mp4'
-  const metadata = await sharp(filePath, { failOn: 'error' }).metadata()
-  if (metadata.format === 'jpeg') return 'jpeg'
-  if (metadata.format === 'png') return 'png'
-  if (metadata.format === 'webp') return 'webp'
-  return null
+  if(Buffer.from(header.subarray(4,8)).toString('ascii')==='ftyp')return {format:'mp4' as const}
+  const {format,width,height,orientation} = await sharp(filePath, { failOn: 'error' }).metadata()
+  if (!width || !height || (format !== 'jpeg' && format !== 'png' && format !== 'webp')) return null
+  const swap = orientation !== undefined && orientation >= 5 && orientation <= 8
+  return {format,dimensions:swap ? {width:height,height:width} : {width,height}} as const
 }
 
 export async function renderSystemPreview(
   sourcePath: string | Uint8Array,
   format: SupportedCaptureFormat
 ): Promise<Buffer> {
+  if (format==='svg') {
+    if (typeof sourcePath==='string') throw Error('VECTOR_BYTES_REQUIRED')
+    verifyVectorBytes(sourcePath)
+  }
   const pipeline = sharp(sourcePath, { failOn: 'error' })
     .rotate()
     .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })

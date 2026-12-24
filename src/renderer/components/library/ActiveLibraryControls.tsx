@@ -12,7 +12,8 @@ import type {
   ActiveLibraryCopyPlan,
   ActiveLibraryHostProjection,
   ActiveLibraryTrashEntryProjection,
-  CreateLibraryPlanProjection
+  CreateLibraryPlanProjection,
+  LibraryArchiveReceipt
 } from '../../../shared/contracts/active-library.contract'
 
 interface ActiveLibraryControlsProps {
@@ -29,6 +30,7 @@ type LibraryApi = {
   open(): Promise<unknown>
   close(): Promise<unknown>
   reopen(): Promise<unknown>
+  archive(kind:'backup'|'restore'): Promise<unknown>
   addPrepare(): Promise<unknown>
   addDispatch(receipt: string): Promise<unknown>
   trashList(): Promise<unknown>
@@ -47,6 +49,7 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [createPlan, setCreatePlan] = useState<CreateLibraryPlanProjection | null>(null)
+  const [archiveReceipt,setArchiveReceipt]=useState<LibraryArchiveReceipt|null>(null)
   const [copyPlan, setCopyPlan] = useState<ActiveLibraryCopyPlan | null>(null)
   const [lastCapture, setLastCapture] = useState<ActiveLibraryCaptureBatchSnapshot | null>(null)
   const [trashOpen, setTrashOpen] = useState(false)
@@ -109,6 +112,12 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
     await refreshProjection()
   })
 
+  const archiveLibrary = (kind:'backup'|'restore') => run(kind,async()=>{
+    setArchiveReceipt(null)
+    const receipt=unwrap<LibraryArchiveReceipt|{kind:'cancelled'}>(await api!.archive(kind))
+    if(receipt.kind!=='cancelled')setArchiveReceipt(receipt)
+  })
+
   const reopenLibrary = () => run('reopen', async () => {
     onAuthorityWillChange()
     unwrap(await api!.reopen())
@@ -124,7 +133,7 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
     if (!copyPlan) return
     if(copyPlan.items.some(item=>item.eligibility.kind==='eligible'&&item.detectedFormat==='mp4')){
       const scope={libraryIdentity:copyPlan.activeLibrary.identity,generation:copyPlan.activeLibrary.generation}
-      const media=getWorkspaceClient()!.workSets,current=await media.mediaStatus(scope)
+      const media=getWorkspaceClient()!.videoImport,current=await media.mediaStatus(scope)
       if(!current.success)throw Error(current.error)
       if(current.value.schemaVersion<15){const enabled=await media.mediaEnable({...scope,sessionToken:current.value.sessionToken,expectedSchemaVersion:current.value.schemaVersion,allowUpgrade:true});if(!enabled.success)throw Error(enabled.error)}
     }
@@ -173,6 +182,21 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
         <Button data-testid="library-open" disabled={busy !== null} onClick={openLibrary}><FolderOpen />打开已有素材库</Button>
         {projection.state === 'closed' && <Button data-testid="library-reopen" variant="ghost" disabled={busy !== null} onClick={reopenLibrary}>重新打开上次素材库</Button>}
       </>} />
+      {api?.archive&&<details className="mx-6 mb-4">
+        <summary>完整备份与恢复</summary>
+        <p>先关闭素材库，再选择备份位置。完整备份保留原件、预览、人工编辑、历史引用和已有持久向量。数据库升级副本不能代替完整备份。</p>
+        <p>恢复时依次选择备份文件夹、新副本的存放位置。生成独立文件夹后，使用“打开已有素材库”核对。文字和向量索引可重建，设备设置需另行恢复。</p>
+        <div className="ui-actions">
+          {projection.state==='closed'&&<Button disabled={busy!==null} onClick={()=>void archiveLibrary('backup')}>备份上次素材库</Button>}
+          <Button disabled={busy!==null} onClick={()=>void archiveLibrary('restore')}>从完整备份恢复</Button>
+        </div>
+        {archiveReceipt&&<section role="status" aria-label="副本核对结果" style={{overflowWrap:'anywhere'}}>
+          <strong>{archiveReceipt.kind==='backup'?'备份已核对':'恢复副本已核对，待打开'}</strong>
+          <p>{archiveReceipt.directoryName}</p>
+          <p>{archiveReceipt.originals} 份原件 · {archiveReceipt.vectors} 条持久向量</p>
+          <p>清单 SHA-256 {archiveReceipt.sha256}</p>
+        </section>}
+      </details>}
       <div className="flex justify-center gap-6 border-t px-5 py-4 ui-meta" style={{borderColor:'var(--ui-border)'}}>
         <NavLink to="/legacy-library" className="hover:underline">使用过旧版本？找回旧素材</NavLink>
       </div>
@@ -201,7 +225,9 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
         </li>)}
       </ul>
       {copyPlan.items.some(item=>item.detectedFormat==='mp4')&&<Notice tone="warning">MP4（H.264、不旋转）使用独立原件与首帧图片预览，最多96 MiB、1小时、3840×2160。选择时先核验本机解码能力；视频不参与整图 AI 分析。首次确认会先备份并将库升级至 v15，旧版应用将无法打开；原件与已有内容保留。取消不升级。</Notice>}
-      {!copyPlan.confirmable && <Notice tone="warning">没有可收录的素材，请重新选择 PNG、JPG、WEBP 或支持的 MP4 文件。</Notice>}
+      {copyPlan.items.some(item=>item.eligibility.kind==='excluded' && item.eligibility.code.startsWith('video-'))
+        ? <Notice tone="warning">未通过核对的视频不会收录。支持未旋转的 H.264 MP4，最长 1 小时，最高 3840 × 2160，最大 96 MiB。可取消后重新选择文件。</Notice>
+        : !copyPlan.confirmable && <Notice tone="warning">没有可收录的素材，请重新选择 PNG、JPG、WEBP 或支持的 MP4 文件。</Notice>}
       <p className="ui-meta my-3">仅复制选中的文件，来源文件保持不变。</p>
       <div className="ui-actions"><Button data-testid="library-copy-confirm" variant="primary" disabled={busy !== null || !copyPlan.confirmable} onClick={confirmAdd}>确认复制并收录</Button><Button data-testid="library-copy-cancel" disabled={busy !== null} onClick={() => setCopyPlan(null)}>取消</Button></div>
     </div>{error && <Notice tone="danger" data-testid="library-action-error" className="mx-6 mb-5">{error}</Notice>}</ReviewSheet>}
@@ -230,6 +256,8 @@ function unwrap<T>(value: unknown): T {
 function safeMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   const messages: Record<string, string> = {
+    '存储空间不足，未完成复制。':'存储空间不足。请释放空间后重试，已有备份保留。',
+    '副本未通过核对，请检查来源、位置与库占用状态。':'副本未通过核对，请检查来源、位置与库占用状态。已有备份保留。',
     'The Active Library is not open.': '请先打开一个素材库。',
     'The Active Library is closed.': '素材库已关闭，请重新打开。',
     'The Active Library is opening or changing.': '正在切换素材库，请稍候。',
@@ -261,6 +289,10 @@ function libraryStateLabel(state: ActiveLibraryHostProjection['state']): string 
 }
 
 function excludedReason(code: string): string {
+  if (code === 'video-too-large') return 'MP4 超过 96 MiB'
+  if (code === 'video-decoder-unavailable') return '本机视频解码器不可用'
+  if (code === 'video-resource-busy') return '资源不足，请稍后重试'
+  if (code === 'video-check-failed') return '视频检查未完成，请重试'
   if (code === 'unsupported-format') return '格式不支持'
   if (code === 'not-a-regular-file') return '不是普通文件'
   return '无法读取'

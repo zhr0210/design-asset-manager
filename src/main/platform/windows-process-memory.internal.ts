@@ -3,20 +3,28 @@ import {promisify} from 'node:util'
 import path from 'node:path'
 
 const run=promisify(execFile)
+// Uses .NET directly and loads no PowerShell module: on a machine with many modules, finding one takes longer
+// than the time limit below.
 const query=String.raw`
 $ErrorActionPreference='Stop'
+$PSModuleAutoLoadingPreference='None'
 $ownedId=[int]::Parse($env:DAM_OWNED_CODEC_PID)
-$owned=Get-Process -Id $ownedId
+$owned=[Diagnostics.Process]::GetProcessById($ownedId)
 # Open and retain the process handle; check creation identity before reading its memory.
 $retainedHandle=$owned.Handle
 $created=([DateTimeOffset]$owned.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds()
 if ($created -lt [long]$env:DAM_CODEC_LAUNCH_START -or $created -gt [long]$env:DAM_CODEC_LAUNCH_END -or $owned.HasExited) { exit 1 }
 $owned.Refresh()
-$helper=Get-Process -Id $PID
+$helper=[Diagnostics.Process]::GetCurrentProcess()
 $helper.Refresh()
-[pscustomobject]@{pid=$owned.Id;created=$created;peak=$owned.PeakWorkingSet64;current=$owned.WorkingSet64;helperPeak=$helper.PeakWorkingSet64}|ConvertTo-Json -Compress
+[Console]::Out.Write(('{{"pid":{0},"created":{1},"peak":{2},"current":{3},"helperPeak":{4}}}' -f $owned.Id,$created,$owned.PeakWorkingSet64,$owned.WorkingSet64,$helper.PeakWorkingSet64))
 `
 export interface OwnedWindowsLaunch {pid:number;startedAfter:number;startedBefore:number}
+/**
+ * Add to `startedBefore`. Date.now() can run some milliseconds behind the clock Windows stamps a new process with.
+ * The caller still holds its child, so the wider window cannot admit another process that reused the id.
+ */
+export const WINDOWS_LAUNCH_CLOCK_ALLOWANCE_MS = 1000
 /** Covers the fixed helper's bounded serialization/exit after its last observation. */
 export const WINDOWS_PEAK_FINISH_ALLOWANCE = 128*1024*1024
 export function validateOwnedWindowsPeakRecord(data:any,launch:OwnedWindowsLaunch):{peak:number;helperPeak:number} {

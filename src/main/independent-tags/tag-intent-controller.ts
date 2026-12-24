@@ -39,6 +39,7 @@ export function createTagIntentController(deps: {
     if (!b?.enabled || !b.capabilities.vision) throw Error('TAG_INTENT_BACKEND_UNAVAILABLE')
     const u=new URL(b.baseUrl)
     if (!['http:','https:'].includes(u.protocol) || u.username || u.password || u.hash) throw Error('TAG_INTENT_BACKEND_UNAVAILABLE')
+    backendLocation(b)
     return structuredClone(b)
   }
   return {

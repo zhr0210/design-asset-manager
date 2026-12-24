@@ -1,89 +1,311 @@
 import { useEffect, useRef, useState } from 'react'
-import { requireWorkspaceClient } from '../../../workspace-client'
+import {SIMILARITY_LIMIT,canSearchByImage} from '../../../../shared/contracts/retrieval-workspace.contract'
+import { getWorkspaceClient, requireWorkspaceClient } from '../../../workspace-client'
 import { mapSearchAsset, type Asset } from '../../../stores/asset.store'
-import type { AssetSearchIndexStatus, AssetSearchRequest,AssetColorCoverage } from '../../../../shared/contracts/asset-search.contract'
+import type { AssetSearchIndexStatus, AssetSearchPage, AssetSearchRequest,AssetColorCoverage,AssetSearchScope } from '../../../../shared/contracts/asset-search.contract'
 import {refreshAssetDiscoveryMatch,type AssetDiscoveryMatch} from '../../../../shared/workflows/asset-discovery.workflow'
 import type { ActiveLibraryHostProjection } from '../../../../shared/contracts/active-library.contract'
 import type {AssetSemanticSearchRequest,AssetSemanticSearchPage,RetrievalCoverage} from '../../../../shared/contracts/retrieval-workspace.contract'
-export interface SearchOptions {mode:'lexical'|'semantic'|'hybrid';folderId?:string;aiFolderId?:string;example?:{assetId?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
+export interface SearchOptions extends AssetSearchScope {smartFilter?:{id:string;revision:number;name:string};mode:'lexical'|'semantic'|'hybrid';includePending?:boolean;sort?:AssetSearchRequest['sort'];example?:{assetId?:string;revision?:string;grant?:string};color?:AssetSearchRequest['color'];fields?:AssetSearchRequest['fields']}
+
+function textSearchDelay(previous:string,query:string){
+  if(!query.trim())return 0
+  const before=Array.from(previous),after=Array.from(query)
+  let start=0,end=0
+  while(start<after.length&&after[start]===before[start])start++
+  while(end<after.length-start&&end<before.length-start&&after.at(-1-end)===before.at(-1-end))end++
+  return after.length-start-end>1?0:70
+}
+
+function imageResponseUnavailable(request:AssetSearchRequest|AssetSemanticSearchRequest,page:AssetSearchPage|AssetSemanticSearchPage){
+  return 'mode' in request&&request.mode==='image'&&(!('mode' in page)||page.mode!=='image'||!canSearchByImage(page.coverage))
+}
 
 export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query: string, site: string,
-  tags: string[], sourceChange: readonly Asset[],options:SearchOptions={mode:'lexical'}) {
+  tags: string[], sourceChange: readonly Asset[],options:SearchOptions={mode:'lexical'},
+  recoverExample?:(example:NonNullable<SearchOptions['example']>,action:'restore'|'pause')=>void) {
   const [matches,setMatches]=useState<AssetDiscoveryMatch<Asset>[]>([]),[index,setIndex]=useState<AssetSearchIndexStatus|null>(null)
   const [total,setTotal]=useState(0),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const [coverage,setCoverage]=useState<RetrievalCoverage|null>(null),[notice,setNotice]=useState<string|null>(null),[lane,setLane]=useState('lexical-only')
   const [colors,setColors]=useState<AssetColorCoverage|null>(null),[hasUpdates,setHasUpdates]=useState(false)
+  const [acceptedKey,setAcceptedKey]=useState('')
+  const [renewed,setRenewed]=useState(false)
+  const [similarity,setSimilarity]=useState<{pageId:string;search:AssetSemanticSearchRequest;spaceId:string;assets:Asset[]}|null>(null)
+  const [resultVersion,setResultVersion]=useState(0)
+  const expiredKey=useRef('')
   const matchesRef=useRef(matches);matchesRef.current=matches
+  const [cancelNotice,setCancelNotice]=useState('')
+  const connected=useRef(true),connectionEpoch=useRef(0),pendingFirstPage=useRef(false)
+  const cancelMessage=()=>accepted.current?'查询已取消，已有结果保留。':'查询已取消。'
   const [refresh,setRefresh]=useState(0), epoch=useRef(0), current=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null),canceled=useRef(-1),lastScope=useRef('')
   const accepted=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null)
+  const pendingSearch=useRef<null|(()=>void)>(null)
   const queryTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
-  const key=JSON.stringify([authority.identity,authority.generation,query,site,tags,options])
+  const resultKey=(conditions:SearchOptions)=>JSON.stringify([authority.identity,authority.generation,query,site,tags,conditions])
+  const key=resultKey(options)
+  const interacted=useRef(0)
+  const restoring=useRef('')
+  const returnable=Boolean(recoverExample&&options.example&&!options.smartFilter&&accepted.current&&
+    acceptedKey===resultKey({...options,example:undefined}))
   const accept=(page:Awaited<ReturnType<ReturnType<typeof requireWorkspaceClient>['searchAssetsPage']>>|AssetSemanticSearchPage)=>{
-    setIndex(page.index);setTotal(page.total);setCursor(page.nextCursor);setColors(page.colors??null)
-    if('coverage' in page){setCoverage(page.coverage);setNotice(page.notice);setLane(page.mode)}else{setNotice(null);setLane('lexical-only')}
+    setCancelNotice('');setIndex(page.index);setTotal(page.total);setCursor(page.nextCursor);setColors(page.colors??null)
+    if('coverage' in page){setCoverage(page.coverage);setNotice(page.notice);setLane(page.mode)}else{setNotice(null);setCoverage(null);setLane('lexical-only')}
+  }
+  const discardResults=()=>{
+    accepted.current=null
+    setSimilarity(null)
+    setAcceptedKey('')
+    setMatches([])
+    setCursor(null)
+    setTotal(0)
+    setCoverage(null)
+    setColors(null)
+    setNotice(null)
+    setCancelNotice('')
+    setLane('lexical-only')
+    setHasUpdates(false)
+    setRenewed(false)
+  }
+  const serving=useRef<{scope:string;generation:number;unavailable:boolean}|null>(null)
+  const unavailable='图文运行器当前不可用，已保留查询和勾选。请核对模型或改用文字查找。'
+  const discardSwitchedSpace=(message='图文空间已切换，已保留查询与勾选。请重新查询以查看新结果。')=>{
+    epoch.current++
+    if(queryTimer.current!==null)clearTimeout(queryTimer.current)
+    pendingSearch.current=null
+    pendingFirstPage.current=false
+    current.current=null
+    discardResults()
+    setBusy(false)
+    setError(message)
+  }
+  const observeCoverage=(value:RetrievalCoverage)=>{
+    const scope=JSON.stringify([authority.identity,authority.generation])
+    const prior=serving.current?.scope===scope?serving.current.generation:-1
+    const generation=value.servingGeneration??0
+    if(generation<prior)return
+    const revoked=value.spaces?.find(row=>row.spaceId===value.spaceId)?.runnerAvailable===false
+    serving.current={scope,generation,unavailable:revoked}
+    if(!coverage||!accepted.current||!('mode' in accepted.current))return
+    if((generation>(coverage.servingGeneration??0)||revoked)&&lane!=='lexical-only'){
+      if(current.current&&current.current!==accepted.current)discardResults()
+      else discardSwitchedSpace(revoked?unavailable:undefined)
+    }
+    else if(coverage.indexed!==value.indexed||coverage.total!==value.total||coverage.indexGeneration!==value.indexGeneration)setHasUpdates(true)
+  }
+  const obsolete=(page:AssetSearchPage|AssetSemanticSearchPage)=>{
+    if(!('coverage' in page)||page.mode==='lexical-only')return false
+    const scope=JSON.stringify([authority.identity,authority.generation])
+    if(serving.current?.scope!==scope)return false
+    const generation=page.coverage.servingGeneration??0
+    if(generation>serving.current.generation||generation===serving.current.generation&&!serving.current.unavailable)return false
+    discardSwitchedSpace(serving.current.unavailable?unavailable:undefined)
+    return true
+  }
+  const reportFailure=(error:unknown,request:AssetSearchRequest)=>{
+    if('mode' in request&&String(error).includes('RETRIEVAL_SPACE_CHANGED')){
+      discardSwitchedSpace(searchError(error))
+      return
+    }
+    if('mode' in request&&request.mode==='image'&&!request.smartFilter){
+      const message=searchError(error)
+      if(returnable&&accepted.current&&options.example){
+        restoring.current=acceptedKey
+        recoverExample?.(options.example,'restore')
+        setError('以图查找不可用，已保留此前的查询结果。'+message)
+        return
+      }
+      discardResults()
+      if(options.example?.grant&&String(error).includes('RETRIEVAL_QUERY_IMAGE_EXPIRED'))
+        recoverExample?.(options.example,'pause')
+      setError('以图查找不可用。'+message)
+      return
+    }
+    if(request.smartFilter)discardResults()
+    setError(searchError(error,Boolean(request.smartFilter)))
   }
   useEffect(()=>{
+    const api=getWorkspaceClient()
+    connected.current=api?.connectionState?.().connected??true
+    return api?.onConnectionChanged?.(state=>{
+      if(connected.current===state.connected)return
+      connected.current=state.connected
+      connectionEpoch.current++
+      if(!state.connected){
+        setSimilarity(null)
+        if(canceled.current===epoch.current)setCancelNotice(cancelMessage())
+        epoch.current++
+        if(queryTimer.current!==null)clearTimeout(queryTimer.current)
+        pendingSearch.current=null
+        queryTimer.current=null
+        setBusy(false)
+        return
+      }
+      if(pendingFirstPage.current)setRefresh(value=>value+1)
+    })
+  },[])
+  useEffect(()=>{
     const seq=++epoch.current
-    if(authority.state!=='ready'||!authority.identity||!authority.generation){current.current=null;accepted.current=null;setMatches([]);setCursor(null);setIndex(null);setCoverage(null);setColors(null);setNotice(null);setTotal(0);setError('');setBusy(false);return}
+    setCancelNotice('')
+    pendingFirstPage.current=false
+    if(authority.state!=='ready'||!authority.identity||!authority.generation){
+      current.current=null;discardResults();setIndex(null);setError('');setBusy(false);return
+    }
+    if(restoring.current){
+      const retain=restoring.current===key&&acceptedKey===key&&accepted.current
+      restoring.current=''
+      if(retain){current.current=accepted.current;setBusy(false);return}
+    }
+    if(acceptedKey!==key&&!returnable)discardResults()
+    setRenewed(expiredKey.current===key)
+    expiredKey.current=''
+    if(options.example&&!options.example.assetId&&!options.example.grant){
+      current.current=null;setBusy(false);setError('上次查找的外部图片需要重新选择。选择图片或清除条件后继续。')
+      return
+    }
     const scopeKey=JSON.stringify([authority.identity,authority.generation])
     if(lastScope.current!==scopeKey){lastScope.current=scopeKey;accepted.current=null;setMatches([]);setCursor(null);setColors(null);setCoverage(null);setIndex(null);setTotal(0)}
-    const lexical:AssetSearchRequest={libraryIdentity:authority.identity,generation:authority.generation,query,
-      sourceSiteId:site||undefined,folderId:options.folderId,aiFolderId:options.aiFolderId,tagQueries:tags,tagScope:'includes-pending',color:options.color,fields:options.fields,limit:80}
+    const lexical:AssetSearchRequest={...(options.smartFilter?{smartFilter:{id:options.smartFilter.id,revision:options.smartFilter.revision}}:{}),
+      libraryIdentity:authority.identity,generation:authority.generation,query,
+      sourceSiteId:site||undefined,folderId:options.folderId,aiFolderId:options.aiFolderId,untagged:options.untagged,unclassified:options.unclassified,mediaType:options.mediaType,
+      sort:options.mode==='lexical'&&!options.example?options.sort:undefined,tagQueries:tags,
+      tagScope:options.includePending||options.fields?.includes('ai-tags')?'includes-pending':'confirmed-only',color:options.color,fields:options.fields,limit:80}
     const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||options.mode!=='lexical'&&query.trim()?{...lexical,
-      mode:options.example?'image':options.mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,externalGrant:options.example?.grant}:lexical
-    current.current=request;setBusy(true);setError('');setNotice(null);setHasUpdates(false)
-    const timer=setTimeout(()=>{
+      mode:options.example?'image':options.mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
+    const beforeInteraction=interacted.current
+    const delay='mode' in request ? 180 : textSearchDelay(current.current?.query??'',query)
+    current.current=request
+    pendingFirstPage.current=true
+    if(!connected.current){setBusy(false);setError('连接已中断，正在等待重新核对资料库。');return}
+    setBusy(true);setError('')
+    const run=()=>{
+      if(pendingSearch.current!==run)return
+      clearTimeout(timer)
+      pendingSearch.current=null
       queryTimer.current=null
       if(seq!==epoch.current||canceled.current===seq)return
-      void ('mode' in request?requireWorkspaceClient().retrieval.query(request):requireWorkspaceClient().searchAssetsPage(request)).then(page=>{
+      void ('mode' in request?requireWorkspaceClient().retrieval.query(request):requireWorkspaceClient().searchAssetsPage(request)).then((page:AssetSearchPage|AssetSemanticSearchPage)=>{
         if(seq!==epoch.current||canceled.current===seq)return
-        accepted.current=request
-        setMatches(page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation})))
+        if(obsolete(page))return
+        if(imageResponseUnavailable(request,page)){
+          reportFailure(Error(request.smartFilter?'RETRIEVAL_SMART_FILTER_UNAVAILABLE':'RETRIEVAL_NOT_QUALIFIED'),request)
+          return
+        }
+        const textFallback=lane!=='lexical-only'&&'mode' in page&&page.mode==='lexical-only'
+        const sameOrderSource=lane==='lexical-only'||('coverage' in page&&coverage?.spaceId&&
+          (page.mode===lane||textFallback)&&page.coverage.spaceId===coverage.spaceId&&
+          page.coverage.servingGeneration===coverage.servingGeneration&&page.coverage.indexed>0&&
+          !page.coverage.spaces?.some(space=>space.spaceId===coverage.spaceId&&!space.runnerAvailable))
+        if(beforeInteraction!==interacted.current&&accepted.current&&acceptedKey===key&&sameOrderSource){
+          current.current=accepted.current
+          if(textFallback)setNotice('本次重查只能按文字查找，仍显示上次图文结果。')
+          setHasUpdates(true)
+          return
+        }
+        accepted.current=request;setHasUpdates(false);setAcceptedKey(key);setResultVersion(value=>value+1)
+        const results=page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation}))
+        setMatches(results)
+        setSimilarity('mode' in request && 'coverage' in page && page.mode!=='lexical-only' && page.similarityPageId && page.coverage.spaceId
+          ?{pageId:page.similarityPageId,spaceId:page.coverage.spaceId,search:request,assets:results.slice(0,SIMILARITY_LIMIT).map(m=>m.asset)}
+          :null)
         accept(page)
-      },e=>{if(seq===epoch.current&&canceled.current!==seq)setError(searchError(e))})
-        .finally(()=>{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setNotice('查询已取消；已有结果保留。')}})
-    },180)
+      },e=>{if(seq===epoch.current&&canceled.current!==seq)reportFailure(e,request)})
+        .finally(()=>{if(seq===epoch.current){pendingFirstPage.current=false;setBusy(false);if(canceled.current===seq)setCancelNotice(cancelMessage())}})
+    }
+    const timer=setTimeout(run,delay)
+    pendingSearch.current=run
     queryTimer.current=timer
-    return()=>{clearTimeout(timer);if(queryTimer.current===timer)queryTimer.current=null;const active=current.current
+    return()=>{clearTimeout(timer);if(pendingSearch.current===run)pendingSearch.current=null;if(queryTimer.current===timer)queryTimer.current=null;const active=current.current
       if(active&&'mode' in active&&active.queryId)void requireWorkspaceClient().retrieval.cancel(active,active.queryId).catch(()=>{});epoch.current++}
   },[key,authority.state,refresh])
   // Result membership/rank is a query snapshot. Source notifications refresh
   // only the rows already displayed; they never run another embedding query or
   // throw away a user's later pages. Library revocation still clears everything.
   useEffect(()=>{
-    const request=accepted.current,seq=epoch.current,ids=matchesRef.current.map(m=>m.asset.id)
-    if(!request||!ids.length)return
+    const request=accepted.current,connection=connectionEpoch.current,ids=matchesRef.current.map(m=>m.asset.id)
+    if(!request)return
+    const reference='mode' in request&&request.mode==='image'?request.imageAssetId:undefined
+    if(reference&&!ids.includes(reference))ids.unshift(reference)
     let valid=true
+    const stillCurrent=()=>valid&&connected.current&&connection===connectionEpoch.current&&accepted.current===request
     void(async()=>{
+      if(request.smartFilter){
+        const response=await requireWorkspaceClient().library.smartFilters({
+          libraryIdentity:request.libraryIdentity,generation:request.generation
+        })
+        if(!stillCurrent())return
+        if(!response?.success)throw Error('SMART_FILTER_CHECK_FAILED')
+        const filter=response.value.filters.find(item=>item.id===request.smartFilter!.id)
+        if(!filter||filter.revision!==request.smartFilter.revision)throw Error('smart-filter-conflict')
+        if(filter.problem||!filter.criteria)throw Error('smart-filter-paused')
+      }
+      if(!ids.length){
+        if(sourceChange.length || total) setHasUpdates(true)
+        return
+      }
       const fresh=new Map<string,Asset>()
       for(let start=0;start<ids.length;start+=100){
         const rows=await requireWorkspaceClient().readSearchAssets({libraryIdentity:request.libraryIdentity,generation:request.generation,ids:ids.slice(start,start+100)})
-        if(!valid||seq!==epoch.current||accepted.current!==request)return
+        if(!stillCurrent())return
         for(const row of rows)fresh.set(row.id,mapSearchAsset(row,request))
       }
-      if(!valid||seq!==epoch.current||accepted.current!==request)return
-      setMatches(old=>old.flatMap(match=>{
-        if(!ids.includes(match.asset.id))return[match]
+      if(!stillCurrent())return
+      if(reference&&'mode' in request){
+        const source=fresh.get(reference)
+        if(!source||request.imageRevision&&source.revision!==request.imageRevision)
+          throw Error('RETRIEVAL_QUERY_IMAGE_EXPIRED')
+      }
+      const refreshed=new Map<string,AssetDiscoveryMatch<Asset>>()
+      const requested=new Set(ids)
+      for(const match of matchesRef.current){
         const asset=fresh.get(match.asset.id)
-        if(!asset||asset.revision!==match.asset.revision||asset.thumbnailPath!==match.asset.thumbnailPath)return[]
-        const current=refreshAssetDiscoveryMatch(match,asset,request);return current?[current]:[]
-      }))
-      setHasUpdates(true)
-    })().catch(()=>{if(valid&&seq===epoch.current)setError('当前结果刷新未完成，分页与已有内容保留。可重新查询。')})
+        if(!asset || asset.revision!==match.asset.revision || asset.thumbnailPath!==match.asset.thumbnailPath)continue
+        const current=refreshAssetDiscoveryMatch(match,asset,request)
+        if(current)refreshed.set(asset.id,current)
+      }
+      setSimilarity(page=>page && page.search===request && page.assets.every(a=>refreshed.has(a.id))
+        ?{...page,assets:page.assets.map(a=>refreshed.get(a.id)!.asset)}:null)
+      setMatches(old=>old.flatMap(match=>requested.has(match.asset.id)?refreshed.get(match.asset.id)??[]:match))
+      // The inventory may finish after a fast empty query. Only a complete,
+      // identical inventory can confirm every member without rerunning search.
+      const sameInventory=!('mode' in request)&&!request.query.trim()&&!request.smartFilter&&
+        !request.folderId&&!request.unclassified&&!request.color&&!cursor&&total<=request.limit&&
+        refreshed.size===total&&sourceChange.length===total&&sourceChange.every((asset,i)=>
+          asset.id===ids[i]&&refreshed.get(asset.id)?.asset.revision===asset.revision)
+      if(!sameInventory)setHasUpdates(true)
+    })().catch(error=>{
+      if(!stillCurrent())return
+      if(request.smartFilter||reference)reportFailure(error,request)
+      else setError('当前结果刷新未完成，分页与已有内容保留。可重新查询。')
+    })
     return()=>{valid=false}
   },[sourceChange])
   const loadMore=async()=>{
-    if(busy||!cursor||!accepted.current)return
+    if(!connected.current||busy||acceptedKey!==key||!cursor||!accepted.current)return
     const seq=++epoch.current,request=accepted.current
     current.current=request
-    setBusy(true);setError('')
+    setCancelNotice('');setBusy(true);setError('')
     try{
       const page=await ('mode' in request?requireWorkspaceClient().retrieval.query({...request,cursor}):requireWorkspaceClient().searchAssetsPage({...request,cursor}))
-      if(seq!==epoch.current||canceled.current===seq)return
+      if(seq!==epoch.current||canceled.current===seq||accepted.current!==request)return
+      if(obsolete(page))return
+      if(imageResponseUnavailable(request,page))
+        throw Error(request.smartFilter?'RETRIEVAL_SMART_FILTER_UNAVAILABLE':'RETRIEVAL_NOT_QUALIFIED')
       setMatches(old=>[...new Map([...old,...page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation}))].map(m=>[m.asset.id,m])).values()])
       accept(page)
-    }catch{if(seq===epoch.current)setError('查询快照已变化或到期，请重新读取结果。')}
-    finally{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setNotice('查询已取消；已有结果保留。')}}
+    }catch(error){
+      if(seq!==epoch.current||canceled.current===seq||accepted.current!==request)return
+      if(String(error).includes('ASSET_SEARCH_CURSOR_EXPIRED')){
+        if('mode' in request){
+          discardResults()
+          setError('图文结果已到期或空间已切换。已保留查询与勾选，请重新查询。')
+          return
+        }
+        expiredKey.current=key
+        setCursor(null)
+        setRefresh(v=>v+1)
+      }else reportFailure(error,request)
+    }
+    finally{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setCancelNotice(cancelMessage())}}
   }
   const rebuild=async()=>{
     if(busy||authority.state!=='ready')return
@@ -92,20 +314,35 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     catch{if(seq===epoch.current)setError('文字索引重建未完成，已有结果与素材保留。请重新读取状态。')}
     finally{if(seq===epoch.current)setBusy(false)}
   }
-  const cancel=()=>{const request=current.current;if(!request||!('mode' in request)||!request.queryId)return
-    const seq=epoch.current;canceled.current=seq
-    if(queryTimer.current!==null){clearTimeout(queryTimer.current);queryTimer.current=null;setBusy(false);setNotice('查询已取消；已有结果保留。');return}
-    setNotice('正在取消查询；已有结果保留，执行占用会在实际结束后释放。')
+  const cancel=()=>{const request=current.current;if(!request)return
+    const seq=epoch.current;canceled.current=seq;pendingFirstPage.current=false
+    if(queryTimer.current!==null){pendingSearch.current=null;clearTimeout(queryTimer.current);queryTimer.current=null;setBusy(false);setCancelNotice(cancelMessage());return}
+    if(!('mode' in request)||!request.queryId){setBusy(false);setCancelNotice('查询已取消。');return}
+    setCancelNotice('正在取消查询，执行占用会在实际结束后释放。')
     void requireWorkspaceClient().retrieval.cancel(request,request.queryId).catch(e=>{if(seq===epoch.current)setError(searchError(e))})}
-  return {matches,index,total,busy,error,coverage,colors,hasUpdates,notice,lane,hasMore:Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
+  const invalidateSimilarity=(error:unknown)=>{
+    if(!similarity || similarity.search!==accepted.current)return
+    discardSwitchedSpace(searchError(error,Boolean(similarity.search.smartFilter)))
+    if(options.example?.grant && String(error).includes('RETRIEVAL_QUERY_IMAGE_EXPIRED'))
+      recoverExample?.(options.example,'pause')
+  }
+  const ready=acceptedKey===key&&authority.state==='ready'
+  return {invalidateSimilarity,similarity:ready&&!busy&&!error?similarity:null,resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>pendingSearch.current?.(),hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
-function searchError(error:unknown){const message=error instanceof Error?error.message:String(error)
-  const reasons:Record<string,string>={RETRIEVAL_QUERY_TOO_LONG:'这次查询超过模型的64个词元限制。内容没有被截短，请缩短查询后再试。',
+function searchError(error:unknown,smart=false){const message=error instanceof Error?error.message:String(error)
+  const reasons:Record<string,string>={
+    'smart-filter-paused':'智能筛选的依赖已变化，请在智能筛选中核对条件。',
+    'smart-filter-conflict':'智能筛选已修改或删除，请重新打开。',
+    RETRIEVAL_SMART_FILTER_CONFLICT:'智能筛选已修改或删除，请重新打开。',
+    RETRIEVAL_SMART_FILTER_PAUSED:'智能筛选的依赖已变化，请在智能筛选中核对条件。',
+    RETRIEVAL_SMART_FILTER_UNAVAILABLE:'图文检索空间未准备好，智能筛选已暂停。',
+    RETRIEVAL_QUERY_TOO_LONG:'这次查询超过模型的64个词元限制。内容没有被截短，请缩短查询后再试。',
     RETRIEVAL_NOT_QUALIFIED:'图文模型尚未取得当前运行资格，文字检索仍可用。请在“AI 与模型”验证。',
     RETRIEVAL_QUERY_IMAGE_EXPIRED:'示例图授权已到期或资料库已切换，请重新选择一张图片。',
     RETRIEVAL_IMAGE_UNSUPPORTED:'此图片格式、尺寸或帧数不在当前单图范围内，没有取部分内容替代。',
-    RETRIEVAL_SPACE_CHANGED:'检索模型与当前空间不一致，旧结果保留。请核对图文覆盖或选择已准备的空间。',
+    RETRIEVAL_REVIEW_SOURCE_CHANGED:'图片版本或筛选范围已变化。已保留查询与勾选，请重新查询。',
+    RETRIEVAL_SPACE_CHANGED:'检索空间或运行器已变化。请核对图文覆盖并重新查询。',
     LOCAL_MODEL_CHANGED:'检索文件或运行环境已变化，旧向量保留；需要重新验证当前环境。',
     AI_MEMORY_WAIT:'当前设备余量不足，等待其他任务释放资源后可重新查询。'}
-  return Object.entries(reasons).find(([code])=>message.includes(code))?.[1]??'索引查询暂未完成，已有结果保留。可重新查询或核对检索覆盖。'
+  return Object.entries(reasons).find(([code])=>message.includes(code))?.[1]??(smart?'无法核对智能筛选，结果已暂停显示。可重新查询或退出筛选。':'索引查询暂未完成，已有结果保留。可重新查询或核对检索覆盖。')
 }

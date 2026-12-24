@@ -102,7 +102,7 @@ export function createLegacyReadOnlyWorkspace(input: {
                 counts,
                 limitations: [
                     'The selected legacy database is held in a read-only transaction and is never migrated or attached to a writer.',
-                    'Preview reads are limited to the separately selected asset root and supported image bytes.',
+                    'Preview and requested original reads are limited to the selected asset root and supported image bytes.',
                     'Legacy content is not automatically copied into the active library.'
                 ]
             };
@@ -154,20 +154,24 @@ export function createLegacyReadOnlyWorkspace(input: {
         return (await list()).filter((item) => !value ||
             [item.title, item.fileName, ...item.tags].some((field) => field.toLocaleLowerCase().includes(value)));
     };
-    const readPreview = async (assetId: string): Promise<Uint8Array> => {
+    const readImage = async (assetId: string, original: boolean): Promise<Uint8Array> => {
+        const owner = active;
         if (!ID.test(assetId))
             throw new Error('LEGACY_READONLY_REQUEST_INVALID');
         const { db, selection } = await requireReady(database, active);
-        const row = db.prepare('SELECT thumbnail_path AS thumbnailPath FROM assets WHERE id = ?').get(assetId) as {
-            thumbnailPath: string;
-        } | undefined;
-        if (!row?.thumbnailPath)
+        const retained = original && (db.pragma('table_info(assets)') as {name: string}[]).some(field => field.name === 'original_path');
+        const query = !original ? 'SELECT thumbnail_path AS reference FROM assets WHERE id = ?'
+            : retained ? "SELECT coalesce(nullif(original_path, ''),file_path) AS reference FROM assets WHERE id = ?"
+            : 'SELECT file_path AS reference FROM assets WHERE id = ?';
+        const row = db.prepare(query).get(assetId) as { reference: string } | undefined;
+        if (!row?.reference || !owner || owner !== active)
             throw new Error('LEGACY_READONLY_PREVIEW_UNAVAILABLE');
-        const candidate = await resolvePreviewPath(row.thumbnailPath, selection);
+        const candidate = await resolveImagePath(row.reference, selection);
+        const expected = await regularFileNode(candidate);
         const handle = await fs.open(candidate, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
         try {
             const before = await handle.stat({ bigint: true });
-            if (!before.isFile() || before.size <= 0n || before.size > BigInt(MAX_PREVIEW_BYTES)) {
+            if (!sameFileNode(expected, toFileNode(before)) || !before.isFile() || before.size <= 0n || before.size > BigInt(MAX_PREVIEW_BYTES)) {
                 throw new Error('LEGACY_READONLY_PREVIEW_UNAVAILABLE');
             }
             const bytes = await handle.readFile();
@@ -176,13 +180,18 @@ export function createLegacyReadOnlyWorkspace(input: {
                 bytes.byteLength !== Number(after.size) || !isSupportedImage(bytes)) {
                 throw new Error('LEGACY_READONLY_PREVIEW_UNAVAILABLE');
             }
-            await assertPreparedReview(active!);
+            await assertPreparedReview(owner);
+            if (candidate !== await resolveImagePath(row.reference, selection) ||
+                !sameFileNode(expected, await regularFileNode(candidate)) || active !== owner || database !== db || !db.open)
+                throw new Error('LEGACY_READONLY_REVIEW_STALE');
             return new Uint8Array(bytes);
         }
         finally {
             await handle.close();
         }
     };
+    const readPreview = (assetId: string) => readImage(assetId, false);
+    const readOriginal = (assetId: string) => readImage(assetId, true);
     const close = async () => {
         if (database?.open)
             database.close();
@@ -202,7 +211,7 @@ export function createLegacyReadOnlyWorkspace(input: {
         if (invariantError)
             throw invariantError;
     };
-    return Object.freeze({ inspect, prepare, confirm, list, search, readPreview, close });
+    return Object.freeze({ inspect, prepare, confirm, list, search, readPreview, readOriginal, close });
 }
 function normalizeSelection(selection: LegacySelection): LegacySelection {
     return {
@@ -240,19 +249,21 @@ async function requireReady(database: Database.Database | null, active: Prepared
     await assertPreparedReview(active);
     return { db: database, selection: active.selection };
 }
-async function resolvePreviewPath(reference: string, selection: LegacySelection): Promise<string> {
+async function resolveImagePath(reference: string, selection: LegacySelection): Promise<string> {
     if (typeof reference !== 'string' || reference.includes('\0')) {
         throw new Error('LEGACY_READONLY_PREVIEW_UNAVAILABLE');
     }
     const lexical = reference.startsWith('~/')
         ? path.resolve(selection.tildeRootDirectory ?? selection.assetRootDirectory, reference.slice(2))
-        : path.resolve(reference);
+        : path.resolve(selection.assetRootDirectory, reference);
     assertInside(selection.assetRootDirectory, lexical);
     const [realRoot, realCandidate] = await Promise.all([
         fs.realpath(selection.assetRootDirectory),
         fs.realpath(lexical)
     ]);
     assertInside(realRoot, realCandidate);
+    if (path.relative(realRoot, realCandidate).normalize('NFC') !== path.relative(selection.assetRootDirectory, lexical).normalize('NFC'))
+        throw new Error('LEGACY_READONLY_PREVIEW_UNAVAILABLE');
     const stat = await fs.lstat(realCandidate, { bigint: true });
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0n || stat.size > BigInt(MAX_PREVIEW_BYTES)) {
         throw new Error('LEGACY_READONLY_PREVIEW_UNAVAILABLE');
@@ -263,7 +274,7 @@ async function isSafePreviewCandidate(reference: string, selection: LegacySelect
     if (!reference)
         return false;
     try {
-        await resolvePreviewPath(reference, selection);
+        await resolveImagePath(reference, selection);
         return true;
     }
     catch {

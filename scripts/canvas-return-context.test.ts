@@ -11,3 +11,14 @@ await test('same verified scope returns folder/filter/viewport context while dif
  useLibraryViewStore.getState().setScope(null);assert.equal(readCanvasSession(scope),null)
  holdCanvasSession('unopened',value);assert.equal(readCanvasSession('unopened'),null);clearCanvasSession()
 })
+
+await test('history retains a paused external example at every location without retaining the grant',()=>{
+ const scope='["fixture-library","session"]'
+ const bookmark={query:'',site:'',tags:[],options:{mode:'lexical' as const,example:{grant:'query-file:ephemeral'}},quick:[],category:'',order:[],inspect:false,neighborIds:[],scrollTop:0,depth:1,at:0}
+ const value={history:[{destination:'all' as const,bookmark},{destination:'folders' as const,folder:'f',bookmark}],cursor:1,density:200,quick:[],category:'',scrollTop:0}
+ holdCanvasSession(scope,value)
+ const saved=readCanvasSession(scope)!
+ assert.deepEqual(saved.history.map(entry=>entry.bookmark?.options.example),[{},{}])
+ assert.equal(bookmark.options.example.grant,'query-file:ephemeral')
+ clearCanvasSession()
+})

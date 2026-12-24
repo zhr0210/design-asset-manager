@@ -7,6 +7,7 @@ import type Database from 'better-sqlite3'
 import { transferModelFile, verifyTransferredFile } from '../../model-library-workspace/model-file-transfer'
 import type { PublicModelFetch } from '../../model-library-workspace/huggingface-model-source'
 import type { VisionModelFile } from '../../model-library/vision-model-artifact'
+import type { ModelEngineOption } from '../../../shared/contracts/managed-model-library.contract'
 import { LLAMA_MIT_NOTICE } from './llama-mit-notice'
 
 type Variant = 'cpu' | 'cuda-13.4' | 'macos-arm64' | 'macos-x64'
@@ -14,8 +15,16 @@ export interface NativeGgufRuntimeBinding {
   executable: string; root: string; variant: Variant; release: string; fingerprint: string;
   files: VisionModelFile[];
 }
-const RELEASE = 'b11429', COMMIT = 'd81235049384534c167caea52b85a694f6103d14'
-const SOURCES = {
+const standard = {release:'b11429',commit:'d81235049384534c167caea52b85a694f6103d14'}
+const mini = {
+  release:'b13360', commit:'ef7927ca1fc26053df1b433f57eb703191150fe7',
+  file:{name:'llama-b13360-bin-macos-arm64.tar.gz',bytes:17622604,sha256:'489781cbc058763ee5f2b1ff5803c97df63a2d2f513cd7be48cd2366910901ba'}
+}
+export function miniCpmEngine(): ModelEngineOption {
+  if(process.platform!=='darwin'||process.arch!=='arm64') throw Error('LOCAL_RUNTIME_PLATFORM_UNSUPPORTED')
+  return {...nativeEngineOptions()[0], release:mini.release,files:[{...mini.file}],downloadBytes:mini.file.bytes}
+}
+const standardSources = {
   'macos-arm64': [{name:'llama-b11429-bin-macos-arm64.tar.gz',bytes:11971406,sha256:'740288ec6887be94280a5dfa25b5e23a78285cab104519e6c7e218904ee82459'}],
   'macos-x64': [{name:'llama-b11429-bin-macos-x64.tar.gz',bytes:11487431,sha256:'29ac3ea02be6bd143e824973f2cc5fa74bc4094393a9eaab0ff6814f19dd8522'}],
   cpu: [{ name: 'llama-b11429-bin-win-cpu-x64.zip', bytes: 19398918, sha256: '1283323272b04cd07905816a597a0da810918102de958f4ff6f7bbaa70ed2efe' }],
@@ -24,12 +33,29 @@ const SOURCES = {
     { name: 'cudart-llama-bin-win-cuda-13.4-x64.zip', bytes: 423535356, sha256: '738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668' },
   ],
 } as const
-const VARIANTS = Object.keys(SOURCES) as Variant[]
+const VARIANTS = Object.keys(standardSources) as Variant[]
 const target = (variant: Variant) => variant.startsWith('macos-') ? 'darwin-' + variant.slice(6) : 'win32-x64'
+const tarLimit = 256 * 1024 ** 2
+const zipLimit = 3 * 1024 ** 3
+function diskRequirement(variant: Variant) {
+  const files = standardSources[variant]
+  const downloads = files.reduce((sum, file) => sum + file.bytes, 0)
+  const extracted = variant.startsWith('macos-') ? 2 * tarLimit : files.length * zipLimit
+  return Math.max(3 * 1024 ** 3, downloads + extracted + 256 * 1024 ** 2)
+}
+export function nativeEngineOptions(installed: readonly string[] = []): ModelEngineOption[] {
+  return VARIANTS.filter(variant => target(variant) === process.platform + '-' + process.arch).map(variant => {
+    const files = standardSources[variant].map(file => ({ ...file }))
+    const present = installed.includes(variant)
+    return { variant, release: standard.release, files, installed: present,
+      license: variant === 'cuda-13.4' ? 'llama.cpp MIT + NVIDIA CUDA' : 'llama.cpp MIT',
+      downloadBytes: present ? 0 : files.reduce((sum, file) => sum + file.bytes, 0),
+      requiredBytes: present ? 0 : diskRequirement(variant) }
+  })
+}
 const executableName = (variant: Variant) => variant.startsWith('macos-') ? 'llama-server' : 'llama-server.exe'
 const allowedNative = (name: string, variant: Variant) => variant.startsWith('macos-') ? name === 'llama-server' || /\.(dylib|metallib|txt|md)$/.test(name) : /\.(exe|dll|txt|md)$/i.test(name)
 const MARKER = '.dam-native-runtime-store'
-const sourceUrl = (name: string) => `https://github.com/ggml-org/llama.cpp/releases/download/${RELEASE}/${name}`
 export function assertNativeRuntimeUrl(value: string) {
   const url = new URL(value)
   if (url.protocol !== 'https:' || url.username || url.password || url.port ||
@@ -43,7 +69,11 @@ interface PackageRecord {
 
 /** Shipped public release digests, owned staging, bounded ZIP extraction and
  * byte-bound executables. No scripts, PATH discovery or publisher-signature claim. */
-export function createManagedGgufPackages(d: { database: Database.Database; root: string; fetch: PublicModelFetch; changed(): void }) {
+export function createManagedGgufPackages(d: { database: Database.Database; root: string; fetch: PublicModelFetch; changed(): void; miniCpmProbe?: boolean }) {
+  if(d.miniCpmProbe) miniCpmEngine()
+  const {release:RELEASE,commit:COMMIT}=d.miniCpmProbe?mini:standard
+  const SOURCES=d.miniCpmProbe?{...standardSources,'macos-arm64':[mini.file]}:standardSources
+  const sourceUrl = (name: string) => `https://github.com/ggml-org/llama.cpp/releases/download/${RELEASE}/${name}`
   d.database.exec('CREATE TABLE IF NOT EXISTS managed_gguf_packages(variant TEXT PRIMARY KEY,record TEXT NOT NULL)')
   const root = path.resolve(d.root)
   let active: Promise<NativeGgufRuntimeBinding> | undefined, controller: AbortController | undefined
@@ -157,7 +187,7 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
       ownedRecord.state = 'preparing'; ownedRecord.error = null; save(ownedRecord)
       const directory = await checkedDirectory(ownedRecord)
       const disk = await fs.statfs(root)
-      if (disk.bavail * disk.bsize < 3 * 1024 ** 3) throw Error('MODEL_DISK_SPACE_INSUFFICIENT')
+      if (!Number.isSafeInteger(disk.bavail * disk.bsize) || disk.bavail * disk.bsize < diskRequirement(variant)) throw Error('MODEL_DISK_SPACE_INSUFFICIENT')
       let prior = 0
       for (const file of SOURCES[variant]) {
         await transferModelFile({ file, stage: directory, fetch: d.fetch, signal,
@@ -216,7 +246,7 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
             if(entry.type==='SymbolicLink' && (!/^[A-Za-z0-9._-]+$/.test(entry.linkpath??'')||entry.linkpath==='.'||entry.linkpath==='..')) invalidArchive = true
             if(entry.type==='SymbolicLink' && entry.linkpath)aliases.set(name,path.posix.join(path.posix.dirname(name),entry.linkpath))
             names.add(name);expanded+=entry.size
-            if(!Number.isSafeInteger(expanded)||expanded>256*1024**2||entry.size>128*1024**2) invalidArchive = true
+            if(!Number.isSafeInteger(expanded)||expanded>tarLimit||entry.size>128*1024**2) invalidArchive = true
           }})
           if (invalidArchive) throw Error('NATIVE_RUNTIME_ARCHIVE_UNSAFE')
           signal.throwIfAborted()
@@ -233,9 +263,14 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
             names.has(name.toLowerCase()) || (kind && kind !== 0x8000 && kind !== 0x4000) || (entry.generalPurposeBitFlag & 1))
             throw Error('NATIVE_RUNTIME_ARCHIVE_UNSAFE')
           names.add(name.toLowerCase()); expanded += entry.uncompressedSize
-          if (!Number.isSafeInteger(expanded) || expanded > 3 * 1024 ** 3 || entry.uncompressedSize > 1024 ** 3)
+          if (!Number.isSafeInteger(expanded) || expanded > zipLimit || entry.uncompressedSize > 1024 ** 3)
             throw Error('NATIVE_RUNTIME_ARCHIVE_UNSAFE')
         } })
+        }
+        let aliasBytes = 0
+        function accountAlias(bytes: number) {
+          aliasBytes += bytes
+          if (!Number.isSafeInteger(aliasBytes) || aliasBytes > tarLimit) throw Error('NATIVE_RUNTIME_ARCHIVE_UNSAFE')
         }
         const collect = async (folder: string) => {
           for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
@@ -244,6 +279,7 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
             if (entry.isSymbolicLink()) {
               const resolved=await fs.realpath(source),relative=path.relative(extracted,resolved),stat=await fs.stat(resolved)
               if(!variant.startsWith('macos-')||relative.startsWith('..')||path.isAbsolute(relative)||!stat.isFile()||!allowedNative(entry.name,variant))throw Error('NATIVE_RUNTIME_ARCHIVE_UNSAFE')
+              accountAlias(stat.size)
               await fs.copyFile(resolved,path.join(native,entry.name),fs.constants.COPYFILE_EXCL)
               continue
             }
@@ -267,6 +303,7 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
           }
           const source=path.resolve(extracted,resolved),relative=path.relative(extracted,source),stat=await fs.lstat(source)
           if(relative.startsWith('..')||path.isAbsolute(relative)||!stat.isFile()||stat.isSymbolicLink())throw Error('NATIVE_RUNTIME_ARCHIVE_UNSAFE')
+          accountAlias(stat.size)
           await fs.copyFile(source,path.join(native,base),fs.constants.COPYFILE_EXCL)
         }
       }
@@ -301,6 +338,12 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
     }
   }
   return {
+    isInstalled(binding: NativeGgufRuntimeBinding) {
+      if (!VARIANTS.includes(binding.variant) || binding.release !== RELEASE ||
+        target(binding.variant) !== process.platform + '-' + process.arch) return false
+      const record = read(binding.variant)
+      return record?.state === 'ready' && !!record.fingerprint && record.fingerprint === binding.fingerprint
+    },
     status() { return { release: RELEASE, state: active ? 'preparing' : last?.state ?? 'unconfigured',
       variant: last?.variant ?? null, completedBytes: last?.completedBytes ?? 0,
       totalBytes: last ? SOURCES[last.variant].reduce((sum, file) => sum + file.bytes, 0) : 0,

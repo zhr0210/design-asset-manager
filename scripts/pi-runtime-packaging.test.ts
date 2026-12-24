@@ -17,6 +17,31 @@ await test('staged ASAR-external resource layout verifies and starts the fixed w
  const release=JSON.parse(original.toString()),node=path.join(target,release.nodePath);assert.equal(createHash('sha256').update(await fs.readFile(node)).digest('hex'),release.files[release.nodePath]);await fs.rename(node,node+'.fixture');await assert.rejects(runtime.verify());await fs.rename(node+'.fixture',node)
  const packageJson=JSON.parse(await fs.readFile('package.json','utf8'));assert.ok(packageJson.build.extraResources.some((r:any)=>r.to==='pi-runtime'&&r.filter.includes('runtime/**/*')))
 })
+await test('packaged Pi omits development files, verifies every remaining resource and runs offline',async()=>{
+ const manifest=JSON.parse(await fs.readFile('pi-runtime/release.json','utf8'))
+ const target=path.join(root,'distribution')
+ const omitted=(relative:string)=>relative.startsWith('node_modules/')&&/\.(?:[mc]?ts|map)$/.test(relative)
+ await fs.cp(path.resolve('pi-runtime'),target,{recursive:true,verbatimSymlinks:true,
+  filter:source=>!omitted(path.relative('pi-runtime',source).split(path.sep).join('/'))})
+ const host=createPiRuntimeHost({root:target,packaged:true})
+ const expected=Object.keys(manifest.files).filter(file=>!omitted(file))
+ const verified=await host.verify()
+ assert.equal(verified.verification.filesRead,expected.length)
+ assert.ok(expected.length<Object.keys(manifest.files).length)
+ const result=await host.execute<any[]>({kind:'models',connection:{id:'offline',providerKind:'anthropic',baseUrl:'https://api.anthropic.com',authMode:'none'}},AbortSignal.timeout(20000))
+ assert.ok(result.length>0)
+ const extra=path.join(target,'node_modules','extra.d.ts')
+ await fs.writeFile(extra,'fixture')
+ await assert.rejects(host.verify(),/PI_RUNTIME_CHANGED/)
+ await fs.unlink(extra)
+ const runtimeFile=expected.find(file=>file.startsWith('node_modules/')&&file.endsWith('.js'))!
+ await fs.appendFile(path.join(target,runtimeFile),' ')
+ await assert.rejects(host.verify(),/PI_RUNTIME_CHANGED/)
+ await fs.unlink(path.join(target,runtimeFile))
+ await assert.rejects(host.verify(),/PI_RUNTIME_CHANGED/)
+ const config=JSON.parse(await fs.readFile('package.json','utf8')).build.extraResources.find((r:any)=>r.to==='pi-runtime')
+ for(const ext of ['ts','mts','cts','map'])assert.ok(config.filter.includes('!node_modules/**/*.'+ext))
+})
 await fs.rm(root,{recursive:true,force:true})
 import {spawnSync} from 'node:child_process'
 import {PI_PROVIDER_ENDPOINTS,PI_PROVIDER_AUTH_MODES} from '../src/shared/constants/pi-provider-presets'

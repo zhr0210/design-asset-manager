@@ -1,4 +1,4 @@
-// Actual FocusView + FocusCanvas + NotebookSession with deferred synthetic reads.
+// Actual NotebookDialog + FocusCanvas + NotebookSession with deferred synthetic reads.
 // No Host, database, source media, account, model or provider. This is not formal CU.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -17,7 +17,7 @@ const evidenceRoot = process.env.DAM_NOTEBOOK_RECONCILE_VIEW_EVIDENCE_ROOT
 if (evidenceRoot) await fs.mkdir(evidenceRoot, { recursive: true })
 const sha256 = value => createHash('sha256').update(value).digest('hex')
 const sourcePaths = [
-  'src/renderer/components/gallery/FocusView.tsx',
+  'src/renderer/components/gallery/NotebookDialog.tsx',
   'src/renderer/components/gallery/FocusCanvas.tsx',
   'src/renderer/components/gallery/focus-notes.ts',
   'src/renderer/components/library/canvas/notebook-session.ts',
@@ -42,12 +42,12 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
   })
 } }], stdin: { resolveDir: process.cwd(), loader: 'jsx', contents: `
  import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
- import {FocusView} from './src/renderer/components/gallery/FocusView';
+ import {NotebookDialog} from './src/renderer/components/gallery/NotebookDialog';
  import {createNotebookSession} from './src/renderer/components/library/canvas/notebook-session';
  import {installWorkspaceClient} from './src/renderer/workspace-client';
  import {currentWorkspaceDraft,flushWorkspaceDrafts} from './src/renderer/workspace-drafts';
  import {WorkspaceConnectionError} from './src/shared/client/workspace-connection-error';
- import './src/renderer/components/gallery/tokens.css';import './src/renderer/components/gallery/gallery.css';
+ import './src/renderer/components/gallery/tokens.css';import './src/renderer/components/gallery/gallery.css';import './src/renderer/components/library/canvas/library-canvas.css';
  const clone=value=>structuredClone(value),scope={libraryIdentity:'library:fixture',generation:'generation:fixture'},writes=[],reads=[],draftPuts=[];
  const book=(id,name)=>({pages:[{id,name,elements:[]}],active:id});
  const make=(id,name)=>({book:book(id,name),revision:1,sessionToken:'session:fixture',sourceRef:'preview:fixture',requiresUpgrade:false});
@@ -61,7 +61,7 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
  installWorkspaceClient({library:api,transitions:{ready:async()=>{}},drafts:{put:async input=>{draftPuts.push(clone(input));return input},remove:async()=>({success:true})}});
  const session=createNotebookSession(scope,()=>api),src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="560"><rect width="480" height="560" fill="#eeeeee"/></svg>');
  const items=[{id:'asset:one',title:'Synthetic first notebook',src,kind:'image'},{id:'asset:two',title:'Synthetic second notebook',src,kind:'image'}];
- function App(){const [active,setActive]=useState('asset:one');viewId=active;return <div className="gallery-design minimal-prototype"><button onClick={()=>setActive('asset:one')}>重新打开第一张</button><button onClick={()=>setActive('asset:two')}>重新打开第二张</button>{active&&<FocusView asset={items.find(value=>value.id===active)} items={items} change={setActive} close={()=>setActive(null)} notebook={session} video={null} details={<p>Controlled synthetic notebook</p>}/>}</div>}
+ function App(){const [active,setActive]=useState('asset:one');viewId=active;return <><button onClick={()=>setActive('asset:one')}>重新打开第一张</button><button onClick={()=>setActive('asset:two')}>重新打开第二张</button><div className="gallery-design minimal-prototype notebook-surface">{active&&<NotebookDialog asset={items.find(value=>value.id===active)} close={()=>setActive(null)} notebook={session} media={load=><img src={src} onLoad={e=>load(e.currentTarget)}/>}/>}</div></>}
  window.fixture={inspect:()=>clone({saved,writes,reads,draftPuts,books:session.load(),dirty:session.dirty(),transient:session.hasTransient(),viewId,pendingRead:Boolean(pendingRead),workspaceDraft:currentWorkspaceDraft({...scope,kind:'notebook',entityId:'asset:one'})??null}),
   flush:()=>flushWorkspaceDrafts(),peer:()=>{saved['asset:one']={...saved['asset:one'],revision:2,book:book('page:one','Peer committed first page')}},holdRead:()=>{holdNextRead=true},loseReply:()=>{loseNextReply=true},
   releaseRead:()=>{if(!pendingRead)throw Error('NO_PENDING_NOTEBOOK_READ');const operation=pendingRead;pendingRead=null;operation.resolve({success:true,value:clone(operation.snapshot)})}};
@@ -142,21 +142,9 @@ try {
     assert.equal(saved.writes[1].expectedRevision, 2); assert.deepEqual(saved.saved['asset:one'].book, book)
   }))
 
-  await test('a pending old-asset reconciliation cannot replace current second-asset input after navigation', async () => withNotebook(async ({ page, name, reconcile, inspect, release, realClick }) => {
-    await page.evaluate(() => window.fixture.holdRead()); await reconcile().click(); await page.waitForFunction(() => window.fixture.inspect().pendingRead)
-    const next = page.getByRole('button', { name: '下一张', exact: true })
-    if (await next.isEnabled()) await next.click(); else { await realClick(next); assert.equal((await inspect()).viewId, 'asset:one') }
-    if ((await inspect()).viewId === 'asset:two') {
-      await name().waitFor(); await name().fill('Second asset input retained')
-      await release(); assert.equal(await name().inputValue(), 'Second asset input retained')
-      assert.equal((await inspect()).books['asset:two'].pages[0].name, 'Second asset input retained')
-    } else {
-      await release(); await next.click(); await name().waitFor(); assert.equal(await name().inputValue(), 'Original second page')
-    }
-  }))
   await test('closing and reopening during reconciliation cannot let a new view revert the reviewed first-asset pages', async () => withNotebook(async ({ page, name, reconcile, inspect, release, screenshot, realClick }) => {
     await page.evaluate(() => window.fixture.holdRead()); await reconcile().click(); await page.waitForFunction(() => window.fixture.inspect().pendingRead)
-    const close = () => page.getByRole('button', { name: '关闭专注模式', exact: true })
+    const close = () => page.getByRole('button', { name: '关闭图片笔记', exact: true })
     if (await close().isEnabled()) await close().click(); else { await realClick(close()); assert.equal((await inspect()).viewId, 'asset:one') }
     if ((await inspect()).viewId === null) {
       await page.getByRole('button', { name: '重新打开第二张', exact: true }).click(); await name().waitFor()

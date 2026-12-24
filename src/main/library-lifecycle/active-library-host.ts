@@ -1,3 +1,6 @@
+import {readTraceRecord,vectorHash} from './vector-provenance'
+import {validateVectorIntake,verifyVectorInput,checkVectorSource,existingTrace,
+  readVectorStatus as vectorStatus, readStoredVector as storedVector} from './vector-library'
 import {readBackgroundOcr as readOcrBackground,claimBackgroundOcr as claimOcrBackground,markBackgroundOcrSent,commitBackgroundOcr as commitOcrBackground,finishBackgroundOcr as finishOcrBackground,releaseBackgroundOcrClaim,type BackgroundOcrAuthority} from '../background-ocr/background-ocr-storage'
 import {readBackgroundAnalysis as readBackground,changeBackgroundIntent as changeBackground,suspendBackgroundCountCache} from '../background-analysis/background-analysis-storage'
 import {beginBasicRequest,claimBasic,markBasicSent,commitCaption as saveCaption,commitBasicOutput,finishBasic,captions,readBasicAttempts as basicAttempts,recoverBasic,reconcileBasicAnalysis,type BasicAuthority} from '../background-analysis/basic-analysis-storage'
@@ -6,7 +9,7 @@ import {reconcileTagExecutions,readTagRecovery as readRecovery,readTagReceipt} f
 import {readTagDecisionContext as readDecisionContext} from '../independent-tags/tag-decision-storage'
 import {readBoundedPreviewBytes} from './bounded-preview-reader'
 import {readTagExecutionRequest as readTagRequest,markTagExecutionSent as markTagSent,claimTagExecution as claimTags,commitTagExecution as commitTags,finishTagExecution as finishTags,readTagExecution as readTags,readCurrentTag,type TagExecutionBinding} from '../independent-tags/tag-execution-storage'
-import {readOcr as readSavedOcr,commitOcr as commitSavedOcr,correctOcr as correctSavedOcr} from '../ocr/ocr-storage'
+import {readOcr as readSavedOcr,commitOcr as commitSavedOcr} from '../ocr/ocr-storage'
 import { readTagIntentContext as readTagContext, readTagIntents as readSavedTagIntents, tagIntentFail } from '../independent-tags/tag-intent-storage'
 import type { TagIntentTestHooks } from '../independent-tags/tag-intent-backup'
 import { createHostSchemaMaintenance, type HostMaintenanceStorage } from './host-schema-maintenance.internal'
@@ -14,16 +17,24 @@ import {readWorkMedia as readSavedWorkMedia,writeWorkMedia as writeSavedWorkMedi
 import type {WorkVideoRuntime} from '../work-mode/windows-video-runtime'
 import {readWorkSets as readSavedWorkSets,writeWorkLayout as writeSavedWorkLayout} from './work-sets'
 import {measurePreviewColors as measureColors} from './measure-preview-colors'
+import {validateCreativeRead} from '../../shared/contracts/creative-notes.contract'
+import {readCreativeNote as inspectCreativeNote,verifyCreativeSources} from './creative-notes'
+import {validateUsageRead} from '../../shared/contracts/asset-usage.contract'
+import {readAssetUsage as inspectUsage,verifyUsageOriginal} from './asset-usage'
+import {validateSmartRead} from '../../shared/contracts/smart-filter.contract'
+import {readSmartFilters as smartCatalog,checkSmartSearch} from './smart-filters'
+import { readAiFolderSummaries } from './active-library-asset-queries'
 import {readOrganization as readLibraryOrganization,writeOrganization as writeLibraryOrganization} from './library-organization'
 import {readNotebook as readAssetNotebook,saveNotebook as saveAssetNotebook} from './asset-notebook'
 import { readAssets, readAssetContext as readSelectedAssetContext } from './active-library-asset-queries'
 import { createAssetSearchIndex, type AssetSearchIndex } from '../asset-search/asset-search-index'
 import {createAssetRetrievalStore,type AssetRetrievalStore,type RetrievalRuntimePort} from '../retrieval-workspace/asset-retrieval-store'
-import {parseRetrievalGeneration,parseAssetSemanticSearch} from '../../shared/contracts/retrieval-workspace.contract'
+import {parseRetrievalGeneration,parseAssetSemanticSearch,parseSimilarityReview} from '../../shared/contracts/retrieval-workspace.contract'
 import type { VisualAdmission } from '../visual-ai/visual-admission'
 import { validateAssetSearchRequest } from '../../shared/contracts/asset-search.contract'
 import { listIntakeRecovery as listRecovery, prepareIntakeRecovery as prepareRecovery, runIntakeRecovery as recoverIntake, type PreparedIntake } from './intake-recovery'
-import { readManagedOriginal as readOwnedOriginal } from './managed-original-read'
+import { MAX_VIDEO_BYTES } from '../work-mode/windows-video-runtime'
+import { readFocusOriginal, readManagedOriginal as readOwnedOriginal } from './managed-original-read'
 import { createActiveLibraryTagMetadata } from './active-library-tag-metadata'
 import { materializeLibrary, rollbackMaterializedLibrary, assertLibraryDataSchema, type MaterializedLibrary } from './library-materialization.internal'
 import fs from 'node:fs/promises'
@@ -49,7 +60,7 @@ import {
   type CreateLibraryPlanProjection,
   type CreateLibraryResult
 } from '../../shared/contracts/active-library.contract'
-import { createSharpSystemPreviewAdapter, safePreviewFileName } from '../capture-intake/sharp-system-preview.adapter'
+import { createSharpSystemPreviewAdapter, renderSystemPreview, safePreviewFileName } from '../capture-intake/sharp-system-preview.adapter'
 import { createSqliteCapturePromotionLifecycleSink } from '../capture-intake/sqlite-asset-lifecycle.adapter'
 import type {
   AddAssetsWorkflow,
@@ -82,6 +93,7 @@ import {
   inspectLibraryControlStore
 } from './library-open-control-store.internal'
 import { readLibraryManifestDeclaration } from './library-manifest.tracer'
+import {backupClosedLibrary,restoreLibraryArchive} from './closed-library-backup'
 import { openReadonlyLibraryDatabase } from './readonly-library-database.internal'
 import {
   createSqliteAssetTrashWorkflow,
@@ -102,7 +114,7 @@ import { LIBRARY_DATABASE_FILE, MANIFEST_FILE, CONTROL_DIRECTORY_NAME, ORIGINALS
 type HostIdentityKind = CaptureIdentityKind | 'tag' | 'trash-plan' | 'revision'
 
 export interface LibraryDirectorySelectionAdapter {
-  selectLibraryDirectory(): Promise<
+  selectLibraryDirectory(purpose?:'backup-destination'|'restore-source'|'restore-destination'): Promise<
     | { kind: 'cancelled' }
     | { kind: 'selected'; directory: string }
   >
@@ -260,7 +272,6 @@ export function createActiveLibraryHost(
     let materialized: MaterializedLibrary | undefined
     try {
       materialized = await materializeLibrary(plan.targetDirectory, check.review, receipt, dependencies.onCreationClaimed, dependencies.onBootstrapLocked)
-      selectedDirectory = materialized.root
       const result = await openDirectory(materialized.root)
       creationPlan = undefined
       return result
@@ -278,13 +289,28 @@ export function createActiveLibraryHost(
     if (binding || state.state === 'opening' || state.state === 'quiescing') throw hostError('library-opening')
     const selected = await dependencies.selectLibraryDirectory()
     if (selected.kind === 'cancelled') return { kind: 'cancelled' as const }
-    selectedDirectory = selected.directory
     return openDirectory(selected.directory)
   })
 
   const reopen = (): Promise<CreateLibraryResult> => enqueueLifecycle(async () => {
     if (!selectedDirectory) throw hostError('library-not-open')
     return openDirectory(selectedDirectory)
+  })
+
+  const archive:ActiveLibraryHost['archive'] = kind => enqueueLifecycle(async () => {
+    if (binding || state.state==='opening' || state.state==='quiescing') throw hostError('library-opening')
+    if (kind==='backup' && (!selectedDirectory || state.state!=='closed')) throw hostError('library-not-open')
+    const source = kind==='restore' ? await dependencies.selectLibraryDirectory('restore-source') :
+      {kind:'selected' as const,directory:selectedDirectory!}
+    if(source.kind==='cancelled')return source
+    const destination=await dependencies.selectLibraryDirectory(kind==='restore'?'restore-destination':'backup-destination')
+    if(destination.kind==='cancelled')return destination
+    try {
+      return await (kind==='backup'?backupClosedLibrary:restoreLibraryArchive)(source.directory,destination.directory)
+    } catch (error) {
+      const full=error instanceof Error && (error.message==='LIBRARY_BACKUP_SPACE'||'code' in error&&error.code==='ENOSPC')
+      throw new ActiveLibraryHostError('library-operation-failed',full?'存储空间不足，未完成复制。':'副本未通过核对，请检查来源、位置与库占用状态。')
+    }
   })
 
   const close = (): Promise<void> => enqueueLifecycle(async () => {
@@ -386,10 +412,19 @@ export function createActiveLibraryHost(
       assetId:asset.id,assetRevision:asset.revision,previewGeneration:asset.thumbnailRef}),
     assertAuthority() { if (binding !== active || inspect().state !== 'ready') throw hostError('library-generation-conflict')
       if(schemaMaintenance.isAdmissionClosed()||businessSuspensions.size)throw hostError('library-quiescing') } })
-  const searchAssetPage: ActiveLibraryHost['searchAssetPage'] = input => run(active => {
+  const smartSpace=(active:Binding)=>{
+    if(!dependencies.retrievalRuntime?.())return null
+    return retrievalStore(active).servingSpace()?.spaceId??null
+  }
+  const filterLibrary=(active:Binding)=>({...active,smartSpace:()=>smartSpace(active)})
+  const searchAssetPage: ActiveLibraryHost['searchAssetPage'] = input => run(async active => {
     const value = validateAssetSearchRequest(input)
     if (value.libraryIdentity !== active.identity || value.generation !== active.generation) throw hostError('library-generation-conflict')
-    return searchIndex(active).search(value)
+    if(!value.smartFilter)return searchIndex(active).search(value)
+    checkSmartSearch(filterLibrary(active),value)
+    const result=await searchIndex(active).search(value)
+    checkSmartSearch(filterLibrary(active),value)
+    return result
   })
   const readSearchIndex: ActiveLibraryHost['readSearchIndex'] = () => run(active => searchIndex(active).status())
   const rebuildSearchIndex: ActiveLibraryHost['rebuildSearchIndex'] = () => run(active => searchIndex(active).rebuild())
@@ -398,8 +433,8 @@ export function createActiveLibraryHost(
     assertAuthority(){if(binding!==active||inspect().state!=='ready'||schemaMaintenance.isAdmissionClosed()||businessSuspensions.size)throw hostError('library-quiescing')},
     readPreview:asset=>readVisualPreview({libraryIdentity:active.identity,generation:active.generation,sessionToken:active.notebookSession,
       assetId:asset.id,assetRevision:asset.revision,previewGeneration:asset.thumbnailRef}),
-    lexical:(input,signal)=>{const {libraryIdentity,generation,query,tagScope,sourceSiteId,tagQueries,folderId,aiFolderId,color,fields,limit,cursor}=input
-      return searchIndex(active).search({libraryIdentity,generation,query,tagScope,sourceSiteId,tagQueries,folderId,aiFolderId,color,fields,limit,cursor},signal)},
+    lexical:(input,signal)=>{const {libraryIdentity,generation,query,tagScope,sourceSiteId,tagQueries,folderId,aiFolderId,untagged,unclassified,mediaType,sort,color,fields,limit,cursor}=input
+      return searchIndex(active).search({libraryIdentity,generation,query,tagScope,sourceSiteId,tagQueries,folderId,aiFolderId,untagged,unclassified,mediaType,sort,color,fields,limit,cursor},signal)},
     filterColors:(ids,color,signal,measure)=>searchIndex(active).filterColors(ids,color,signal,measure),colorCoverage:()=>searchIndex(active).colorCoverage(),
     synchronizeColors:signal=>searchIndex(active).sync(signal),
     lexicalStatus:()=>searchIndex(active).status()})
@@ -407,18 +442,41 @@ export function createActiveLibraryHost(
     try{return await operation(active)}catch(e){if(e instanceof ActiveLibraryHostError)throw e
       const code=e instanceof Error&&/^(RETRIEVAL|ASSET_SEARCH|LOCAL_MODEL|AI_MEMORY|VISUAL)_[A-Z_0-9]+$/.test(e.message)?e.message:'RETRIEVAL_OPERATION_FAILED'
       throw new ActiveLibraryHostError('library-operation-failed',code)}})
-  const retrievalScope=(active:Binding,scope:{libraryIdentity:string;generation:string})=>{
+  const assertLibraryScope=(active:Binding,scope:{libraryIdentity:string;generation:string})=>{
     if(scope.libraryIdentity!==active.identity||scope.generation!==active.generation)throw hostError('library-generation-conflict')}
-  const readRetrievalCoverage:ActiveLibraryHost['readRetrievalCoverage']=()=>retrievalRun(active=>retrievalStore(active).coverage())
+  const readRetrievalCoverage:ActiveLibraryHost['readRetrievalCoverage']=async()=>{
+    const requested=binding
+    if(!requested||state.state!=='ready')throw stateError(state.state)
+    if(businessSuspensions.size)throw hostError('library-quiescing')
+    return enqueueLifecycle(async()=>{
+      if(binding!==requested)throw hostError('library-generation-conflict')
+      return retrievalRun(active=>retrievalStore(active).coverage())
+    })
+  }
   const startRetrievalGeneration:ActiveLibraryHost['startRetrievalGeneration']=input=>retrievalRun(active=>{
-    const value=parseRetrievalGeneration(input);retrievalScope(active,value);return retrievalStore(active).start(value)})
-  const pauseRetrievalGeneration:ActiveLibraryHost['pauseRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{retrievalScope(active,scope);return retrievalStore(active).pause(id)})
-  const resumeRetrievalGeneration:ActiveLibraryHost['resumeRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{retrievalScope(active,scope);return retrievalStore(active).resume(id)})
-  const searchSemanticPage:ActiveLibraryHost['searchSemanticPage']=(input,owner,external)=>retrievalRun(active=>{
-    const value=parseAssetSemanticSearch(input);retrievalScope(active,value);return retrievalStore(active).search(value,owner,external)})
-  const cancelSemanticQuery:ActiveLibraryHost['cancelSemanticQuery']=(scope,queryId,owner)=>retrievalRun(active=>{retrievalScope(active,scope);retrievalStore(active).cancel(queryId,owner)})
+    const value=parseRetrievalGeneration(input);assertLibraryScope(active,value);return retrievalStore(active).start(value)})
+  const pauseRetrievalGeneration:ActiveLibraryHost['pauseRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).pause(id)})
+  const resumeRetrievalGeneration:ActiveLibraryHost['resumeRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).resume(id)})
+  const searchSemanticPage:ActiveLibraryHost['searchSemanticPage']=(input,owner,external,authorization)=>retrievalRun(async active=>{
+    const value=parseAssetSemanticSearch(input)
+    assertLibraryScope(active,value)
+    if(!value.smartFilter)return retrievalStore(active).search(value,owner,external,authorization)
+    checkSmartSearch(filterLibrary(active),value)
+    const result=await retrievalStore(active).search(value,owner)
+    checkSmartSearch(filterLibrary(active),value)
+    return result
+  })
+  const reviewSimilarAssets:ActiveLibraryHost['reviewSimilarAssets']=(input,owner,authorization)=>retrievalRun(async active=>{
+    const value=parseSimilarityReview(input)
+    assertLibraryScope(active,value.search)
+    checkSmartSearch(filterLibrary(active),value.search)
+    const review=await retrievalStore(active).reviewSimilarAssets(value,owner,authorization)
+    checkSmartSearch(filterLibrary(active),value.search)
+    return review
+  })
+  const cancelSemanticQuery:ActiveLibraryHost['cancelSemanticQuery']=(scope,queryId,owner)=>retrievalRun(active=>{assertLibraryScope(active,scope);retrievalStore(active).cancel(queryId,owner)})
   const rebuildRetrievalIndex:ActiveLibraryHost['rebuildRetrievalIndex']=()=>retrievalRun(active=>retrievalStore(active).rebuild())
-  const switchRetrievalSpace:ActiveLibraryHost['switchRetrievalSpace']=(scope,id)=>retrievalRun(active=>{retrievalScope(active,scope);return retrievalStore(active).switchSpace(id)})
+  const switchRetrievalSpace:ActiveLibraryHost['switchRetrievalSpace']=(scope,id,reviewId)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).switchSpace(id,reviewId)})
   const suspendRetrievalWork=()=>binding?.retrieval?.suspend()
   const cancelSemanticOwner=(owner:string)=>binding?.retrieval?.cancelOwner(owner)
   const searchAssets = (queries: readonly string[]) => run((active) => {
@@ -440,7 +498,7 @@ export function createActiveLibraryHost(
   const searchTags = (query: string) => run(active => createActiveLibraryTagMetadata(active.database).searchTags(query))
   const getTag = (id: string) => run(active => createActiveLibraryTagMetadata(active.database).getTag(id))
   const listTrash = () => run((active) => readTrash(active.database))
-  const readPreviewBytes = (designAssetIdentity: string,visualScope?:Parameters<ActiveLibraryHost['readVisualPreview']>[0]) => run(async (active) => {
+  const readBoundPreview = async (active:Binding,designAssetIdentity:string,visualScope?:Parameters<ActiveLibraryHost['readVisualPreview']>[0]) => {
     const checkVisual=()=>{if(!visualScope)return;const c=readTagContext(active,visualScope);if(visualScope.sessionToken!==active.notebookSession||c.asset.revision!==visualScope.assetRevision||c.asset.previewGeneration!==visualScope.previewGeneration)tagIntentFail('TAG_INTENT_SOURCE_CHANGED')}
     checkVisual()
     const row = active.database.prepare(`
@@ -450,7 +508,7 @@ export function createActiveLibraryHost(
       JOIN capture_requests r ON r.capture_request_identity = c.capture_request_identity
       JOIN assets a ON a.id = p.design_asset_identity
       WHERE a.id = ?
-    `).get(designAssetIdentity) as { thumbnailRef: string; format: 'jpeg' | 'png' | 'webp' } | undefined
+    `).get(designAssetIdentity) as { thumbnailRef: string; format: import('../capture-intake/capture-intake.types').SupportedCaptureFormat } | undefined
     if (!row || !/^preview:[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/u.test(row.thumbnailRef)) throw hostError('library-operation-failed')
     const previewPath = path.join(active.previews, safePreviewFileName(row.thumbnailRef.slice('preview:'.length), row.format))
     if (!isInsideDirectory(active.previews, previewPath)) throw hostError('library-operation-failed')
@@ -460,7 +518,9 @@ export function createActiveLibraryHost(
     try {
       const stat = await handle.stat({ bigint: true })
       if (!stat.isFile() || stat.isSymbolicLink()) throw hostError('library-operation-failed')
-      const bytes = visualScope ? await readBoundedPreviewBytes(handle,32*1024*1024) : new Uint8Array(await handle.readFile())
+      const bytes = visualScope || row.format==='svg' ? await readBoundedPreviewBytes(handle,32*1024*1024) : new Uint8Array(await handle.readFile())
+      if (row.format==='svg' && (readTraceRecord(active.database,active.identity,designAssetIdentity).info.previewDigest!==vectorHash(bytes) ||
+          !Buffer.from(bytes.subarray(0,8)).equals(Buffer.from('89504e470d0a1a0a','hex')))) throw hostError('library-recovery-required')
       const parentAfter = await fs.lstat(active.previews, { bigint: true })
       if (!sameDirectoryNode(parentBefore, parentAfter)) throw hostError('library-operation-failed')
       checkVisual()
@@ -468,10 +528,14 @@ export function createActiveLibraryHost(
     } finally {
       await handle.close()
     }
-  })
-  const readPreview=(id:string)=>readPreviewBytes(id)
-  const readVisualPreview:ActiveLibraryHost['readVisualPreview']=input=>readPreviewBytes(input.assetId,input)
+  }
+  const readPreview=(id:string)=>run(active=>readBoundPreview(active,id))
+  const readVisualPreview:ActiveLibraryHost['readVisualPreview']=input=>run(active=>readBoundPreview(active,input.assetId,input))
   const readVisualSession:ActiveLibraryHost['readVisualSession']=scope=>run(active=>{if(scope.libraryIdentity!==active.identity||scope.generation!==active.generation)tagIntentFail('TAG_INTENT_SCOPE_EXPIRED');return{sessionToken:active.notebookSession,leaseIdentity:executionBinding(active).leaseIdentity}},true)
+  const readFocusMedia:ActiveLibraryHost['readFocusMedia']=input=>run(active=>{
+    assertLibraryScope(active,input)
+    return readFocusOriginal(active,input.assetId,input.revision,MAX_VIDEO_BYTES)
+  })
   const readManagedOriginal = (id: string, revision: string, previewGeneration: string) => run(active => readOwnedOriginal(active, id, revision, previewGeneration))
   const createTag: ActiveLibraryHost['createTag'] = input => run(active => createActiveLibraryTagMetadata(active.database).createTag(input))
   const updateTag: ActiveLibraryHost['updateTag'] = (id, input, expected) => run(active => createActiveLibraryTagMetadata(active.database).updateTag(id, input, expected))
@@ -499,7 +563,8 @@ export function createActiveLibraryHost(
       active.database.prepare("UPDATE tags SET usage_count = (SELECT COUNT(*) FROM asset_tags at JOIN asset_lifecycle l ON l.design_asset_identity = at.asset_id WHERE at.tag_id = ? AND at.status = 'confirmed' AND l.lifecycle_state = 'active'), updated_at = ? WHERE id = ?").run(tagId, now, tagId)
     })()
   })
-  const batchAddTagsToAssets = (assetIds: readonly string[], tagIds: readonly string[]) => run((active) => {
+  const batchAddTagsToAssets: ActiveLibraryHost['batchAddTagsToAssets'] = (assetIds, tagIds, scope) => run((active) => {
+    if (scope) assertLibraryScope(active, scope)
     validateTagBatch(active.database, assetIds, tagIds)
     active.database.transaction(() => {
       for (const assetId of assetIds) for (const tagId of tagIds) {
@@ -510,7 +575,8 @@ export function createActiveLibraryHost(
       refreshTagUsage(active.database, tagIds)
     })()
   })
-  const batchRemoveTagsFromAssets = (assetIds: readonly string[], tagIds: readonly string[]) => run((active) => {
+  const batchRemoveTagsFromAssets: ActiveLibraryHost['batchRemoveTagsFromAssets'] = (assetIds, tagIds, scope) => run((active) => {
+    if (scope) assertLibraryScope(active, scope)
     validateTagBatch(active.database, assetIds, tagIds)
     active.database.transaction(() => {
       for (const assetId of assetIds) for (const tagId of tagIds) {
@@ -614,7 +680,9 @@ export function createActiveLibraryHost(
     },
     run,
     quarantine: active => { state = { state: 'recovery-required', identity: active.identity, generation: active.generation } },
-    stateError, hostError, executionBinding, ocrBinding, ocrAuthority,
+    stateError, hostError, smartSpace, executionBinding, ocrBinding, ocrAuthority,
+    verifyCreativeSources:(active,request,proof)=>verifyCreativeSources(active,request,proof,dependencies.resourceAdmission),
+    verifyUsageOriginal: (active,request)=>verifyUsageOriginal(active,request,dependencies.resourceAdmission),
     get hooks() { return dependencies.tagIntentTestHooks }
   }, dependencies.schemaMaintenanceStorage)
   const { enableTagExecution, enableBasicAnalysis,configureBackgroundExecution,configureBackgroundOcr, configureBackgroundAnalysis,
@@ -672,6 +740,31 @@ export function createActiveLibraryHost(
   const importClipboardImageFromReader:ActiveLibraryHost['importClipboardImageFromReader']=(raw,read)=>{
     try{const input=clipboardHeader(raw,false);if(typeof read!=='function')throw hostError('library-operation-failed');return clipboardWork(input,read,true)}catch(error){return Promise.reject(error)}
   }
+  const readVectorStatus:ActiveLibraryHost['readVectorStatus']=(scope,id)=>run(active=>vectorStatus(active,scope,id))
+  const readStoredVector:ActiveLibraryHost['readStoredVector']=scope=>run(active=>storedVector(active,scope))
+  const saveVector:ActiveLibraryHost['saveVector']=async(raw,signal)=>{
+    const input=validateVectorIntake(raw)
+    const verify=async(active:Binding)=>{await verifyVectorInput(active,input,readBoundPreview,signal)}
+    const version=await run(async active=>{
+      await verify(active)
+      return Number(active.database.pragma('user_version',{simple:true}))
+    })
+    if (version<19) await schemaMaintenance.enableVectorIntake(input,verify,signal)
+    return serialRun(async active=>{
+      const info=await verifyVectorInput(active,input,readBoundPreview,signal)
+      const bytes=Buffer.from(input.document)
+      const metadata={...info,previewDigest:vectorHash(await renderSystemPreview(bytes,'svg'))}
+      const prior=await existingTrace(active,input,metadata)
+      if (prior) return prior
+      const {fileName,requestId}=input
+      checkVectorSource(active,input,signal)
+      const saved=await importOwnedImage(active,{fileName,requestId,bytes,
+        source:{kind:'variant',metadata:{...metadata}}},preview,()=>checkVectorSource(active,input,signal))
+      const receipt=await vectorStatus(active,input,requestId)
+      if (receipt.assetId!==saved.assetId || receipt.digest!==metadata.digest) throw hostError('library-recovery-required')
+      return saved
+    })
+  }
   const saveImageVariant = (input: ImageVariantInput, signal?: AbortSignal) => serialRun(async active => {
     const checkSource = () => {
       if (signal?.aborted || input.libraryIdentity !== active.identity || input.generation !== active.generation) throw hostError('library-generation-conflict')
@@ -699,9 +792,13 @@ export function createActiveLibraryHost(
   const inspectTrash = (assetId: string) => run((active) => active.trash.inspect({ designAssetIdentity: assetId }))
 
   const measurePreviewColors:ActiveLibraryHost['measurePreviewColors']=input=>run(async active=>{
-    if(input.libraryIdentity!==active.identity||input.generation!==active.generation)throw hostError('library-generation-conflict')
-    if(!active.database.prepare("SELECT 1 FROM asset_lifecycle WHERE design_asset_identity=? AND lifecycle_state='active'").get(input.assetId))throw hostError('library-operation-failed')
-    return measureColors(await readPreview(input.assetId))
+    assertLibraryScope(active,input)
+    const readRevision=active.database.prepare("SELECT revision FROM asset_lifecycle WHERE design_asset_identity=? AND lifecycle_state='active'").pluck()
+    const revision=readRevision.get(input.assetId)
+    if(revision==null||input.revision!==undefined&&String(revision)!==input.revision)throw hostError('library-operation-failed')
+    const colors=await measureColors(await readPreview(input.assetId))
+    if(readRevision.get(input.assetId)!==revision)throw hostError('library-operation-failed')
+    return colors
   })
   const readOcr:ActiveLibraryHost['readOcr']=scope=>run(active=>readSavedOcr(active,scope))
   const commitOcr:ActiveLibraryHost['commitOcr']=(input,signal)=>run(active=>{
@@ -712,7 +809,7 @@ export function createActiveLibraryHost(
     })()
     if(input.basicClaim)basicAuthority.claims.delete(input.basicClaim.attemptToken);if(input.background)backgroundAuthority.claims.delete(input.background.token);return result
   })
-  const correctOcr:ActiveLibraryHost['correctOcr']=input=>run(active=>correctSavedOcr(active,input))
+  const correctOcr=schemaMaintenance.correctOcr
   const workMediaStatus:ActiveLibraryHost['workMediaStatus']=scope=>run(active=>{const catalog=readSavedWorkSets(active,scope,'device:media-status');return{schemaVersion:Number(active.database.pragma('user_version',{simple:true})),sessionToken:catalog.sessionToken}})
   const enableWorkMedia:ActiveLibraryHost['enableWorkMedia']=input=>schemaMaintenance.enableWorkMedia(input)
   const readWorkMedia:ActiveLibraryHost['readWorkMedia']=input=>run(active=>readSavedWorkMedia(active,input))
@@ -721,6 +818,17 @@ export function createActiveLibraryHost(
   const readWorkSets:ActiveLibraryHost['readWorkSets']=(scope,device)=>run(active=>readSavedWorkSets(active,scope,device))
   const writeWorkSet:ActiveLibraryHost['writeWorkSet']=(input,device,layout)=>schemaMaintenance.writeWorkSet(input,device,layout)
   const writeWorkLayout:ActiveLibraryHost['writeWorkLayout']=(input,device)=>run(active=>writeSavedWorkLayout(active,input,device))
+  const readSmartFilters:ActiveLibraryHost['readSmartFilters']=scope=>run(active=>smartCatalog(filterLibrary(active),validateSmartRead(scope)))
+  const readCreativeNote:ActiveLibraryHost['readCreativeNote']=input=>run(active=>inspectCreativeNote(active,validateCreativeRead(input)))
+  const saveCreativeNote=schemaMaintenance.saveCreativeNote
+  const readAssetUsage:ActiveLibraryHost['readAssetUsage']=input=>run(active=>
+    inspectUsage(active,validateUsageRead(input),dependencies.resourceAdmission))
+  const saveAssetUsage=schemaMaintenance.saveAssetUsage
+  const writeSmartFilter=schemaMaintenance.writeSmartFilter
+  const readAiFolders:ActiveLibraryHost['readAiFolders']=scope=>run(active=>{
+    assertLibraryScope(active,scope)
+    return readAiFolderSummaries(active.database)
+  })
   const readOrganization:ActiveLibraryHost['readOrganization']=scope=>run(active=>readLibraryOrganization(active,scope))
   const writeOrganization:ActiveLibraryHost['writeOrganization']=input=>run(active=>writeLibraryOrganization(active,input))
   const readNotebook:ActiveLibraryHost['readNotebook']=scope=>run(active=>readAssetNotebook(active,scope))
@@ -730,10 +838,11 @@ export function createActiveLibraryHost(
     readBackgroundOcr,configureBackgroundOcr,revokeBackgroundOcr,claimBackgroundOcr,markBackgroundOcrSent:markOcrSent,commitBackgroundOcr,finishBackgroundOcr,
     enableBasicAnalysis,beginBasicRequest:beginBasic,claimBasicAnalysis,markBasicAnalysisSent,commitCaption,finishBasicAnalysis,readCaptions,readBasicAttempts,recoverBasicAnalysis,
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
-    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
-    workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,
-    inspect, prepareCreate, confirmCreate, open, reopen, close, searchAssetPage, readSearchIndex, rebuildSearchIndex,
-    readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,
+    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readCreativeNote,saveCreativeNote,readAssetUsage,saveAssetUsage,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
+    readVectorStatus,readStoredVector,saveVector,
+    workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,
+    inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
+    readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,reviewSimilarAssets,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,
     prepareAddAssets, prepareDroppedAssets, dispatchDroppedAssets, resolveDroppedAssetReferences, dispatchAddAssets, inspectCapture,
     readAssetContext,readBackgroundAnalysis,configureBackgroundAnalysis,changeBackgroundIntent,readTagRecovery,readTagEffectReceipt, readTagDecisionContext,decideTag,holdBusinessAdmission,enableTagExecution,claimTagExecution,markTagExecutionSent,commitTagExecution,finishTagExecution,readTagExecutionRequest,readTagOutbox,ackTagOutbox,readTagExecution, readTagIntentContext, readTagIntents, saveTagIntent,saveTagBatch, listAssets, searchAssets, listTags, searchTags, getTag, listTrash, readPreview, readVisualSession,readVisualPreview, readManagedOriginal, createTag, updateTag, addTagToAsset,
     createTagAlias, removeTagAlias, setTagParent, removeTagFromAsset, batchAddTagsToAssets, batchRemoveTagsFromAssets, replaceTagForAssets, listAssetTags, updateAssetCaption, resetAssetCaptionEdited,
@@ -780,6 +889,7 @@ export function createActiveLibraryHost(
         const recovered=await acquired.lock.lease.runWhileHeld(async()=>{reconcileTagExecutions(database!);reconcileBasicAnalysis(database!)})
         if(recovered.kind!=='completed')throw hostError('library-lock-invalid')
         binding = { notebookSession:randomUUID(), manifestDeclaration:declaration, root, control, managed, staging, previews, identity: declaration.libraryIdentity, generation: store.generation, database, lock: acquired.lock, session, capture, trash }
+        selectedDirectory = root
         state = { state: 'ready', identity: declaration.libraryIdentity, generation: store.generation }
         return { identity: declaration.libraryIdentity, generation: store.generation }
       } catch (error) {
@@ -798,7 +908,11 @@ export function createActiveLibraryHost(
     return createActiveLibraryCaptureWorkflow({
       session,
       selectLocalFiles: dependencies.selectLocalFiles,
-      inspectVideo:async(file)=>{try{if(!dependencies.videoRuntime)return false;await dependencies.videoRuntime.probe(file);return true}catch{return false}},
+      inspectVideo: async file => {
+        if (!dependencies.videoRuntime) return false
+        await dependencies.videoRuntime.probe(file, AbortSignal.timeout(30_000))
+        return true
+      },
       generateSystemPreview: preview,
       createIdentity
     })

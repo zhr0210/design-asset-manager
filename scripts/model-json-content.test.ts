@@ -16,3 +16,16 @@ test('fences cannot bypass truncation, extra prose, unknown fields or limits', (
   assert.throws(()=>parseCaption(response('```json\n{"caption":"咖啡"}\n```','length')),/CAPTION_OUTPUT_TRUNCATED/)
   assert.throws(()=>parseIndependentTags(response('```json\n{"tags":["咖啡"],"caption":"额外"}\n```')),/TAG_OUTPUT_INVALID/)
 })
+
+test('a second value cannot silently replace a model field, including escaped names inside a fence', () => {
+  assert.throws(()=>parseIndependentTags(response('{"tags":["六月"],"tags":["七月"]}')),/TAG_OUTPUT_INVALID/)
+  assert.throws(()=>parseCaption(response('\x60\x60\x60json\n{"caption":"六月","capt\\u0069on":"七月"}\n\x60\x60\x60')),/CAPTION_OUTPUT_INVALID/)
+  const caption = '7:30 · 引号 "caption": 与 \\ 标点'
+  assert.equal(parseCaption(response(JSON.stringify({caption}))),caption)
+})
+
+test('a response cannot end with half of a character or an unbounded JSON structure',()=>{
+  assert.throws(()=>parseCaption(response('{"caption":"poster\\ud800"}')),/CAPTION_OUTPUT_INVALID/)
+  assert.throws(()=>parseCaption(response('{"caption":"poster"}'+' '.repeat(150000))),/CAPTION_OUTPUT_INVALID/)
+  assert.equal(parseCaption(response('{"caption":"\\ud83c\\udf08"}')),'🌈')
+})
