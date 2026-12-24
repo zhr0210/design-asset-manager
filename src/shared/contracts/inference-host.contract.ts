@@ -44,6 +44,7 @@ export const hostErrors: Record<string, string> = {
   HOST_KEY_REQUIRED: '请填写访问密钥。',
   HOST_KEY_REJECTED: '主机拒绝了这把密钥，请核对后重试。',
   HOST_UNREACHABLE: '连不上这台主机。请确认推理服务已启动，并且两台设备在同一网络。',
+  HOST_LOCAL_NETWORK: '连不上这台主机，可能是 macOS 还没有允许 DAM 使用本地网络。请在系统弹窗里选“允许”，或到“系统设置 → 隐私与安全性 → 本地网络”打开 DAM，再重试。如果已经允许，请确认主机已开机并且在同一网络。',
   HOST_UNSUPPORTED: '这个地址不是 DAM 推理主机，或版本不兼容。',
   HOST_REVIEW_EXPIRED: '这次核对已过期，请重新检查连接。',
   HOST_NOT_CONFIGURED: '尚未连接推理主机。',

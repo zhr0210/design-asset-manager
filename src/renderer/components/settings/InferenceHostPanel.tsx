@@ -100,6 +100,7 @@ export default function InferenceHostPanel({ status, setStatus }: { status: Infe
         <Button onClick={() => { setAddress(status.address ?? ''); setEditing(true) }}>{['changed', 'rejected'].includes(status.state) ? '重新连接…' : '更换主机或密钥…'}</Button>
         <Button variant="ghost" onClick={() => setLeaving(true)}>断开…</Button>
       </div>)}
+    {!error && status.state === 'offline' && <Notice>暂时连不上主机，会自动重试。请确认推理服务已启动；在 Mac 上还要在“系统设置 → 隐私与安全性 → 本地网络”里允许 DAM。</Notice>}
     {error && <Notice tone="danger">{error}</Notice>}
   </Group>
 }
