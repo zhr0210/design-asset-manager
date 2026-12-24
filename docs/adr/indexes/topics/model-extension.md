@@ -25,3 +25,4 @@
 | [0165 · Model Trust Revocation Separates Execution And Result Safety](../../0165-model-trust-revocation-separates-execution-and-result-safety.md) | Core | 原文未显式标状态 |
 | [0166 · Local Model Import Is Explicit Verified And Managed](../../0166-local-model-import-is-explicit-verified-and-managed.md) | Supporting | 原文未显式标状态 |
 | [0167 · Model Storage Roots Migrate Transactionally](../../0167-model-storage-roots-migrate-transactionally.md) | Supporting | 原文未显式标状态 |
+| [0496 · 本机其他软件通过带权限的 MCP 密钥使用素材库](../../0496-local-programs-use-the-library-through-scoped-mcp-keys.md) | Core | accepted |

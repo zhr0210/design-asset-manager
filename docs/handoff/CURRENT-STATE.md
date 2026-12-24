@@ -1,5 +1,15 @@
 # DAM 当前可用状态
 
+## 2026-12-23 · 完整工作台与主机推理
+
+分支 `t3/complete-workbench` 在 [ADR 0496](../adr/0496-local-programs-use-the-library-through-scoped-mcp-keys.md)、[0497](../adr/0497-heavy-models-run-on-a-host-the-user-owns.md) 下完成新工作台、助手查库、外部工具密钥、导出和主机推理。范围见 [TASK](../../TASK.md)。
+
+- **真实模型**：虚拟机内的开发构建经 [主机推理](../../src/main/inference-host/README.md) 使用 MiniCPM-V 4.7 1B（标签、描述、基础 OCR）、EmbeddingGemma 2（查找）和 SC117 发布的 Qwen4 UD-Q4_K_XL（助手）。18 张样本已走通收录、分析、标签确认/拒绝/修正、重启后读回、按修正后的标签查到，以及桌面和本机浏览器的助手查库问答。主机上的 Qwen4 不是 Unsloth 发布的文件。
+- **外部工具**：脚本客户端以限定范围的密钥查找、读取并提交标签建议，建议经人工核对后才写入。
+- **查找门槛**只用 18 张样本和约 43 条查询校准，没有更大或真人标注的对照。
+- **未验证**：Windows、安装包（含 macOS 本地网络权限提示）、把素材直接拖到其他软件、MiniCPM 微调。虚拟机与主机之间的连接未加密，只用于本机虚拟网络。
+- 十个旧的标签/后台/Pi 端到端脚本（`tag-*`、`independent-tag-intent`、`background-*`、`ocr-exit`、`pi` 的 `-electron.e2e`）在 `main` 上已因构建替身登记方式改变而不能运行，未接入 CI，本次没有重写；对应路径由[双端验收](../../.codex/skills/verify-dam/features/README.md)和真实模型操作核对。
+
 ## 2026-12-23 · #82 画廊标签写入正式 Host
 
 实验画廊可选用正式 Host 保存标签决定，[集成结果与未验项](../../experiments/gallery/REPORT.md#82--标签采纳接入正式数据层2026-12-23)仅覆盖合成图、临时库和标签替身。正式工作台与默认画廊演示不变，真实 MiniCPM 链路未验。

@@ -59,6 +59,8 @@ flowchart LR
 
 `App`默认进入`/library`，`/settings/*`的AI、标签、仪表盘、旧库与关于页面嵌入Settings；旧地址通过导航workflow的别名兼容，不能据旧route存在恢复退休模块。精确入口和用户行为见[应用页面导航](../design/INTERACTIONS.md#workspace-应用页面导航)。路由字符串是实现定位，不是正式验收中直接跳转的替代。
 
+素材工作台的布局在`styles/workbench.css`，设置在`styles/settings.css`，共用角色在`styles/app-design.css`；`design-system.css`开头的token由DESIGN生成，不手改。启动时由Main重新打开上次的素材库，用户主动关闭过则不打开。
+
 `AppShellContent`对Library和Settings隐藏外壳的旧WorkspaceRail，页面各自呈现对应导航；外壳仍挂载认证、文件选择、恢复、连接和退出/切库覆盖层。`WorkspaceEntrance`在整个设置子树使用稳定`/settings`键，不能改为每个子路由重建并卸载草稿拥有者。Settings的嵌套`Outlet`换页时保留外层路径表单。技术入口见App/AppShell/Settings，具体可见分类/搜索范围以交互规格为准。
 
 ### 状态投影与事件
@@ -146,7 +148,7 @@ Web模糊不等于系统Liquid Glass；现有原生材质接线不证明已达�
 
 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md) 移除工作集和专注模式。无集合路由、独立预览或设备布局恢复。主应用不认领工作集和视频参考草稿，历史数据按[资料库兼容规则](library-lifecycle.md#legacy)保留。
 
-**[本机助手](../design/INTERACTIONS.md#本机助手)。** 画布负责快捷键、原入口焦点和检查器定位。助手的模型设置进入同一工作区的[本机核对表单](../../src/renderer/components/assistant/AssistantSettings.tsx)。离开此页会中止本次文件核对。桌面使用隔离预载的独立浮窗，网页在本页显示同一个面板。返回设置前后的问题只在本窗口、同一库的内存中保留。收起、清空和撤权的后果各自独立。[会话与资源](../../src/main/assistant/README.md)在 Main 维护，单素材卡片不能借用助手会话。
+**[本机助手](../design/INTERACTIONS.md#本机助手)。** 画布负责快捷键、原入口焦点和检查器定位。助手的模型设置进入同一工作区的[本机核对表单](../../src/renderer/components/assistant/AssistantSettings.tsx)。离开此页会中止本次文件核对。两端默认在工作台内显示同一个面板，桌面可改用隔离预载的独立窗口，会话跟随切换。返回设置前后的问题只在本窗口、同一库的内存中保留。收起、清空和撤权的后果各自独立。[会话与资源](../../src/main/assistant/README.md)在 Main 维护，单素材卡片不能借用助手会话。
 
 ### 本节源码与检查入口
 

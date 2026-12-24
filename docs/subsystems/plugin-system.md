@@ -2,14 +2,14 @@
 
 悬浮图片集合在插件系统完成后另行开发。本轮仅按 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md) 移除内置集合与窗口，未实现插件，也未赋予插件访问旧库或窗口的权限。
 
-**状态：目标架构／尚未交付。** 本轮只建立文档和检索入口，不实现公共SDK、MCP Client/Server、插件安装器或隔离运行时，也不执行第三方代码。当前五个运行系统见[软件目录](README.md)，本系统在目录中单列为规划。目标依据为[产品基准](../product/PRODUCT-FOUNDATION.md)、[0483核心边界](../adr/0483-ai-plus-core-product-and-extension-boundaries.md)及[0484现行修订](../adr/0484-extension-contracts-and-deferred-agent-development-access.md)。
+**状态：入站 MCP 已实现；插件、公共 SDK、出站 MCP 和隔离运行时仍是目标架构，尚未交付。** 其他软件可以用带权限的密钥在本机查找素材、查看预览图和提出修改建议，见[外部工具模块](../../src/main/external-tools/README.md)与 [ADR 0496](../adr/0496-local-programs-use-the-library-through-scoped-mcp-keys.md)。除此之外不执行第三方代码。当前五个运行系统见[软件目录](README.md)，本系统在目录中单列为规划。目标依据为[产品基准](../product/PRODUCT-FOUNDATION.md)、[0483核心边界](../adr/0483-ai-plus-core-product-and-extension-boundaries.md)及[0484现行修订](../adr/0484-extension-contracts-and-deferred-agent-development-access.md)。
 
 ## 按问题定位
 
 | 问题 | 章节/权威细则 | 状态与边界 |
 | --- | --- | --- |
 | 插件能提供哪些功能 | [目标职责](#职责与状态权威)、[扩展面契约](../product/specs/model-extension.md#adr-0154) | 先选少量命名能力验证，七个参考面不是已冻结MVP |
-| 其他软件怎样接入/MCP是什么 | [协议与宿主](#协议与宿主边界) | 入站服务、出站工具连接和可安装插件是不同范围，协议不替代领域契约/隔离 |
+| 其他软件怎样接入/MCP是什么 | [外部工具模块](../../src/main/external-tools/README.md)、[协议与宿主](#协议与宿主边界) | 入站服务、出站工具连接和可安装插件是不同范围，协议不替代领域契约/隔离 |
 | 开发、安装、启用、禁用、更新/卸载 | [目标生命周期](#正式入口与运行链) | 开发与安装/执行/发布许可分别处理，尚无交付流程 |
 | 权限、原件、结果与用户数据 | [失败与保护](#失败取消与兼容保护) | Host统一授权/写入，插件只提议结果；卸载不删既有用户资料 |
 | 当前可复用代码与缺口 | [源码与详细机制](#源码与详细机制) | 内部Client/IPC是复用线索，不是公开SDK或第三方授权 |
@@ -31,7 +31,7 @@
 
 ## 正式入口与运行链
 
-以下为目标流程，不是当前可点击功能；具体首批插件、语言/运行单元、UI插槽、包格式和稳定兼容承诺仍须结合实际消费者确定，不在文档任务冻结。
+以下为插件的目标流程，不是当前可点击功能（入站 MCP 除外）；具体首批插件、语言/运行单元、UI插槽、包格式和稳定兼容承诺仍须结合实际消费者确定，不在文档任务冻结。
 
 1. **开发**：模板/Schema/类型/示例与测试 → 明确开发工作区 → 校验/打包。开发授权不默认包括真实库、凭据、执行生成代码或发布；外部AI开发连接器仍按0484暂缓范围处理。
 2. **安装/更新**：用户选择来源/包 → 看兼容性与权限 → 完整校验与暂存 → 原子登记；失败保留旧版本。权限扩大的更新不能自动激活，签名不代替安全/质量验证。
@@ -63,6 +63,7 @@ Windows/macOS按实际目标验证安装/执行隔离、系统交付、取消/�
 | 已有入口 | 可复用责任 | 尚需插件专项补齐 |
 | --- | --- | --- |
 | [Host模块](../../src/main/local-host/README.md)、[命名Client](../../src/shared/client/workspace-client.ts) | 正式业务/会话/事务与传输边界 | 公开小契约、外部身份/授权、版本发现与协议适配；不直接公开WorkspaceClient |
+| [外部工具](../../src/main/external-tools/README.md) | 具名密钥、三项权限、待确认建议与正式写入 | 插件包身份、更多能力面、对外稳定承诺 |
 | [Copy入库](../../src/main/capture-intake/README.md)、[Library](library-lifecycle.md) | 计划/审查、来源验证、原件及结果持久化 | 插件专用staging/结果提案、归属与失败恢复 |
 | [AI连接](../../src/main/ai-gateway/README.md)、[AI系统](ai-system.md) | 既定推理适配、取消/资源与验证 | 第三方权限绑定、隔离/限额和实际插件协议；Pi不等于插件执行器 |
 | [GUI系统](gui-shell.md)、[交互正文](../design/INTERACTIONS.md) | 统一界面语言/可见用户路径 | 声明式插槽、隔离UI、安全消息和卸载后的界面收尾 |
