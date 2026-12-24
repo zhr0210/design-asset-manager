@@ -108,6 +108,9 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "DAM 只在你设置了推理主机时连接它，用来分析素材、查找和回答问题。"
+      },
       "identity": null
     },
     "dmg": {

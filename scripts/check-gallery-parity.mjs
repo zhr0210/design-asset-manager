@@ -39,7 +39,7 @@ await server.listen();const url=`http://127.0.0.1:${server.httpServer.address().
 const browser=await chromium.launch(),errors=[],checks=[]
 try{
  for(const width of [1379,1440,1024]){
-  const context=await browser.newContext({viewport:{width,height:1042},reducedMotion:'reduce'}),reference=frozen?await context.newPage():null,formal=await context.newPage()
+  const context=await browser.newContext({viewport:{width,height:1042},reducedMotion:'reduce'}),reference=frozen?await context.newPage():null,formal=await context.newPage();context.setDefaultTimeout(8000)
   for(const p of [reference,formal].filter(Boolean))p.on('pageerror',e=>errors.push(e.message))
   if(reference)await reference.goto(url);await formal.goto(url+'?formal');if(reference)await reference.locator('.grid-slot').first().waitFor();await formal.locator('.grid-slot').first().waitFor();await new Promise(r=>setTimeout(r,300))
   for(const selector of ['.icon-rail','.main-view','.bottom-dock','.dock-search-row','.layout-slider','.grid-slot','.asset-art','.asset-meta']){
@@ -55,11 +55,11 @@ try{
    await p.getByRole('textbox',{name:'搜索素材'}).focus();
    assert.equal(await p.locator('.dock-search').evaluate(e=>getComputedStyle(e).boxShadow),'none');
    assert.equal(await p.locator('.dock-search input').evaluate(e=>getComputedStyle(e).outlineStyle),'none');
-   assert.equal(await p.locator('.floating-navigation button').first().evaluate(e=>getComputedStyle(e).borderRadius),'50%');
+   assert.ok(await p.locator('.floating-navigation button').first().evaluate(e=>{const r=getComputedStyle(e).borderRadius;return r==='50%'||parseFloat(r)*2>=Math.min(e.offsetWidth,e.offsetHeight)}),'navigation buttons are fully rounded');
    assert.equal((await p.locator('.library-content').boundingBox()).y,0);
-   await p.locator('.library-content').evaluate(e=>{e.scrollTop=150});
+   await p.setViewportSize({width,height:480});await p.locator('.library-content').evaluate(e=>{e.scrollTop=150});
    assert.ok((await p.locator('.asset-art').first().boundingBox()).y<0,'scroll passes behind floating navigation to window edge');
-   await p.locator('.library-content').evaluate(e=>{e.scrollTop=0});
+   await p.locator('.library-content').evaluate(e=>{e.scrollTop=0});await p.setViewportSize({width,height:1042});
    await p.getByRole('textbox',{name:'搜索素材'}).evaluate(e=>e.blur());
   }
   const selectors=['.dock-search-row','.dock-tag-row>button','.asset-overlay-tags>button','.icon-rail button']
@@ -79,7 +79,7 @@ try{
    const r=await reference.locator(selector).first().boundingBox();assert.ok(r,selector);for(const key of ['x','y','width','height'])assert.ok(Math.abs(r[key]-f[key])<=1,`${width} ${selector}.${key}: ${r[key]} vs ${f[key]}`)}
   if(reference)await reference.locator('.asset-open').first().click();await formal.locator('.asset-open').first().click();await new Promise(r=>setTimeout(r,500));await compare('.side-inspector');await compare('.grid-slot');checks.push(`${width}px side-rail and shrink-to-fit packing`)
   if(reference)await reference.getByRole('button',{name:'全部',exact:true}).click();await formal.getByRole('button',{name:'全部',exact:true}).click()
-  if(reference)await reference.getByRole('button',{name:'文件夹',exact:true}).click();await formal.getByRole('button',{name:'文件夹',exact:true}).click();await compare('.folder-object');await compare('.folder-front');if(width===1379){if(reference)await reference.screenshot({path:path.join(root,'prototype-folders.png')});await formal.screenshot({path:path.join(root,'formal-folders.png')})}checks.push(`${width}px folder object and front-cover geometry`)
+  if(reference)await reference.getByRole('button',{name:'文件夹',exact:true}).click();await formal.getByRole('button',{name:'文件夹',exact:true}).click();await compare('.folder-object');if(reference)await compare('.folder-front');if(width===1379){if(reference)await reference.screenshot({path:path.join(root,'prototype-folders.png')});await formal.screenshot({path:path.join(root,'formal-folders.png')})}checks.push(`${width}px folder object and front-cover geometry`)
   if(reference)await reference.getByRole('button',{name:'全部',exact:true}).click();await formal.getByRole('button',{name:'全部',exact:true}).click()
   if(reference)await reference.getByRole('button',{name:'切换明暗外观',exact:true}).click();await formal.getByRole('button',{name:'切换明暗外观',exact:true}).click();
   if(reference)for(const selector of selectors){const get=p=>p.locator(selector).first().evaluate(e=>{const c=getComputedStyle(e);return [c.backgroundColor,c.backdropFilter,c.borderTopWidth,c.color]});assert.deepEqual(await get(formal),await get(reference),selector+' dark')}
