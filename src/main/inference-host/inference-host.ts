@@ -73,6 +73,8 @@ export function createInferenceHost(d: {
     return typeof row === 'string' ? JSON.parse(row) : null
   }
   const matches = (model: HostModel) => live.some(m => m.role === model.role && m.name === model.name && m.fingerprint === model.fingerprint)
+  const calls = new Map<HostRole, number>()
+  const calling = (role: HostRole) => calls.get(role) ?? 0
   function status(): InferenceHostStatus {
     const saved = record()
     if (!saved) return { configured: false, address: null, state: 'unconfigured', models: [], checkedAt: null }
@@ -200,6 +202,7 @@ export function createInferenceHost(d: {
     async call<T>(role: HostRole, path: string, body: object, signal: AbortSignal, use: (response: Response) => Promise<T>): Promise<T> {
       const saved = record(), wanted = model(role)
       if (!saved || !wanted) throw Error('HOST_NOT_CONFIGURED')
+      calls.set(role, calling(role) + 1)
       return d.connections.withKey(INFERENCE_HOST_ID, role, signal, async (key, stop) => {
         let response: Response
         try {
@@ -221,8 +224,10 @@ export function createInferenceHost(d: {
           throw Error([429, 503].includes(response.status) ? 'HOST_BUSY' : 'HOST_REQUEST_FAILED')
         }
         return use(response)
-      })
+      }).finally(() => { calls.set(role, calling(role) - 1) })
     },
+    /** Calls for this role that are running or queued here. */
+    calling,
     close() {
       closed = true
       clearInterval(poll); clearTimeout(retry)

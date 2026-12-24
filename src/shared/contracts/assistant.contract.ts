@@ -105,7 +105,8 @@ export interface AssistantSnapshot extends WorkScope {
   draft?: { id: string; text: string }
 }
 export type AssistantIntent =
-  | { kind: 'hide' | 'pin' | 'settings' }
+  /** `prepare` says that a question is being written, without what it says. */
+  | { kind: 'hide' | 'pin' | 'settings' | 'prepare' }
   | { kind: 'dock'; draft?: string }
   | { kind: 'show' | 'attach'; ref: string }
   | { kind: 'clear' | 'stop'; replyId: string | null }
@@ -188,6 +189,7 @@ export function parseAssistantAction(value: unknown): AssistantAction {
     case 'hide':
     case 'pin':
     case 'settings':
+    case 'prepare':
       input(value, fields)
       return { ...base, kind }
     case 'dock':

@@ -56,7 +56,8 @@ const embeddings = {
   name: 'embeddinggemma-2',
   command: [join(engines, 'gemma2/bin/python'), '-I', '-B', worker, gemma, 'mps'],
   fingerprint: await digest([join(gemma, 'model.safetensors'), join(gemma, 'tokenizer.json'), join(gemma, 'config.json'), worker], 'mps'),
-  memoryBytes: 4 * GiB, idleSeconds: 900, parallel: 1, startSeconds: 180,
+  // Slow to start and needed by every search, so it stays longer. It still leaves when another model needs the room.
+  memoryBytes: 4 * GiB, idleSeconds: 3600, parallel: 1, startSeconds: 180,
 }
 
 const models = { analysis, embeddings }

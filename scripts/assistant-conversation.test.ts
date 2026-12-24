@@ -67,7 +67,7 @@ await test('library answers name assets by short numbers that stay the same, and
     search: async (input: LibraryQuery) => { asked.push(input); return { total: 2, assets: [asset('id-one', '海'), asset('id-two', '山')], near: [asset('id-near', '湖')], note: '' } },
     read: async (ids: readonly string[]) => ids.map(id => asset(id, '海')),
   } as unknown as LibraryTools, 'assistant:x')
-  const steps: string[] = [], step = (line: string) => { steps.push(line) }
+  const steps: string[] = [], matched: string[][] = [], step = (line: string, seen: string[]) => { steps.push(line); matched.push(seen) }
   const listed = await library.call('search_assets', { query: '海', tags: ['a', 3], color: '#112233', limit: 99, sql: 'x' }, [], step)
   assert.deepEqual(asked[0], { query: '海', limit: 12, tags: ['a'], color: '#112233' })
   assert.match(listed, /"编号":"A1".*\n.*"编号":"A2"/)
@@ -79,6 +79,7 @@ await test('library answers name assets by short numbers that stay the same, and
   assert.match(await library.call('get_asset', { asset: 'A9' }, [], step), /没有这个编号/)
   assert.match(await library.call('search_assets', { query: '海', color: 'red' }, [], step), /#RRGGBB/)
   assert.deepEqual(steps, ['查找“海”、标签 a、颜色 #112233，找到 2 项', '查看图 1《海》'])
+  assert.deepEqual(matched[0], ['id-one', 'id-two'], 'a merely close picture is not offered as an answer')
 })
 await test('a search without a clear match falls back to the closest pictures and says so', async () => {
   const row = { id: 'x', revision: 'r', title: 't', fileType: 'png', width: 1, height: 1, createdAt: '', sourceSiteName: '', tags: [], aiCaption: '' }

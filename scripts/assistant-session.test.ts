@@ -7,6 +7,20 @@ import {
   parseAssistantTool,
 } from '../src/shared/contracts/assistant.contract'
 
+await test('writing wakes the model without changing the conversation, and never one that is not ready', async () => {
+  const f = await assistantFixture()
+  let woken = 0
+  f.runtime.prepare = () => { woken++ }
+  const s = await f.sessions.open(owner, request)
+  const after = await f.act(s, { kind: 'prepare' })
+  assert.deepEqual([woken, after.version, after.phase, f.sent.length], [1, s.version, s.phase, 0])
+  assert.throws(() => parseAssistantAction({ ...command(s, { kind: 'prepare' }), question: '看图' }))
+  const off = await assistantFixture()
+  off.authority.enabled = false
+  await off.act(await off.sessions.open(owner, request), { kind: 'prepare' })
+  assert.equal(woken, 1)
+})
+
 await test('no verified combination allows review but never starts another model or sends content', async () => {
   const f = await assistantFixture()
   f.authority.enabled = false
