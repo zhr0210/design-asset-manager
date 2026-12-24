@@ -40,6 +40,8 @@ export async function serveMcp(input: { port: number; version: string; authentic
     try {
       const body = await readBody(request)
       if (body === null) return send(413, { error: 'too large' }, { Connection: 'close' })
+      // The key may have been removed while the body was still arriving.
+      if (!input.authenticate(key!)) return send(401, { error: 'unauthorized' }, { 'WWW-Authenticate': 'Bearer' })
       let message: { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: any }
       try { message = JSON.parse(body) } catch { return send(400, failure(null, -32700, 'Parse error')) }
       if (!message || typeof message !== 'object' || Array.isArray(message) || message.jsonrpc !== '2.0') return send(400, failure(null, -32600, 'Invalid request'))

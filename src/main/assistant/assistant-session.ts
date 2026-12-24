@@ -2,6 +2,7 @@ import type {CreativeApproval, CreativeSave} from '../../shared/contracts/creati
 import { randomUUID } from 'node:crypto'
 import { PiProcessUnconfirmedError } from '../ai-gateway/pi-runtime-host'
 import {
+  assetNumbers,
   assistantLimit,
   assistantModel,
   parseAssistantAction,
@@ -27,7 +28,6 @@ import {
   type BoundLibrary,
 } from './assistant-attachments'
 import { assistantIdentity, capability, type AssistantRuntime, type LibraryLookup, type PastTurn } from './assistant-model'
-import { assetNumbers } from './conversation'
 import { executeAssistant } from './assistant-execution'
 import { createAssistantLibrary, type AssistantLibraryAccess } from './assistant-library'
 import type { LibraryTools } from '../library-tools/library-tools'
@@ -126,6 +126,23 @@ export function createAssistantSessions(options: Options) {
     const runtime = options.runtime()
     return s.runtime === runtime && s.identity === assistantIdentity(runtime)
   }
+  const lookupOwner = (owner: string) => 'assistant:' + owner
+  const lookups = (owner: string) => options.library && createAssistantLibrary(options.library, lookupOwner(owner))
+  function halt(s: Session) {
+    s.abort?.abort()
+    options.library?.cancel(lookupOwner(s.owner))
+  }
+  /** Only pictures tie a conversation to the model they were checked for. Without any, it continues with the current model. */
+  function adopt(s: Session) {
+    if (locked(s) || s.images.length || s.inflight || s.pendingExit) return false
+    const v = s.snapshot
+    s.runtime = options.runtime()
+    s.identity = assistantIdentity(s.runtime)
+    v.capability = status(s.runtime)
+    v.error = ''
+    if (v.phase === 'failed') v.phase = v.reply ? 'stopped' : 'idle'
+    return true
+  }
   function status(runtime = options.runtime()): AssistantCapability {
     const base = capability(platform, runtime)
     const value = base.ready && base.tools && options.library ? { ...base, library: true } : base
@@ -146,7 +163,7 @@ export function createAssistantSessions(options: Options) {
     const s = sessions.get(owner)
     if (!s) return
     sessions.delete(owner)
-    s.abort?.abort()
+    halt(s)
     options.windowAction?.(owner, 'end', false)
     options.changed(owner)
   }
@@ -157,12 +174,12 @@ export function createAssistantSessions(options: Options) {
   }
   async function open(owner: string, value: unknown) {
     if (suspended || pending.has(owner)) throw Error('工作区正在更新，请稍后再试。')
-    const { libraryIdentity, generation, append, targets } = parseAssistantOpen(value)
+    const { libraryIdentity, generation, append, targets, draft } = parseAssistantOpen(value)
     const scope = { libraryIdentity, generation },
       previous = sessions.get(owner)
     const token = Symbol()
     pending.set(owner, token)
-    const version = previous?.snapshot.version
+    let version = previous?.snapshot.version
     try {
       const live = await host.readVisualSession(scope)
       if (pending.get(owner) !== token) throw Error(expired)
@@ -170,6 +187,9 @@ export function createAssistantSessions(options: Options) {
         if (previous.binding.libraryIdentity !== libraryIdentity || previous.binding.generation !== generation)
           throw Error(expired)
         requireSameSession(previous.binding, live)
+        if (draft !== undefined) previous.snapshot.draft = { id: randomUUID(), text: draft }
+        if (adopt(previous)) publish(previous)
+        version = previous.snapshot.version
         if (!append || !targets.length) return read(owner)!
         if (previous.inflight) throw Error('请先停止当前分析，再附加图片。')
       }
@@ -194,7 +214,7 @@ export function createAssistantSessions(options: Options) {
         runtime,
         identity: assistantIdentity(runtime),
         images: [],
-        library: options.library && createAssistantLibrary(options.library, 'assistant:' + owner),
+        library: lookups(owner),
         lookups: new Map(),
         snapshot: {
           ...scope,
@@ -207,6 +227,7 @@ export function createAssistantSessions(options: Options) {
           turns: [],
           reply: null,
           pinned: false,
+          ...(draft !== undefined ? { draft: { id: randomUUID(), text: draft } } : {}),
         },
       }
       sessions.set(owner, s)
@@ -317,6 +338,7 @@ export function createAssistantSessions(options: Options) {
               v.phase = 'idle'
               v.error = ''
             } else if (v.reply === reply) v.error = '本次分析未完成，已确认本机模型已退出。'
+            adopt(s)
             publish(s)
           })
           return
@@ -336,6 +358,8 @@ export function createAssistantSessions(options: Options) {
         s.abort = undefined
         s.inflight = undefined
         if (v.reply === null && !s.pendingExit) v.phase = 'idle'
+        // The model may have changed while this answer was running.
+        adopt(s)
         publish(s)
       })
     s.inflight = task
@@ -372,12 +396,13 @@ export function createAssistantSessions(options: Options) {
     const v = s.snapshot
     if (a.kind === 'stop' || a.kind === 'clear') {
       if ((v.reply?.id ?? null) !== a.replyId || (!s.inflight && a.version !== v.version)) throw Error(expired)
-      s.abort?.abort()
+      halt(s)
       if (s.inflight) v.phase = 'stopping'
       if (a.kind === 'clear') {
         attach(s, [])
         s.review = undefined
-        s.library?.reset()
+        // A lookup still on its way belongs to the old numbering.
+        s.library = lookups(owner)
         s.lookups.clear()
         v.turns = []
         s.runtime = options.runtime()
@@ -392,6 +417,7 @@ export function createAssistantSessions(options: Options) {
       }
       publish(s)
     } else if (a.kind === 'dock') {
+      if (a.draft !== undefined) v.draft = { id: randomUUID(), text: a.draft }
       options.windowAction?.(owner, 'dock', false)
       options.navigate(owner, { libraryIdentity: v.libraryIdentity, generation: v.generation, dock: true })
     } else if (a.kind === 'show') {
@@ -500,8 +526,9 @@ export function createAssistantSessions(options: Options) {
               publish(s)
             }
           }
-          if (!images.length) return
-          const rows = await host.readAssetContext(images.map(i => i.attachment.assetId))
+          if (adopt(s)) publish(s)
+          if (!images.length && locked(s)) return
+          const rows = !images.length ? { assets: [] } : await host.readAssetContext(images.map(i => i.attachment.assetId))
           if (!active(s) || images !== s.images) return
           const invalid = images.filter(
             i =>
@@ -514,7 +541,7 @@ export function createAssistantSessions(options: Options) {
           )
           const modelChanged = !locked(s)
           if (!invalid.length && !modelChanged) return
-          s.abort?.abort()
+          halt(s)
           s.review = undefined
           if (v.reply) {
             v.reply.text = ''

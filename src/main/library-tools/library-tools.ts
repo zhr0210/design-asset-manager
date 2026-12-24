@@ -29,7 +29,7 @@ export interface LibraryOverview {
   folders: { name: string; count: number }[]
 }
 
-type Host = Pick<ActiveLibraryHost, 'inspect' | 'searchSemanticPage' | 'searchAssetPage' | 'readAssetContext' | 'listTags' | 'readOrganization'>
+type Host = Pick<ActiveLibraryHost, 'inspect' | 'searchSemanticPage' | 'cancelSemanticOwner' | 'searchAssetPage' | 'readAssetContext' | 'listTags' | 'readOrganization'>
 
 export const librarySearchLimit = 20
 /** With fewer matches than this, the closest other pictures are listed too. */
@@ -72,17 +72,19 @@ export function createLibraryTools(host: Host) {
         ...(folderId ? { folderId } : {}),
         ...(input.color ? { color: { hex: input.color, tolerance: 30, minimumPercentage: 8 } } : {}),
       }
-      const found = query ? await host.searchSemanticPage({ ...request, mode: 'hybrid', patient: true }, owner)
+      const found = query ? await host.searchSemanticPage({ ...request, mode: 'hybrid', patient: true, retainSnapshot: false }, owner)
         : await host.searchAssetPage({ ...request, retainSnapshot: false })
       const assets = found.matches.map(match => describe(match.asset))
       let near: LibraryAsset[] = []
       if (query && found.total < fewMatches) {
-        const closest = await host.searchSemanticPage({ ...request, limit: assets.length + nearLimit, mode: 'semantic', nearest: true }, owner)
+        const closest = await host.searchSemanticPage({ ...request, limit: assets.length + nearLimit, mode: 'semantic', nearest: true, retainSnapshot: false }, owner)
         const listed = new Set(assets.map(asset => asset.id))
         if (closest.mode === 'semantic') near = closest.matches.filter(match => !listed.has(match.asset.id)).slice(0, nearLimit).map(match => describe(match.asset))
       }
       return { total: found.total, assets, near, note: ('notice' in found && typeof found.notice === 'string' && found.notice) || '' }
     },
+    /** Stops the owner's searches, including one waiting for a sleeping model. */
+    cancel: (owner: string) => host.cancelSemanticOwner(owner),
     async read(ids: readonly string[]): Promise<LibraryAsset[]> {
       scope()
       const { assets } = await host.readAssetContext(ids)

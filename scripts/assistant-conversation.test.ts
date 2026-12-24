@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { converse } from '../src/main/assistant/conversation'
 import { createAssistantLibrary } from '../src/main/assistant/assistant-library'
 import { createLibraryTools, type LibraryAsset, type LibraryQuery, type LibraryTools } from '../src/main/library-tools/library-tools'
-import type { ChatResult } from '../src/main/assistant/splash-protocol'
+import { collectChat, type ChatResult } from '../src/main/assistant/splash-protocol'
 import { assistantFixture, owner, request, scope, waitFor } from './test-support/assistant'
 
 const asset = (id: string, title: string): LibraryAsset => ({ id, revision: 'rev:1', title, type: 'png', width: 10, height: 20,
@@ -96,7 +96,7 @@ await test('a search without a clear match falls back to the closest pictures an
 await test('a conversation keeps its turns, lists named assets, attaches one of them and starts over on request', async () => {
   const library = {
     search: async () => ({ total: 2, assets: [asset('fixture-red', 'Red cover'), asset('fixture-blue', 'Blue poster')], near: [], note: '' }),
-    read: async () => [], overview: async () => ({}), scope: () => scope,
+    read: async () => [], overview: async () => ({}), scope: () => scope, cancel() {},
   } as unknown as LibraryTools
   const f = await assistantFixture(undefined, library)
   f.authority.generate = async exec => {
@@ -123,4 +123,92 @@ await test('a conversation keeps its turns, lists named assets, attaches one of 
   assert.deepEqual(f.read().turns.map(turn => turn.question), ['找蓝色'])
   await f.act(f.read(), { kind: 'clear', replyId: f.read().reply!.id })
   assert.deepEqual([f.read().turns, f.read().reply, f.read().attachments], [[], null, []])
+})
+
+await test('a colour code is not an asset number', async () => {
+  let shown = ''
+  await converse('m', { question: '主色', images: [] }, { signal, delta: async text => { shown += text }, retract: async () => assert.fail('nothing to take back'),
+    known: () => false, library: async () => '' }, true, async () => { shown += '#1A2B3C、#FFA500 和 #C8A951'; return answer('#1A2B3C、#FFA500 和 #C8A951') })
+  assert.equal(shown, '#1A2B3C、#FFA500 和 #C8A951')
+})
+await test('several lookups in one turn and an answer cut at its length limit are both kept', async () => {
+  const packet = (delta: object, finish: string | null = null) => Buffer.from('data: ' + JSON.stringify({ model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] }) + '\n\n')
+  const collect = (...parts: Buffer[]) => collectChat((async function* () { yield* parts; yield Buffer.from('data: [DONE]\n\n') })(), 'm', 0, signal, undefined, ['get_asset'])
+  const calls = Array.from({ length: 8 }, (_, index) => packet({ tool_calls: [{ index, function: { name: 'get_asset', arguments: JSON.stringify({ asset: 'A' + (index + 1) }) } }] }))
+  assert.equal((await collect(...calls, packet({}, 'tool_calls'))).calls.length, 8)
+  const cut = await collect(packet({ content: '很长的回答' }), packet({}, 'length'))
+  assert.deepEqual([cut.text, cut.truncated], ['很长的回答', true])
+  await assert.rejects(collect(calls[0], packet({}, 'length')), /INCOMPLETE/)
+  let shown = ''
+  await converse('m', { question: 'q', images: [] }, { signal, delta: async text => { shown += text } }, true, async () => cut)
+  assert.match(shown, /到达长度上限/)
+})
+await test('stopping during a slow lookup ends at once, and clearing leaves its numbers behind', async () => {
+  let finish = () => {}, cancelled = 0
+  const library = {
+    search: () => new Promise(resolve => { finish = () => resolve({ total: 1, assets: [asset('fixture-red', 'Red cover')], near: [], note: '' }) }),
+    read: async () => [], overview: async () => ({}), scope: () => scope, cancel() { cancelled++ },
+  } as unknown as LibraryTools
+  const f = await assistantFixture({ timeoutMs: 5000, closeMs: 100 }, library)
+  f.authority.generate = async exec => { exec.loaded(); await exec.delta('先找找。'); await exec.library!('search_assets', { query: '红' }); return [] }
+  await f.sessions.open(owner, { ...scope, append: false, targets: [] })
+  await f.act(f.read(), { kind: 'send', question: '找红色' })
+  await waitFor(() => f.read().phase === 'streaming')
+  await f.act(f.read(), { kind: 'stop', replyId: f.read().reply!.id })
+  await waitFor(() => f.read().phase === 'stopped')
+  assert.equal(f.read().reply!.text, '先找找。')
+  assert.equal(cancelled, 1)
+  await f.act(f.read(), { kind: 'clear', replyId: f.read().reply!.id })
+  finish()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  await assert.rejects(f.act(f.read(), { kind: 'show', ref: 'A1' }), /不在当前素材库/)
+})
+await test('a conversation opened before any model was connected starts working once there is one', async () => {
+  const library = { cancel() {} } as unknown as LibraryTools
+  const f = await assistantFixture(undefined, library)
+  f.authority.enabled = false
+  await f.sessions.open(owner, { ...scope, append: false, targets: [] })
+  assert.equal(f.read().capability.ready, false)
+  f.authority.enabled = true
+  await f.sessions.recheck()
+  assert.equal(f.read().capability.ready, true)
+  f.authority.enabled = false
+  await f.sessions.open(owner, { ...scope, append: false, targets: [] })
+  assert.equal(f.read().capability.ready, false)
+})
+await test('an unsent question moves with the conversation between the workspace and its window', async () => {
+  const f = await assistantFixture()
+  await f.sessions.open(owner, { ...scope, append: false, targets: [] })
+  const moved = await f.sessions.open(owner, { ...scope, append: false, targets: [], draft: '写到一半' })
+  assert.equal(moved.draft?.text, '写到一半')
+  await f.act(f.read(), { kind: 'dock', draft: '写到一半，又加了点' })
+  assert.equal(f.read().draft?.text, '写到一半，又加了点')
+  assert.notEqual(f.read().draft?.id, moved.draft?.id)
+})
+await test('a model that changes during an answer is taken over when the answer ends', async () => {
+  const library = { cancel() {} } as unknown as LibraryTools
+  const f = await assistantFixture({ timeoutMs: 5000, closeMs: 100 }, library)
+  f.authority.generate = async exec => {
+    exec.loaded(); await exec.delta('正在写')
+    await new Promise((_, reject) => exec.signal.addEventListener('abort', () => { exec.closed(); reject(exec.signal.reason) }, { once: true }))
+    return []
+  }
+  await f.sessions.open(owner, { ...scope, append: false, targets: [] })
+  await f.act(f.read(), { kind: 'send', question: '讲讲色彩' })
+  await waitFor(() => f.read().phase === 'streaming')
+  Object.assign(f.runtime, { fingerprint: 'b'.repeat(64) })
+  await f.sessions.recheck()
+  await waitFor(() => f.read().capability.ready)
+  assert.equal(f.read().phase, 'stopped')
+  f.authority.generate = async exec => { exec.loaded(); await exec.delta('新模型的回答'); exec.closed(); return [] }
+  await f.act(f.read(), { kind: 'send', question: '讲讲色彩' })
+  await waitFor(() => f.read().phase === 'complete')
+})
+await test('a later draft for the same picture and field replaces the earlier one', async () => {
+  const images = Array.from({ length: 8 }, () => Buffer.from('jpeg'))
+  const both = (text: string) => images.flatMap((_, i) => ['idea', 'prompt'].map(field => ['draft', { index: i + 1, field, text }] as [string, object]))
+  const replies = [answer('', both('初稿')), answer('', both('改稿').slice(0, 2)), answer('写好了')]
+  const drafts = await converse('m', { question: 'q', images }, { signal, delta: async () => {} }, true, async () => replies.shift()!) as { text: string }[]
+  assert.equal(drafts.length, 16)
+  assert.deepEqual(drafts.slice(0, 3).map(draft => draft.text), ['改稿', '改稿', '初稿'])
 })

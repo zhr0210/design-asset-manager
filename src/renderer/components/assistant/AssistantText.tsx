@@ -1,8 +1,11 @@
 import React from 'react'
+import { assetNumbers } from '../../../shared/contracts/assistant.contract'
+
+const marked = new RegExp(`(\\*\\*[^*]+\\*\\*|${assetNumbers.source})`)
 
 /** Shows an answer as paragraphs, lists and emphasis. Everything else in it stays plain text. */
 export function AssistantText({ value, link }: { value: string; link(ref: string): React.ReactNode }) {
-  const inline = (line: string) => line.split(/(\*\*[^*]+\*\*|A[1-9]\d{0,3}(?!\d))/).map((part, i) => {
+  const inline = (line: string) => line.split(marked).map((part, i) => {
     if (i % 2 === 0) return part
     const bold = part.startsWith('**')
     return <React.Fragment key={i}>{bold ? <strong>{inline(part.slice(2, -2))}</strong> : link(part) || part}</React.Fragment>

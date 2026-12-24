@@ -34,7 +34,12 @@ export interface ChatResult {
   firstMs: number | null
   totalMs: number
   chunks: number
+  /** The answer reached its length limit, so the text stops early. */
+  truncated?: boolean
 }
+
+/** Enough for two drafts for each of eight pictures, or one lookup for each. */
+const callLimit = 16
 
 export async function collectChat(
   stream: AsyncIterable<Uint8Array>,
@@ -51,6 +56,7 @@ export async function collectChat(
     firstMs: number | null = null,
     chunks = 0,
     finished = false,
+    truncated = false,
     done = false
   const calls = new Map<number, { id: string; name: string; args: string }>()
   function invalid(): never {
@@ -85,7 +91,7 @@ export async function collectChat(
         if (
           !Number.isInteger(c.index) ||
           c.index < 0 ||
-          c.index > 3 ||
+          c.index >= callLimit ||
           c.index > calls.size ||
           (c.type && c.type !== 'function')
         )
@@ -100,7 +106,8 @@ export async function collectChat(
       }
     }
     if (finish != null) {
-      if (finish !== (calls.size ? 'tool_calls' : 'stop')) invalid()
+      truncated = finish === 'length' && !calls.size && Boolean(text.trim())
+      if (!truncated && finish !== (calls.size ? 'tool_calls' : 'stop')) invalid()
       finished = true
     }
   }
@@ -122,7 +129,7 @@ export async function collectChat(
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.hasOwn(value, 'kind')) invalid()
     return { kind: name, ...value }
   })
-  return { text, tools, calls: [...calls.values()], firstMs, totalMs: performance.now() - start, chunks }
+  return { text, tools, calls: [...calls.values()], firstMs, totalMs: performance.now() - start, chunks, ...(truncated ? { truncated } : {}) }
 }
 
 export function requestSplash(home: string, model: string, stop: AbortSignal) {

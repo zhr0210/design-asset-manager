@@ -80,9 +80,11 @@ export function createExternalTools(deps: {
     },
     async decide(value: unknown) {
       const decision = parseDecision(value)
-      await proposals.decide(decision)
-      if (decision.accept) deps.applied()
-      deps.changed()
+      // Accepting can stop partway, and the card and gallery must then show what was already saved.
+      try { await proposals.decide(decision) } finally {
+        if (decision.accept) deps.applied()
+        deps.changed()
+      }
       return read()
     },
     close: () => inOrder(stop)

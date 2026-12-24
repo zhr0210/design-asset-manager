@@ -26,7 +26,6 @@ export function createAssistantLibrary(tools: LibraryTools, owner: string) {
     /** The asset behind a number such as A3. */
     resolve: (ref: string) => /^A\d+$/.test(ref) ? refs[Number(ref.slice(1)) - 1] : undefined,
     refOf,
-    reset: () => { refs.length = 0 },
     /** `attached` are the assets behind 图 1, 图 2…; `step` reports what was done and `seen` which assets came back. */
     async call(name: string, args: Record<string, unknown>, attached: readonly string[], step: (line: string, seen: string[]) => void): Promise<string> {
       if (name === 'library_overview') {

@@ -1,4 +1,5 @@
 import type { AssistantExecution, AssistantRequest } from './assistant-model'
+import { assetNumbers } from '../../shared/contracts/assistant.contract'
 import { functionsFor, type ChatResult } from './splash-protocol'
 
 const guidance = '你是素材库里的助手，帮用户找素材、看图、比较，并整理创作思路。用提问所用的语言简洁作答，不使用表格。'
@@ -23,9 +24,6 @@ export const libraryFunctions = [
   define('library_overview', '了解素材总数、常用标签和文件夹', {}, []),
 ]
 const isLibraryCall = (name: string) => libraryFunctions.some(f => f.function.name === name)
-
-/** How answers name assets, for example A3. */
-export const assetNumbers = /A[1-9]\d{0,3}(?!\d)/g
 
 /** Lookup rounds before the model has to answer with what it has. */
 const maxRounds = 5
@@ -54,19 +52,23 @@ export async function converse(
       { type: 'text', text: question },
     ] },
   ]
-  const drafts: unknown[] = []
+  // A later draft for the same picture and field replaces the earlier one.
+  const kept = new Map<string, unknown>()
   let answered = false, corrected = false
   for (let round = 1; ; round++) {
     const mayCall = tools.length > 0 && round < maxRounds
     const result = await send({ model, messages, stream: true, max_tokens: 2048, temperature: 0, enable_thinking: false,
       ...(tools.length ? { tools, ...(mayCall ? {} : { tool_choice: 'none' }) } : {}) }, mayCall ? allowed : [])
-    drafts.push(...result.tools.filter(entry => entry.kind === 'draft'))
+    for (const entry of result.tools) if (entry.kind === 'draft') kept.set(`${entry.index}:${entry.field}`, entry)
+    const drafts = [...kept.values()]
     answered ||= Boolean(result.text.trim())
     const lookups = result.calls.some(call => isLibraryCall(call.name))
     if (!lookups && (answered || !result.calls.length)) {
       const invented = library && exec.known ? [...new Set(result.text.match(assetNumbers) ?? [])].filter(ref => !exec.known!(ref)) : []
-      if (!invented.length) return drafts
+      const cut = async () => { if (result.truncated) await exec.delta('\n\n（回答到达长度上限，已在这里停止。可以请我继续。）') }
+      if (!invented.length) { await cut(); return drafts }
       if (corrected || !mayCall) {
+        await cut()
         // One such number may be a paper size; several are a made-up list.
         if (invented.length > 1) await exec.delta(`\n\n（${invented.join('、')} 不是查到的素材，请忽略。）`)
         return drafts

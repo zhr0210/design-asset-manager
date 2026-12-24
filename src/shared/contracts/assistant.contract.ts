@@ -53,6 +53,8 @@ export type AssistantSurface = 'window' | 'inline'
 export interface AssistantOpen extends WorkScope {
   /** The desktop app answers inside the workspace unless a separate window is asked for. */
   surface?: AssistantSurface
+  /** The unsent question, when the conversation moves to another surface. */
+  draft?: string
   targets: AssistantTarget[]
   append: boolean
 }
@@ -64,6 +66,8 @@ export interface Attachment extends AssistantTarget {
 export interface AssistantFound extends Attachment {
   ref: string
 }
+/** How answers name assets, for example A3. A colour such as #1A2B3C or a word containing A3 is not one. */
+export const assetNumbers = /(?<![#0-9A-Za-z])A[1-9]\d{0,3}(?![0-9A-Za-z])/g
 export interface AssistantTurn {
   id: string
   question: string
@@ -97,9 +101,12 @@ export interface AssistantSnapshot extends WorkScope {
   reply: AssistantReply | null
   error: string
   pinned: boolean
+  /** An unsent question that moved here with the conversation. Each move has its own id. */
+  draft?: { id: string; text: string }
 }
 export type AssistantIntent =
-  | { kind: 'hide' | 'pin' | 'settings' | 'dock' }
+  | { kind: 'hide' | 'pin' | 'settings' }
+  | { kind: 'dock'; draft?: string }
   | { kind: 'show' | 'attach'; ref: string }
   | { kind: 'clear' | 'stop'; replyId: string | null }
   | { kind: 'remove'; assetId: string }
@@ -147,12 +154,16 @@ function body(value: unknown, limit: number) {
   if (typeof value !== 'string' || !value.trim() || value.length > limit || value.includes('\0')) invalid()
   return value.trim()
 }
+function unsent(value: unknown) {
+  if (typeof value !== 'string' || value.length > 20000 || value.includes('\0')) invalid()
+  return value
+}
 function ordinal(value: unknown, size: number) {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > size) invalid()
   return value
 }
 export function parseAssistantOpen(value: unknown): AssistantOpen {
-  const { surface, ...rest } = workRecord(value, ['libraryIdentity', 'generation', 'append', 'targets', 'surface'])
+  const { surface, draft, ...rest } = workRecord(value, ['libraryIdentity', 'generation', 'append', 'targets', 'surface', 'draft'])
   if (surface !== undefined && surface !== 'window' && surface !== 'inline') invalid()
   const r = input(rest, ['libraryIdentity', 'generation', 'append', 'targets'])
   const scope = validateWorkScope({ libraryIdentity: r.libraryIdentity, generation: r.generation })
@@ -162,7 +173,7 @@ export function parseAssistantOpen(value: unknown): AssistantOpen {
     return { assetId: workId(item.assetId), revision: workId(item.revision) }
   })
   if (new Set(targets.map(t => t.assetId)).size !== targets.length) invalid()
-  return { ...scope, targets, append: r.append, ...(surface ? { surface: surface as AssistantSurface } : {}) }
+  return { ...scope, targets, append: r.append, ...(surface ? { surface: surface as AssistantSurface } : {}), ...(draft !== undefined ? { draft: unsent(draft) } : {}) }
 }
 export function parseAssistantAction(value: unknown): AssistantAction {
   const r = value as Record<string, unknown>
@@ -177,9 +188,11 @@ export function parseAssistantAction(value: unknown): AssistantAction {
     case 'hide':
     case 'pin':
     case 'settings':
-    case 'dock':
       input(value, fields)
       return { ...base, kind }
+    case 'dock':
+      input(value, r.draft === undefined ? fields : [...fields, 'draft'])
+      return { ...base, kind, ...(r.draft === undefined ? {} : { draft: unsent(r.draft) }) }
     case 'show':
     case 'attach':
       input(value, [...fields, 'ref'])

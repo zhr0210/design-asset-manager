@@ -133,7 +133,7 @@ export function useCanvasAssistant(p: Props) {
     setOpening(true)
     const current = ++request.current
     try {
-      const result = await api.open({ libraryIdentity: identity, generation, targets: surface ? [] : targets, append, ...(surface ? { surface } : {}) })
+      const result = await api.open({ libraryIdentity: identity, generation, targets: surface ? [] : targets, append, ...(surface ? { surface, draft: readAssistantInput(p.scope) } : {}) })
       if (current !== request.current) return
       if (result.surface === 'inline') {
         setSnapshot(result.snapshot)

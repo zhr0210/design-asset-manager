@@ -25,6 +25,13 @@ interface Execution {
   valid(): boolean
   changed(text: string, loading: boolean): void
 }
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason)
+    signal.addEventListener('abort', stop, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+  })
+}
 export async function executeAssistant(input: Execution) {
   const { host, admission, runtime, binding, images, question, signal } = input
   function live() {
@@ -94,7 +101,8 @@ export async function executeAssistant(input: Execution) {
                   async library(name: string, args: Record<string, unknown>) {
                     runtimeSignal.throwIfAborted()
                     live()
-                    const answer = await input.library!(name, args)
+                    // Stopping must not wait for a lookup that is itself waiting for a model.
+                    const answer = await untilAborted(input.library!(name, args), runtimeSignal)
                     runtimeSignal.throwIfAborted()
                     live()
                     return answer

@@ -34,6 +34,8 @@ interface Props {
   /** Moves this conversation into its own window. */
   detach?: () => void
 }
+/** Drafts already placed in an input of this window. */
+const placed = new Set<string>()
 const readError = '暂时无法读取会话。请检查连接后重新打开助手。'
 const place = (capability?: AssistantCapability) => capability?.engine === 'Host' ? '推理主机' : '本机'
 
@@ -109,12 +111,19 @@ export default function AssistantPanel({ api, initial, visible = true, close, de
     setQuestion(value)
     remember?.(value)
   }, [remember])
+  // An unsent question follows the conversation between the workspace and its own window.
+  const moved = view?.draft, movedId = moved?.id
   // A question that got no answer comes back for another try, unless something new is being written.
   const unanswered = phase === 'stopped' || phase === 'failed' ? reply?.question : undefined
   const replyId = reply?.id
   useEffect(() => {
+    if (moved && !placed.has(moved.id)) {
+      placed.add(moved.id)
+      write(moved.text)
+      if (moved.text.trim()) return
+    }
     if (unanswered && !editor.current?.value.trim()) write(unanswered)
-  }, [unanswered, replyId, write])
+  }, [movedId, unanswered, replyId, write])
   const reviewKey = JSON.stringify([
     view?.sessionId,
     reply?.id,
@@ -232,7 +241,7 @@ export default function AssistantPanel({ api, initial, visible = true, close, de
           <button className="icon" aria-label="清空会话" title="清空会话，重新开始" disabled={busy || !view || (empty && !attachments.length && !question)} onClick={() => setReview(reviewKey)}><SquarePen /></button>
           {native && <>
             <button className="icon" aria-label="置顶助手" title="置顶助手" aria-pressed={!!view?.pinned} disabled={!view || busy} onClick={() => void act({ kind: 'pin' })}><Pin /></button>
-            <button className="icon" aria-label="收回主窗口" title="收回主窗口" disabled={!view || busy} onClick={() => void act({ kind: 'dock' })}><PanelBottom /></button>
+            <button className="icon" aria-label="收回主窗口" title="收回主窗口" disabled={!view || busy} onClick={() => void act({ kind: 'dock', draft: question })}><PanelBottom /></button>
           </>}
           {detach && <button className="icon" aria-label="在独立窗口打开" title="在独立窗口打开" disabled={!view || busy} onClick={detach}><AppWindow /></button>}
           <button className="icon" aria-label="收起助手" title="收起助手 (Esc)" onClick={hide}><ChevronDown /></button>

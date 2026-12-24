@@ -145,13 +145,16 @@ await test('incremental chat packets preserve Chinese content, tool parameters a
   for (const b of [
     fragments,
     fragments.replace('candidate', 'other') + end,
-    event({ content: 'truncated' }, 'length') + end,
+    event({}, 'length') + end,
+    fragments.replace('"finish_reason":"tool_calls"', '"finish_reason":"length"') + end,
     event({ content: 'stopped early' }) + end,
     fragments.replace('locate', 'write') + end,
     fragments.replace(JSON.stringify('ex":2}'), JSON.stringify('ex":2,"kind":"read"}')) + end,
     fragments + end + event({ content: 'late' }),
   ])
     await assert.rejects(collectChat(parts(b), 'candidate', performance.now(), new AbortController().signal))
+  const cut = await collectChat(parts(event({ content: '写到一半' }, 'length') + end), 'candidate', performance.now(), new AbortController().signal)
+  assert.deepEqual([cut.text, cut.truncated], ['写到一半', true], 'an answer cut at the length limit is kept and marked')
   await assert.rejects(collectChat(parts(fragments + end), 'candidate', performance.now(), AbortSignal.abort()))
 })
 
