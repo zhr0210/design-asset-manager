@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { isTrustedLibrarySender } from '../src/main/trusted-sender'
-import { qualifyMacLocalVolume } from '../src/main/library-lifecycle/mac-volume-qualification'
+import { dfMountPoint, qualifyMacLocalVolume } from '../src/main/library-lifecycle/mac-volume-qualification'
 
 const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-active-volume-')))
 const evidence = await qualifyMacLocalVolume(root, 'scope:synthetic')
@@ -17,6 +17,10 @@ if (process.platform === 'darwin') {
 } else {
   assert.equal(evidence.kind, 'unsupported')
 }
+const df = 'Filesystem    512-blocks Used Available Capacity  Mounted on\n'
+assert.equal(dfMountPoint(df + '/dev/disk12s1      81840   48     80520     1%    /Volumes/My Design Disk\n'), '/Volumes/My Design Disk')
+assert.equal(dfMountPoint(df + '/dev/disk3s5 965595304 400 500 99% /System/Volumes/Data\n'), '/System/Volumes/Data')
+assert.equal(dfMountPoint(df), undefined)
 const trustedWindow = { isDestroyed: () => false, webContents: { id: 7, getURL: () => 'file:///renderer/index.html' } } as any
 const mainFrame = { parent: null, url: 'file:///renderer/index.html#/library' }
 assert.equal(isTrustedLibrarySender({ sender: { id: 7 }, senderFrame: mainFrame }, { ...trustedWindow, webContents: { ...trustedWindow.webContents, getURL: () => 'file:///renderer/index.html#/library' } }, 'file:///renderer/index.html', mainFrame), true)

@@ -17,14 +17,24 @@ export interface MacLocalVolumeQualification {
   availableBytes?: number
 }
 
-/** Real macOS volume evidence; unknown mount output fails closed. */
+/** The volume name may contain spaces, so everything after the capacity column belongs to the mount point. */
+export function dfMountPoint(output: string) {
+  return output.trim().split('\n').pop()?.match(/\s\d+%\s+(\/.*)$/u)?.[1]
+}
+
+/** Real macOS volume evidence; unknown mount output fails closed. The two system tools are asked once more before that. */
 export async function qualifyMacLocalVolume(directory: string, scopeIdentity: string): Promise<MacLocalVolumeQualification> {
   if (process.platform !== 'darwin') return { kind: 'unsupported' }
+  const first = await inspectVolume(directory, scopeIdentity)
+  return first.kind === 'qualified' ? first : inspectVolume(directory, scopeIdentity)
+}
+
+async function inspectVolume(directory: string, scopeIdentity: string): Promise<MacLocalVolumeQualification> {
   try {
     const volume = await statfs(directory)
     if (!Number.isSafeInteger(volume.bsize) || volume.bsize <= 0 || !Number.isSafeInteger(volume.bavail) || volume.bavail < 0) return { kind: 'not-assessed' }
     const { stdout: dfOutput } = await execFileAsync('/bin/df', ['-P', directory])
-    const mountPoint = String(dfOutput).trim().split('\n').pop()?.trim().split(/\s+/u).pop()
+    const mountPoint = dfMountPoint(String(dfOutput))
     if (!mountPoint) return { kind: 'not-assessed' }
     const { stdout } = await execFileAsync('/sbin/mount', [])
     const mounts = String(stdout).split('\n').map((line) => {
