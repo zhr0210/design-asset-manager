@@ -24,13 +24,14 @@ export interface AssetExportDesktop {
 
 /** Hands library files to the user as independent copies. Originals are only ever read. */
 export function createAssetExport(deps: {
-  host: Pick<ActiveLibraryHost, 'inspect' | 'readOriginalFile'>
+  host: Pick<ActiveLibraryHost, 'inspect' | 'readOriginalFile' | 'readAssetContext'>
   desktop: AssetExportDesktop
   /** Emptied at start, and holds only copies made for dragging out. */
   dragDirectory: string
   progress(owner: string, value: { done: number; total: number }): void
 }) {
   const active = new Map<string, AbortController>()
+  let cleared: Promise<void> = Promise.resolve()
   const revealable = new Map<string, { owner: string; file: string }>()
   const downloads = new Map<string, { owner: string; expires: number; type: string; fileName: string; bytes: Uint8Array }>()
 
@@ -64,7 +65,7 @@ export function createAssetExport(deps: {
       for (const [index, assetId] of request.assetIds.entries()) {
         if (abort.signal.aborted) break
         assertCurrent(request)
-        let title = `第 ${index + 1} 份`
+        let title = ''
         try {
           const copy = await produce(request, assetId)
           title = copy.title
@@ -73,6 +74,7 @@ export function createAssetExport(deps: {
           saved++
         } catch (error) {
           if (isFull(error)) throw Error(`磁盘空间不足，已导出 ${saved} 份。`)
+          title ||= await deps.host.readAssetContext([assetId]).then(({ assets }) => assets[0]?.title, () => undefined) || `第 ${index + 1} 份`
           failed.push({ title, reason: describe(error) })
         }
         deps.progress(owner, { done: index + 1, total: request.assetIds.length })
@@ -153,11 +155,12 @@ export function createAssetExport(deps: {
       assertCurrent(request)
       if (request.assetIds.length > DRAG_LIMIT) throw Error(`一次最多拖出 ${DRAG_LIMIT} 份，更多请用“导出”。`)
       const folder = path.join(deps.dragDirectory, randomUUID()), files: string[] = []
+      await cleared.catch(() => {})
       await fs.mkdir(folder, { recursive: true, mode: 0o700 })
       const { failed } = await each(owner, request, async copy => { files.push(await writeNew(folder, copy.fileName, copy.bytes)) })
       if (!files.length) throw Error(failed[0]?.reason ?? '没有可以拖出的素材。')
       await deps.desktop.startDrag(files)
-      return { count: files.length }
+      return { count: files.length, failed }
     },
 
     async copy(owner: string, value: unknown) {
@@ -183,7 +186,7 @@ export function createAssetExport(deps: {
       for (const [id, held] of revealable) if (held.owner === owner) revealable.delete(id)
     },
     /** Receivers read a dragged copy right away, so leftovers go at the next start. */
-    async clearDragged() { await fs.rm(deps.dragDirectory, { recursive: true, force: true }) }
+    clearDragged() { return cleared = fs.rm(deps.dragDirectory, { recursive: true, force: true }) }
   }
 
   function remember(receipt: string, owner: string, file: string) {
