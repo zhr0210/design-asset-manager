@@ -71,6 +71,12 @@ export default function ExportDialog({ scope, ids, assets, close }: {
 
   return <dialog ref={dialog} className="organization-modal export-dialog glass" aria-label="导出素材"
     onCancel={event => { event.preventDefault(); if (!busy) close() }}
+    onClose={() => {
+      // A browser closes a dialog on the second Escape without asking. A running export keeps it, so its result can be read.
+      if (dialog.current?.open) return
+      if (busy) dialog.current?.showModal()
+      else close()
+    }}
     onPointerDown={event => { if (event.target === dialog.current && !busy) close() }}>
     <div className="export-body">
       <header><h2>{single ? '导出' : `导出 ${ids.length} 份`}</h2>

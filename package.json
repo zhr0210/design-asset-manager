@@ -264,6 +264,8 @@
     "test-asset-workspace-session": "node scripts/run-ts-test.mjs scripts/asset-workspace-session.test.ts",
     "test-library-view-draft-lifetime": "node scripts/run-ts-test.mjs scripts/library-view-draft-lifetime.test.ts",
     "test-library-retired-modes": "node scripts/run-ts-test.mjs scripts/library-retired-modes.test.ts",
+    "test-gallery-scroll": "node scripts/run-ts-test.mjs scripts/gallery-scroll.test.ts",
+    "test-assistant-draft-view": "node scripts/run-ts-test.mjs scripts/assistant-draft-view.test.ts",
     "test-library-card-artwork": "node scripts/run-ts-test.mjs scripts/library-card-artwork-obstruction.test.ts",
     "test-library-compare": "node scripts/run-ts-test.mjs scripts/library-compare.test.ts",
     "test-library-canvas-accessibility": "node scripts/run-ts-test.mjs scripts/library-canvas-accessibility.test.ts",

@@ -34,6 +34,7 @@ html.app-design {
   background: var(--canvas);
 }
 html.app-design.dark {
+  --link: var(--dark-link);
   --canvas: var(--dark-canvas);
   --surface: var(--dark-surface);
   --surface-soft: var(--dark-surface-soft);

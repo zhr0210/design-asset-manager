@@ -464,9 +464,8 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     const epoch = latestLibraryEpoch
     if (api) {
       try {
-        const asset = get().assets.find((candidate) => candidate.id === id)
         const libraryApi = api.library
-        if (!asset || !libraryApi) throw new Error('素材回收服务不可用。')
+        if (!libraryApi) throw new Error('素材回收服务不可用。')
         const current = await libraryApi.trashInspect(id)
         if (!current?.revision) throw new Error('Library Asset revision unavailable.')
         const plan = await libraryApi.trashPrepare({ designAssetIdentity: id, expectedRevision: current.revision })

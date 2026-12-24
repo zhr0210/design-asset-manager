@@ -105,7 +105,7 @@ html.app-design .gallery-design .lc-card-open:focus-visible { outline: none; }
 .lc-card:is(:hover, :focus-within) .asset-format { opacity: 1; }
 .lc-card .asset-more { display: flex; align-items: center; gap: 6px; min-width: 0; height: 22px; margin-top: 2px; overflow: hidden; }
 .asset-overlay-tags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; height: 22px; flex: 0 1 auto; overflow: hidden; }
-html.app-design .lc-card .asset-overlay-tags button { flex: none; max-width: 100%; min-height: 22px; height: 22px; padding: 0 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+html.app-design .lc-card .asset-overlay-tags button { flex: none; max-width: 100%; min-height: 22px; height: 22px; padding: 0 8px; font-size: 12px; font-weight: 400; color: color-mix(in srgb, var(--ink) 60%, var(--muted)); }
 html.app-design .lc-card .asset-overlay-tags button:hover { color: var(--ink); }
 html.app-design .lc-card .asset-overlay-tags button.active { color: var(--selection-ink); }
 .asset-overlay-tags button > span { overflow: hidden; text-overflow: ellipsis; }
