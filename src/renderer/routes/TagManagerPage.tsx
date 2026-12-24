@@ -1,7 +1,7 @@
 import { getWorkspaceClient } from '../workspace-client'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Search, Tags, ArrowUpRight, Plus, Pencil, X } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Search, Tags, Plus, Pencil, X } from 'lucide-react'
 import { useAssetStore, type Tag } from '../stores/asset.store'
 import TagChip from '../components/tag/TagChip'
 import { PageHeader, EmptyState, Notice, ReviewSheet } from '../components/ui/WorkspacePrimitives'
@@ -38,8 +38,7 @@ export default function TagManagerPage() {
     navigate('/library')
   }
   return <div className="ui-page ui-tool-page">
-    <PageHeader eyebrow="ORGANIZE" title="标签" description="整理名称、别名和层级，用熟悉的词汇找回素材。" actions={<>
-      <Link to="/library" className="ui-button ui-button-secondary">返回资料库<ArrowUpRight size={15} /></Link>
+    <PageHeader eyebrow="ORGANIZE" title="标签管理" actions={<>
       <button className="ui-button ui-button-primary" disabled={!scope || loading} onClick={() => setEditor('new')}><Plus size={16} />新建标签</button>
     </>} />
     {error && <Notice tone="danger">{error}</Notice>}

@@ -248,7 +248,7 @@ async function main() {
       }
       if (route.path === appPath('ai-console')) {
         const aiSections = page.getByRole('navigation', { name: 'AI 与模型分类' })
-        const connections = aiSections.getByRole('link', { name: '连接与账号', exact: true })
+        const connections = aiSections.getByRole('link', { name: '主机与服务', exact: true })
         const tasks = aiSections.getByRole('link', { name: '任务用哪个模型', exact: true })
         const models = aiSections.getByRole('link', { name: '本地模型与 OCR', exact: true })
         assert.equal(await aiSections.getByRole('link').count(), 5)

@@ -1,211 +1,83 @@
-.dam-assistant {
-  display: flex;
-  flex-direction: column;
-  isolation: isolate;
-  font:
-    13px/1.5 -apple-system,
-    BlinkMacSystemFont,
-    'PingFang SC',
-    'Microsoft YaHei',
-    sans-serif;
-  color: var(--ink);
-  background-color: var(--surface);
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.dam-assistant[hidden] {
-  display: none;
-}
-.dam-assistant-window {
-  height: 100dvh;
-}
-.dam-assistant-inline {
-  position: fixed;
-  z-index: 60;
-  right: 16px;
-  top: 64px;
-  width: min(392px, calc(100vw - 32px));
-  height: min(664px, calc(100dvh - 82px));
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  box-shadow:
-    0 16px 52px #0002,
-    0 2px 10px #0001;
-}
-.dam-assistant header,
-.dam-assistant h2,
-.dam-assistant li,
-.assistant-model,
-.dam-assistant footer {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.dam-assistant header {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-}
-.dam-assistant-window header {
-  -webkit-app-region: drag;
-}
-.dam-assistant h2 {
-  font-size: 15px;
-  font-weight: 600;
-  margin-right: auto;
-}
-.dam-assistant h3 {
-  font-weight: 600;
-  margin: 12px 0 6px;
-}
-.dam-assistant h3 span {
-  font-size: 12px;
-  font-weight: 400;
-  margin-left: 4px;
-}
-.dam-assistant button {
-  -webkit-app-region: no-drag;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  min-width: 30px;
-  padding: 4px 8px;
-  border-radius: 10px;
-  background: var(--surface-soft);
-  font-size: 12px;
-  font-weight: 500;
-  color: inherit;
-  cursor: pointer;
-}
-.dam-assistant button:disabled {
-  cursor: default;
-  opacity: 0.46;
-}
-.dam-assistant button:enabled:hover,
-.dam-assistant button[aria-pressed='true'] {
-  background: var(--accent-soft);
-}
-.dam-assistant :is(button, textarea):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.dam-assistant [role='alert'] {
-  color: var(--danger);
-}
-.assistant-review {
-  padding: 10px 16px;
-  background: var(--surface-soft);
-}
-.assistant-review button {
-  margin: 5px 6px 0 0;
-  border: 1px solid var(--border);
-}
-.assistant-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px 16px;
-  overscroll-behavior: contain;
-}
-.assistant-model {
-  margin-bottom: 3px;
-}
-.assistant-model button {
-  margin-left: auto;
-}
-.dam-assistant li {
-  padding: 5px 0;
-  border-bottom: 1px solid var(--border);
-  gap: 4px;
-}
-.dam-assistant li button {
-  padding: 3px;
-  flex-shrink: 0;
-}
-.assistant-image {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-.assistant-image span {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.dam-assistant li strong {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-weight: 500;
-}
-.dam-assistant li img {
-  width: 42px;
-  height: 42px;
-  object-fit: contain;
-  margin: 0 3px;
-}
-.assistant-answer p {
-  white-space: pre-wrap;
-  user-select: text;
-  font-size: 14px;
-}
-.assistant-answer button {
-  margin: 6px 5px 0 0;
-  text-align: left;
-  max-width: 100%;
-}
-.assistant-suggestion {
-  padding: 10px 0;
-}
-.dam-assistant footer {
-  padding: 10px 16px 14px;
-  border-top: 1px solid var(--border);
-  flex-wrap: wrap;
-}
-.dam-assistant footer p {
-  width: 100%;
-  font-size: 12px;
-}
-.dam-assistant textarea {
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  resize: none;
-  color: inherit;
-  font: inherit;
-  padding: 8px 10px;
-  flex: 1;
-  min-width: 80px;
-}
-.dam-assistant .assistant-send {
-  background: var(--primary);
-  color: var(--on-primary);
-  padding: 7px 12px;
-}
-.dam-assistant .assistant-send:enabled:hover {
-  background: var(--accent);
-  color: var(--on-accent);
-}
+/* The conversation rises from the input island. Text sits on a plain surface; only the input itself is glass. */
+.dam-assistant { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 13px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.dam-assistant[hidden] { display: none; }
+.dam-assistant-inline { height: min(620px, calc(100dvh - 110px)); justify-content: flex-end; }
+.dam-assistant-window { height: 100dvh; gap: 0; background: var(--surface); font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+.assistant-sheet { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; border-radius: 26px; overflow: hidden; background: var(--surface); }
+.dam-assistant-inline .assistant-sheet { box-shadow: 0 0 0 .5px var(--border), 0 18px 50px rgb(20 20 30 / .16); }
+.dam-assistant-window .assistant-sheet { flex: 1; border-radius: 0; }
+.dam-assistant header { display: flex; align-items: center; gap: 2px; padding: 10px 10px 6px 18px; }
+.dam-assistant-window header { -webkit-app-region: drag; }
+html.app-design .dam-assistant h2 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; font-weight: 600; }
+.dam-assistant h2 svg { width: 16px; height: 16px; color: var(--accent); }
+.assistant-model { flex: 1; min-width: 0; margin-left: 10px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.app-design .dam-assistant button { -webkit-app-region: no-drag; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 30px; padding: 4px 13px; border: 0; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 500; color: inherit; background: var(--accent-soft); box-shadow: none; cursor: pointer; }
+html.app-design .dam-assistant button.icon { width: 32px; min-height: 32px; padding: 0; color: var(--muted); background: transparent; }
+.dam-assistant button svg { flex: none; width: 16px; height: 16px; }
+html.app-design .dam-assistant button:disabled { cursor: default; opacity: .4; }
+html.app-design .dam-assistant button.icon:is(:hover:enabled, [aria-pressed=true]) { color: var(--ink); background: var(--accent-soft); }
+html.app-design .dam-assistant button.primary { color: var(--canvas); background: var(--ink); }
+.dam-assistant button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dam-assistant [role=alert] { margin: 0; padding: 4px 10px; font-size: 12px; color: var(--danger); }
+.assistant-review { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 12px 8px; padding: 10px 14px; border-radius: 16px; background: var(--surface-soft); }
+.assistant-review p { flex: 1 1 220px; margin: 0; }
+.assistant-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 18px 14px; overscroll-behavior: contain; scrollbar-width: thin; }
+.assistant-body p { margin: 0; }
+.assistant-turn + .assistant-turn { margin-top: 22px; }
+.assistant-question { width: fit-content; max-width: 82%; margin: 0 0 12px auto !important; padding: 8px 14px; border-radius: 18px 18px 5px 18px; white-space: pre-wrap; background: var(--accent-soft); user-select: text; }
+.assistant-text { font-size: 14px; line-height: 1.7; user-select: text; }
+.dam-assistant .assistant-text > * + * { margin-top: 10px; }
+.assistant-text p { white-space: pre-wrap; }
+.assistant-text ul { margin-bottom: 0; padding-left: 18px; list-style: disc; }
+.assistant-text li + li { margin-top: 4px; }
+html.app-design .dam-assistant .assistant-ref { display: inline; min-height: 0; padding: 1px 7px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.assistant-steps { display: grid; gap: 3px; margin: 0 0 12px; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.assistant-steps li { display: flex; align-items: center; gap: 7px; }
+.assistant-steps svg { flex: none; width: 13px; height: 13px; }
+.assistant-note { font-size: 12px; color: var(--muted); }
+.assistant-note:not(:empty) { margin-top: 10px !important; }
+.assistant-found { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.assistant-found li { position: relative; min-width: 0; }
+html.app-design .dam-assistant .assistant-open { display: grid; grid-template-rows: 78px auto; gap: 5px; width: 100%; padding: 0; border-radius: 12px; background: transparent; font-weight: 400; text-align: left; }
+.assistant-open img { width: 100%; height: 100%; border-radius: 12px; object-fit: contain; background: var(--surface-soft); }
+.assistant-open:hover img { background: var(--accent-soft); }
+.assistant-open > span:last-child { display: block; padding: 0 2px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-blank { display: grid; place-items: center; border-radius: 12px; font-size: 11px; color: var(--muted); background: var(--surface-soft); }
+html.app-design .dam-assistant .assistant-add { position: absolute; top: 5px; right: 5px; width: 26px; min-height: 26px; padding: 0; background: var(--surface); box-shadow: 0 1px 5px rgb(0 0 0 / .18); opacity: 0; }
+.assistant-found li:is(:hover, :focus-within) .assistant-add { opacity: 1 !important; }
+@media (hover: none) { .assistant-found .assistant-add { opacity: 1 !important; } }
+.assistant-suggestion { margin-top: 14px; padding: 12px 14px; border-radius: 16px; background: var(--surface-soft); }
+.assistant-suggestion h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.assistant-suggestion p { white-space: pre-wrap; user-select: text; }
+.assistant-suggestion button { margin-top: 10px; }
+.assistant-reply-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.assistant-reply-actions button { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-welcome, .assistant-unready { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 2px; color: var(--muted); }
+:is(.assistant-welcome, .assistant-unready) p { flex-basis: 100%; }
+.assistant-welcome button { color: var(--ink); }
+
+.assistant-composer { flex: none; padding: 8px 8px 6px; border-radius: 26px; }
+.dam-assistant-window .assistant-composer { margin: 0 10px 10px; background: var(--surface-soft); }
+.assistant-composer ol { display: flex; gap: 6px; margin: 0; padding: 0 2px 6px; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.assistant-composer li { flex: none; display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 5px; border-radius: 14px; background: var(--accent-soft); }
+.assistant-composer li :is(img, .assistant-blank) { width: 34px; height: 34px; border-radius: 9px; object-fit: contain; }
+.assistant-image { max-width: 118px; margin: 0 4px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.app-design .dam-assistant .assistant-composer li button { width: 22px; min-height: 26px; padding: 0; color: var(--muted); background: transparent; }
+.assistant-composer li button svg { width: 13px; height: 13px; }
+.assistant-input { display: flex; align-items: flex-end; gap: 10px; padding-left: 12px; }
+.assistant-input > svg { flex: none; width: 18px; height: 42px; color: var(--accent); }
+html.app-design .dam-assistant textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 150px; padding: 9px 0; border: 0; outline: none; resize: none; font: inherit; font-size: 15px; line-height: 24px; color: var(--ink); background: transparent; field-sizing: content; box-shadow: none; }
+.dam-assistant textarea::placeholder { color: var(--muted); opacity: 1; }
+.assistant-composer:has(textarea:focus-visible) { box-shadow: inset 0 1px 0 var(--glass-line, transparent), 0 0 0 2px color-mix(in srgb, var(--accent) 75%, transparent), var(--glass-drop, 0 0 #0000) !important; }
+html.app-design .dam-assistant .assistant-send { flex: none; width: 36px; min-height: 36px; margin: 3px; padding: 0; color: var(--canvas); background: var(--ink); }
+.dam-assistant .assistant-hint { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 0 14px 3px 12px; font-size: 11px; color: var(--muted); }
 @media (forced-colors: active) {
-  .dam-assistant button {
-    border: 1px solid ButtonText;
-  }
-  .dam-assistant button[aria-pressed='true'] {
-    outline: 2px solid Highlight;
-  }
+  .dam-assistant button { border: 1px solid ButtonText !important; }
+  .dam-assistant button[aria-pressed=true] { outline: 2px solid Highlight; }
+  .assistant-sheet, .assistant-composer { border: 1px solid CanvasText; }
 }
-@media (max-height: 450px) {
-  .dam-assistant-inline {
-    top: 6px;
-    height: calc(100dvh - 12px);
-  }
-  .dam-assistant footer,
-  .dam-assistant header {
-    padding: 6px 10px;
-  }
-  .assistant-review {
-    max-height: 100px;
-    overflow: auto;
-  }
+@media (prefers-reduced-motion: no-preference) {
+  .dam-assistant-inline:not([hidden]) .assistant-sheet { animation: wb-rise .22s cubic-bezier(.22, .8, .24, 1); }
 }
 
 .assistant-catalog {

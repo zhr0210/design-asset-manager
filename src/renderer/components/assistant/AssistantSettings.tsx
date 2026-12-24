@@ -86,11 +86,11 @@ export default function AssistantSettings() {
   const report = outcome && outcome !== 'failed' && outcome.state === 'finished' ? outcome.files : null
   const mac = catalog?.engine === 'Splash'
   return (
-    <section className="ui-card assistant-catalog" aria-label="本机助手模型">
-      <h3>本机助手模型</h3>
+    <section className="ui-card assistant-catalog" aria-label="助手模型">
+      <h3>助手模型</h3>
       {error ? (
         <>
-          <p role="alert">暂时无法读取本机助手状态。</p>
+          <p role="alert">暂时无法读取助手状态。</p>
           <button className="ui-button" onClick={read}>
             重新读取助手状态
           </button>
@@ -107,13 +107,15 @@ export default function AssistantSettings() {
               </>
             ) : (
               <>
-                <strong>{assistantModel}</strong> · {catalog.engine ? catalog.engine + ' ' + catalog.engineVersion : '暂无适用引擎'} ·
-                未启用
+                <strong>{current?.ready ? '助手已就绪' : '助手尚未启用'}</strong>
+                {current?.ready ? ` · 在本机运行 ${current.quant ?? assistantModel}` : '。连接推理主机即可使用；也可以在这台设备上准备模型。'}
               </>
             )}
           </p>
+          <details className="assistant-local-check">
+          <summary>在这台设备上运行的条件</summary>
           <p>
-            {current?.engine === 'Host' ? '下面是在这台设备上运行助手的条件，不影响推理主机。' : ''}
+            {catalog.engine ? `${catalog.engine} ${catalog.engineVersion}。` : ''}
             {catalog.reason || '硬件初筛通过。尚未核实运行余量和本机读图能力。'}
           </p>
           <p>
@@ -216,6 +218,7 @@ export default function AssistantSettings() {
               </details>
             </>
           )}
+          </details>
         </>
       )}
     </section>

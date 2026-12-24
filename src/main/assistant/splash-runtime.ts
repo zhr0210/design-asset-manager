@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import type { AssistantRequest, AssistantRuntime } from './assistant-model'
 import { inspectModel, readDeployment, splashBuild, type Deployment } from './splash-installation'
 import { capturePreparation, restorePreparation } from './splash-preparation'
+import { converse } from './conversation'
 import { functionsFor, requestSplash } from './splash-protocol'
 
 const metal = 10 * 1024 ** 3
@@ -136,12 +137,10 @@ export function localSplash(profile: string): AssistantRuntime | undefined {
   return {
     engine: 'Splash', quant: source.quant, repository: source.repository, fingerprint,
     localVision: true, controlled: false, maxImages, tools, cost: splashCost,
-    async run({ images, question }, exec) {
+    async run(input, exec) {
       return withSplash(profile, deployment, exec.signal, exec.closed, async (client, model) => {
         exec.loaded()
-        const body = splashQuestion(model, { images, question }, tools)
-        const result = await client.send(body, exec.signal, exec.delta)
-        return result.tools
+        return converse(model, input, exec, tools, (body, allowed) => client.send(body, exec.signal, exec.delta, allowed))
       })
     },
   }

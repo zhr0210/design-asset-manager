@@ -2,7 +2,7 @@ import { splashIdentity } from '../../shared/contracts/assistant.contract'
 import type { InferenceHost } from '../inference-host/inference-host'
 import type { AssistantRuntime } from './assistant-model'
 import { collectChat } from './splash-protocol'
-import { splashQuestion } from './splash-runtime'
+import { converse } from './conversation'
 
 /** `local/Qwen4-35B-A3B-UD-Q4_K_XL` names a model folder and its quantisation. */
 function modelIdentity(name: string) {
@@ -24,11 +24,14 @@ export function createHostAssistant(host: Pick<InferenceHost, 'call' | 'model'>)
       maxImages: model.maxImages, tools: true, cost: null,
       async run(input, exec) {
         try {
-          return await host.call('assistant', '/v1/chat/completions', splashQuestion(model.name, input, true), exec.signal, async response => {
-            if (!response.body || !/^text\/event-stream(?:;|$)/i.test(response.headers.get('content-type') ?? '')) throw Error('HOST_REQUEST_FAILED')
-            exec.loaded()
-            return (await collectChat(response.body, model.name, performance.now(), exec.signal, exec.delta)).tools
-          })
+          let loaded = false
+          return await converse(model.name, input, exec, true, (body, allowed) =>
+            host.call('assistant', '/v1/chat/completions', body, exec.signal, async response => {
+              if (!response.body || !/^text\/event-stream(?:;|$)/i.test(response.headers.get('content-type') ?? '')) throw Error('HOST_REQUEST_FAILED')
+              if (!loaded) exec.loaded()
+              loaded = true
+              return collectChat(response.body, model.name, performance.now(), exec.signal, exec.delta, allowed)
+            }))
         } finally {
           exec.closed()
         }

@@ -12,12 +12,16 @@ import type { ModelResourceCost } from '../../shared/contracts/local-ai-resource
 export interface AssistantRequest {
   question: string
   images: readonly Uint8Array[]
+  /** Earlier turns of this conversation as text, oldest first. */
+  history?: readonly { question: string; answer: string }[]
 }
 export interface AssistantExecution {
   signal: AbortSignal
   delta: (text: string) => Promise<void>
   loaded: () => void
   closed: () => void
+  /** Runs one library lookup and returns what the model may read. */
+  library?: (name: string, args: Record<string, unknown>) => Promise<string>
 }
 export interface AssistantRuntime {
   readonly engine: AssistantEngine

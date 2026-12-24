@@ -15,6 +15,8 @@ function ui(page:Page){
   const releases=()=>page.evaluate(()=>(window as any).__libraryQA.smart.releasedGrants as string[])
   const requests=()=>page.evaluate(()=>(window as any).__libraryQA.qa.searches)
   const blue=async()=>{
+    await search.waitFor()
+    await page.evaluate(()=>{(window as any).__libraryQA.smart.worded=true})
     await search.fill('Blue')
     await search.press('Enter')
     await status.getByText('已显示 1/1').waitFor()

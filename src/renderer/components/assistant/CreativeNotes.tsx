@@ -228,9 +228,9 @@ export function CreativeNotes({
 }: CreativeNotesProps) {
   const fields: CreativeField[] = ['prompt', 'idea']
   return (
-    <section className="detail-section creative-notes" aria-label="本机助手推演">
-      <h3>本机助手推演</h3>
-      <p className="subtle">仅记录本机助手核对后的提示词与修改建议，不影响分析、笔记或检索索引。</p>
+    <section className="detail-section creative-notes" aria-label="助手笔记">
+      <h3>助手笔记</h3>
+      <p className="subtle">助手写的提示词和修改建议，经你核对后存在这里。</p>
       {fields.map(field => (
         <CreativeNoteField
           key={JSON.stringify([scope.libraryIdentity, scope.generation, assetId, revision, field, readOnly])}

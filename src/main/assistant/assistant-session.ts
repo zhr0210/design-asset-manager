@@ -13,12 +13,14 @@ import {
   type AssistantSnapshot,
   type AssistantSuggestion,
   type AssistantTarget,
+  type AssistantTurn,
 } from '../../shared/contracts/assistant.contract'
 import type { VisualAdmission } from '../visual-ai/visual-admission'
 import {
   bindImages,
   boundPreview,
   checkImages,
+  describeFound,
   requireSameSession,
   type BoundImage,
   type AssistantLibrary,
@@ -26,6 +28,8 @@ import {
 } from './assistant-attachments'
 import { assistantIdentity, capability, type AssistantRuntime } from './assistant-model'
 import { executeAssistant } from './assistant-execution'
+import { createAssistantLibrary, type AssistantLibraryAccess } from './assistant-library'
+import type { LibraryTools } from '../library-tools/library-tools'
 
 interface Options {
   timing?: { timeoutMs: number; closeMs: number }
@@ -33,16 +37,19 @@ interface Options {
   admission: VisualAdmission
   platform: NodeJS.Platform
   runtime(): AssistantRuntime | undefined
+  /** Lets the assistant look things up in the open library. */
+  library?: LibraryTools
   /** Live state of the machine behind a runtime that does not run here. */
   hostReadiness?(): { ready: boolean; reason: string }
   changed(owner: string): void
   navigate(owner: string, value: AssistantNavigation): void
-  windowAction?(owner: string, kind: 'hide' | 'pin' | 'end', pinned: boolean): void
+  windowAction?(owner: string, kind: 'hide' | 'pin' | 'end' | 'dock', pinned: boolean): void
 }
 interface Session {
   owner: string
   binding: BoundLibrary
   images: BoundImage[]
+  library?: AssistantLibraryAccess
   snapshot: AssistantSnapshot
   identity?: string
   runtime?: AssistantRuntime
@@ -82,6 +89,19 @@ function message(error: unknown) {
   }
 }
 const target = ({ assetId, revision }: AssistantTarget) => ({ assetId, revision })
+const maxTurns = 12
+/** Earlier turns the model reads again; the rest stays visible to the user only. */
+function history(turns: readonly AssistantTurn[]) {
+  const kept: { question: string; answer: string }[] = []
+  let size = 0
+  for (const { question, text } of turns.slice(-6).reverse()) {
+    const entry = { question: question.slice(0, 1000), answer: text.slice(0, 1500) }
+    size += entry.question.length + entry.answer.length
+    if (size > 6000) break
+    kept.unshift(entry)
+  }
+  return kept
+}
 const same = (a: AssistantTarget, b: AssistantTarget) => a.assetId === b.assetId && a.revision === b.revision
 export function createAssistantSessions(options: Options) {
   const { host, platform } = options
@@ -104,7 +124,8 @@ export function createAssistantSessions(options: Options) {
     return s.runtime === runtime && s.identity === assistantIdentity(runtime)
   }
   function status(runtime = options.runtime()): AssistantCapability {
-    const value = capability(platform, runtime)
+    const base = capability(platform, runtime)
+    const value = base.ready && base.tools && options.library ? { ...base, library: true } : base
     const host = value.ready && runtime?.engine === 'Host' ? options.hostReadiness?.() : undefined
     return host && !host.ready ? { ...value, ready: false, reason: host.reason } : value
   }
@@ -170,6 +191,7 @@ export function createAssistantSessions(options: Options) {
         runtime,
         identity: assistantIdentity(runtime),
         images: [],
+        library: options.library && createAssistantLibrary(options.library, 'assistant:' + owner),
         snapshot: {
           ...scope,
           sessionId: randomUUID(),
@@ -178,6 +200,7 @@ export function createAssistantSessions(options: Options) {
           capability: status(runtime),
           phase: 'idle',
           error: '',
+          turns: [],
           reply: null,
           pinned: false,
         },
@@ -200,21 +223,39 @@ export function createAssistantSessions(options: Options) {
     requireActive(s)
     if (version !== s.snapshot.version) throw Error('附件已变化，请重新核对。')
   }
+  /** Keeps a finished answer in the conversation before the next question replaces it. */
+  function archive(s: Session) {
+    const { reply, turns } = s.snapshot
+    if (!reply?.text) return
+    const { id, question, text, found } = reply
+    s.snapshot.turns = [...turns, { id, question, text, found }].slice(-maxTurns)
+  }
+  /** The assets an answer names, or the last search results when it names none. */
+  async function mentioned(s: Session, library: AssistantLibraryAccess, text: string, listed: string[]) {
+    const named = [...new Set(text.match(/A[1-9]\d{0,3}(?!\d)/g) ?? [])].flatMap(ref => library.resolve(ref) ?? [])
+    const rows = await describeFound(host, s.binding, (named.length ? named : listed.filter(id => !s.images.some(image => image.attachment.assetId === id))).slice(0, 12))
+    return rows.map(row => ({ ...row, ref: library.refOf(row.assetId) }))
+  }
   function send(s: Session, question: string) {
     if (s.pendingExit) throw Error('尚未确认模型已退出，已暂停后续推理。')
     const v = s.snapshot,
       runtime = s.runtime,
       images = s.images.slice()
     if (!runtime || !v.capability.ready) throw Error(v.capability.reason)
-    if (!images.length || images.length > v.capability.maxImages) throw Error('请核对本次图片数量。')
+    if ((!images.length && !v.capability.library) || images.length > v.capability.maxImages) throw Error('请核对本次图片数量。')
     if (!locked(s)) throw Error('本机模型已变化，请清空后重新附加图片。')
+    archive(s)
     const controller = new AbortController()
+    const library = v.capability.library ? s.library : undefined
+    let listed: string[] = []
     const reply: NonNullable<AssistantSnapshot['reply']> = {
       id: randomUUID(),
       question,
       text: '',
       order: images.map(i => target(i.attachment)),
       tools: [],
+      steps: [],
+      found: [],
     }
     s.abort = controller
     s.review = undefined
@@ -227,6 +268,15 @@ export function createAssistantSessions(options: Options) {
       admission: options.admission,
       images,
       question,
+      history: history(v.turns),
+      ...(library ? {
+        library: (name: string, args: Record<string, unknown>) => library.call(name, args, reply.order.map(ref => ref.assetId), (line, seen) => {
+          if (!valid() || controller.signal.aborted) return
+          reply.steps.push(line)
+          if (seen.length > 1 || !listed.length) listed = seen
+          publish(s)
+        }),
+      } : {}),
       runtime,
       binding: s.binding,
       signal: controller.signal,
@@ -238,9 +288,11 @@ export function createAssistantSessions(options: Options) {
         publish(s)
       },
     })
-      .then(tools => {
+      .then(async tools => {
+        const found = library ? await mentioned(s, library, reply.text, listed) : []
         if (!valid() || controller.signal.aborted) throw Error('ASSISTANT_REVOKED')
         reply.tools = tools
+        reply.found = found
         v.phase = 'complete'
       })
       .catch(error => {
@@ -297,7 +349,7 @@ export function createAssistantSessions(options: Options) {
         ...ref,
         field: tool.field,
         text: tool.text,
-        origin: '发送时的图 ' + tool.index + ' · ' + (s.runtime.localVision ? s.runtime.repository : assistantModel + ' · Unsloth') + ' ' + s.runtime.quant + ' · ' + s.runtime.engine + (s.runtime.controlled?' · 受控演练':''),
+        origin: '发送时的图 ' + tool.index + ' · ' + (s.runtime.localVision ? s.runtime.repository : assistantModel) + ' ' + s.runtime.quant + ' · ' + (s.runtime.engine === 'Host' ? '推理主机' : s.runtime.engine) + (s.runtime.controlled?' · 受控演练':''),
         ticket: randomUUID(),
       }
       s.review = { suggestion, image }
@@ -317,6 +369,8 @@ export function createAssistantSessions(options: Options) {
       if (a.kind === 'clear') {
         attach(s, [])
         s.review = undefined
+        s.library?.reset()
+        v.turns = []
         s.runtime = options.runtime()
         s.identity = assistantIdentity(s.runtime)
         v.capability = status(s.runtime)
@@ -328,6 +382,15 @@ export function createAssistantSessions(options: Options) {
         } else if (!s.inflight) v.phase = 'idle'
       }
       publish(s)
+    } else if (a.kind === 'dock') {
+      options.windowAction?.(owner, 'dock', false)
+      options.navigate(owner, { libraryIdentity: v.libraryIdentity, generation: v.generation, dock: true })
+    } else if (a.kind === 'show') {
+      const id = s.library?.resolve(a.ref)
+      const row = id && (await host.readAssetContext([id])).assets[0]
+      if (!row) throw Error('这个素材已不在当前素材库中。')
+      requireActive(s)
+      options.navigate(owner, { libraryIdentity: v.libraryIdentity, generation: v.generation, target: { assetId: row.id, revision: row.revision } })
     } else if (a.kind === 'pin' || a.kind === 'hide') {
       if (a.kind === 'pin') {
         v.pinned = !v.pinned
@@ -339,7 +402,18 @@ export function createAssistantSessions(options: Options) {
     } else {
       if (a.version !== v.version || s.inflight || runningAssistant(v.phase))
         throw Error('状态已变化，请重新核对。')
-      if (a.kind === 'move' || a.kind === 'remove') {
+      if (a.kind === 'attach') {
+        const id = s.library?.resolve(a.ref)
+        const row = id && (await host.readAssetContext([id])).assets[0]
+        if (!row) throw Error('这个素材已不在当前素材库中。')
+        if (s.images.some(image => image.attachment.assetId === row.id)) return read(owner)!
+        if (s.images.length >= Math.min(assistantLimit, v.capability.maxImages)) throw Error('最多附加 ' + Math.min(assistantLimit, v.capability.maxImages) + ' 张图片，请先移除一张。')
+        const added = await bindImages(host, s.binding, [{ assetId: row.id, revision: row.revision }], () => active(s) && a.version === v.version)
+          .catch(error => { throw Error(message(error)) })
+        v.error = ''
+        attach(s, [...s.images, ...added])
+        publish(s)
+      } else if (a.kind === 'move' || a.kind === 'remove') {
         const index = s.images.findIndex(i => i.attachment.assetId === a.assetId)
         if (index < 0) throw Error(unavailable)
         const images = s.images.slice(),
@@ -348,6 +422,7 @@ export function createAssistantSessions(options: Options) {
           if (index + a.by < 0 || index + a.by > images.length) throw Error(unavailable)
           images.splice(index + a.by, 0, item)
         } else {
+          archive(s)
           v.reply = null
           v.phase = 'idle'
           s.review = undefined

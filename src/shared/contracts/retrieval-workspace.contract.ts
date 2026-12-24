@@ -111,6 +111,8 @@ export interface AssetSemanticSearchRequest extends AssetSearchRequest {
   imageAssetId?:string
   imageRevision?:string
   externalGrant?:string
+  /** For an agent that judges relevance itself: keeps the closest pictures even when none is a clear match. */
+  nearest?:boolean
 }
 export const SIMILARITY_LIMIT = 80
 export interface SimilarityReviewRequest {
@@ -153,9 +155,9 @@ export function parseRetrievalGeneration(value:unknown):RetrievalGenerationReque
 }
 export function parseAssetSemanticSearch(value:unknown):AssetSemanticSearchRequest {
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('RETRIEVAL_QUERY_INVALID')
-  const {mode,queryId,imageAssetId,imageRevision,externalGrant,...lexical}=value as AssetSemanticSearchRequest
+  const {mode,queryId,imageAssetId,imageRevision,externalGrant,nearest,...lexical}=value as AssetSemanticSearchRequest
   validateAssetSearchRequest(lexical)
-  if(lexical.sort && lexical.sort!=='relevance'||!['semantic','hybrid','image'].includes(mode)||queryId!==undefined&&!validId(queryId)||imageAssetId!==undefined&&!validId(imageAssetId)||
+  if(nearest!==undefined&&typeof nearest!=='boolean'||lexical.sort && lexical.sort!=='relevance'||!['semantic','hybrid','image'].includes(mode)||queryId!==undefined&&!validId(queryId)||imageAssetId!==undefined&&!validId(imageAssetId)||
     imageRevision!==undefined&&(!imageAssetId||typeof imageRevision!=='string'||!imageRevision.trim()||imageRevision.length>256||/[\\/\0\r\n]/u.test(imageRevision))||
     externalGrant!==undefined&&(typeof externalGrant!=='string'||!/^query-file:[a-f0-9-]{36}$/.test(externalGrant))||
     mode==='image'&&Boolean(imageAssetId)===Boolean(externalGrant)||mode!=='image'&&(imageAssetId!==undefined||externalGrant!==undefined||!lexical.query.trim()))throw Error('RETRIEVAL_QUERY_INVALID')

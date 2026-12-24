@@ -280,6 +280,7 @@ async function checkPier09PixelsUnobstructed(page: Page) {
   let backgroundPixels = 0
   let obstructedBackgroundPixels = 0
   let pierInkPixels = 0
+  let referenceInkPixels = 0
   for (let i = 0; i < rendered.length; i += 4) {
     const rr = rendered[i], rg = rendered[i + 1], rb = rendered[i + 2]
     const sr = reference[i], sg = reference[i + 1], sb = reference[i + 2]
@@ -291,14 +292,19 @@ async function checkPier09PixelsUnobstructed(page: Page) {
         obstructedBackgroundPixels++
       }
     }
-    if (rr < 140 && rb - rr >= 20) pierInkPixels++
+    // Ink is judged against the poster at the same size, so a small thumbnail is not mistaken for a covered one.
+    if (sr < 190) {
+      referenceInkPixels++
+      if (Math.max(Math.abs(rr - sr), Math.abs(rg - sg), Math.abs(rb - sb)) <= 60) pierInkPixels++
+    }
   }
 
   return {
     backgroundPixels,
     obstructedBackgroundPixels,
     obstructedRatio: Math.round((obstructedBackgroundPixels / Math.max(1, backgroundPixels)) * 1000) / 1000,
-    pierInkPixels
+    pierInkPixels,
+    referenceInkPixels
   }
 }
 
@@ -329,7 +335,7 @@ await withLibraryRoute(async (page) => {
 
   const pierPixelsLight = await checkPier09PixelsUnobstructed(page)
   check(
-    pierPixelsLight.obstructedRatio < 0.02 && pierPixelsLight.pierInkPixels > 10,
+    pierPixelsLight.obstructedRatio < 0.02 && pierPixelsLight.referenceInkPixels > 10 && pierPixelsLight.pierInkPixels >= pierPixelsLight.referenceInkPixels * 0.7,
     `Desktop light theme PIER 09 pixels obstructed: ${JSON.stringify(pierPixelsLight)}`
   )
 
@@ -359,7 +365,7 @@ await withLibraryRoute(async (page) => {
   )
   const pierPixelsDark = await checkPier09PixelsUnobstructed(page)
   check(
-    pierPixelsDark.obstructedRatio < 0.02 && pierPixelsDark.pierInkPixels > 10,
+    pierPixelsDark.obstructedRatio < 0.02 && pierPixelsDark.referenceInkPixels > 10 && pierPixelsDark.pierInkPixels >= pierPixelsDark.referenceInkPixels * 0.7,
     `Dark theme PIER 09 pixels obstructed: ${JSON.stringify(pierPixelsDark)}`
   )
   await page.getByRole('button', { name: '切换明暗外观' }).click()
@@ -398,7 +404,7 @@ await withLibraryRoute(async (page) => {
   const inspectorClose = page.getByRole('button', { name: '关闭素材详情', exact: true })
   await page.keyboard.press('Space')
   check(await selectInput.isChecked(), 'Space on focused selection checkbox must select card')
-  await page.locator('.selectionbar').getByText('已选择 1 份').waitFor()
+  await page.locator('.selectionbar').getByText('1 份已选').waitFor()
   check((await inspectorClose.count()) === 0, 'Selecting via Space must not open side inspector')
 
   await page.keyboard.press('Enter')
@@ -434,7 +440,7 @@ await withLibraryRoute(async (page) => {
   const selectTrigger = julyCard.locator('label:has(#asset-card-select-tidal-july), #asset-card-select-tidal-july').first()
   await selectTrigger.click()
   check(await selectInput.isChecked(), 'Pointer click must select card')
-  await page.locator('.selectionbar').getByText('已选择 1 份').waitFor()
+  await page.locator('.selectionbar').getByText('1 份已选').waitFor()
   check((await inspectorClose.count()) === 0, 'Pointer selection must not open side inspector')
 
   // Moving mouse away while selected keeps selection visible, and non-selection badges still must not cover PIER 09.

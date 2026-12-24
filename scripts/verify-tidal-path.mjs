@@ -264,7 +264,7 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   await visible(firstSwatch)
   const hex=(await firstSwatch.getAttribute('aria-label')).slice(-7)
   requireThat(/^#[0-9a-f]{6}$/i.test(hex)&&hex!==adjusted,'Expected measured preview swatch')
-  await visible(exact(band,'预览测量'))
+  await visible(exact(band,'怎么算出来的'))
   await firstSwatch.press('Shift+F10')
   await role(start,'menuitem','按此颜色查找').click()
   const settings=role(start,'dialog','检索与索引维护')

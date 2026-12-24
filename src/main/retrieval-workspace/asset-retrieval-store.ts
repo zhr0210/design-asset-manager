@@ -413,7 +413,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
             }
             const relevant=retrievalEncoder(selected.imageRecipe).relevant
             if(relevant&&input.mode!=='image'){
-              const least=Math.max(relevant.floor,(candidates[0]?.similarity??0)-relevant.window)
+              const least=Math.max(input.nearest?0:relevant.floor,(candidates[0]?.similarity??0)-relevant.window)
               while(candidates.length&&candidates.at(-1)!.similarity<least)candidates.pop()
             }
             // RRF v1 fuses independent ranks, never adds cosine and lexical scores.
@@ -455,11 +455,10 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
         migration.assertResponse(space,selected)
         const lexicalIndex=d.lexicalStatus()
         const status=coverage()
-        const partial=status.indexed<status.total?'全库图片仅部分覆盖，'+(status.total-status.indexed)+' 份未参与图文排序。':''
-        const lane=snapshot.mode==='hybrid'?'文字命中另行保留。':snapshot.mode==='image'?'按例图相似度查找。':'按画面含义查找。'
+        const partial=status.indexed<status.total?'还有 '+(status.total-status.indexed)+' 份图片正在整理，暂时不会按画面出现在结果里。':''
         const similarityPageId=input.cursor?undefined:similarity.remember(owner,key,selected,safe,snapshot.imageSource,authorization)
         return {matches:safe,...(similarityPageId?{similarityPageId}:{}),total:snapshot.total,nextCursor,index:lexicalIndex,...(input.color?{colors:d.colorCoverage?.()}:{ }),
-          mode:snapshot.mode,coverage:status,notice:partial+lane+'相似度只用于排序，图文候选最多 200 项。'}
+          mode:snapshot.mode,coverage:status,notice:partial||null}
       }catch(e){if(snapshotId&&!closed&&(!input.cursor||e instanceof Error&&e.message==='RETRIEVAL_QUERY_IMAGE_EXPIRED'))dropSnapshot(snapshotId);throw e}
       finally{authorization?.removeEventListener('abort',revoke);clearTimeout(deadline);controllers.delete(requestKey)}
     },

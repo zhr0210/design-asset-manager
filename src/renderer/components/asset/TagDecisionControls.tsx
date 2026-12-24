@@ -86,6 +86,21 @@ export default function TagDecisionControls({scope,summary,onUpdated}:Props){
     if(decision==='correct'||r.value.requiresUpgrade)setReview(r.value)
     else await consume(r.value,valid)
   })
+  const adoptAll=()=>void operate(async valid=>{
+    let evidence=shown
+    for(const tag of shown.pendingTags){
+      const r=await api!.prepare({...scope,evidenceId:evidence.evidenceId,tag,decision:'confirm'})
+      if(!valid()){if(r.ok)void api!.discard(r.value.receipt).catch(()=>{});return}
+      if(!r.ok){setMessage(r.error);return}
+      if(r.value.requiresUpgrade){receipt.current=r.value.receipt;setReview(r.value);return}
+      const result=await api!.confirm(r.value.receipt)
+      if(!valid())return
+      if(!result.ok){setMessage(result.error);return}
+      if(result.value.current){evidence=result.value.current;setShown(evidence)}
+      onUpdated?.(result.value)
+    }
+    setMessage('建议标签已全部采用。')
+  })
   const cancelReview=()=>{
     if(!review||busy)return
     receipt.current=null
@@ -97,12 +112,13 @@ export default function TagDecisionControls({scope,summary,onUpdated}:Props){
   const ready=edit&&edit.value.trim()&&normalizeDecisionLabel(edit.value)!==normalizeDecisionLabel(edit.tag)
   const frozen=busy||!!review||!!edit
   return <div className="tag-decisions" aria-label="AI 标签选择">
-    <div className="tags">{shown.pendingTags.map(tag=><span className="tag-decision-row" key={tag}>
-      <button className="detail-tag" disabled={frozen} aria-label={`确认 AI 标签 ${tag}`} onClick={()=>choose(tag,'confirm')}><Sparkles size={10} aria-hidden/>{tag}</button>
-      <button className="detail-tag" disabled={frozen} title="修正标签" aria-label={`修正 AI 标签 ${tag}`} onClick={e=>{
+    {shown.pendingTags.length>0&&<div className="tag-decisions-head"><span title={`${shown.model} · ${new Date(shown.createdAt).toLocaleString()} · 按预览图分析`}>AI 建议</span>{shown.pendingTags.length>1&&<button className="quiet" disabled={frozen} onClick={adoptAll}>全部采用</button>}</div>}
+    <div className="tags">{shown.pendingTags.map(tag=><span className="tag-chip suggested tag-decision-row" key={tag}>
+      <button disabled={frozen} title="采用这个标签" aria-label={`确认 AI 标签 ${tag}`} onClick={()=>choose(tag,'confirm')}><Sparkles size={10} aria-hidden/>{tag}</button>
+      <button className="tag-chip-part" disabled={frozen} title="修正标签" aria-label={`修正 AI 标签 ${tag}`} onClick={e=>{
         trigger.current=e.currentTarget;setMessage('');setEdit({tag,value:tag})
       }}><Pencil size={13}/></button>
-      <button className="detail-tag" disabled={frozen} title="拒绝建议" aria-label={`拒绝 AI 标签 ${tag}`} onClick={e=>{
+      <button className="tag-chip-part" disabled={frozen} title="拒绝建议" aria-label={`拒绝 AI 标签 ${tag}`} onClick={e=>{
         trigger.current=e.currentTarget;choose(tag,'reject')
       }}><X size={13}/></button>
     </span>)}</div>

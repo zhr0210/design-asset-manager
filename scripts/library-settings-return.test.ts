@@ -27,6 +27,7 @@ await test('return from settings keeps smart filter identity, page depth, inspec
     await page.evaluate(()=>{
       const {smart}=(window as any).__libraryQA
       smart.pageSize=10
+      smart.worded=true
       smart.lose=false
     })
     await field('搜索素材').fill('海报')
@@ -57,6 +58,8 @@ await test('return from settings keeps smart filter identity, page depth, inspec
     const position=()=>target.evaluate(el=>el.getBoundingClientRect().top-el.closest('.lc-gallery-scroll')!.getBoundingClientRect().top)
     const top=await position()
     assert.ok(await target.evaluate(e=>e.closest('.lc-gallery-scroll')!.scrollTop)>0)
+    const depth=await page.getByRole('article').count()
+    assert.ok(depth>=30)
     await settings()
     const previous=await page.evaluate(()=>(window as any).__libraryQA.qa.searches.length)
     await back()
@@ -73,7 +76,7 @@ await test('return from settings keeps smart filter identity, page depth, inspec
       return session.history[session.cursor].bookmark
     })
     assert.ok(Math.abs(offset-top)<4,'offsets '+JSON.stringify({top,offset,recorded:bookmark.offset,scroll:bookmark.scrollTop}))
-    assert.equal(await page.getByRole('article').count(),30)
+    assert.equal(await page.getByRole('article').count(),depth)
     const after=await page.evaluate(n=>(window as any).__libraryQA.qa.searches.slice(n),previous)
     assert.ok(after.length>=3&&after.every((r:any)=>r.smartFilter?.revision===1&&r.query==='海报'))
   },{...route,assets,media:async request=>request.fulfill({
@@ -229,12 +232,12 @@ await test('settings describe the visible mode rail and distinguish checking fro
   const {button,settings,back}=controls(page)
   await settings()
   const appearance=page.locator('section:visible').filter({has:page.getByRole('heading',{name:'外观与操作'})}).last()
-  assert.match(await appearance.innerText(),/左侧/)
+  assert.match(await appearance.innerText(),/跟随系统.*浅色.*深色/s)
   await button('快捷键').click()
-  const hints=await page.locator('.preference-row:visible').allInnerTexts()
-  assert.ok(hints.some(row=>/切换查看模式.*左侧.*Tab.*Enter/s.test(row)))
+  const hints=await page.locator('.ui-row:visible').allInnerTexts()
+  assert.ok(hints.some(row=>/切换左侧栏目.*Tab.*回车/s.test(row)))
   assert.ok(hints.some(row=>/勾选.*空格/s.test(row)))
-  assert.ok(hints.some(row=>/打开素材详情.*空格/s.test(row)))
+  assert.ok(hints.some(row=>/打开素材详情.*回车.*空格/s.test(row)))
   await back()
   const rail=page.getByRole('navigation',{name:'工作区导航'})
   const destination=(name:string)=>rail.getByRole('button',{name,exact:true})

@@ -2,6 +2,7 @@ import type { MainInvokeContext } from '../local-host/client-context'
 import { isBrowserContext } from '../local-host/client-context'
 import type { AssistantWindow } from './assistant-window'
 import { createAssistantSessions } from './assistant-session'
+import { parseAssistantOpen } from '../../shared/contracts/assistant.contract'
 
 interface Options extends Omit<
   Parameters<typeof createAssistantSessions>[0],
@@ -32,7 +33,7 @@ export function createAssistantWorkspace(options: Options) {
       const { window } = desktop
       if (kind === 'hide') window.hide()
       if (kind === 'pin') window.pin(pinned)
-      if (kind === 'end') {
+      if (kind === 'end' || kind === 'dock') {
         desktop = undefined
         window.destroy()
       }
@@ -43,8 +44,9 @@ export function createAssistantWorkspace(options: Options) {
     return desktop.owner
   }
   async function open(owner: string, input: unknown, browser: boolean) {
-    const snapshot = await sessions.open(owner, input)
-    if (browser) return { surface: 'inline' as const, snapshot }
+    const { surface, ...request } = parseAssistantOpen(input)
+    const snapshot = await sessions.open(owner, request)
+    if (browser || (desktop?.owner !== owner && surface !== 'window')) return { surface: 'inline' as const, snapshot }
     if (desktop && desktop.owner !== owner) sessions.release(desktop.owner)
     if (!desktop) {
       const window = options.createWindow({

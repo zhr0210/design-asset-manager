@@ -59,7 +59,7 @@ export function createInferenceHost(d: {
   d.database.exec('CREATE TABLE IF NOT EXISTS inference_host(singleton INTEGER PRIMARY KEY CHECK(singleton=1),record TEXT NOT NULL)')
   const reviews = new Map<string, { record: HostRecord; key: string; expires: number }>()
   let state: InferenceHostStatus['state'] = 'checking', live: ReturnType<typeof parseModels> = [], checkedAt: number | null = null,
-    checking: Promise<void> | undefined, closed = false
+    checking: Promise<void> | undefined, closed = false, misses = 0, retry: ReturnType<typeof setTimeout> | undefined
 
   const record = (): HostRecord | null => {
     const row = d.database.prepare('SELECT record FROM inference_host WHERE singleton=1').pluck().get()
@@ -80,12 +80,19 @@ export function createInferenceHost(d: {
     const before = JSON.stringify([state, live])
     checking = d.connections.withKey(INFERENCE_HOST_ID, 'status', AbortSignal.timeout(8000), (key, signal) => readReport(saved.origin, key, signal))
       .then(models => {
+        misses = 0
         live = models
         state = saved.models.every(matches) ? 'online' : 'changed'
       })
       .catch(error => {
         live = []
         state = error?.message === 'HOST_KEY_REJECTED' ? 'rejected' : 'offline'
+        // A computer waking up or an app just starting often misses once; ask again soon instead of in half a minute.
+        clearTimeout(retry)
+        if (state === 'offline' && !closed && misses < 4) {
+          retry = setTimeout(() => void refresh(), 1500 * 2 ** misses++)
+          retry.unref?.()
+        }
       })
       .finally(() => {
         checking = undefined
@@ -200,7 +207,7 @@ export function createInferenceHost(d: {
     },
     close() {
       closed = true
-      clearInterval(poll)
+      clearInterval(poll); clearTimeout(retry)
     },
   }
 }

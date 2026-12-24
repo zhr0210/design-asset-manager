@@ -18,6 +18,8 @@ interface Execution {
   binding: BoundLibrary
   images: BoundImage[]
   question: string
+  history: readonly { question: string; answer: string }[]
+  library?: (name: string, args: Record<string, unknown>) => Promise<string>
   signal: AbortSignal
   valid(): boolean
   changed(text: string, loading: boolean): void
@@ -85,8 +87,18 @@ export async function executeAssistant(input: Execution) {
           const tools = await Promise.race([
             interrupted,
             runtime.run(
-              { question, images: bytes },
+              { question, images: bytes, ...(input.history.length ? { history: input.history } : {}) },
               {
+                ...(input.library ? {
+                  async library(name: string, args: Record<string, unknown>) {
+                    runtimeSignal.throwIfAborted()
+                    live()
+                    const answer = await input.library!(name, args)
+                    runtimeSignal.throwIfAborted()
+                    live()
+                    return answer
+                  },
+                } : {}),
                 signal: runtimeSignal,
                 closed: finish,
                 loaded() {

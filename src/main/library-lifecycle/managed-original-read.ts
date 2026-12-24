@@ -35,6 +35,16 @@ export async function readFocusOriginal(active: Binding,assetId:string,revision:
   return {bytes:source.format==='svg'?await renderSystemPreview(original.bytes,'svg'):original.bytes,type}
 }
 
+/** The untouched original with the name the owner sees, for handing out a copy. */
+export async function readOriginalFile(active: Binding, assetId: string, videoLimit: number) {
+  const source = findManagedSource(active, assetId)
+  if (!source) throw unavailable()
+  const { title } = active.database.prepare('SELECT title FROM assets WHERE id=?').get(assetId) as { title: string }
+  const { bytes } = await readManagedOriginal(active, assetId, source.revision, source.preview,
+    source.format === 'mp4' ? videoLimit : MAX_IMAGE_SOURCE_BYTES)
+  return { bytes, title, format: source.format }
+}
+
 /** Main only. Caller holds the exact Active Library lease throughout this read. */
 export async function readManagedOriginal(active: Binding, assetId: string, revision: string, preview: string, maximumBytes=MAX_IMAGE_SOURCE_BYTES): Promise<{ bytes: Uint8Array; identity: string }> {
   const inspect = () => active.database.prepare(`

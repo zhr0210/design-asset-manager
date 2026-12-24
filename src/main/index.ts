@@ -62,10 +62,11 @@ import {prepareVisualJpeg} from './visual-ai/visual-preparation'
 import {INFERENCE_HOST_CHANGED,INFERENCE_HOST_ID} from '../shared/contracts/inference-host.contract'
 import {createAssistantModels} from './assistant/assistant-models'
 import {createAssistantWorkspace} from './assistant/assistant-workspace'
+import {createLibraryTools} from './library-tools/library-tools'
 import {createMacVideoRuntime} from './work-mode/macos-video-runtime'
 import {createWindowsVideoRuntime} from './work-mode/windows-video-runtime'
 import { createImageToolsController } from './image-tools/image-tools-controller'
-import { app, shell, BrowserWindow, ipcMain, protocol, dialog, session, powerMonitor, net } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, protocol, dialog, session, powerMonitor, net, clipboard, nativeImage } from 'electron'
 import { join } from 'path'
 import path from 'node:path'
 import os from 'node:os'
@@ -89,6 +90,9 @@ import { createElectronAssetCardWindow } from './asset-card/electron-asset-card-
 import { EVENT_ASSET_CARD_CHANGED, EVENT_ASSET_CARD_RETURN } from '../shared/contracts/asset-card.contract'
 import { createVisualAiController } from './visual-ai/visual-ai-controller'
 import { EVENT_VISUAL_AI_UPDATED } from '../shared/contracts/visual-ai.contract'
+import { createAssetExport, type AssetExport } from './asset-export/asset-export'
+import { registerAssetExportIpc, ASSET_EXPORT_DESKTOP } from './ipc/asset-export.ipc'
+import { EXPORT_PROGRESS } from '../shared/contracts/asset-export.contract'
 import { createLegacyReadOnlyRuntime } from './legacy-readonly-workspace/legacy-readonly-runtime'
 
 protocol.registerSchemesAsPrivileged([
@@ -132,6 +136,8 @@ if (syntheticE2e) {
 }
 
 const browserEntryRequested = process.argv.includes('--dam-browser')
+// The interface is Chinese, so dates and numbers follow it whatever the system language is.
+app.commandLine.appendSwitch('lang', 'zh-CN')
 const ownsSingleHost = app.requestSingleInstanceLock()
 if (!ownsSingleHost) app.quit()
 
@@ -220,7 +226,8 @@ const workspaceTransitions = createWorkspaceTransitions({
   }
 })
 const workspaceHandlers = new Map<string, MainIpcHandler>()
-const browserDeniedChannels = new Set(['assistant-window:read','assistant-window:act','app:prepare-browser-entry','asset-card:inspect','asset-card:action'])
+let assetExport: AssetExport | undefined
+const browserDeniedChannels = new Set([...ASSET_EXPORT_DESKTOP.map(action => 'asset-export:' + action),'assistant-window:read','assistant-window:act','app:prepare-browser-entry','asset-card:inspect','asset-card:action'])
 const nativeDraftChannels = new Set(['drafts:put', 'drafts:remove', 'workspace:ready', 'workspace:flush-ack'])
 const nativeCardChannels = new Set([
   'asset-card:inspect', 'asset-card:action', 'tag-decision:prepare', 'tag-decision:confirm', 'tag-decision:discard',
@@ -462,13 +469,14 @@ app.whenReady().then(async () => {
         queryFileGrants?.revoke(owner)
         activeLibraryHost?.cancelSemanticOwner(owner)
       },
-      revoked: context => { assistant?.release(draftOwner(context)); ocr?.cancelOwner(draftOwner(context)); workspaceClients.delete(draftOwner(context)); workspaceDrafts?.release(draftOwner(context)); receiptAuthority.release(draftOwner(context)); fileSelection.revoke(context.id);imageTools?.discardOwner(draftOwner(context));queryFileGrants?.revoke(draftOwner(context));activeLibraryHost?.cancelSemanticOwner(draftOwner(context)) },
+      revoked: context => { assistant?.release(draftOwner(context)); assetExport?.release(draftOwner(context)); ocr?.cancelOwner(draftOwner(context)); workspaceClients.delete(draftOwner(context)); workspaceDrafts?.release(draftOwner(context)); receiptAuthority.release(draftOwner(context)); fileSelection.revoke(context.id);imageTools?.discardOwner(draftOwner(context));queryFileGrants?.revoke(draftOwner(context));activeLibraryHost?.cancelSemanticOwner(draftOwner(context)) },
       channels: () => [...workspaceHandlers.keys()].filter(channel => !browserDeniedChannels.has(channel)),
       invoke: async (context, channel, args) => {
         if (!isTrustedWorkspace(context)) throw Error('SESSION_EXPIRED')
         return clientRequestScope.run(context, () => Promise.resolve(workspaceHandlers.get(channel)!(context, ...args)))
       },
       media: async (_context, reference) => {
+        if(reference.startsWith('export/'))return assetExport!.readDownload(reference.slice(7))
         if(reference.startsWith('focus/'))return activeLibraryHost!.readFocusMedia(parseFocusReference(reference.slice(6)))
         const parts = reference.split('/').map(decodeURIComponent)
         if (parts.length !== 4 || !['active', 'legacy'].includes(parts[0]) || parts.some(part => !/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(part))) throw Error('MEDIA_DENIED')
@@ -676,8 +684,9 @@ function setupIpcHandlers() {
       processor:os.cpus()[0]?.model??'',memory:os.totalmem(),devices:visualAdmission!.resourceStatus().devices}),
     select:()=>selectRuntimePath('核对本机助手文件（只读，不安装或运行）',true)
   })
+  const libraryTools=createLibraryTools(activeLibraryHost)
   const workspaceAssistant = assistant = createAssistantWorkspace({
-    host:activeLibraryHost, admission:visualAdmission, platform:process.platform, models:assistantModels, runtime:assistantModels.runtime,
+    host:activeLibraryHost, library:libraryTools, admission:visualAdmission, platform:process.platform, models:assistantModels, runtime:assistantModels.runtime,
     hostReadiness:()=>inferenceHost?.readiness('assistant')??{ready:false,reason:'尚未连接推理主机。'},
     createWindow:options=>createAssistantWindow({...options,entryUrl:trustedRendererEntryUrl,preloadPath:join(__dirname,'../preload/assistant-window.cjs')}),
     publish:(owner,channel,payload)=>workspaceTransitions.afterApply(owner+':'+channel,
@@ -870,6 +879,33 @@ function setupIpcHandlers() {
     onSaved: scope => {
     publishWorkspaceEvent('image-tools:saved', scope)
   } })
+  const nativeWindow = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) throw Error('请先打开桌面窗口。')
+    return mainWindow
+  }
+  assetExport = createAssetExport({
+    host: activeLibraryHost, dragDirectory: join(app.getPath('temp'), 'dam-drag-out'),
+    progress: (owner, value) => publishToWorkspace(owner, EXPORT_PROGRESS, value),
+    desktop: {
+      chooseFile: async fileName => {
+        const { canceled, filePath } = await dialog.showSaveDialog(nativeWindow(), { title: '导出副本', buttonLabel: '导出', defaultPath: join(app.getPath('downloads'), fileName), properties: ['createDirectory', 'showOverwriteConfirmation'] })
+        return canceled || !filePath ? null : filePath
+      },
+      chooseFolder: async () => {
+        const { canceled, filePaths } = await dialog.showOpenDialog(nativeWindow(), { title: '选择导出文件夹', buttonLabel: '导出到这里', defaultPath: app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] })
+        return canceled ? null : filePaths[0] ?? null
+      },
+      reveal: file => shell.showItemInFolder(file),
+      startDrag: async files => {
+        const drawn = await nativeImage.createThumbnailFromPath(files[0], { width: 96, height: 96 }).catch(() => null)
+        const icon = drawn && !drawn.isEmpty() ? drawn : await app.getFileIcon(files[0])
+        nativeWindow().webContents.startDrag({ file: files[0], files, icon })
+      },
+      copyPicture: png => clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(png)))
+    }
+  })
+  void assetExport.clearDragged().catch(() => {})
+  registerAssetExportIpc({ exports: assetExport, owner: draftOwner, handle: registerWorkspaceCommand })
   aiConnections=createAiConnectionService({host:{owns:id=>id===INFERENCE_HOST_ID,invokeOnce:input=>invokeHostVision(inferenceHost!,input)},hostIdentity:createAiHostIdentityStore(join(app.getPath('userData'),'ai-host-identity.v1.json')),managed:managedVision?{owns:id=>id===MANAGED_VISION_ID,prepare:signal=>managedVision!.prepare(signal),invokeOnce:input=>managedVision!.invokeOnce(input),recoverLocal:(error,input)=>managedVision!.recoverLocal(error,input),finishLocalRecovery:(error,outcome)=>managedVision!.finishLocalRecovery(error,outcome)}:undefined,reserveProbe:signal=>visualAdmission!.reservePiProbe(signal),settings:settingsService,vault:createCredentialVault({file:join(app.getPath('userData'),'ai-credentials.v1.json'),protection:syntheticE2e?createSyntheticSecretProtection(app.getPath('userData')):{available:()=>safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'),encrypt:value=>safeStorage.encryptString(value),decrypt:value=>safeStorage.decryptString(value)}}),runtime:createPiRuntimeHost({packaged:app.isPackaged,authorizeRequest:syntheticE2e?(request=>{if(!syntheticFixtures)throw Error('SYNTHETIC_EXECUTION_DENIED');syntheticFixtures.authorizePi(request)}):undefined,root:app.isPackaged?join(process.resourcesPath,'pi-runtime'):join(path.dirname(fileURLToPath(import.meta.url)),'../../pi-runtime')}),changed:()=>{visualAi?.invalidate();tagExecution?.invalidate();tagBatches?.invalidate();tagRecovery?.invalidate();basicAnalysis?.invalidate()}})
   managedVision?.recheck()
   inferenceHost=createInferenceHost({database:appStorage.database,settings:settingsService,connections:aiConnections,changed:()=>{

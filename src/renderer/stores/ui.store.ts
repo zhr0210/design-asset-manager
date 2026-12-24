@@ -1,10 +1,14 @@
 import { create } from 'zustand'
 
 export type AppTheme = 'light' | 'dark'
+/** What the person chose; 'system' follows the computer. */
+export type AppAppearance = AppTheme | 'system'
 export type AppLanguage = 'zh' | 'en'
 
 interface UIState {
   theme: AppTheme
+  appearance: AppAppearance
+  setAppearance: (appearance: AppAppearance) => void
   language: AppLanguage
   toggleTheme: () => void
   setLanguage: (lang: AppLanguage) => void
@@ -45,14 +49,11 @@ const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
   }
 }
 
-// Initial side-effects for class list on startup
-const getInitialTheme = (): AppTheme => {
-  const saved = localStorage.getItem('app-theme') as AppTheme
-  if (saved === 'dark' || saved === 'light') {
-    return saved
-  }
-  return 'light'
-}
+const systemDark = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : undefined
+const readAppearance = (value: string | null): AppAppearance | undefined =>
+  value === 'dark' || value === 'light' || value === 'system' ? value : undefined
+const resolveTheme = (appearance: AppAppearance): AppTheme =>
+  appearance === 'system' ? systemDark?.matches ? 'dark' : 'light' : appearance
 
 const applyTheme = (theme: AppTheme) => {
   const root = window.document.documentElement
@@ -72,18 +73,20 @@ const getInitialLanguage = (): AppLanguage => {
 }
 
 // Perform initial styling side-effect immediately
-applyTheme(getInitialTheme())
+const initialAppearance = readAppearance(localStorage.getItem('app-theme')) ?? 'system'
+applyTheme(resolveTheme(initialAppearance))
 
 export const useUIStore = create<UIState>((set, get) => ({
-  theme: getInitialTheme(),
+  theme: resolveTheme(initialAppearance),
+  appearance: initialAppearance,
   language: getInitialLanguage(),
 
-  toggleTheme: () => {
-    const nextTheme = get().theme === 'light' ? 'dark' : 'light'
-    localStorage.setItem('app-theme', nextTheme)
-    applyTheme(nextTheme)
-    set({ theme: nextTheme })
+  setAppearance: appearance => {
+    localStorage.setItem('app-theme', appearance)
+    show(appearance)
   },
+
+  toggleTheme: () => get().setAppearance(get().theme === 'light' ? 'dark' : 'light'),
 
   setLanguage: (lang) => {
     localStorage.setItem('app-lang', lang)
@@ -96,10 +99,17 @@ export const useUIStore = create<UIState>((set, get) => ({
   }
 }))
 
+function show(appearance: AppAppearance) {
+  const theme = resolveTheme(appearance)
+  applyTheme(theme)
+  useUIStore.setState({ theme, appearance })
+}
+
+systemDark?.addEventListener?.('change', () => { if (useUIStore.getState().appearance === 'system') show('system') })
+
 // Same-origin desktop surfaces share the saved appearance. This event carries
 // only that preference; native card authority and business state remain Host-owned.
 window.addEventListener?.('storage', event => {
-  if (event.key !== 'app-theme' || (event.newValue !== 'light' && event.newValue !== 'dark')) return
-  applyTheme(event.newValue)
-  useUIStore.setState({ theme: event.newValue })
+  const appearance = event.key === 'app-theme' ? readAppearance(event.newValue) : undefined
+  if (appearance) show(appearance)
 })

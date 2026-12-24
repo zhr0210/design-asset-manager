@@ -34,7 +34,7 @@ import type { VisualAdmission } from '../visual-ai/visual-admission'
 import { validateAssetSearchRequest } from '../../shared/contracts/asset-search.contract'
 import { listIntakeRecovery as listRecovery, prepareIntakeRecovery as prepareRecovery, runIntakeRecovery as recoverIntake, type PreparedIntake } from './intake-recovery'
 import { MAX_VIDEO_BYTES } from '../work-mode/windows-video-runtime'
-import { readFocusOriginal, readManagedOriginal as readOwnedOriginal } from './managed-original-read'
+import { readFocusOriginal, readManagedOriginal as readOwnedOriginal, readOriginalFile as readOwnedFile } from './managed-original-read'
 import { createActiveLibraryTagMetadata } from './active-library-tag-metadata'
 import { materializeLibrary, rollbackMaterializedLibrary, assertLibraryDataSchema, type MaterializedLibrary } from './library-materialization.internal'
 import fs from 'node:fs/promises'
@@ -538,6 +538,10 @@ export function createActiveLibraryHost(
     assertLibraryScope(active,input)
     return readFocusOriginal(active,input.assetId,input.revision,MAX_VIDEO_BYTES)
   })
+  const readOriginalFile:ActiveLibraryHost['readOriginalFile']=input=>run(active=>{
+    assertLibraryScope(active,input)
+    return readOwnedFile(active,input.assetId,MAX_VIDEO_BYTES)
+  })
   const readManagedOriginal = (id: string, revision: string, previewGeneration: string) => run(active => readOwnedOriginal(active, id, revision, previewGeneration))
   const createTag: ActiveLibraryHost['createTag'] = input => run(active => createActiveLibraryTagMetadata(active.database).createTag(input))
   const updateTag: ActiveLibraryHost['updateTag'] = (id, input, expected) => run(active => createActiveLibraryTagMetadata(active.database).updateTag(id, input, expected))
@@ -842,7 +846,7 @@ export function createActiveLibraryHost(
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
     readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readCreativeNote,saveCreativeNote,readAssetUsage,saveAssetUsage,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
     readVectorStatus,readStoredVector,saveVector,
-    workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,
+    workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,readOriginalFile,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
     readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,searchSemanticPage,reviewSimilarAssets,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,
     prepareAddAssets, prepareDroppedAssets, dispatchDroppedAssets, resolveDroppedAssetReferences, dispatchAddAssets, inspectCapture,

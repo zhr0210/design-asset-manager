@@ -1,7 +1,6 @@
 import React from 'react'
-import { Tag as TagIcon, Plus } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useAssetStore } from '../../stores/asset.store'
-import TagChip from '../tag/TagChip'
 import TagInput from '../tag/TagInput'
 import {
   CUSTOM_ASSET_TAG_COLOR_CLASS,
@@ -9,99 +8,43 @@ import {
 } from '../../../shared/workflows/asset-tagging.workflow'
 
 interface AssetTagPanelProps {
-  onSearchTag?: (query:string)=>void
+  onSearchTag?: (query: string) => void
   assetId: string
+  /** Suggestions waiting for a decision, shown together with the confirmed tags. */
+  children?: React.ReactNode
 }
 
-export default function AssetTagPanel({ assetId, onSearchTag }: AssetTagPanelProps) {
-  const assetRelations = useAssetStore((s) => s.assetRelations)
+export default function AssetTagPanel({ assetId, onSearchTag, children }: AssetTagPanelProps) {
+  const relations = useAssetStore(s => s.assetRelations[assetId])
   const { addTagToAsset, removeTagFromAsset, createTag, addActiveTagSearchQuery } = useAssetStore()
+  const [error, setError] = React.useState('')
+  const confirmed = React.useMemo(() => projectAssetTaggingConfirmedTags(relations || []), [relations])
 
-  const relations = assetRelations[assetId] || []
-  const confirmedTagProjection = React.useMemo(
-    () => projectAssetTaggingConfirmedTags(relations),
-    [relations]
-  )
-
-  const handleSelectExistingTag = async (tagId: string) => {
-    try {
-      await addTagToAsset(assetId, tagId, {
-        source: 'manual',
-        status: 'confirmed'
-      })
-    } catch (e) {
-      console.error(e)
-    }
+  const change = async (action: () => Promise<unknown>) => {
+    setError('')
+    try { await action() } catch { setError('标签没有保存，请重试。') }
   }
+  const add = (tagId: string) => addTagToAsset(assetId, tagId, { source: 'manual', status: 'confirmed' })
 
-  const handleCreateAndAddTag = async (tagName: string) => {
-    try {
-      // Create new tag on-the-fly inside custom type category
-      const newTag = await createTag({
-        name: tagName,
-        type: 'custom',
-        color: CUSTOM_ASSET_TAG_COLOR_CLASS
-      })
-      
-      if (newTag) {
-        await addTagToAsset(assetId, newTag.id, {
-          source: 'manual',
-          status: 'confirmed'
-        })
-      }
-    } catch (e) {
-      console.error(e)
-    }
-  }
-
-  const handleRemoveTag = async (tagId: string) => {
-    try {
-      await removeTagFromAsset(assetId, tagId)
-    } catch (e) {
-      console.error(e)
-    }
-  }
-
-  return (
-    <div className="space-y-3.5 font-sans">
-      <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wide flex items-center gap-1.5 shrink-0">
-        <TagIcon className="w-3.5 h-3.5 text-slate-400" />
-        <span>素材标签管理</span>
-      </span>
-
-      {/* Tags grid chips list */}
-      <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto px-0.5 py-0.5">
-        {confirmedTagProjection.items.map((tag) => (
-          <TagChip
-            key={tag.relationId}
-            name={tag.tagName}
-            type={tag.tagType}
-            colorClass={tag.tagColor}
-            source={tag.source}
-            confidence={tag.confidence}
-            status={tag.status}
-            modelName={tag.modelName}
-            onRemove={() => handleRemoveTag(tag.tagId)}
-            onClick={() => (onSearchTag ?? addActiveTagSearchQuery)(tag.searchQuery)}
-          />
-        ))}
-
-        {confirmedTagProjection.items.length === 0 && (
-          <span className="text-[11px] text-slate-400 font-medium italic block py-0.5">
-            还没有标签，可在下方添加，方便再次找回。
-          </span>
-        )}
-      </div>
-
-      {/* Autocomplete dynamic Input */}
-      <div className="pt-1.5">
-        <TagInput
-          onSelectTag={handleSelectExistingTag}
-          onAddCustomTag={handleCreateAndAddTag}
-          excludeTagNames={confirmedTagProjection.activeTagNames}
-          placeholder="搜索或输入后按回车快速添加标签..."
-        />
-      </div>
-    </div>
-  )
+  return <section className="detail-section" aria-label="标签">
+    <h3>标签</h3>
+    {confirmed.items.length > 0 && <div className="tags">
+      {confirmed.items.map(tag => <span className="tag-chip" key={tag.relationId}>
+        <button title="按这个标签查找" onClick={() => (onSearchTag ?? addActiveTagSearchQuery)(tag.searchQuery)}>{tag.tagName}</button>
+        <button className="tag-chip-part" aria-label={`移除标签 ${tag.tagName}`} title="移除标签" onClick={() => void change(() => removeTagFromAsset(assetId, tag.tagId))}><X /></button>
+      </span>)}
+    </div>}
+    {children}
+    <TagInput
+      onSelectTag={id => void change(() => add(id))}
+      onAddCustomTag={name => void change(async () => {
+        const created = await createTag({ name, type: 'custom', color: CUSTOM_ASSET_TAG_COLOR_CLASS })
+        if (!created) throw Error('TAG_NOT_CREATED')
+        await add(created.id)
+      })}
+      excludeTagNames={confirmed.activeTagNames}
+      placeholder="添加标签，按回车确认"
+    />
+    {error && <p role="alert">{error}</p>}
+  </section>
 }

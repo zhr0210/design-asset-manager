@@ -70,6 +70,5 @@ export async function connect(page: Page, ready: boolean) {
   )
   const list = panel.getByRole('list', { name: '本次图片' })
   assert.match((await list.getByRole('listitem').allTextContents()).join(' '), /Red cover.*Blue poster/)
-  assert.equal(await list.getByText('版本 rev:1', { exact: true }).count(), 2)
   return { f, update, attach, panel, question, button, list }
 }

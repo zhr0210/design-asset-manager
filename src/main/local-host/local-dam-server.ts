@@ -19,7 +19,7 @@ export interface LocalDamServerInput {
   rendererDirectory: string
   channels(): readonly string[]
   invoke(client: BrowserClientContext, command: string, args: unknown[]): Promise<unknown>
-  media(client: BrowserClientContext, reference: string): Promise<{ bytes: Uint8Array; type: string }>
+  media(client: BrowserClientContext, reference: string): Promise<{ bytes: Uint8Array; type: string; /** Sent as a download instead of being shown. */ fileName?: string }>
   connected?(client: BrowserClientContext): void
   disconnected?(client: BrowserClientContext): void
   revoked?(client: BrowserClientContext): void
@@ -186,7 +186,7 @@ export async function createLocalDamServer(input: LocalDamServerInput) {
       if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname.startsWith('/media/')) {
         const media = await input.media(session.context, url.pathname.slice('/media/'.length))
         const result = workMediaResponse(media, request.headers.range)
-        response.writeHead(result.status, result.headers)
+        response.writeHead(result.status, { ...result.headers, ...(media.fileName ? { 'Content-Disposition': attachment(media.fileName) } : {}) })
         response.end(request.method === 'HEAD' ? undefined : result.bytes)
         return
       }
@@ -276,4 +276,11 @@ async function readJson(request: http.IncomingMessage): Promise<Record<string, a
   const value = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('INVALID_REQUEST')
   return value
+}
+
+/** RFC 5987: the encoded name carries any language, the plain one is a fallback for old clients. */
+function attachment(fileName: string) {
+  const plain = fileName.replace(/[^\x20-\x7e]|["\\%]/g, '_')
+  const encoded = encodeURIComponent(fileName).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+  return `attachment; filename="${plain}"; filename*=UTF-8''${encoded}`
 }

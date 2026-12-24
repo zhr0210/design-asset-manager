@@ -277,7 +277,7 @@ export function createVisualAdmission(
         remote = false,
       ): Promise<T> {
         const frozenIds = [...views.keys()];
-        if (!orderedIds.length || frozenIds.length !== orderedIds.length ||
+        if (frozenIds.length !== orderedIds.length ||
           frozenIds.some((id, i) => orderedIds[i] !== id)) throw Error("VISUAL_ASSET_SELECTION_CHANGED");
         const images = [...views.values()];
         return runRequest(bytesHeld, remote ? "combined" : "assistant", signal, key => action(images, key), 0, 0);

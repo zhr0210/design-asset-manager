@@ -196,7 +196,8 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||mode!=='lexical'&&query.trim()?{...lexical,
       mode:options.example?'image':mode as 'semantic'|'hybrid',queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
     const beforeInteraction=interacted.current
-    const delay='mode' in request ? 180 : textSearchDelay(current.current?.query??'',query)
+    const typed=current.current?.query??''
+    const delay='mode' in request&&typed!==query?180:textSearchDelay(typed,query)
     current.current=request
     pendingFirstPage.current=true
     if(!connected.current){setBusy(false);setError('连接已中断，正在等待重新核对资料库。');return}

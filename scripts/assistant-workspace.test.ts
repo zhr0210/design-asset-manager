@@ -68,7 +68,9 @@ async function make() {
 
 await test('the browser never acts on the desktop window, and every navigation returns focus exactly once', async () => {
   const { focus, workspace, actions, trusted, nav } = await make()
-  const a = await workspace.open(desktop, request, false)
+  assert.equal((await workspace.open(desktop, request, false)).surface, 'inline')
+  assert.deepEqual(actions, [])
+  const a = await workspace.open(desktop, { ...request, surface: 'window' }, false)
   assert.equal(a.surface, 'window')
   const b = await workspace.open(owner, request, true)
   assert.equal(b.surface, 'inline')
@@ -85,12 +87,12 @@ await test('the browser never acts on the desktop window, and every navigation r
   assert.deepEqual(actions, ['show', 'hide'])
   assert.equal(nav.length, 1)
   assert.equal(nav[0].value.settings, true)
-  const s = await workspace.open(desktop, request, false)
+  const s = await workspace.open(desktop, { ...request, surface: 'window' }, false)
   await workspace.act(desktop, command(s.snapshot, { kind: 'hide' }))
   assert.equal(focus.count, 2)
   assert.equal(nav.length, 2)
   assert.equal(nav[1].value.settings, undefined)
-  const reopened = await workspace.open(desktop, request, false)
+  const reopened = await workspace.open(desktop, { ...request, surface: 'window' }, false)
   await workspace.act(desktop, command(reopened.snapshot, { kind: 'send', question: '对比' }))
   await waitFor(() => workspace.read(desktop)?.phase === 'complete')
   const reply = workspace.read(desktop)!
@@ -99,8 +101,12 @@ await test('the browser never acts on the desktop window, and every navigation r
   assert.equal(nav.length, 3)
   assert.equal(nav[2].owner, desktop)
   assert.equal(nav[2].value.target?.assetId, 'fixture-blue')
-  workspace.release(desktop)
+  await workspace.act(desktop, command(workspace.read(desktop)!, { kind: 'dock' }))
   assert.equal(workspace.trusted(trusted), false)
+  assert.equal(nav.at(-1)?.value.dock, true)
+  assert.equal(workspace.read(desktop)?.reply?.id, reply.reply!.id)
+  assert.equal((await workspace.open(desktop, request, false)).surface, 'inline')
+  workspace.release(desktop)
   assert.equal(actions.at(-1), 'destroy')
   assert.ok(workspace.read(owner))
   await workspace.suspendAndDrain()
@@ -109,7 +115,7 @@ await test('the browser never acts on the desktop window, and every navigation r
 await test('destroying a window during first load cannot return the old attachments to its opener', async () => {
   const { workspace, actions, setDelayed, opening, opened } = await make()
   setDelayed()
-  const pending = workspace.open(desktop, request, false)
+  const pending = workspace.open(desktop, { ...request, surface: 'window' }, false)
   await opening.wait
   const drain = workspace.suspendAndDrain()
   assert.equal(actions.at(-1), 'destroy')

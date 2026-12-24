@@ -65,7 +65,7 @@ const qa = { rows, trashReads: 0, calls: [] as unknown[], searches: [] as any[],
   projection: {state:'ready',identity:'qa-library',generation:'qa-generation'} as any,
   inspect: () => Promise.resolve(qa.projection) }
 const filters = {sessionToken:'fixture-session',schemaVersion:17,filters:[] as any[]}
-const smart = {filters,receipts:new Map(),lose:true,nextWrite:null as null|'drop-before-host'|'fail-after-commit',pageSize:0,assetTags:{} as Record<string,any[]>,reads:[] as any[],writes:[] as any[],drafts:[] as any[],releasedGrants:[] as string[]}
+const smart = {filters,receipts:new Map(),lose:true,worded:false,nextWrite:null as null|'drop-before-host'|'fail-after-commit',pageSize:0,assetTags:{} as Record<string,any[]>,reads:[] as any[],writes:[] as any[],drafts:[] as any[],releasedGrants:[] as string[]}
 const subscribers = new Map<string, Set<(value: any) => unknown>>()
 const listen = (name: string) => (callback: (value: any) => unknown) => {
   const group=subscribers.get(name)??new Set();subscribers.set(name,group);group.add(callback)
@@ -114,6 +114,10 @@ const settings = {
     cancelSelection:async()=>{},
     releaseFile:async(grant:string)=>{smart.releasedGrants.push(grant)},
     query:async(request:any)=>{
+      if(smart.worded&&request.mode==='hybrid'){
+        const page=await (window as any).damClient.searchAssetsPage(request)
+        return {...page,mode:request.mode,notice:null,coverage:{state:'ready',spaceId:'a'.repeat(64),selectedSpaceId:'a'.repeat(64),indexed:rows.length,total:rows.length,indexGeneration:'g1',error:null,jobs:[]}}
+      }
       qa.searches.push({...request,time:performance.now()})
       return {matches:projections().map(asset=>({asset,explanation:null})),total:rows.length,nextCursor:null,
         index:{state:'ready',indexed:rows.length,total:rows.length},mode:request.mode,

@@ -1,3 +1,4 @@
+import { EXPORT_PROGRESS, type AssetExportApi } from '../contracts/asset-export.contract'
 import type { VectorApi } from '../contracts/vector-trace.contract'
 import type { AiResourcePolicy } from '../contracts/local-ai-resources.contract'
 import type {WorkScope,WorkResult} from '../contracts/work-set.contract'
@@ -235,6 +236,19 @@ return Object.freeze({
     exportStored: input => transport.invoke('vectors:export-stored',input),
     cancel: requestId => transport.invoke('vectors:cancel',requestId)
   } satisfies VectorApi,
+  assetExport: {
+    save: input => transport.invoke('asset-export:save', input),
+    download: input => transport.invoke('asset-export:download', input),
+    drag: input => transport.invoke('asset-export:drag', input),
+    copy: input => transport.invoke('asset-export:copy', input),
+    reveal: receipt => transport.invoke('asset-export:reveal', receipt),
+    cancel: () => transport.invoke('asset-export:cancel'),
+    onProgress: listener => {
+      const receive = (_event: ClientEvent, value: { done: number; total: number }) => listener(value)
+      transport.on(EXPORT_PROGRESS, receive)
+      return () => transport.removeListener(EXPORT_PROGRESS, receive)
+    }
+  } satisfies AssetExportApi,
   imageTools: {
     prepare: (input: unknown) => transport.invoke('image-tools:prepare', input),
     save: (receipt: string) => transport.invoke('image-tools:save', receipt),

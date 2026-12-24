@@ -23,11 +23,11 @@ await test('dynamic folders resolve unpaged covers in the active library, recove
     await button('重新读取 AI 文件夹').click()
     const folder=button('打开文件夹 银杏')
     await folder.waitFor()
-    assert.match(await folder.innerText(),/101 份内容.*AI 动态分类/)
+    assert.match(await folder.innerText(),/101 份内容.*AI 自动归类/)
     await folder.locator('img').nth(2).waitFor()
     assert.deepEqual(await folder.locator('img').evaluateAll(imgs=>imgs.map(img=>img.getAttribute('src'))),
       ['unpaged%3Aleaf','unpaged%3Asun','fixture-red'].map(id=>'/media/active/qa-library/qa-generation/'+id))
-    await page.waitForFunction(()=>[...document.querySelectorAll<HTMLImageElement>('.visual-folder img')].every(img=>img.naturalWidth>0))
+    await page.waitForFunction(()=>[...document.querySelectorAll<HTMLImageElement>('.folder-object img')].every(img=>img.naturalWidth>0))
     assert.ok(paths.some(path=>path.endsWith('unpaged%3Aleaf')))
     await folder.focus()
     await page.keyboard.press('Enter')
@@ -82,7 +82,7 @@ await test('keyboard tag decisions keep a correction separate until reviewed, pr
     await button('查看 Blue poster').click()
     const edit=button('修正 AI 标签 几何')
     const inspector=page.getByRole('region',{name:'素材详细分析'})
-    await inspector.getByText(/合成模型.*2026.*受控预览/).waitFor()
+    await inspector.getByTitle(/合成模型.*2026.*预览/).waitFor()
     const readyForKeyboard=async(location:typeof edit)=>{
       const state=await location.evaluate(el=>{
         const r=el.getBoundingClientRect()
@@ -93,7 +93,7 @@ await test('keyboard tag decisions keep a correction separate until reviewed, pr
       assert.ok(state.focused&&state.visible&&state.inBounds&&state.rect.width>=24&&state.rect.height>=24,
         (await location.getAttribute('aria-label')||await location.innerText())+JSON.stringify(state))
     }
-    await page.setViewportSize({width:720,height:620})
+    await page.setViewportSize({width:760,height:620})
     await page.waitForFunction(()=>document.querySelector('.anchored-grid')!.getBoundingClientRect().width<450)
     await page.evaluate(async()=>{
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))

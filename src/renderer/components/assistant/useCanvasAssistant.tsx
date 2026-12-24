@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import {
   assistantLimit,
   type AssistantSnapshot,
   type AssistantNavigation,
+  type AssistantSurface,
   type AssistantTarget,
 } from '../../../shared/contracts/assistant.contract'
 import type { Asset } from '../../stores/asset.store'
@@ -36,12 +36,19 @@ export function useCanvasAssistant(p: Props) {
   const trigger = useRef<HTMLElement | null>(null)
   const props = useRef(p)
   props.current = p
+  const returning = useRef(false)
   function close() {
+    returning.current = true
     setShown(false)
-    const el = trigger.current
-    if (el?.isConnected) el.focus({ preventScroll: true })
-    else entry.current?.focus({ preventScroll: true })
   }
+  // The entry button sits in the search input, which is back only once the conversation has left.
+  useEffect(() => {
+    if (shown || !returning.current) return
+    returning.current = false
+    const el = trigger.current
+    if (el?.isConnected && el.checkVisibility()) el.focus({ preventScroll: true })
+    else entry.current?.focus({ preventScroll: true })
+  }, [shown])
   useEffect(() => {
     setSnapshot(undefined)
     setShown(false)
@@ -69,12 +76,17 @@ export function useCanvasAssistant(p: Props) {
         intent.generation !== authority.generation
       )
         return
-      close()
+      if (intent.dock) {
+        void openRef.current(false)
+        return
+      }
       if (intent.settings) {
+        close()
         props.current.settings()
         return
       }
       if (!intent.target) return
+      if (intent.suggestion) close()
       const current = ++request.current
       const { assetId, revision } = intent.target
       const scope = { libraryIdentity: intent.libraryIdentity, generation: intent.generation }
@@ -93,10 +105,11 @@ export function useCanvasAssistant(p: Props) {
       navigate()
     }
   }, [api, client, p.scope])
-  async function open(append: boolean) {
+  const remember = useCallback((text: string) => holdAssistantInput(p.scope, text), [p.scope])
+  async function open(append: boolean, surface?: AssistantSurface) {
     const { identity, generation, state } = p.authority
     if (!api || opening || state !== 'ready' || !identity || !generation) return
-    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!shown) trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const ids = p.ids.length ? p.ids : p.selected ? [p.selected.id] : []
     const targets: AssistantTarget[] = []
     if (ids.length > assistantLimit && append) {
@@ -119,18 +132,20 @@ export function useCanvasAssistant(p: Props) {
     setOpening(true)
     const current = ++request.current
     try {
-      const result = await api.open({ libraryIdentity: identity, generation, targets, append })
+      const result = await api.open({ libraryIdentity: identity, generation, targets: surface ? [] : targets, append, ...(surface ? { surface } : {}) })
       if (current !== request.current) return
       if (result.surface === 'inline') {
         setSnapshot(result.snapshot)
         setShown(true)
-      }
+      } else setShown(false)
     } catch (e) {
       if (current === request.current) p.notice(e instanceof Error ? e.message : '未能打开助手，请重试。')
     } finally {
       if (current === request.current) setOpening(false)
     }
   }
+  const openRef = useRef(open)
+  openRef.current = open
   useEffect(() => {
     if (!api || !p.enabled || shown || opening) return
     function shortcut(e: KeyboardEvent) {
@@ -158,9 +173,10 @@ export function useCanvasAssistant(p: Props) {
     return () => window.removeEventListener('keydown', shortcut)
   })
   return {
+    shown: shown && !!snapshot,
     entry: api && p.enabled && (
       <button
-        className="glass library-ai-entry"
+        className="library-ai-entry"
         aria-label="打开本机助手"
         aria-haspopup="dialog"
         aria-keyshortcuts="Control+Shift+. Meta+Shift+."
@@ -184,17 +200,15 @@ export function useCanvasAssistant(p: Props) {
       p.authority.state === 'ready' &&
       snapshot.generation === p.authority.generation &&
       snapshot.libraryIdentity === p.authority.identity &&
-      createPortal(
-        <AssistantPanel
-          key={snapshot.sessionId}
-          api={api}
-          initial={snapshot}
-          visible={shown}
-          close={close}
-          initialQuestion={readAssistantInput(p.scope)}
-          remember={text => holdAssistantInput(p.scope, text)}
-        />,
-        document.body,
-      ),
+      <AssistantPanel
+        key={snapshot.sessionId}
+        api={api}
+        initial={snapshot}
+        visible={shown}
+        close={close}
+        detach={'damClient' in window ? () => void open(false, 'window') : undefined}
+        initialQuestion={readAssistantInput(p.scope)}
+        remember={remember}
+      />,
   }
 }
