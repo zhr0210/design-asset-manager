@@ -24,7 +24,7 @@ Preconditions: 执行 `./.codex/skills/verify-dam/verify.mjs caption`。命令�
 - **取消后重开**　在写入任何新值之前关库并重开。两端分别打开六月图，核对空描述 `discard-readback`，再搜索刚才的草稿，`discard-reopened-miss` 应为 0/0。
 - **保存**　在浏览器重新打开六月图，悬停进入编辑，输入 `珊瑚潮汐 Blueharbor`，点“保存”。核对 `caption-draft` 和 `caption-saved`，等编辑框消失、正文可读，再关闭素材详情。
 - **跨端找回**　桌面搜索 `Blueharbor`。`caption-match` 应为 1/1，仅六月图，命中理由为“人工描述”。打开这一项，`caption-readback` 应显示完整正文及“用户已编辑”。
-- **持久与隔离**　关库，看两端旧卡片消失，再重开。对照 `closed` 和 `reopened`。两端分别重复上一步，清除搜索后打开七月图。`july-unchanged` 应仍为“暂无画面描述。点击编辑添加。”。
+- **持久与隔离**　关库，看两端旧卡片消失，再重开。对照 `closed` 和 `reopened`。两端分别重复上一步，清除搜索后打开七月图。`july-unchanged` 应仍为“还没有描述，AI 会在后台补上，也可以自己写。”。
 
 ## Gotchas
 

@@ -95,7 +95,7 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
   }
   const meta = (k: string) => String(index.prepare('SELECT value FROM meta WHERE key=?').pluck().get(k))
   const set = (k: string,v: string) => index.prepare('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k,v)
-  if(meta('field-policy')!=='sources-v3'){set('seed','');set('seeded','0');set('field-policy','sources-v3')}
+  if(meta('field-policy')!=='sources-v4'){set('seed','');set('seeded','0');set('field-policy','sources-v4')}
   if (meta('clean') !== '1') { set('seed',''); set('seeded','0') }
   set('clean','0')
   index.exec('CREATE TABLE IF NOT EXISTS colors(id TEXT PRIMARY KEY,view TEXT NOT NULL,recipe TEXT NOT NULL,sample TEXT,error TEXT)')
@@ -123,7 +123,7 @@ export function createAssetSearchIndex(d: { database: Database.Database; control
   d.database.function('dam_search_dirty', id => { mark(id); return null })
   const columns: Record<string,string> = { assets: 'id', asset_lifecycle: 'design_asset_identity', promotion_links: 'design_asset_identity',
     asset_tags: 'asset_id', tag_suggestions: 'asset_id', visual_ai_evidence: 'asset_id', independent_tag_current: 'asset_id',
-    independent_tag_evidence: 'asset_id', independent_tag_decisions: 'asset_id', asset_ocr_state: 'asset_id', visual_transcription_edits: 'asset_id',
+    independent_tag_evidence: 'asset_id', independent_tag_rejections: 'asset_id', asset_ocr_state: 'asset_id', visual_transcription_edits: 'asset_id',
     asset_ocr_evidence: 'asset_id', basic_analysis_current: 'asset_id', basic_analysis_requests: 'asset_id' }
   const installTracking = () => {
     if (trackingSuspended) return

@@ -24,6 +24,7 @@ import type { AssistantSuggestion } from '../../shared/contracts/assistant.contr
 import { useAssetStore, mapSearchAsset, type Asset } from '../stores/asset.store'
 import { useSettingsStore } from '../stores/settings.store'
 import {readCanvasSession} from '../components/library/canvas/canvas-session'
+import {searchesSuggestions} from '../components/library/canvas/smart-filter-view'
 import { useHostAssetSearch,type SearchOptions } from '../components/library/canvas/useHostAssetSearch'
 import SearchFilters from '../components/library/canvas/SearchFilters'
 import SimilarityButton from '../components/library/canvas/SimilarityReview'
@@ -389,8 +390,8 @@ export default function Library() {
           setSearchOptions(saved.options)
           hostedSearch.reload()
         }}}
-      filtersActive={Boolean(searchOptions.color||searchOptions.example||searchOptions.fields||searchOptions.includePending)}
-      includePending={searchOptions.includePending||searchOptions.fields?.includes('ai-tags')} submitSearch={hostedSearch.submit} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} searchMethodLabel={searchOptions.example?'以图查找':searchOptions.mode==='semantic'?'画面含义':searchOptions.mode==='hybrid'?'文字＋画面':searchOptions.mode==='lexical'?'文字与标签':'自动'}
+      filtersActive={Boolean(searchOptions.color||searchOptions.example||searchOptions.fields||searchOptions.includePending===false)}
+      includePending={searchesSuggestions(searchOptions)} submitSearch={hostedSearch.submit} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} searchMethodLabel={searchOptions.example?'以图查找':searchOptions.mode==='semantic'?'画面含义':searchOptions.mode==='hybrid'?'文字＋画面':searchOptions.mode==='lexical'?'文字与标签':'自动'}
       searchControl={libraryProjection.state==='ready'&&<section aria-label="检索控件" className="retrieval-options">
         <SearchFilters key={scope} suggestedColor={suggestedColor} options={searchOptions} setOptions={editOptions} colors={hostedSearch.colors}/>
         <RetrievalSearchControls observeCoverage={hostedSearch.observeCoverage} assets={assets} key={'retrieval:'+scope} onStatus={setRetrievalFeedback} scope={{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}} options={searchOptions} setOptions={editOptions} selectedIds={bulkSelectedAssetIds} selectedAsset={bulkSelectedAssetIds.length===1?displayAssets.find(a=>a.id===bulkSelectedAssetIds[0]):selectedAsset}/>

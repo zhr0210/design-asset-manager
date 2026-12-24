@@ -6,6 +6,7 @@ import {exerciseOrganization,verifyOrganizationRestored} from './organization-el
 // Runs the formal composition in a scratch profile/library. Optional input folder must contain authorized test copies.
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
+import http from 'node:http'
 import path from 'node:path'
 import os from 'node:os'
 import {createHash} from 'node:crypto'
@@ -28,6 +29,9 @@ if(process.env.DAM_E2E_OCR==='1'){
 const unsupported=path.join(sources,'sample-unsupported.txt');await fs.writeFile(unsupported,'unsupported fixture');const selections=[...originals,unsupported];const sha=async file=>createHash('sha256').update(await fs.readFile(file)).digest('hex');const hashes=await Promise.all(selections.map(sha));const milestones=[],errors=[]
 const config={rootDirectory:root,profileDirectory:profile,libraryDirectory:library,evidenceDirectory:evidence,controlledResources:true,sourceSelections:[selections,selections]}
 const options={colorScheme:null,args:['.','--dam-active-library-synthetic-e2e',`--user-data-dir=${profile}`],env:cleanElectronEnv({NODE_ENV:'test',DAM_ACTIVE_LIBRARY_SYNTHETIC_E2E:JSON.stringify(config)})}
+// A synthetic profile may only call the service registered before launch.
+const aiServer=process.env.DAM_E2E_AI_DISCOVERY==='1'?http.createServer():null
+if(aiServer){await new Promise(resolve=>aiServer.listen(0,'127.0.0.1',resolve));await fs.mkdir(path.join(root,'fixtures'));await fs.writeFile(path.join(root,'fixtures','registry.json'),JSON.stringify({schema:1,origin:`http://127.0.0.1:${aiServer.address().port}`,ocr:false}))}
 let app=await electron.launch(options)
 const assertImages=async(page,selector)=>{await page.waitForFunction(selector=>{const imgs=[...document.querySelectorAll(selector)];return imgs.length>0&&imgs.every(img=>img.complete&&img.naturalWidth>0)},selector)}
 let liveCount=0,failed=false
@@ -87,7 +91,7 @@ try{
  await page.keyboard.press('Escape');await focus.waitFor({state:'detached'});assert.ok(await page.getByRole('button',{name:'图片笔记',exact:true}).evaluate(e=>e===document.activeElement));milestones.push('notebook-controlled-media-zoom-gallery-and-focus-restore')
  const savedOcr=process.env.DAM_E2E_OCR==='1'?await exerciseDedicatedOcr(page,app,evidence):null;if(savedOcr)milestones.push('dedicated-ocr-real-cpu-empty-edit-draft-search-v8-and-session-safety');
  const savedRealAi=process.env.DAM_E2E_REAL_LOCAL_AI==='1'?await exerciseRealLocalAi(page,evidence):null;if(savedRealAi)milestones.push('real-qwen-and-rapidocr-coexist-with-user-edits-empty-precedence-and-cancellation');
- const savedAi=process.env.DAM_E2E_AI_DISCOVERY==='1'?await exerciseAiDiscovery(page,app,evidence):null;if(savedAi)milestones.push('ai-analysis-suggestions-search-explanation-dynamic-folders-no-copies');
+ const savedAi=process.env.DAM_E2E_AI_DISCOVERY==='1'?await exerciseAiDiscovery(page,app,evidence,aiServer):null;if(savedAi)milestones.push('ai-analysis-suggestions-search-explanation-dynamic-folders-no-copies');
  const savedOrganization=process.env.DAM_E2E_ORGANIZATION==='1'?await exerciseOrganization(page,app,evidence):null;if(savedOrganization)milestones.push('organization-ui-folders-references-palettes-and-save-retry');
  await page.getByRole('link',{name:'资料库管理'}).click();await page.getByTestId('library-close').click();await page.getByTestId('library-reopen').waitFor();assert.equal(await page.locator('.lc-card,.lc-side-details,.lc-focus').count(),0);assert.notEqual(await page.evaluate(async src=>{try{return(await fetch(src)).status}catch{return 0}},imgSrc),200);await page.getByTestId('library-reopen').click();await page.locator('.lc-card').first().waitFor();assert.equal(await page.getByTestId('formal-library-canvas').getAttribute('data-library-scope'),inspectorScope);milestones.push('closed-library-denies-preview-and-reopen-rebinds-current-authority')
  await closeElectronApp(app);app=await electron.launch(options);page=await app.firstWindow();await page.getByTestId('formal-library-canvas').waitFor();if(await page.getByTestId('library-reopen').count())await page.getByTestId('library-reopen').click();else if(await page.getByTestId('library-open').count())await page.getByTestId('library-open').click();await page.locator('.lc-card').first().waitFor();assert.equal(await page.locator('.lc-card').count(),liveCount);await assertImages(page,'.lc-card-open img');milestones.push('process-restart-retains-library-and-previews');

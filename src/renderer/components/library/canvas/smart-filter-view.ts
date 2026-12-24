@@ -4,6 +4,8 @@ import type {SearchOptions} from './useHostAssetSearch'
 import type {Asset} from '../../../stores/asset.store'
 import type {AssetMediaType} from '../../../../shared/contracts/asset-search.contract'
 import {canSearchByImage,type RetrievalCoverage} from '../../../../shared/contracts/retrieval-workspace.contract'
+/** AI suggestions take part in searching, marked as suggestions, unless the user leaves them out. */
+export const searchesSuggestions=(options:Pick<SearchOptions,'includePending'|'fields'>)=>options.includePending!==false||Boolean(options.fields?.includes('ai-tags'))
 
 export const mediaByCategory:Record<string,AssetMediaType|undefined> = {
   图片:'image',视频:'video',文字:'text',字体:'font',文档:'document'
@@ -27,7 +29,7 @@ export function currentCriteria(query:string,site:string,tags:string[],options:S
     throw Error('不能确认库内例图的版本，请重新选择。')
   if(!query.trim()&&mode!=='lexical'&&mode!=='image')throw Error('请先输入要保存的语义查询。')
   return validateSmartCriteria({
-    query,mode,tagScope:options.includePending||fields?.includes('ai-tags')?'includes-pending':'confirmed-only',
+    query,mode,tagScope:searchesSuggestions({...options,fields})?'includes-pending':'confirmed-only',
     sort:mode==='lexical'?options.sort??'relevance':'relevance',
     ...(tags.length&&{tagQueries:tags}),...(site&&{sourceSiteId:site}),...(fields&&{fields}),
     ...(color&&{color}),...(mediaType&&{mediaType}),...(untagged&&{untagged}),...(unclassified&&{unclassified}),

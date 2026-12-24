@@ -82,6 +82,17 @@ await test('source, session, evidence and tag membership are checked again at th
   const fresh={...input,evidenceId:(await f.host.readTagExecution(f.scope)).current!.evidenceId};await f.host.close();await f.host.reopen();await assert.rejects(f.host.decideTag(fresh));assert.deepEqual((await f.host.listAssets())[0].tags,[])
  }finally{await f.close()}
 })
+await test('a rejected suggestion leaves the search index at once',async()=>{
+ const f=await fixture()
+ try{
+  const found=async(query:string)=>{const a=f.host.inspect();return (await f.host.searchAssetPage({libraryIdentity:a.identity!,generation:a.generation!,query,tagScope:'includes-pending',limit:10})).total}
+  await f.host.decideTag(decision(f))
+  const other='蓝色';assert.equal(await found(other),1)
+  const current=(await f.host.readTagExecution(f.scope)).current!,context=await f.host.readTagIntentContext(f.scope)
+  await f.host.decideTag({...decision(f,other),evidenceId:current.evidenceId,sessionToken:context.sessionToken,expectedSchemaVersion:context.schemaVersion})
+  assert.equal(await found(other),0);assert.equal(await found('几何'),0)
+ }finally{await f.close()}
+})
 for(const point of ['afterDdl','beforeCommit','afterCommit'] as const)await test(`first rejection migration fault at ${point} has a truthful durable outcome`,async()=>{
  const hooks:TagIntentTestHooks={},f=await fixture(hooks)
  try{

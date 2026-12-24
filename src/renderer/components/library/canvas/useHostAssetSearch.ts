@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {SIMILARITY_LIMIT,canSearchByImage} from '../../../../shared/contracts/retrieval-workspace.contract'
+import {searchesSuggestions} from './smart-filter-view'
 import { getWorkspaceClient, requireWorkspaceClient } from '../../../workspace-client'
 import { mapSearchAsset, type Asset } from '../../../stores/asset.store'
 import type { AssetSearchIndexStatus, AssetSearchPage, AssetSearchRequest,AssetColorCoverage,AssetSearchScope } from '../../../../shared/contracts/asset-search.contract'
@@ -193,7 +194,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       libraryIdentity:authority.identity,generation:authority.generation,query,
       sourceSiteId:site||undefined,folderId:options.folderId,aiFolderId:options.aiFolderId,untagged:options.untagged,unclassified:options.unclassified,mediaType:options.mediaType,
       sort:(mode==='lexical')&&!options.example?options.sort:undefined,tagQueries:tags,
-      tagScope:options.includePending||options.fields?.includes('ai-tags')?'includes-pending':'confirmed-only',color:options.color,fields:options.fields,limit:80}
+      tagScope:searchesSuggestions(options)?'includes-pending':'confirmed-only',color:options.color,fields:options.fields,limit:80}
     const request:AssetSearchRequest|AssetSemanticSearchRequest=options.example||mode!=='lexical'&&query.trim()?{...lexical,
       mode:options.example?'image':nearest?'semantic':mode as 'semantic'|'hybrid',...(nearest?{nearest}:{}),queryId:crypto.randomUUID(),imageAssetId:options.example?.assetId,imageRevision:options.example?.revision,externalGrant:options.example?.grant}:lexical
     const beforeInteraction=interacted.current
