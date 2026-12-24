@@ -11,10 +11,11 @@ const baselineWords=['图片','文字','一件物品','风景','人物','动物'
   '科技','自然','运动','音乐','家具','衣服','节日','颜色'] as const
 /** Each encoder's exact input recipes, its name, and the image-to-image cosine at which its results count as related or grouped.
  * `relevant` drops text matches that are only nearest neighbours. Some pictures sit close to every query, so scores are taken
- * above each picture's average for the everyday `baseline` words; a match needs `floor` and may trail the best one by `window`. */
+ * above each picture's average for the everyday `baseline` words. The picture counts twice, or once together with the asset's own
+ * words when those fit better; that sum needs `floor` and may trail the best one by `window`. */
 export const retrievalEncoders=[
   {image:'siglip2-rgb-224-v1',text:'siglip2-original-text-64-v1',name:'SigLIP2',related:.65,group:.90},
-  {image:'embeddinggemma2-rgb-1024-white-v1',text:'embeddinggemma2-search-query-v1',name:'EmbeddingGemma 2',related:.80,group:.94,relevant:{baseline:baselineWords,floor:.03,window:.06}}
+  {image:'embeddinggemma2-rgb-1024-white-v1',text:'embeddinggemma2-search-query-v1',name:'EmbeddingGemma 2',related:.80,group:.94,relevant:{baseline:baselineWords,floor:.07,window:.07}}
 ] as const satisfies readonly Encoder[]
 export type RetrievalEncoder=typeof retrievalEncoders[number]
 export const retrievalEncoder=(imageRecipe:string):Encoder=>retrievalEncoders.find(e=>e.image===imageRecipe)??retrievalEncoders[0]

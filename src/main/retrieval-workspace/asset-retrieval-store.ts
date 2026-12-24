@@ -10,7 +10,7 @@ import {cosine,insertCandidate,reciprocalRank} from './ranking'
 import {publicCode} from './retrieval-model-library'
 import {createSpaceMigration,retrievalView as view} from './space-migration'
 import {searchFolderMembers} from '../asset-search/folder-scope'
-import {projectAssetDiscovery,refreshAssetDiscoveryMatch,type AssetDiscoveryExplanation,type AssetDiscoveryEvidence} from '../../shared/workflows/asset-discovery.workflow'
+import {assetMeaningText,projectAssetDiscovery,refreshAssetDiscoveryMatch,type AssetDiscoveryExplanation,type AssetDiscoveryEvidence} from '../../shared/workflows/asset-discovery.workflow'
 import type {ActiveLibraryAssetProjection} from '../../shared/contracts/active-library.contract'
 import type {AssetSearchRequest,AssetSearchPage,AssetSearchIndexStatus} from '../../shared/contracts/asset-search.contract'
 import {retrievalEncoder,type RetrievalQualification,type RetrievalGenerationRequest,type RetrievalCoverage,type AssetSemanticSearchRequest,type AssetSemanticSearchPage,type SimilarityReviewRequest} from '../../shared/contracts/retrieval-workspace.contract'
@@ -21,6 +21,8 @@ export interface RetrievalRuntimePort {
   qualificationForSpace?(spaceId:string):RetrievalQualification|null
   embedImages(images:Uint8Array[],signal:AbortSignal,priority?:'foreground'|'background',spaceId?:string):Promise<{vectors:number[][];space:RetrievalQualification}>
   embedTexts(texts:string[],signal:AbortSignal,priority?:'foreground'|'background',spaceId?:string):Promise<{vectors:number[][];space:RetrievalQualification}>
+  /** For encoders that place an asset's own words in the space of its picture. */
+  embedDocuments?(texts:string[],signal:AbortSignal,spaceId?:string):Promise<{vectors:number[][];space:RetrievalQualification}>
 }
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const storageCode=(error:unknown)=>['ENOSPC','EDQUOT','SQLITE_FULL'].includes((error as NodeJS.ErrnoException)?.code??'')?
@@ -52,6 +54,8 @@ function answerSoon<T>(work:Promise<T>,impatient:boolean):Promise<T>{
   return Promise.race([work,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('RETRIEVAL_WARMING_UP')),1500)})]).finally(()=>clearTimeout(timer))
 }
 const BASELINE_RECIPE='everyday-words-24-mean-v1'
+/** Names the words a saved text vector was made from. After an edit it no longer matches, and the old vector is not used. */
+const wordsOf=(a:ActiveLibraryAssetProjection)=>{const text=assetMeaningText(a);return{text,digest:hash(['meaning-text-v1',text])}}
 const imageAsset=(a:ActiveLibraryAssetProjection)=>a.fileType?.toLowerCase()!=='mp4'
 const vectorBytes=(vector:number[])=>{const bytes=Buffer.alloc(768*4);vector.forEach((v,i)=>bytes.writeFloatLE(v,i*4));return bytes}
 interface Registry {version:1;identity:string;storeId:string;canonical:string;index:string}
@@ -125,6 +129,41 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     catch(e){const fresh=freshIndex();index=fresh.db;indexGeneration=fresh.epoch;error='向量索引暂不可用，持久向量已保留，可重建索引。';saveRegistry({...registry!,index:fresh.filename})}}
   canonical.exec("UPDATE jobs SET state='interrupted',error='RETRIEVAL_GENERATION_INTERRUPTED' WHERE state='running'; UPDATE items SET state='pending' WHERE state='running'; CREATE TEMP TABLE hits(snapshot TEXT NOT NULL,id TEXT NOT NULL,view TEXT NOT NULL,rank REAL NOT NULL,similarity REAL,lexical TEXT,PRIMARY KEY(snapshot,id)); CREATE INDEX hit_order ON hits(snapshot,rank DESC,id)")
   canonical.exec('CREATE TABLE IF NOT EXISTS text_baselines(space TEXT PRIMARY KEY,recipe TEXT NOT NULL,vector BLOB NOT NULL)')
+  canonical.exec('CREATE TABLE IF NOT EXISTS documents(space TEXT NOT NULL,id TEXT NOT NULL,digest TEXT NOT NULL,vector BLOB NOT NULL,PRIMARY KEY(space,id))')
+  const savedWords=canonical.prepare<[string,string],{id:string;digest:string;vector:Buffer}>('SELECT id,digest,vector FROM documents WHERE space=? AND id IN (SELECT value FROM json_each(?))')
+  const wordVectors=(space:string,assets:readonly ActiveLibraryAssetProjection[])=>new Map(savedWords.all(space,JSON.stringify(assets.map(a=>a.id))).map(row=>[row.id,row]))
+  let wordScan={space:'',changes:'',after:'',done:false},wordAbort:AbortController|undefined
+  const libraryChanges=()=>d.database.prepare('SELECT total_changes()').pluck().get()+':'+d.database.pragma('data_version',{simple:true})
+  /** Encodes the words of a bounded number of assets whose text is new or edited. True while more may remain. */
+  async function encodeWords():Promise<boolean>{
+    d.assertAuthority()
+    const space=migration.servingSpace(),runtime=d.runtime()
+    if(closed||wordAbort||!space||!retrievalEncoder(space.imageRecipe).relevant||!runtime?.embedDocuments)return false
+    const changes=libraryChanges()
+    if(wordScan.space===space.spaceId&&wordScan.done&&wordScan.changes===changes)return false
+    if(wordScan.space!==space.spaceId||wordScan.done)wordScan={space:space.spaceId,changes,after:'',done:false}
+    const {signal}=wordAbort=new AbortController()
+    try{
+      for(let page=0;page<10;page++){
+        const ids=assetRows(wordScan.after,64)
+        if(!ids.length){wordScan.done=true;return false}
+        const assets=readAssets(d.database,ids.map(row=>row.id)),saved=wordVectors(space.spaceId,assets)
+        const stale=assets.map(asset=>({id:asset.id,...wordsOf(asset)})).filter(row=>row.text&&saved.get(row.id)?.digest!==row.digest)
+        for(let i=0;i<stale.length;i+=8){
+          const batch=stale.slice(i,i+8),result=await runtime.embedDocuments(batch.map(row=>row.text),signal,space.spaceId)
+          signal.throwIfAborted();d.assertAuthority()
+          migration.assertResponse(space.spaceId,result.space);validateRetrievalVectors(result.vectors,batch.length)
+          const save=canonical.prepare('INSERT INTO documents VALUES(?,?,?,?) ON CONFLICT(space,id) DO UPDATE SET digest=excluded.digest,vector=excluded.vector')
+          canonical.transaction(()=>batch.forEach((row,n)=>save.run(space.spaceId,row.id,row.digest,vectorBytes(result.vectors[n]))))()
+        }
+        wordScan.after=ids.at(-1)!.id
+        await new Promise<void>(resolve=>setImmediate(resolve))
+        signal.throwIfAborted();d.assertAuthority()
+        if(stale.length)return true
+      }
+      return true
+    }finally{wordAbort=undefined}
+  }
   /** The average vector of the baseline words. Subtracting it from a query scores each picture above its own average. */
   async function textBaseline(runtime:RetrievalRuntimePort,space:string,words:readonly string[],signal:AbortSignal):Promise<number[]>{
     const saved=canonical.prepare('SELECT vector FROM text_baselines WHERE space=? AND recipe=?').pluck().get(space,BASELINE_RECIPE) as Buffer|undefined
@@ -278,7 +317,7 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
     for(const [id,c] of cursors)if(!snapshots.has(c.snapshot))cursors.delete(id)}
   function dropSnapshot(id:string){snapshots.delete(id);canonical.prepare('DELETE FROM hits WHERE snapshot=?').run(id)}
   return {
-    activeSpace,coverage,servingSpace:migration.servingSpace,
+    activeSpace,coverage,servingSpace:migration.servingSpace,encodeWords,
     start(input:RetrievalGenerationRequest){
       d.assertAuthority();if(running||switching||indexBuilding)throw Error('RETRIEVAL_GENERATION_BUSY')
       const space=migration.requireSpace(input.targetSpaceId??d.runtime()?.currentSpace()?.spaceId??'')
@@ -427,16 +466,20 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
               const members=searchFolderMembers(d.database,input,valid.map(r=>r.id))
               const colors=input.color?await d.filterColors?.(valid.filter(r=>members.has(r.id)).map(r=>r.id),input.color,controller.signal):null
               if(input.color&&!colors)throw Error('ASSET_SEARCH_COLOR_UNAVAILABLE')
+              // A search limited to some text fields must not match through the others.
+              const words=baseline&&!input.fields?wordVectors(space,valid.map(row=>source.get(row.id)!)):undefined
               for(const row of valid){const asset=source.get(row.id)!
                 if(!members.has(row.id)||input.color&&!colors?.has(row.id))continue
                 if(!projectAssetDiscovery({...input,assets:[asset],query:''}).matches.length)continue
-                const vector=decodeVector(row.vector),candidate={id:asset.id,view:row.view,similarity:cosine(probe,vector),cosine:cosine(embedded.vectors[0],vector)}
+                const vector=decodeVector(row.vector),picture=cosine(probe,vector),own=words?.get(row.id)
+                const text=own&&own.digest===wordsOf(asset).digest?cosine(probe,decodeVector(own.vector)):picture
+                const candidate={id:asset.id,view:row.view,similarity:relevant?picture+Math.max(picture,text):picture,cosine:cosine(embedded.vectors[0],vector)}
                 insertCandidate(candidates,candidate)
               }
               await new Promise<void>(resolve=>setImmediate(resolve))
             }
             if(relevant){
-              const least=Math.max(input.nearest?-1:relevant.floor,(candidates[0]?.similarity??0)-relevant.window)
+              const least=Math.max(input.nearest?-2:relevant.floor,(candidates[0]?.similarity??0)-relevant.window)
               while(candidates.length&&candidates.at(-1)!.similarity<least)candidates.pop()
             }
             // RRF v1 fuses independent ranks, never adds cosine and lexical scores.
@@ -562,10 +605,10 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       }finally{clearTimeout(deadline);switching=undefined}
       return coverage()
     },
-    async close(){closed=true;similarity.clear();switching?.abort();jobAbort?.abort();for(const controller of controllers.values())controller.abort();await running
+    async close(){closed=true;similarity.clear();switching?.abort();jobAbort?.abort();wordAbort?.abort();for(const controller of controllers.values())controller.abort();await running
       // Host waits for its held query operations before closing this storage.
       index.close();for(const db of retired)db.close();canonical.close()},
-    suspend(){similarity.clear();switching?.abort();jobAbort?.abort();rebuildAbort?.abort();for(const controller of controllers.values())controller.abort()},
+    suspend(){similarity.clear();switching?.abort();jobAbort?.abort();wordAbort?.abort();rebuildAbort?.abort();for(const controller of controllers.values())controller.abort()},
   }
 }
 export type AssetRetrievalStore=ReturnType<typeof createAssetRetrievalStore>

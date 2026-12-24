@@ -9,7 +9,7 @@ import type { RetrievalRuntimePort } from './asset-retrieval-store'
 
 const imageRecipe = 'embeddinggemma2-rgb-1024-white-v1', textRecipe = 'embeddinggemma2-search-query-v1'
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
-type Item = { type: 'query' | 'image'; value: string }
+type Item = { type: 'query' | 'document' | 'image'; value: string }
 
 /** EmbeddingGemma 2 on the owner's host. The space identity holds the model and recipes, not the address, so moving the host keeps vectors. */
 export function createHostEmbeddingRuntime(d: {
@@ -53,7 +53,7 @@ export function createHostEmbeddingRuntime(d: {
     for (const value of values) items.push({ type: 'image', value: Buffer.from(await d.prepare(value, signal)).toString('base64') })
     return send(items, signal)
   }
-  const texts = (values: readonly string[], signal: AbortSignal) => send(values.map(value => ({ type: 'query', value })), signal)
+  const texts = (values: readonly string[], signal: AbortSignal, type: 'query' | 'document' = 'query') => send(values.map(value => ({ type, value })), signal)
 
   /** Checks the host's encoder with the bundled public subjects before any library image is sent. */
   function qualify(): Promise<void> {
@@ -92,6 +92,10 @@ export function createHostEmbeddingRuntime(d: {
       const space = required(spaceId)
       return { vectors: await texts(values, signal), space }
     },
+    async embedDocuments(values: string[], signal: AbortSignal, spaceId?: string) {
+      const space = required(spaceId)
+      return { vectors: await texts(values, signal, 'document'), space }
+    },
     async suspendAndDrain() {
       suspended = true
       for (const call of calls) call.abort()
@@ -116,5 +120,10 @@ export function routeRetrieval(host: HostEmbeddingRuntime, local: () => Retrieva
     qualificationForSpace: id => host.qualificationForSpace(id) ?? local()?.qualificationForSpace?.(id) ?? null,
     embedImages: async (values, signal, priority, id) => owner(id).embedImages(values, signal, priority, id),
     embedTexts: async (values, signal, priority, id) => owner(id).embedTexts(values, signal, priority, id),
+    embedDocuments: async (values, signal, id) => {
+      const runtime = owner(id)
+      if (!runtime.embedDocuments) throw Error('RETRIEVAL_NOT_QUALIFIED')
+      return runtime.embedDocuments(values, signal, id)
+    },
   }
 }

@@ -247,12 +247,15 @@ await test('Host canonical image vectors support filtered multilingual fixture q
 await test('text search keeps only relevant pictures and answers with text matches while the encoder is still loading',async()=>{
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-retrieval-relevance-'))),library=path.join(root,'library')
   // [closeness to the query, closeness to the everyday baseline words]: 'unrelated' is close to everything and has the highest raw score.
-  const shades={near:[.66,.54],close:[.62,.55],far:[.56,.55],unrelated:[.68,.68]},names=Object.keys(shades) as Array<keyof typeof shades>
+  const shades={near:[.66,.54],close:[.64,.55],far:[.56,.55],unrelated:[.68,.68]},names=Object.keys(shades) as Array<keyof typeof shades>
   for(const [i,name] of names.entries())await sharp({create:{width:40+i,height:40,channels:3,background:'#888'}}).png().toFile(path.join(root,name+'.png'))
   const gemma:RetrievalQualification={...space,imageRecipe:'embeddinggemma2-rgb-1024-white-v1',textRecipe:'embeddinggemma2-search-query-v1'}
   const admission=createVisualAdmission({policy:{mode:'quiet',reserveFraction:.1},memory:()=>({free:16*1024**3,total:24*1024**3})})
   let slow=false,release=()=>{},baselineCalls=0
+  const described:string[]=[]
   const runtime={currentSpace:()=>gemma,
+    embedDocuments:async(texts:string[])=>{assert.ok(texts.length<=8);described.push(...texts)
+      return{space:gemma,vectors:texts.map(text=>{const query=/far|unrelated/.test(text)?.70:.50,value=vector(0);value[0]=query;value[1]=.50;value[2]=Math.sqrt(1-query**2-.25);return value})}},
     // Each picture is recognised by its width and placed at chosen distances from the query and baseline axes.
     embedImages:async(images:Uint8Array[])=>({space:gemma,vectors:await Promise.all(images.map(async bytes=>{
       const [query,usual]=shades[names[(await sharp(bytes).metadata()).width!-40]],value=vector(0);value[0]=query;value[1]=usual;value[2]=Math.sqrt(1-query**2-usual**2);return value}))}),
@@ -281,5 +284,19 @@ await test('text search keeps only relevant pictures and answers with text match
     assert.equal(baselineCalls,3,'the baseline words are encoded once and kept')
     const settled=await search('far','hybrid')
     assert.equal(settled.retryAfterMs,undefined);assert.equal(settled.matches.length,3)
+
+    while(await host.refreshRetrievalWords(scope()));
+    assert.deepEqual([...described].sort(),['close','far','near','unrelated'])
+    const found=async(extra={})=>(await host.searchSemanticPage({...scope(),query:'意图',mode:'semantic',tagScope:'includes-pending',limit:10,...extra})).matches.map(m=>m.asset.title)
+    assert.deepEqual(await found(),['near','far','unrelated','close'],'its own words bring in a picture that does not look like the query')
+    assert.deepEqual(await found({fields:['ocr']}),['near','close'],'words from other fields do not count when one text source is chosen')
+    assert.equal(await host.refreshRetrievalWords(scope()),false)
+    assert.equal(described.length,4,'unchanged words are not encoded again')
+    const far=(await host.listAssets()).find(a=>a.title==='far')!
+    await host.updateAssetCaption(far.id,'新的描述')
+    assert.deepEqual(await found(),['near','unrelated','close'],'words that were edited stop counting at once')
+    while(await host.refreshRetrievalWords(scope()));
+    assert.equal(described.at(-1),'far\n新的描述');assert.equal(described.length,5)
+    assert.equal((await found())[1],'far')
   }finally{release();await host.close();await fs.rm(root,{recursive:true,force:true})}
 })
