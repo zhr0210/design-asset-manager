@@ -2,7 +2,7 @@
 
 悬浮图片集合在插件系统完成后另行开发。本轮仅按 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md) 移除内置集合与窗口，未实现插件，也未赋予插件访问旧库或窗口的权限。
 
-**状态：入站 MCP 已实现；插件、公共 SDK、出站 MCP 和隔离运行时仍是目标架构，尚未交付。** 其他软件可以用带权限的密钥在本机查找素材、查看预览图和提出修改建议，见[外部工具模块](../../src/main/external-tools/README.md)与 [ADR 0496](../adr/0496-local-programs-use-the-library-through-scoped-mcp-keys.md)。除此之外不执行第三方代码。当前五个运行系统见[软件目录](README.md)，本系统在目录中单列为规划。目标依据为[产品基准](../product/PRODUCT-FOUNDATION.md)、[0483核心边界](../adr/0483-ai-plus-core-product-and-extension-boundaries.md)及[0484现行修订](../adr/0484-extension-contracts-and-deferred-agent-development-access.md)。
+**状态：目标架构／尚未交付。** 这指插件、公共 SDK、出站 MCP 和隔离运行时。入站 MCP 是例外，已经实现：其他软件可以用带权限的密钥在本机查找素材、查看预览图和提出修改建议，见[外部工具模块](../../src/main/external-tools/README.md)与 [ADR 0496](../adr/0496-local-programs-use-the-library-through-scoped-mcp-keys.md)。除此之外不执行第三方代码。当前五个运行系统见[软件目录](README.md)，本系统在目录中单列为规划。目标依据为[产品基准](../product/PRODUCT-FOUNDATION.md)、[0483核心边界](../adr/0483-ai-plus-core-product-and-extension-boundaries.md)及[0484现行修订](../adr/0484-extension-contracts-and-deferred-agent-development-access.md)。
 
 ## 按问题定位
 
