@@ -168,7 +168,11 @@ export function createActiveLibraryCommands(
   handle(CHANNEL_LIBRARY_INSPECT, () => invoke(async () => dependencies.host.inspect()))
   handle(CHANNEL_LIBRARY_CREATE_CONFIRM, (request: unknown) => invoke(() => { const receipt = requireReceipt(request); return changingAuthority(() => dependencies.host.confirmCreate(receipt)) }))
   handle(CHANNEL_LIBRARY_OPEN, () => invoke(() => changingAuthority(() => dependencies.host.open())))
-  handle(CHANNEL_LIBRARY_CLOSE, () => invoke(async () => { await changingAuthority(() => dependencies.host.close()); dependencies.onClosedByOwner?.() }))
+  handle(CHANNEL_LIBRARY_CLOSE, (request: unknown) => invoke(async () => {
+    await changingAuthority(() => dependencies.host.close())
+    // Closing to pick or archive a library is not the owner closing it for the next start.
+    if ((request as { temporary?: unknown } | undefined)?.temporary !== true) dependencies.onClosedByOwner?.()
+  }))
   for (const [channel,kind] of [[CHANNEL_LIBRARY_BACKUP,'backup'],[CHANNEL_LIBRARY_RESTORE,'restore']] as const) {
     handle(channel,(...args)=>invoke(()=>{
       if (args.length) throw Error('ARCHIVE_REQUEST_INVALID')

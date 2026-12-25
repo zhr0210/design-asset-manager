@@ -332,13 +332,14 @@ await test('the host encoder is checked first, has its own space, and local spac
   } finally { await t.close() }
 })
 
-await test('automatic preparation starts once, respects a pause and does not retry failures in a loop', async () => {
+await test('automatic preparation starts once, needs no upkeep and does not retry failures in a loop', async () => {
   const started: string[] = []
   const coverage: any = { selectedSpaceId: 'host', spaceId: null, state: 'unprepared', total: 3, jobs: [], spaces: [] }
   let time = 0, rounds = 0
   const auto = createAutoIndex({ intervalMs: 1e6, now: () => time,
     host: { inspect: () => ({ state: 'ready', identity: 'l', generation: 'g' }), readRetrievalCoverage: async () => coverage,
       startRetrievalGeneration: async (r: any) => { started.push(r.selection) }, resumeRetrievalGeneration: async (_: any, id: string) => { started.push(id) },
+      switchRetrievalSpace: async (_: any, id: string, review: string) => { started.push(id + ':' + review) },
       refreshRetrievalWords: async () => ++rounds % 3 !== 0 } as any,
     encoder: { readiness: () => ({ ready: true, reason: '' }), qualify: async () => {}, qualification: () => ({ spaceId: 'host' }) as any } })
   await auto.check()
@@ -361,13 +362,19 @@ await test('automatic preparation starts once, respects a pause and does not ret
   coverage.jobs[0].state = 'paused'
   coverage.total = 5
   await auto.check()
-  assert.equal(started.length, 2)
+  assert.equal(started.pop(), 'job', 'a job an older version paused continues, because nothing else resumes it')
   coverage.jobs[0].state = 'interrupted'
   await auto.check()
   assert.equal(started.at(-1), 'job')
   coverage.spaceId = 'another-space'
+  coverage.jobs[0].state = 'complete'
+  coverage.spaces = [{ spaceId: 'host', indexed: 5, readyToSwitch: true, reviewId: 'r' }, { spaceId: 'another-space', runnerAvailable: true }]
   await auto.check()
-  assert.equal(started.length, 3)
+  assert.equal(started.at(-1), 'host:r', 'a complete host index replaces the one of a retired model')
+  coverage.spaces = [{ spaceId: 'host', indexed: 5, readyToSwitch: false }, { spaceId: 'another-space', runnerAvailable: false }]
+  await auto.check()
+  await auto.check()
+  assert.deepEqual(started.slice(4), ['whole-library'], 'without the earlier model one more pass puts the host index in use')
   await auto.close()
 })
 

@@ -356,7 +356,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
       searchRef={searchInput} assetActions={!missing&&assetPage} query={assetPage?p.query:folderQuery} setQuery={assetPage?p.setQuery:setFolderQuery}
       tags={[...new Set([...p.tags.map(t=>t.name),...(p.includePending?p.assets.flatMap(a=>currentTagSuggestions(a)?.pendingTags||[]):[])])]} chosen={assetPage?tagNames:[]} toggleTag={toggleTag}
       quick={assetPage?quick:[]} toggleQuick={q=>{p.smart?.detach();setQuick(v=>v.includes(q)?v.filter(x=>x!==q):[...v,q])}}
-      category={assetPage?category:'全部素材'} setCategory={next=>{p.smart?.detach();setCategory(next)}} menuAction={menuAction} menuItems={menuItems.filter(item=>['smart','clear','shuffle'].includes(item.id))} pinned={pinned} togglePin={togglePin}
+      category={assetPage?category:'全部素材'} setCategory={next=>{p.smart?.detach();setCategory(next)}} menuAction={menuAction} menuItems={menuItems.filter(item=>['smart','clear','shuffle'].includes(item.id)||pinned.includes(item.id))} pinned={pinned} togglePin={togglePin}
       unclassifiedUnavailable={!p.organization?.snapshot?'文件夹尚未读取完成':undefined} assistant={assistant.entry} conversation={assistant.panel||undefined} conversing={assistant.shown} selection={selection||undefined}
       searchUnavailable={missing?'请先打开素材库再搜索':destination==='trash'?'回收站暂不支持搜索':undefined}/>
    </main>

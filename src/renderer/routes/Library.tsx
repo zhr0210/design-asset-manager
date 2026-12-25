@@ -399,8 +399,9 @@ export default function Library() {
           hostedSearch.cancel()
           pauseExternalExample()
         }}>取消查询</button>}
-        {hostedSearch.similarity&&<SimilarityButton key={hostedSearch.similarity.pageId} source={hostedSearch.similarity} invalidate={hostedSearch.invalidateSimilarity} fallback={filterRef}/>}
+        {hostedSearch.similarity&&<SimilarityButton key={hostedSearch.similarity.pageId} source={hostedSearch.similarity} hold={hostedSearch.hold} invalidate={hostedSearch.invalidateSimilarity} fallback={filterRef}/>}
         {hostedSearch.error&&!hostedSearch.busy&&<button onClick={hostedSearch.reload}>重试搜索</button>}
+        {['unavailable','recovering'].includes(hostedSearch.index?.state??'')&&!hostedSearch.busy&&<button onClick={()=>void hostedSearch.rebuild()}>修复搜索</button>}
         {searchOptions.smartFilter&&<button onClick={handleClearFilters} aria-label="退出智能筛选">{searchOptions.smartFilter.name} ×</button>}
         {searchNotes.length>0&&<div className="search-notes">{searchNotes}</div>}
       </section>}

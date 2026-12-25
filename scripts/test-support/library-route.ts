@@ -89,6 +89,7 @@ const settings = {
   transitions:${Boolean(fixture.withSmartFilters)}?{ready:async()=>{},pending:async()=>null,onState:listen('transition'),onFlush:listen('flush'),acknowledge:async()=>{},onReview:()=>()=>{}}:undefined,
   onReconcile: () => () => {},
   library: {
+    format:async()=>({success:true,value:{libraryIdentity:'qa-library',generation:'qa-generation',outdated:false}}),
     ...(${Boolean(fixture.withSettings)}?{trashList:async()=>[{id:'discarded-'+(++qa.trashReads),revision:1}]}:{}),
     smartFilters:async(input:any)=>{smart.reads.push(input);return {success:true,value:structuredClone({...filters,receipt:smart.receipts.get(input.requestId)})}},
     saveSmartFilter:async(request:any)=>{

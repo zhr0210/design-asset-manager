@@ -69,7 +69,7 @@
 
 ## 回归验证
 
-迁移由 `npm run test-retrieval-space-migration` 和 `npm run test-library-space-migration` 覆盖受控 Host 与工作台。其他聚焦检查包括 `retrieval-model-workspace`、`retrieval-package-format`、`retrieval-runner-archive`、`asset-retrieval-host` 和 `query-file-grants`。正式 Windows Browser 的指定公开样本、中英/混合/跨语言与以图命中、暂停恢复、重开和空间回退分列在本轮 PROGRESS；损坏实验仅使用可恢复副本。当前限制、未验收项与父级完成状态以 TASK/CURRENT-STATE 为准，不以内部检查代替用户结果。
+迁移由 `npm run test-retrieval-space-migration` 覆盖受控 Host，自动准备与切换由 `scripts/inference-host.test.ts` 覆盖。其他聚焦检查包括 `retrieval-model-workspace`、`retrieval-package-format`、`retrieval-runner-archive`、`asset-retrieval-host` 和 `query-file-grants`。正式 Windows Browser 的指定公开样本、中英/混合/跨语言与以图命中、暂停恢复、重开和空间回退分列在本轮 PROGRESS；损坏实验仅使用可恢复副本。当前限制、未验收项与父级完成状态以 TASK/CURRENT-STATE 为准，不以内部检查代替用户结果。
 
 ### 对照排序
 

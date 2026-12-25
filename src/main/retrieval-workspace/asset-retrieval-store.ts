@@ -287,8 +287,11 @@ export function createAssetRetrievalStore(d:{database:Database.Database;control:
       signal.throwIfAborted();d.assertAuthority()
       const result=jobs().find(j=>j.id===job.id)!
       canonical.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(result.failed?'failed':'complete',result.failed?'RETRIEVAL_ITEMS_FAILED':null,job.id)
-      if(!activeSpace()&&canonical.prepare("SELECT 1 FROM items WHERE job=? AND state='complete' LIMIT 1").get(job.id))
+      if(activeSpace()!==job.spaceId&&!migration.servingSpace()&&canonical.prepare("SELECT 1 FROM items WHERE job=? AND state='complete' LIMIT 1").get(job.id)){
+        const replaced=activeSpace()
         canonical.prepare("UPDATE meta SET value=? WHERE key='active'").run(job.spaceId)
+        if(replaced)migration.served()
+      }
     }catch(e){
       const code=storageCode(e)
       try{

@@ -42,6 +42,8 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   const cancelMessage=()=>accepted.current?'查询已取消，已有结果保留。':'查询已取消。'
   const [refresh,setRefresh]=useState(0), epoch=useRef(0), current=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null),canceled=useRef(-1),lastScope=useRef('')
   const accepted=useRef<AssetSearchRequest|AssetSemanticSearchRequest|null>(null)
+  const depth=useRef({key:'',count:0}),refreshedAt=useRef(0)
+  const [held,hold]=useState(false)
   const pendingSearch=useRef<null|(()=>void)>(null)
   const queryTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
   const resultKey=(conditions:SearchOptions)=>JSON.stringify([authority.identity,authority.generation,query,site,tags,conditions])
@@ -114,7 +116,9 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       if(current.current&&current.current!==accepted.current)discardResults()
       else discardSwitchedSpace(revoked?unavailable:undefined)
     }
-    else if(coverage.indexed!==value.indexed||coverage.total!==value.total||coverage.indexGeneration!==value.indexGeneration)setHasUpdates(true)
+    else if(coverage.indexed!==value.indexed||coverage.total!==value.total||coverage.indexGeneration!==value.indexGeneration){
+      if(value.state!=='building')setHasUpdates(true)
+    }
   }
   const obsolete=(page:AssetSearchPage|AssetSemanticSearchPage)=>{
     if(!('coverage' in page)||page.mode==='lexical-only')return false
@@ -210,7 +214,23 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       pendingSearch.current=null
       queryTimer.current=null
       if(seq!==epoch.current||canceled.current===seq)return
-      void ('mode' in request?requireWorkspaceClient().retrieval.query(request):requireWorkspaceClient().searchAssetsPage(request)).then((page:AssetSearchPage|AssetSemanticSearchPage)=>{
+      const reload=depth.current.key===key&&acceptedKey===key?depth.current.count:0
+      depth.current={key:'',count:0}
+      const ask=(cursor?:string):Promise<AssetSearchPage|AssetSemanticSearchPage>=>{
+        return 'mode' in request?requireWorkspaceClient().retrieval.query(cursor?{...request,cursor}:request)
+          :requireWorkspaceClient().searchAssetsPage(cursor?{...request,cursor}:request)
+      }
+      // An automatic refresh keeps the pages already on screen until all of them can be replaced together.
+      const load=async()=>{
+        let page=await ask()
+        const {matches}=page,first=page
+        while(reload>matches.length&&page.nextCursor&&seq===epoch.current&&canceled.current!==seq&&!imageResponseUnavailable(request,page)){
+          page=await ask(page.nextCursor)
+          matches.push(...page.matches)
+        }
+        return {...page,matches,...('similarityPageId' in first?{similarityPageId:first.similarityPageId}:{})} as typeof page
+      }
+      void load().then((page:AssetSearchPage|AssetSemanticSearchPage)=>{
         if(seq!==epoch.current||canceled.current===seq)return
         if(obsolete(page))return
         if(imageResponseUnavailable(request,page)){
@@ -228,14 +248,19 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
           setHasUpdates(true)
           return
         }
-        accepted.current=request;setHasUpdates(false);setAcceptedKey(key);setResultVersion(value=>value+1)
+        accepted.current=request;setHasUpdates(false);setAcceptedKey(key);if(!reload)setResultVersion(value=>value+1)
         const results=page.matches.map(m=>({asset:mapSearchAsset(m.asset,request),explanation:m.explanation}))
         setMatches(results)
         setSimilarity('mode' in request && 'coverage' in page && page.mode!=='lexical-only' && page.similarityPageId && page.coverage.spaceId
           ?{pageId:page.similarityPageId,spaceId:page.coverage.spaceId,search:request,assets:results.slice(0,SIMILARITY_LIMIT).map(m=>m.asset)}
           :null)
         accept(page)
-      },e=>{if(seq===epoch.current&&canceled.current!==seq)reportFailure(e,request)})
+      },e=>{
+        if(seq!==epoch.current||canceled.current===seq)return
+        // The library changed while its pages were being read: keep the list and read it again.
+        if(reload&&String(e).includes('ASSET_SEARCH_CURSOR_EXPIRED'))setHasUpdates(true)
+        else reportFailure(e,request)
+      })
         .finally(()=>{if(seq===epoch.current){pendingFirstPage.current=false;setBusy(false);if(canceled.current===seq)setCancelNotice(cancelMessage())}})
     }
     const timer=setTimeout(run,delay)
@@ -264,7 +289,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
         if(filter.problem||!filter.criteria)throw Error('smart-filter-paused')
       }
       if(!ids.length){
-        if(sourceChange.length || total) setHasUpdates(true)
+        if(sourceChange.length || total){setCancelNotice('');setHasUpdates(true)}
         return
       }
       const fresh=new Map<string,Asset>()
@@ -296,7 +321,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
         !request.folderId&&!request.unclassified&&!request.color&&!cursor&&total<=request.limit&&
         refreshed.size===total&&sourceChange.length===total&&sourceChange.every((asset,i)=>
           asset.id===ids[i]&&refreshed.get(asset.id)?.asset.revision===asset.revision)
-      if(!sameInventory)setHasUpdates(true)
+      if(!sameInventory){setCancelNotice('');setHasUpdates(true)}
     })().catch(error=>{
       if(!stillCurrent())return
       if(request.smartFilter||reference)reportFailure(error,request)
@@ -332,21 +357,15 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
     }
     finally{if(seq===epoch.current){setBusy(false);if(canceled.current===seq)setCancelNotice(cancelMessage())}}
   }
-  const depth=useRef({key:'',count:0})
   useEffect(()=>{
-    if(!hasUpdates||busy||error||cancelNotice||acceptedKey!==key||!connected.current)return
+    if(!hasUpdates||held||busy||error||cancelNotice||acceptedKey!==key||!connected.current)return
     const timer=setTimeout(()=>{
       depth.current={key,count:matchesRef.current.length}
+      refreshedAt.current=Date.now()
       setRefresh(value=>value+1)
-    },250)
+    },Math.max(250,refreshedAt.current+4000-Date.now()))
     return()=>clearTimeout(timer)
-  },[hasUpdates,busy,error,cancelNotice,acceptedKey,key,sourceChange])
-  useEffect(()=>{
-    if(depth.current.key!==key||error||cancelNotice){depth.current.count=0;return}
-    if(!depth.current.count||busy||hasUpdates)return
-    if(cursor&&matches.length<depth.current.count)void loadMore()
-    else depth.current.count=0
-  },[matches,key,cursor,busy,hasUpdates,error,cancelNotice])
+  },[hasUpdates,held,busy,error,cancelNotice,acceptedKey,key,sourceChange])
   const rebuild=async()=>{
     if(busy||authority.state!=='ready')return
     const seq=epoch.current;setBusy(true);setError('')
@@ -368,7 +387,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
   }
   const ready=acceptedKey===key&&authority.state==='ready'
   const canShowNearest=ready&&!busy&&!total&&!nearest&&(lane==='hybrid'||lane==='semantic')&&!options.smartFilter
-  return {waking:ready&&Boolean(retryAt)&&!error&&!cancelNotice,nearest:nearest&&ready,showNearest:canShowNearest?()=>setNearestKey(key):undefined,invalidateSimilarity,similarity:ready&&!busy&&!error?similarity:null,resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>{if(pendingSearch.current)pendingSearch.current();else if(cancelNotice&&!busy)setRefresh(v=>v+1)},hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
+  return {waking:ready&&Boolean(retryAt)&&!error&&!cancelNotice,nearest:nearest&&ready,showNearest:canShowNearest?()=>setNearestKey(key):undefined,invalidateSimilarity,hold,similarity:ready&&!busy&&!error?similarity:null,resultVersion,observeCoverage,holdOrder:()=>{interacted.current++},matches:ready?matches:[],ready,index,total:ready?total:0,busy,error,coverage,colors,hasUpdates,renewed,notice,cancelNotice,lane,submit:()=>{if(pendingSearch.current)pendingSearch.current();else if(cancelNotice&&!busy)setRefresh(v=>v+1)},hasMore:ready&&Boolean(cursor),loadMore,rebuild,cancel,reload:()=>setRefresh(v=>v+1)}
 }
 function searchError(error:unknown,smart=false){const message=error instanceof Error?error.message:String(error)
   const reasons:Record<string,string>={

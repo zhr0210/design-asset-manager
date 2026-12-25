@@ -4,6 +4,7 @@ import { FolderOpen, LibraryBig, X } from 'lucide-react'
 import { getWorkspaceClient } from '../../workspace-client'
 import { IntakeRecoveryPanel } from './IntakeRecoveryPanel'
 import { Button, EmptyState, Notice } from '../ui/WorkspacePrimitives'
+import { LIBRARY_UPGRADE_NEEDED } from '../../../shared/contracts/library-format.contract'
 import type {
   ActiveLibraryCaptureBatchSnapshot, ActiveLibraryCapturePrepareResponse,
   ActiveLibraryHostProjection, CreateLibraryPlanProjection, LibraryArchiveReceipt
@@ -18,6 +19,7 @@ export function useLibraryControls(projection: ActiveLibraryHostProjection, refr
   const [busy, setBusy] = useState<Action | null>(null)
   const [feedback, setFeedback] = useState<Feedback>()
   const [dragging, setDragging] = useState(false)
+  const [attempts, setAttempts] = useState(0)
   const ready = projection.state === 'ready'
   const scope = JSON.stringify([projection.identity, projection.generation])
   const current = useRef(scope)
@@ -45,12 +47,13 @@ export function useLibraryControls(projection: ActiveLibraryHostProjection, refr
     } finally {
       running.current = false
       setBusy(null)
+      if (action === 'add') setAttempts(value => value + 1)
     }
   }
 
   const manage = (action: Exclude<Action, 'add'>) => run(action, async () => {
     // The host only opens or archives a closed library. Keep the normal draft/transition checks.
-    if (ready) unwrap(await api!.close())
+    if (ready) unwrap(await api!.close(action !== 'close'))
     let opened = false
     try {
       if (action === 'create') {
@@ -106,8 +109,8 @@ export function useLibraryControls(projection: ActiveLibraryHostProjection, refr
         const status = await media.mediaStatus(library)
         if (!status.success) throw Error()
         if (status.value.schemaVersion < 15) {
-          const enabled = await media.mediaEnable({ ...library, sessionToken: status.value.sessionToken, expectedSchemaVersion: status.value.schemaVersion, allowUpgrade: true })
-          if (!enabled.success) throw Error()
+          window.dispatchEvent(new Event(LIBRARY_UPGRADE_NEEDED))
+          return tell('更新素材库后才能添加视频。图片可以单独添加。')
         }
       } catch { throw Error('video-enable') }
     }
@@ -163,7 +166,7 @@ export function useLibraryControls(projection: ActiveLibraryHostProjection, refr
         <Button onClick={() => manage('restore')} disabled={disabled}>从备份恢复</Button>
         <Button onClick={() => manage('close')} data-testid="library-close" disabled={disabled}>关闭素材库</Button>
       </div>
-      <IntakeRecoveryPanel key={scope} onRecovered={refresh} />
+      <IntakeRecoveryPanel key={scope + attempts} onRecovered={refresh} />
     </> : <div className="ui-card p-0">
       <EmptyState icon={<LibraryBig />} title={projection.state === 'recovery-required' ? '未能打开素材库' : '打开素材库'}
         description="新建时请选择空文件夹。添加素材会保留原文件。" actions={<>

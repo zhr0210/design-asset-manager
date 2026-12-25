@@ -57,7 +57,7 @@ export function useTrash(scope: string, refresh: () => Promise<void>) {
   }
   const notice = result?.scope === scope && <div role="status" className="gallery-notice">
     {result.message}
-    {result.entries.length > 0 && <> · <button disabled={busy} onClick={() => void change(result.entries.map(row => row.id), result.entries)}>撤销</button></>}
+    {result.entries.length > 0 && <><button disabled={busy} onClick={() => void change(result.entries.map(row => row.id), result.entries)}>撤销</button></>}
     <button className="icon" aria-label="关闭提示" onClick={() => setResult(undefined)}><X /></button>
   </div>
   return { busy, notice, remove: (ids: string[]) => void change([...ids]), dismiss: () => setResult(undefined) }

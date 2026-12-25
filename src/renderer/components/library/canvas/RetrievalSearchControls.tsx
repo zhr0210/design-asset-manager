@@ -110,7 +110,7 @@ export default function RetrievalSearchControls(p:{observeCoverage:(coverage:Ret
     <div className="retrieval-search-row">
       <button disabled={!available||!p.selectedAsset||busy} onClick={useSelected}>查找当前素材的相似图</button>
       <button disabled={!available||busy} onClick={()=>void chooseFile()}>选择一张图找相似</button>
-      {!available&&!readFailed&&<p>以图查找不可用。请先在「AI 与模型」设置搜索模型，等待图片整理完成。</p>}
+      {!available&&!readFailed&&<p>以图查找不可用。在「AI 与模型」连接好主机后，图片会自动准备。</p>}
       {p.options.example&&<><span>{p.options.example.assetId?'已选库内图片':file&&file.grant===p.options.example.grant?file.name:'请重新选择外部图片'}</span><button onClick={clearExample}>清除示例图</button></>}
     </div>
     {error&&<p role="alert">{error}</p>}

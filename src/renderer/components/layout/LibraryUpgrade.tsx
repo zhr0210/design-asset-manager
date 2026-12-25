@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { useAssetWorkspaceSession } from '../../asset-workspace-session.context'
 import { getWorkspaceClient } from '../../workspace-client'
-import type { LibraryFormat } from '../../../shared/contracts/library-format.contract'
+import { LIBRARY_UPGRADE_NEEDED, type LibraryFormat } from '../../../shared/contracts/library-format.contract'
 import { Button, Notice, ReviewSheet } from '../ui/WorkspacePrimitives'
 
 /** Asks once when a library from an older version opens, instead of at every feature that needs the newer format. */
@@ -16,10 +16,12 @@ export default function LibraryUpgrade() {
     setFormat(null); setError('')
     if (state !== 'ready' || !identity) return
     let live = true
-    void getWorkspaceClient()?.library.format().then(result => {
+    const ask = () => void getWorkspaceClient()?.library.format().then(result => {
       if (live && result.success && result.value.outdated && result.value.libraryIdentity === identity) setFormat(result.value)
     }, () => {})
-    return () => { live = false }
+    ask()
+    window.addEventListener(LIBRARY_UPGRADE_NEEDED, ask)
+    return () => { live = false; window.removeEventListener(LIBRARY_UPGRADE_NEEDED, ask) }
   }, [state, identity, generation])
   if (!format) return null
   const upgrade = async () => {

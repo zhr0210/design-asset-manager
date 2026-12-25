@@ -368,7 +368,7 @@ return Object.freeze({
     createPrepare: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_CREATE_PREPARE); return result?.success ? result.value : result },
     createConfirm: async (receipt: string) => { const result = await transport.invoke(CHANNEL_LIBRARY_CREATE_CONFIRM, { receipt }); return result?.success ? result.value : result },
     open: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_OPEN); return result?.success ? result.value : result },
-    close: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_CLOSE); return result?.success ? result.value : result },
+    close: async (temporary = false) => { const result = await (temporary ? transport.invoke(CHANNEL_LIBRARY_CLOSE, { temporary }) : transport.invoke(CHANNEL_LIBRARY_CLOSE)); return result?.success ? result.value : result },
     archive: async (kind:'backup'|'restore') => {
       const result=kind==='backup'?await transport.invoke(CHANNEL_LIBRARY_BACKUP):await transport.invoke(CHANNEL_LIBRARY_RESTORE)
       return result?.success?result.value:result
