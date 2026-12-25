@@ -58,6 +58,9 @@ jobs:
           python -m pip install --disable-pip-version-check --only-binary=:all: -r ai-service/requirements-test.txt
 
       - name: Documentation structure and navigation
+        shell: bash # PowerShell reports only the last command
+        env:
+          PYTHONUTF8: '1'
         run: |
           python scripts/check-documentation.py
           python scripts/documentation-governance.test.py
