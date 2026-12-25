@@ -283,7 +283,7 @@ export default function Library() {
         <IndependentTagIntentPanel scope={aiScope} assetId={selectedAsset.id}/>
         <TagBatchPanel scope={aiScope} assetIds={analysisIds} onChanged={refreshAi}/>
         <BackgroundAnalysisPanel scope={aiScope} assetId={selectedAsset.id}/>
-      </>}<AssetDeleteButton assetId={selectedAsset.id} busy={trash.busy} remove={trash.remove}/></>} openLarge={openLarge}/>:null
+      </>}</>} openLarge={openLarge} remove={<AssetDeleteButton assetId={selectedAsset.id} busy={trash.busy} remove={trash.remove}/>}/>:null
   const partial=hostedSearch.coverage&&hostedSearch.lane!=='lexical-only'&&hostedSearch.coverage.indexed<hostedSearch.coverage.total
   const searchNotes=[
     (example?.grant||example?.assetId)&&<p key="example" className="example-source">

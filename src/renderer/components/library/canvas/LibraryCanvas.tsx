@@ -1,5 +1,5 @@
 import {createPortal} from 'react-dom'
-import AssetOriginalViewerModal from '../../asset/AssetOriginalViewerModal'
+import {LargeView} from './LargeView'
 import {useCanvasAssistant} from '../../assistant/useCanvasAssistant'
 import { SmartFilterDialog } from './SmartFilterDialog'
 import { currentCriteria, filterLocation, mediaByCategory } from './smart-filter-view'
@@ -382,7 +382,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
       searchUnavailable={missing?'请先打开素材库再搜索':destination==='trash'?'回收站暂不支持搜索':undefined}/>
    </main>
    {hasSide&&<aside className="inspector side-inspector lc-side-details" aria-label="素材检查器">{p.details(()=>{if(p.selected)openLarge(p.selected.id)})}</aside>}
-   {large&&createPortal(<AssetOriginalViewerModal key={large.id} asset={large} managedPreviewOnly
+   {large&&createPortal(<LargeView asset={large} scope={p.authority.identity&&p.authority.generation?{libraryIdentity:p.authority.identity,generation:p.authority.generation}:undefined}
       onPrevious={largeIndex>0?()=>stepLarge(-1):undefined}
       onNext={largeIndex>=0&&largeIndex+1<shown.length?()=>stepLarge(1):undefined}
       onClose={()=>setLargeId(null)}/>,document.body)}

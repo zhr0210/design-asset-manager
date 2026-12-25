@@ -8,7 +8,7 @@ Asset detail drawers, original image viewers, and caption panels should consume 
 ## Entry Files
 
 - `AssetInspectorDrawer.tsx`: asset detail drawer.
-- `AssetOriginalViewerModal.tsx`: high-resolution original image viewer modal.
+- `../library/canvas/LargeView.tsx`: in-window large view for images and video.
 - `AssetTagPanel.tsx`: tag management panel.
 - `AssetCaptionPanel.tsx`: caption display.
 - `AssetPromptReversePanel.tsx`: prompt reverse workflow with model dropdown.

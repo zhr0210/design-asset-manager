@@ -29,7 +29,7 @@ export async function verifyMotion({ pick,
   }
   const openInspector = async page => {
     await page.bringToFront()
-    await card(page).press('Space')
+    await card(page).press('Enter')
     await visible(inspector(page))
     await ensureDecoded(page,inspector(page))
   }
@@ -67,6 +67,12 @@ export async function verifyMotion({ pick,
     await proof(page,label)
     await button(page,'关闭素材详情').click()
     await hidden(video)
+    await card(page).press('Space')
+    const large=page.getByRole('dialog',{name:'快速查看',exact:true})
+    await page.waitForFunction(()=>document.querySelector('[role=dialog] video')?.currentTime>0.1)
+    await proof(page,'large-playback')
+    await button(large,'关闭快速查看').click()
+    await hidden(large)
   }
   for (const page of pages) await playback(page,'inspector-playback')
   await verifyOriginals(source)

@@ -17,7 +17,7 @@ import {LibraryMedia} from './LibraryMedia'
 import {createVisualAnalysisSnapshot} from '../../../../shared/workflows/visual-analysis-snapshot.workflow'
 import {ColorMenu, type ColorEvent} from '../../gallery/ColorTools'
 /** The approved inspector presentation. Editing/AI execution remain supplied by the host route. */
-export function LibraryDetails({exportAsset,findColor,ocrAssetIds,analysis,tools,asset,close,openNotes,editor,openLarge,organize,libraryScope,creativeSuggestion,onCreativeSuggestionHandled}:{exportAsset?:()=>void;findColor?:(hex:string)=>void;ocrAssetIds?:string[];analysis?:(notes:React.ReactNode)=>React.ReactNode;tools?:React.ReactNode;asset:Asset;close?:()=>void;openNotes?:()=>void;editor?:(suggestions:React.ReactNode)=>React.ReactNode;openLarge?:()=>void;organize?:(intent:OrganizationIntent)=>void;libraryScope?:OrganizationScope;creativeSuggestion?:AssistantSuggestion;onCreativeSuggestionHandled?:()=>void}) {
+export function LibraryDetails({remove,exportAsset,findColor,ocrAssetIds,analysis,tools,asset,close,openNotes,editor,openLarge,organize,libraryScope,creativeSuggestion,onCreativeSuggestionHandled}:{remove?:React.ReactNode;exportAsset?:()=>void;findColor?:(hex:string)=>void;ocrAssetIds?:string[];analysis?:(notes:React.ReactNode)=>React.ReactNode;tools?:React.ReactNode;asset:Asset;close?:()=>void;openNotes?:()=>void;editor?:(suggestions:React.ReactNode)=>React.ReactNode;openLarge?:()=>void;organize?:(intent:OrganizationIntent)=>void;libraryScope?:OrganizationScope;creativeSuggestion?:AssistantSuggestion;onCreativeSuggestionHandled?:()=>void}) {
  const display=projectAssetDetailDisplay(asset)
  const tagSummary=currentTagSuggestions(asset)
  const [status,setStatus]=useState(''),[color,setColor]=useState<{value:string;x:number;y:number;source:string}|null>(null)
@@ -87,6 +87,7 @@ export function LibraryDetails({exportAsset,findColor,ocrAssetIds,analysis,tools
      scope={libraryScope} assetId={asset.id} revision={asset.revision} channel={display.sourceSiteLabel}/>}
    {tools}
    </details>
+   {remove}
    </div>
   </div>
   {color?.source===colorSource&&<ColorMenu find={findColor&&measuredValue?()=>{findColor(color.value);setColor(null)}:undefined} color={color.value} x={color.x} y={color.y} close={()=>setColor(null)} copy={()=>{void copy(color.value);setColor(null)}} collect={organize?()=>{organize({kind:'color',hex:color.value,sourceAssetId:asset.id});setColor(null)}:undefined}/>}

@@ -7,7 +7,7 @@ import type {OrganizationScope} from '../../../../shared/contracts/library-organ
 import {NotebookDialog,type NotebookAdapter} from '../../gallery/NotebookDialog'
 import {LibraryMedia,controlledPreview} from './LibraryMedia'
 
-function sourceUrl(scope:OrganizationScope,asset:Asset){
+export function sourceUrl(scope:OrganizationScope,asset:Asset){
   return asset.revision ? workspaceMediaUrl(focusMediaPrefix+
     [scope.libraryIdentity,scope.generation,asset.id,asset.revision].map(encodeURIComponent).join('/')) : undefined
 }
@@ -25,7 +25,7 @@ export function AssetNotes({asset,current,scope,notebook,close,notice}:{
   </div>
 }
 
-export function InspectorVideo({asset,scope}:{asset:Asset;scope:OrganizationScope}){
+export function InspectorVideo({asset,scope,autoPlay}:{asset:Asset;scope:OrganizationScope;autoPlay?:boolean}){
   const original=sourceUrl(scope,asset)
   const player=useRef<HTMLVideoElement>(null)
   const [failed,setFailed]=useState(false)
@@ -42,7 +42,7 @@ export function InspectorVideo({asset,scope}:{asset:Asset;scope:OrganizationScop
   },[failed,original])
   return <div className="inspector-video-player">
     {original&&!failed?
-      <video controls muted ref={player} src={original} preload="metadata" aria-label="播放库内原视频" onError={()=>setFailed(true)}/>:
+      <video controls muted autoPlay={autoPlay} poster={controlledPreview(asset)} ref={player} src={original} preload="metadata" aria-label="播放库内原视频" onError={()=>setFailed(true)}/>:
       <div className="inspector-video-failure">
         <LibraryMedia asset={asset}/>
         <p role="alert">原视频暂时无法播放。这里仅显示预览图。</p>
