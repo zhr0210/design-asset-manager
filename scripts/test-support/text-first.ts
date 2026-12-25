@@ -13,7 +13,7 @@ export function textFirstTrial():Plugin{
         assert.equal(source.split(anchor).length,2,'review trial 07 against current search hook')
         source=source.replace(anchor,()=>value)
       }
-      const dispatch="void ('mode' in request?requireWorkspaceClient().retrieval.query(request):requireWorkspaceClient().searchAssetsPage(request))"
+      const dispatch="void load()"
       replace(dispatch,`const finalPage=${dispatch.slice(5)}
       let partial=false,settled=false
       if(window.__libraryQA.textFirst && request.mode==='hybrid' && !request.smartFilter && acceptedKey!==key){
@@ -32,7 +32,7 @@ export function textFirstTrial():Plugin{
       void finalPage`)
       const returned='.then((page:AssetSearchPage|AssetSemanticSearchPage)=>{'
       replace(returned,returned+'settled=true;')
-      const rejected='},e=>{if(seq===epoch.current&&canceled.current!==seq)reportFailure(e,request)})'
+      const rejected='},e=>{\n        if(seq!==epoch.current||canceled.current===seq)return'
       replace(rejected,rejected.replace('if(seq','settled=true;if(seq'))
       replace('acceptedKey===key&&sameOrderSource','(partial||acceptedKey===key&&sameOrderSource)')
       return {code:source,map:null}

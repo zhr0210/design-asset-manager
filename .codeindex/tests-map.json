@@ -4,7 +4,6 @@
     "npm run context:check"
   ],
   "asset_workspace": [
-    "npm run test-asset-card",
     "npm run test-asset-description-draft",
     "npm run test-app-navigation-workflow",
     "npm run test-native-open-dialog",

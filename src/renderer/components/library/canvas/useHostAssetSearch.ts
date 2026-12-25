@@ -363,7 +363,7 @@ export function useHostAssetSearch(authority: ActiveLibraryHostProjection, query
       depth.current={key,count:matchesRef.current.length}
       refreshedAt.current=Date.now()
       setRefresh(value=>value+1)
-    },Math.max(250,refreshedAt.current+4000-Date.now()))
+    },Math.max(250,refreshedAt.current+1500-Date.now()))
     return()=>clearTimeout(timer)
   },[hasUpdates,held,busy,error,cancelNotice,acceptedKey,key,sourceChange])
   const rebuild=async()=>{

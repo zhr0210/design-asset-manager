@@ -412,7 +412,7 @@ await withLibraryRoute(async (page) => {
   await page.locator('.selectionbar').waitFor({ state: 'detached' })
   check((await inspectorClose.count()) === 0, 'Unselecting via Enter must not open side inspector')
 
-  // Card open keyboard interactions (Enter -> inspector, Space -> focus mode).
+  // Card open keyboard interactions (Enter -> inspector, Space -> large view).
   await openBtn.focus()
   await page.keyboard.press('Enter')
   await inspectorClose.waitFor()
@@ -422,10 +422,11 @@ await withLibraryRoute(async (page) => {
   check(await openBtn.evaluate(el => el === document.activeElement), 'Closing inspector must restore focus to card open button')
 
   await page.keyboard.press('Space')
-  await inspectorClose.waitFor()
-  await inspectorClose.click()
-  await inspectorClose.waitFor({ state: 'detached' })
-  check(await openBtn.evaluate(el => el === document.activeElement), 'Closing focus mode must restore focus to card open button')
+  const large = page.getByRole('dialog', { name: '快速查看' })
+  await large.waitFor()
+  await page.keyboard.press('Escape')
+  await large.waitFor({ state: 'detached' })
+  check(await openBtn.evaluate(el => el === document.activeElement), 'Closing the large view must restore focus to card open button')
 
   // 4. Pointer hover & selection interaction + selected state clarity.
   await parkAtRest(page)

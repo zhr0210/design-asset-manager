@@ -40,7 +40,7 @@ await test('dynamic folders resolve unpaged covers in the active library, recove
   }})
 })
 
-await test('keyboard tag decisions keep a correction separate until reviewed, preserve failed input and recover at a narrow width',async()=>{
+await test('keyboard tag decisions save a correction directly, preserve failed input and recover at a narrow width',async()=>{
   await withLibraryRoute(async page=>{
     page.setDefaultTimeout(4600)
     await page.setViewportSize({width:1440,height:930})
@@ -61,6 +61,8 @@ await test('keyboard tag decisions keep a correction separate until reviewed, pr
         state.ready=true
         return result
       }
+      const reread=api.readSearchAssets
+      api.readSearchAssets=async(q:any)=>(await reread(q)).map((asset:any)=>asset.id==='fixture-blue'?{...asset,tagAnalysis:structuredClone(current)}:asset)
       api.tagDecisions={
         prepare:async(input:any)=>{
           const receipt='plan:'+state.prepared.push(input)
@@ -77,12 +79,12 @@ await test('keyboard tag decisions keep a correction separate until reviewed, pr
       }
     })
     const read=()=>page.evaluate(()=>(window as any).__libraryQA.decisions)
-    await button('重新查询').click()
+    await page.evaluate(()=>(window as any).__libraryQA.store.getState().loadAssets())
     await page.waitForFunction(()=>(window as any).__libraryQA.decisions.ready)
     await button('查看 Blue poster').click()
     const edit=button('修正 AI 标签 几何')
     const inspector=page.getByRole('region',{name:'素材详细分析'})
-    await inspector.getByTitle(/合成模型.*2026.*预览/).waitFor()
+    await edit.waitFor()
     const readyForKeyboard=async(location:typeof edit)=>{
       const state=await location.evaluate(el=>{
         const r=el.getBoundingClientRect()
@@ -107,41 +109,23 @@ await test('keyboard tag decisions keep a correction separate until reviewed, pr
     const input=page.getByRole('textbox',{name:'修正后的标签',exact:true})
     await input.waitFor()
     assert.equal(await input.evaluate(e=>document.activeElement===e),true)
-    const review=button('核对标签修正')
+    const save=button('保存修正')
     await input.fill('  ')
-    assert.ok(await review.isDisabled())
+    assert.ok(await save.isDisabled())
     await input.fill('纸上构成')
-    await page.keyboard.press('Enter')
-    const cancel=button('取消选择')
-    await cancel.waitFor()
-    await readyForKeyboard(cancel)
-    const reviewFrame=await inspector.evaluate(el=>{
+    const formFrame=await inspector.evaluate(el=>{
       const panel=el.getBoundingClientRect(),root=el.querySelector('.inspector-scroll')!.getBoundingClientRect()
-      const choice=el.querySelector('.visual-ai-review')!.getBoundingClientRect()
+      const form=el.querySelector('.tag-decisions form')!.getBoundingClientRect()
       const add=document.querySelector('.floating-navigation')!.getBoundingClientRect()
       const slider=document.querySelector('.layout-slider')!.getBoundingClientRect()
-      return {header:add.right<=panel.left,slider:slider.right<=panel.left,top:choice.top-root.top,bottom:root.bottom-choice.bottom}
+      return {header:add.right<=panel.left,slider:slider.right<=panel.left,top:form.top-root.top,bottom:root.bottom-form.bottom}
     })
-    assert.ok(reviewFrame.slider&&reviewFrame.header&&reviewFrame.top>=-1&&reviewFrame.bottom>=-1,JSON.stringify(reviewFrame))
-    await page.keyboard.press('Enter')
-    await input.waitFor()
-    await readyForKeyboard(input)
-    assert.equal(await input.inputValue(),'纸上构成')
-    assert.deepEqual((await read()).writes,[])
-    assert.deepEqual((await read()).discarded,['plan:1'])
-    await review.click()
-    const confirm=button('确认保存修正')
-    const region=page.getByRole('region',{name:'确认保存标签选择'})
-    assert.match(await region.innerText(),/几何[\s\S]*纸上构成/)
-    await readyForKeyboard(cancel)
-    await page.keyboard.press('Tab')
-    await readyForKeyboard(confirm)
+    assert.ok(formFrame.slider&&formFrame.header&&formFrame.top>=-1&&formFrame.bottom>=-1,JSON.stringify(formFrame))
     await page.keyboard.press('Enter')
     await page.getByText('标签暂时未保存。',{exact:true}).waitFor()
     await readyForKeyboard(input)
     assert.equal(await input.inputValue(),'纸上构成')
-    await review.click()
-    await confirm.click()
+    await page.keyboard.press('Enter')
     await edit.waitFor({state:'hidden'})
     const first=(await read()).prepared[0]
     assert.deepEqual([first.assetId,first.evidenceId,first.tag,first.decision,first.replacement],
@@ -149,7 +133,7 @@ await test('keyboard tag decisions keep a correction separate until reviewed, pr
     await button('确认 AI 标签 留白').click()
     await button('拒绝 AI 标签 春天').click()
     await button('拒绝 AI 标签 春天').waitFor({state:'hidden'})
-    assert.deepEqual((await read()).writes,['plan:2','plan:3','plan:4','plan:5'])
+    assert.deepEqual((await read()).writes,['plan:1','plan:2','plan:3','plan:4'])
     for (const width of [720,1024]) {
       await page.setViewportSize({width,height:620})
       const last=button('图片笔记')

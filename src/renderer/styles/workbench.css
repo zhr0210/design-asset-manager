@@ -185,7 +185,7 @@ html.app-design .gallery-design :is(.dock-popover, .color-menu) { background: va
 
 .selectionbar { align-self: center; display: flex; align-items: center; gap: 2px; max-width: 100%; padding: 5px 6px 5px 16px; border-radius: 999px; overflow-x: auto; scrollbar-width: none; font-size: 12px; }
 .selectionbar > span { flex: none; margin-right: 8px; white-space: nowrap; }
-.gallery-design .selectionbar button { flex: none; min-height: 30px; padding: 3px 11px; font-size: 12px; background: transparent; }
+.gallery-design .selectionbar button { flex: none; min-height: 30px; padding: 3px 10px; font-size: 12px; background: transparent; }
 .gallery-design .selectionbar button:hover:not(:disabled) { background: var(--accent-soft); }
 
 /* Inspector */

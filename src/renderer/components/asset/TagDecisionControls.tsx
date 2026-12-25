@@ -47,7 +47,10 @@ export default function TagDecisionControls({scope,summary,onUpdated}:Props){
     if(review){
       cancel.current?.closest('[role="region"]')?.scrollIntoView({block:'center'})
       cancel.current?.focus()
-    }else if(edit)field.current?.focus()
+    }else if(edit){
+      field.current?.form?.scrollIntoView({block:'nearest'})
+      field.current?.focus({preventScroll:true})
+    }
   },[busy,edit?.tag,review])
 
   const consume=async(r:TagDecisionReview&{all?:boolean},valid:()=>boolean)=>{

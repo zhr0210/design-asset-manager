@@ -88,7 +88,7 @@ await withLibraryRoute(async page=>{
   if(await unmarked.count())await unmarked.click()
   missing=true
   await button('查看库内原件').click()
-  await focus.getByText(/原件暂不可用/).first().waitFor()
+  await focus.getByText(/暂时无法打开原图/).first().waitFor()
   assert.equal(await focus.locator('.canvas-image-frame img').count(),0)
   assert.ok(await button('返回预览').isEnabled())
   await button('返回预览').click()
