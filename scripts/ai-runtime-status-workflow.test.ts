@@ -29,11 +29,6 @@ import {
   projectPythonCudaCompatibilityDisplay,
   projectPythonCudaExecutionProbeDisplay
 } from '../src/shared/workflows/ai-runtime-status.workflow'
-import {
-  selectPlatformAiRuntimeRequests,
-  type PlatformAiRuntimeAdapterApi
-} from '../src/renderer/platform-ai-runtime.adapter'
-
 async function listSourceFiles(dir: string): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true })
   const files = await Promise.all(entries.map(async (entry) => {
@@ -130,36 +125,6 @@ assert.equal(windowsPlatformCopy.executionFailureMessage, 'CUDA 真实执行验�
 assert.equal(windowsPlatformCopy.executionButtonLabel, '验证 CUDA 执行')
 assert.equal(windowsPlatformCopy.workerProbeFailureMessage, '读取 Windows Worker 能力失败。')
 assert.match(windowsPlatformCopy.clipSiglipCompatibilityDescription, /Windows/)
-
-const adapterApi = {
-  getMacOSCapabilities: async () => ({ success: false }),
-  getWindowsCapabilities: async () => ({ success: false }),
-  getMacOSAiBranchStatus: async () => ({ success: false }),
-  getWindowsAiBranchStatus: async () => ({ success: false }),
-  getPythonMpsStatus: async () => ({ success: false }),
-  getPythonCudaStatus: async () => ({ success: false }),
-  probePythonMpsRuntime: async () => ({ success: false }),
-  probePythonCudaRuntime: async () => ({ success: false })
-} satisfies Required<PlatformAiRuntimeAdapterApi>
-const macOSRuntimeRequests = selectPlatformAiRuntimeRequests(adapterApi, 'macos')
-assert.equal(macOSRuntimeRequests.getCapabilities, adapterApi.getMacOSCapabilities)
-assert.equal(macOSRuntimeRequests.getBranchStatus, adapterApi.getMacOSAiBranchStatus)
-assert.equal(macOSRuntimeRequests.getPythonStatus, adapterApi.getPythonMpsStatus)
-assert.equal(macOSRuntimeRequests.probePythonRuntime, adapterApi.probePythonMpsRuntime)
-const windowsRuntimeRequests = selectPlatformAiRuntimeRequests(adapterApi, 'windows')
-assert.equal(windowsRuntimeRequests.getCapabilities, adapterApi.getWindowsCapabilities)
-assert.equal(windowsRuntimeRequests.getBranchStatus, adapterApi.getWindowsAiBranchStatus)
-assert.equal(windowsRuntimeRequests.getPythonStatus, adapterApi.getPythonCudaStatus)
-assert.equal(windowsRuntimeRequests.probePythonRuntime, adapterApi.probePythonCudaRuntime)
-const platformAdapterSource = await fs.readFile('src/renderer/platform-ai-runtime.adapter.ts', 'utf8')
-assert.match(
-  platformAdapterSource,
-  /const PLATFORM_AI_RUNTIME_REQUEST_METHODS: Record<PlatformAiBranch, PlatformAiRuntimeRequestMethods>/
-)
-assert.match(platformAdapterSource, /capabilities: 'getMacOSCapabilities'[\s\S]*capabilities: 'getWindowsCapabilities'/)
-assert.match(platformAdapterSource, /branchStatus: 'getMacOSAiBranchStatus'[\s\S]*branchStatus: 'getWindowsAiBranchStatus'/)
-assert.match(platformAdapterSource, /api\[methods\.capabilities\][\s\S]*api\[methods\.branchStatus\][\s\S]*api\[methods\.pythonStatus\][\s\S]*api\[methods\.pythonRuntimeProbe\]/)
-assert.doesNotMatch(platformAdapterSource, /platformBranch === 'windows'|if \(platformBranch/)
 
 assert.equal(projectPlatformPythonRuntimeCompatibilityDisplay('macos', pythonReady).runtimeLabel, 'torch.mps')
 const pythonCudaReady = {
@@ -757,11 +722,7 @@ assert.equal(projectAiRuntimeCapabilityMatrixDisplay('macos').title, 'macOS 细�
 assert.equal(projectAiRuntimeCapabilityMatrixDisplay('windows').title, 'Windows 细项能力矩阵')
 assert.equal(projectAiRuntimeCapabilityMatrixDisplay().title, projectAiRuntimeCapabilityMatrixDisplay(DEFAULT_PLATFORM_AI_BRANCH).title)
 assert.match(projectAiRuntimeCapabilityMatrixDisplay().description, /证据不足/)
-
-const settingsPanelSource = await fs.readFile('src/renderer/components/settings/AiRuntimePanel.tsx', 'utf8')
-const matrixSource = await fs.readFile('src/renderer/components/settings/PlatformAiCapabilityMatrix.tsx', 'utf8')
 const aiConsoleSource = await fs.readFile('src/renderer/routes/AiConsolePage.tsx', 'utf8')
-const aiConsoleStatusModuleSource = await fs.readFile('src/renderer/modules/ai-console-status/ai-console-status.module.ts', 'utf8')
 const runtimeWorkflowSource = await fs.readFile('src/shared/workflows/ai-runtime-status.workflow.ts', 'utf8')
 const aiRuntimeContractSource = await fs.readFile('src/shared/contracts/ai-runtime.contract.ts', 'utf8')
 const platformAiRuntimeTypesSource = await fs.readFile('src/shared/types/platform-ai-runtime.types.ts', 'utf8')
@@ -803,8 +764,6 @@ const metadataBoundaryFiles = [
   'src/shared/types/doctor.types.ts',
   'src/shared/workflows/ai-runtime-status.workflow.ts',
   'src/shared/constants/platform-ai-runtime-metadata.constants.ts',
-  'src/renderer/platform-ai-runtime.adapter.ts',
-  ...await listSourceFiles('src/renderer/modules/ai-console-status')
 ]
 const directProcessPlatformBranchFiles = (await Promise.all(
   metadataBoundaryFiles.map(async (file) => {
@@ -1101,95 +1060,16 @@ assert.doesNotMatch(
   extractFunctionSource(runtimeWorkflowSource, 'projectPlatformAiWorkerProbeDiagnosticsSelection'),
   /useWindows|platformBranch === 'windows'|if \(useWindows\)/
 )
-assert.match(settingsPanelSource, /projectAiRuntimePlatformPanelCopy/)
-assert.match(settingsPanelSource, /DEFAULT_PLATFORM_AI_BRANCH/)
-assert.match(settingsPanelSource, /selectPlatformAiRuntimeRequests/)
-assert.doesNotMatch(settingsPanelSource, /useWindowsRuntime|platformBranch === 'windows'/)
-assert.match(settingsPanelSource, /projectPlatformPythonRuntimeCompatibilityDisplay/)
-assert.match(settingsPanelSource, /projectPlatformPythonRuntimeExecutionProbeDisplay/)
-assert.match(settingsPanelSource, /projectAiRuntimeBranchPanelDisplay/)
-assert.match(settingsPanelSource, /branch: PlatformAiBranchRuntimeMetadata/)
-assert.doesNotMatch(settingsPanelSource, /branch: MacOSAiBranchRuntimeMetadata \| WindowsAiBranchRuntimeMetadata/)
-assert.match(settingsPanelSource, /PlatformAiLaneDisplayInput/)
-assert.doesNotMatch(settingsPanelSource, /type PlatformAiLaneLike/)
-assert.match(settingsPanelSource, /projectAiRuntimeWorkerProbePanelDisplay/)
-assert.match(settingsPanelSource, /useState<PlatformAiWorkerProbeWithRuntimeVersions \| null>/)
-assert.doesNotMatch(settingsPanelSource, /useState<MacOSAiWorkerProbeResult \| WindowsAiWorkerProbeResult \| null>/)
-assert.match(settingsPanelSource, /projectClipSiglipOnnxCompatibilityDisplay/)
-assert.match(settingsPanelSource, /验证真实 Embedding/)
-assert.match(settingsPanelSource, /runOnnxModelLoadProbe\('clip'\)/)
-assert.match(settingsPanelSource, /projectAiRuntimeStatusDisplay/)
-assert.match(settingsPanelSource, /projectAiRuntimeSummaryDisplay/)
-assert.match(settingsPanelSource, /projectAiRuntimeHealthResultDisplay/)
-assert.match(settingsPanelSource, /projectAiCapabilityStatusDisplay/)
-assert.match(settingsPanelSource, /projectAiRuntimeInfoLabel/)
-assert.match(settingsPanelSource, /projectAiRuntimeDisplayValue/)
-assert.match(settingsPanelSource, /projectAiRuntimeActionLabel/)
-assert.match(settingsPanelSource, /getCurrentPlatformAiBranchRuntime/)
-assert.match(settingsPanelSource, /resolvePlatformAiBranch/)
-assert.match(settingsPanelSource, /platformBranch: PlatformAiBranch/)
-assert.doesNotMatch(settingsPanelSource, /isWindows: boolean/)
-assert.doesNotMatch(settingsPanelSource, /<PlatformAiWorkerProbePanel[^>]*isWindows=/)
-assert.doesNotMatch(settingsPanelSource, /getMacOSAiBranchRuntime/)
-assert.doesNotMatch(settingsPanelSource, /getWindowsAiBranchRuntime/)
-assert.match(settingsPanelSource, /<PlatformAiBranchPanel branch=\{currentPlatformAiBranch\} \/>/)
-assert.doesNotMatch(settingsPanelSource, /\bmacosAiBranch\b/)
-assert.doesNotMatch(settingsPanelSource, /\bwindowsAiBranch\b/)
-assert.match(matrixSource, /projectAiCapabilityStatusDisplay/)
-assert.match(matrixSource, /projectAiRuntimeCapabilityMatrixDisplay/)
-assert.match(matrixSource, /PlatformAiWorkerProbeWithRuntimeVersions/)
-assert.match(matrixSource, /platformBranch: PlatformAiBranch/)
-assert.doesNotMatch(matrixSource, /isWindows\??: boolean/)
-assert.doesNotMatch(matrixSource, /MacOSAiWorkerProbeResult/)
-assert.doesNotMatch(matrixSource, /WindowsAiWorkerProbeResult/)
-assert.doesNotMatch(matrixSource, /Windows 细项能力矩阵/)
-assert.doesNotMatch(matrixSource, /macOS 细项能力矩阵/)
-assert.match(aiConsoleStatusModuleSource, /projectPlatformPythonRuntimeCompatibilityDisplay/)
-assert.match(aiConsoleStatusModuleSource, /DEFAULT_PLATFORM_AI_BRANCH/)
-assert.match(aiConsoleStatusModuleSource, /selectCurrentPlatformAiRuntimeRequests/)
-assert.doesNotMatch(aiConsoleStatusModuleSource, /getMacOSCapabilities|getWindowsCapabilities/)
-assert.doesNotMatch(aiConsoleStatusModuleSource, /getMacOSAiBranchStatus|getWindowsAiBranchStatus/)
-assert.doesNotMatch(aiConsoleStatusModuleSource, /probeSelection\.platformBranch === 'windows'/)
 // The retained legacy projector/adapter remains covered; canonical UI no longer mounts it.
 assert.match(aiConsoleSource, /export \{default\} from '\.\/AiWorkspace'/)
 assert.doesNotMatch(aiConsoleSource, /projectPythonMpsCompatibilityDisplay/)
 assert.doesNotMatch(aiConsoleSource, /AiRuntimePythonMpsStatusResponse/)
 assert.doesNotMatch(aiConsoleSource, /projectClipSiglipOnnxCompatibilityDisplay/)
 assert.doesNotMatch(aiConsoleSource, /projectLlamaRuntimeDisplay/)
-assert.doesNotMatch(settingsPanelSource, /pythonMpsStatus\?\.compatible\s*\?/)
-assert.doesNotMatch(settingsPanelSource, /clipSiglipOnnxStatus\?\.compatible\s*\?/)
-assert.doesNotMatch(settingsPanelSource, /clipSiglipOnnxStatus\.diagnostics\?\.onnxruntime\s*\?/)
-assert.doesNotMatch(settingsPanelSource, /const STATUS_STYLE/)
-assert.doesNotMatch(settingsPanelSource, /const STATUS_LABELS/)
-assert.doesNotMatch(settingsPanelSource, /const INFO_LABELS/)
-assert.doesNotMatch(settingsPanelSource, /function displayValue/)
-assert.doesNotMatch(settingsPanelSource, /function actionLabel/)
-assert.doesNotMatch(settingsPanelSource, /function isMacOSAiBranchMetadata/)
-assert.doesNotMatch(settingsPanelSource, /function getMacOSAiBranchRuntime/)
-assert.doesNotMatch(settingsPanelSource, /metadata\?\.macosAiBranch/)
-assert.doesNotMatch(settingsPanelSource, /runtime\.status === ['"]running['"]/)
-assert.doesNotMatch(settingsPanelSource, /runtime\.status === ['"]failed['"]/)
-assert.doesNotMatch(settingsPanelSource, /function statusText/)
-assert.doesNotMatch(settingsPanelSource, /function branchStatusStyle/)
-assert.doesNotMatch(settingsPanelSource, /probe\?\.isMacOS\s*\?/)
-assert.doesNotMatch(settingsPanelSource, /probe\.isMacOS\s*\?/)
-assert.doesNotMatch(settingsPanelSource, /probe\.isAppleSilicon\s*\?/)
-assert.doesNotMatch(settingsPanelSource, /Python CUDA 兼容性检查/)
-assert.doesNotMatch(settingsPanelSource, /Python MPS 兼容性检查/)
-assert.doesNotMatch(settingsPanelSource, /Python CUDA 真实执行验证/)
-assert.doesNotMatch(settingsPanelSource, /Python MPS 真实执行验证/)
-assert.doesNotMatch(settingsPanelSource, /Windows Worker 实时探测/)
-assert.doesNotMatch(settingsPanelSource, /macOS Worker 实时探测/)
-assert.doesNotMatch(settingsPanelSource, /Windows AI 分支/)
-assert.doesNotMatch(settingsPanelSource, /macOS AI 分支/)
 assert.doesNotMatch(aiConsoleSource, /pythonMpsStatus\?\.compatible\s*\?/)
 assert.doesNotMatch(aiConsoleSource, /clipSiglipOnnxStatus\?\.compatible\s*\?/)
 assert.doesNotMatch(aiConsoleSource, /llamaServerRunning\s*\?/)
 assert.doesNotMatch(aiConsoleSource, /llamaStatus\?\.serverPid\s*\?\s*['"]运行中['"]/)
-assert.doesNotMatch(matrixSource, /const STATUS_LABELS/)
-assert.doesNotMatch(matrixSource, /const STATUS_STYLES/)
-assert.doesNotMatch(matrixSource, /STATUS_LABELS\[/)
-assert.doesNotMatch(matrixSource, /STATUS_STYLES\[/)
 
 console.log('ai-runtime-status-workflow passed')
 

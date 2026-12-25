@@ -171,7 +171,7 @@ await test(
       await shown(btn(desktop, '创建素材库'))
       begin('Connect a fresh browser')
       await role(desktop, 'link', '打开设置').click()
-      await btn(desktop, '高级维护').click()
+      await btn(desktop, '连接其他软件').click()
       await btn(desktop, '准备浏览器入口').click()
       const entry = await role(desktop, 'textbox', '本机浏览器启动地址').inputValue()
       assert.ok(/^http:\/\/127\.0\.0\.1:\d+\/launch$/.test(entry))
@@ -367,9 +367,10 @@ await test(
         [],
       )
       begin('Exit normally with no pending work')
-      await role(desktop, 'link', '打开设置').click()
-      await btn(desktop, '退出整个 DAM').click()
-      await btn(desktop, '保留草稿并退出 DAM').click()
+      await role(web, 'link', '打开设置').click()
+      await btn(web, '关于与帮助').click()
+      await btn(web, '退出整个 DAM').click()
+      await btn(web, '保留草稿并退出 DAM').click()
       assert.equal((await processExit)[0], 0)
       app = null
       assert.equal(listenerWarnings, 0)

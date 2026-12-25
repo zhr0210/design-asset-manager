@@ -34,7 +34,6 @@
     ],
     "exclude": [
       "src/main/extensions/photoshow/**",
-      "src/renderer/routes/refactor-prototype/**",
       "src/renderer/routes/work-mode-prototype/**",
       "**/tests/**",
       "**/*.test.ts",
@@ -2076,64 +2075,6 @@
           "priority": 4
         },
         {
-          "path": "src/renderer/components/settings/AiRuntimePanel.tsx",
-          "anchor": "probeOcrRealEvidence",
-          "triggers": [
-            "real model path",
-            "model load",
-            "ocr real evidence",
-            "onnx",
-            "probe evidence",
-            "真实模型路径",
-            "模型加载",
-            "ocr 真实证据",
-            "探测证据"
-          ],
-          "role": "caller",
-          "reality": "Current Implementation",
-          "reason": "Direct UI caller for ONNX model-load and OCR Real Model Path probes; it may be deferred because the current file is oversized.",
-          "read_mode": "symbol",
-          "priority": 5
-        },
-        {
-          "path": "src/renderer/modules/ai-console-status/ai-console-status.module.ts",
-          "anchor": "createAiConsoleStatusModule",
-          "triggers": [
-            "ai console",
-            "console status",
-            "overview",
-            "diagnostic",
-            "status refresh",
-            "ai 控制台",
-            "控制台状态",
-            "概览",
-            "诊断",
-            "状态刷新"
-          ],
-          "role": "interface",
-          "reality": "Current Implementation",
-          "reason": "Renderer-internal deep Module that aggregates AI Console status through one refresh Interface and normalizes partial evidence failures.",
-          "read_mode": "full",
-          "priority": 5
-        },
-        {
-          "path": "src/renderer/modules/ai-console-status/electron-ai-console-status.adapter.ts",
-          "anchor": "createElectronAiConsoleStatusAdapter",
-          "triggers": [
-            "electron bridge",
-            "status adapter",
-            "preload mapping",
-            "electron 桥接",
-            "状态适配器",
-            "preload 映射"
-          ],
-          "role": "adapter",
-          "reality": "Current Implementation",
-          "reason": "Production Adapter that maps the existing Electron bridge into the status Module without expanding public IPC contracts.",
-          "read_mode": "full",
-          "priority": 6
-        },
-        {
           "path": "src/renderer/routes/AiConsolePage.tsx",
           "anchor": "AiWorkspace",
           "triggers": [
@@ -2408,23 +2349,6 @@
           "reason": "Representative Worker loader that now fails locally instead of fetching missing artifacts.",
           "read_mode": "symbol",
           "priority": 6
-        },
-        {
-          "path": "src/renderer/routes/ModelLibraryPage.tsx",
-          "anchor": "ModelLibraryPage",
-          "triggers": [
-            "model library",
-            "model workspace",
-            "ai console",
-            "模型库",
-            "模型界面",
-            "AI 控制台"
-          ],
-          "role": "caller",
-          "reality": "Current Implementation",
-          "reason": "Current model workspace and controlled storage UI.",
-          "read_mode": "symbol",
-          "priority": 7
         },
         {
           "path": "src/main/model-library-workspace/managed-model-library.ts",
@@ -3054,9 +2978,7 @@
           "evidence": [
             "src/main/index.ts",
             "src/main/ipc/model-library-workspace.ipc.ts",
-            "src/preload/model-library-workspace.preload.ts",
-            "src/renderer/routes/ModelLibraryPage.tsx",
-            "src/renderer/components/ai/ModelLibraryStatusCard.tsx"
+            "src/preload/model-library-workspace.preload.ts"
           ]
         },
         {
@@ -3124,15 +3046,6 @@
           "reason": "Signature, release-pin and metadata-only projection separate from Fresh Trust Install Admission.",
           "read_mode": "symbol",
           "priority": 2
-        },
-        {
-          "path": "src/renderer/modules/model-library-workspace/model-library-workspace.module.ts",
-          "anchor": "export interface ModelLibraryWorkspaceModule",
-          "role": "interface",
-          "reality": "Current Implementation",
-          "reason": "Renderer-internal page, storage review and AI Console summary projection.",
-          "read_mode": "symbol",
-          "priority": 3
         },
         {
           "path": "scripts/model-library-product-pilot.test.ts",
@@ -3237,8 +3150,7 @@
             "src/shared/contracts/runtime-package.contract.ts",
             "src/main/ipc/runtime-package.ipc.ts",
             "src/main/runtime-package/runtime-package-session.service.ts",
-            "src/main/runtime-package/runtime-package-executor.ts",
-            "src/renderer/components/settings/RuntimePackagePanel.tsx"
+            "src/main/runtime-package/runtime-package-executor.ts"
           ]
         },
         {
@@ -3339,15 +3251,6 @@
           "reason": "Pure selection, execution and error display projection.",
           "read_mode": "full",
           "priority": 6
-        },
-        {
-          "path": "src/renderer/components/settings/RuntimePackagePanel.tsx",
-          "anchor": "RuntimePackagePanel",
-          "role": "caller",
-          "reality": "Current Implementation",
-          "reason": "AI Console Runtime Package selection, confirmation and progress surface.",
-          "read_mode": "symbol",
-          "priority": 7
         }
       ],
       "test_profiles": [
@@ -3525,7 +3428,7 @@
         },
         {
           "path": "src/renderer/routes/Settings.tsx",
-          "anchor": "handleSave",
+          "anchor": "selectFolder",
           "triggers": [
             "settings page",
             "settings ui",

@@ -68,11 +68,11 @@ const controls=(page:Page)=>({
 
 await test('new connection input survives a cancelled navigation on settings links and sections',()=>mount(async page=>{
   const {button,link}=controls(page)
-  await button('AI 与模型').click()
+  await button('AI').click()
   await button('连接本机服务').click()
   const input=page.getByRole('textbox',{name:'连接名称'})
   await input.fill('未完成的本机连接')
-  for(const target of [link('设置任务默认模型'),link('后台分析与资源'),button('外观与操作'),link('返回素材工作区')]){
+  for(const target of [button('资料库'),button('通用'),link('返回素材工作区')]){
     await target.click()
     const review=page.getByRole('dialog',{name:/未保存/})
     await review.waitFor()
@@ -84,17 +84,17 @@ await test('new connection input survives a cancelled navigation on settings lin
   await page.getByRole('dialog',{name:/未保存/}).waitFor()
   await page.keyboard.press('Escape')
   assert.equal(await input.inputValue(),'未完成的本机连接')
-  await link('设置任务默认模型').click()
+  await button('通用').click()
   await page.getByRole('dialog').getByRole('button',{name:/放弃/}).click()
-  await page.getByRole('region',{name:'任务默认模型'}).waitFor()
-  await link('主机与服务').click()
+  await button('AI').click()
   assert.equal(await input.count(),0)
 }))
 
 await test('first successful resource read populates actual policy, a peer change blocks write until handled',()=>mount(async page=>{
   const {button,link,state,change}=controls(page)
-  await button('AI 与模型').click()
-  await link('后台分析与资源').click()
+  await button('AI').click()
+  await page.getByText('高级',{exact:true}).click()
+  await page.getByText('资源限制',{exact:true}).click()
   const area=page.getByRole('region',{name:'AI 资源预算'})
   const save=button('保存资源策略')
   const mode=area.getByRole('combobox',{name:'运行策略'})
@@ -125,24 +125,25 @@ await test('first successful resource read populates actual policy, a peer chang
   await mode.selectOption('normal')
   await save.click()
   await page.waitForFunction(()=>(window as any).fixture63.writes.length===2)
-  await area.getByText(/已核对.*当前策略/).waitFor()
+  await area.getByText(/已检查.*当前策略/).waitFor()
   assert.ok(await save.isDisabled())
   assert.equal(await area.getByRole('alert').count(),0)
   await change({policy:{mode:'accelerated',reserveFraction:0.45}})
   await page.waitForFunction(()=>document.querySelector<HTMLSelectElement>('[aria-label="运行策略"]')?.value==='accelerated')
-  assert.equal(await area.getByText(/已核对.*当前策略|资源策略已保存/).count(),0)
+  assert.equal(await area.getByText(/已检查.*当前策略|资源策略已保存/).count(),0)
   assert.equal((await state()).writes.length,2)
 }))
 
 await test('diagnostics show unknown on failure and confirmed empty only after a successful read',()=>mount(async page=>{
   const {button,link,change}=controls(page)
-  await button('AI 与模型').click()
-  await link('高级诊断').click()
+  await button('AI').click()
+  await page.getByText('高级',{exact:true}).click()
+  await page.getByText('运行诊断',{exact:true}).click()
   const section=page.getByRole('region',{name:'实际任务阶段诊断'})
   await section.getByRole('alert').waitFor()
   assert.doesNotMatch(await section.innerText(),/尚无本次|暂无本地|private/)
   await change({diagnosticsFails:false})
-  await button('刷新实际执行诊断').click()
+  await button('刷新诊断').click()
   await section.getByText(/尚无本次/).waitFor()
   assert.match(await section.innerText(),/暂无本地/)
   assert.equal(await section.getByRole('alert').count(),0)
@@ -151,7 +152,8 @@ await test('diagnostics show unknown on failure and confirmed empty only after a
 for(const failure of ['list','inspect']){
   await test('confirmed read-only legacy library can still be closed after '+failure+' fails',()=>mount(async page=>{
     const {button,state,change}=controls(page)
-    await button('找回旧素材').click()
+    await button('资料库').click()
+    await page.getByRole('link',{name:'找回旧素材'}).click()
     await button('开始选择旧库').click()
     await change({inspectFails:failure==='inspect'})
     await button('确认只读打开').click()
@@ -179,24 +181,12 @@ for(const failure of ['list','inspect']){
   }))
 }
 
-await test('offline model status cannot masquerade as unconfigured or authorize an action',()=>mount(async page=>{
-  const {button,link,state,change}=controls(page)
-  await button('AI 与模型').click()
-  await link('本地模型与 OCR').click()
-  const vision=page.getByRole('region',{name:'本地视觉模型管理'})
-  const retrieval=page.getByRole('region',{name:'本地图文检索模型'})
-  for(const panel of [vision,retrieval]){
-    await panel.getByRole('alert').filter({hasText:/暂.*读取|暂.*不可读/}).waitFor()
-    assert.doesNotMatch(await panel.innerText(),/private|尚未选择可信运行环境|尚未选择模型|cpu|模型已卸载/i)
-  }
-  assert.deepEqual((await state()).modelActions,[])
-  await change({modelsFail:false})
-  await button('重新读取模型状态').click()
-  await button('重新读取检索状态').click()
-  await vision.getByText(/尚未选择模型/).waitFor()
-  await retrieval.getByText(/尚未选择可信运行环境/).waitFor()
-  assert.doesNotMatch(await vision.innerText(),/旧模型的测量|4.00 GiB/)
-  await page.getByText('DAM 发布签名目录（高级）',{exact:true}).click()
+await test('retired model controls stay absent and OCR settings remain available offline',()=>mount(async page=>{
+  const {button,state}=controls(page)
+  await button('AI').click()
+  await page.getByText('高级',{exact:true}).click()
+  assert.doesNotMatch(await page.locator('body').innerText(),/签名目录|本地视觉模型管理|本地图文检索模型/)
+  await page.getByText('本机文字识别',{exact:true}).click()
   await page.getByRole('region',{name:'本地 OCR 环境'}).getByText(/尚未就绪/).waitFor()
   assert.deepEqual((await state()).modelActions,[])
 }))
@@ -218,10 +208,11 @@ const openBackground=(exercise:(ctx:OpenSettingsDraft)=>Promise<void>)=>mount(as
       prepare:async()=>({ok:true,value:{receipt:'two',notice:'只收集计划，处理范围不变。'}})
     }
   })
-  await button('AI 与模型').click()
-  await link('后台分析与资源').click()
+  await button('AI').click()
+  await page.getByText('高级',{exact:true}).click()
+  await page.getByText('后台记录与规则',{exact:true}).click()
   const plan=page.getByRole('region',{name:'后台基础分析计划'})
-  await plan.getByRole('button',{name:'核对持续执行规则'}).waitFor()
+  await plan.getByRole('button',{name:'查看执行范围'}).waitFor()
   await exercise({page,plan})
 })
 const editAutomatic=async ({page,plan}:OpenSettingsDraft)=>{
@@ -234,7 +225,7 @@ await test('background rule review is reachable, fully readable and safe to canc
   const {page,plan}=ctx
   const {button}=controls(page)
   await editAutomatic(ctx)
-  const trigger=button('核对持续执行规则')
+  const trigger=button('查看执行范围')
   for(const [width,height] of [[1280,832],[720,620],[560,600]]){
     await page.setViewportSize({width,height})
     await trigger.press('Enter')
@@ -276,9 +267,11 @@ await test('pending rule options and a collection decision cannot be lost on set
   await page.keyboard.press('Escape')
   await leave.waitFor({state:'hidden'})
   assert.equal(await plan.getByRole('textbox',{name:'后台模型名称'}).inputValue(),'my-chosen-model')
-  await link('主机与服务').click()
+  await button('通用').click()
   await leave.getByRole('button',{name:/放弃/}).click()
-  await link('后台分析与资源').click()
+  await button('AI').click()
+  await page.getByText('高级',{exact:true}).click()
+  await page.getByText('后台记录与规则',{exact:true}).click()
   await plan.getByRole('checkbox',{name:'收集新素材分析计划'}).check()
   await button('保存新素材计划设置').click()
   const review=plan.getByRole('region',{name:'确认后台计划设置'})
@@ -289,4 +282,114 @@ await test('pending rule options and a collection decision cannot be lost on set
   await leave.waitFor({state:'hidden'})
   assert.ok(await review.isVisible())
   assert.ok(await plan.getByRole('checkbox',{name:'收集新素材分析计划'}).isChecked())
+}))
+
+await test('one connection action, immediate owner-only automation, and explicit consent for a retained external rule',()=>mount(async page=>{
+  await page.evaluate(()=>{
+    const w=window as any,s=w.fixture63
+    Object.assign(s,{events:[],own:true})
+    const view:any={policy:{revision:0,enabled:false},execution:{policy:{enabled:false,revision:0,rules:[]}},counts:[],sessionToken:'t',canConfigure:true}
+    let changes:any
+    const settings=w.damClient.settingsLoad
+    Object.assign(w.damClient,{
+      settingsLoad:async()=>({...await settings(),aiTaskModels:s.connected?{tags:{backendId:'dam-inference-host',model:'minicpm-v-4.7-1b'}}:{}}),
+      retrieval:{coverage:async()=>null},
+      inferenceHost:{
+        read:async()=>({configured:Boolean(s.connected),state:s.connected?'online':'unconfigured',models:[]}),
+        onChanged:()=>()=>{},
+        review:async()=>{s.events.push('check');return {receipt:'once'}},
+        confirm:async(receipt:string)=>{s.connected=true;s.events.push(receipt);return w.damClient.inferenceHost.read()}
+      },
+      backgroundAnalysis:{
+        read:async()=>({ok:true,value:structuredClone(view)}),
+        prepareExecution:async(input:any)=>{
+          changes=input;s.events.push('prepare')
+          return {ok:true,value:{ownerHostOnly:s.own,receipt:'rule',requiresUpgrade:false,notice:'将发送预览到云服务'}}
+        },
+        discard:async()=>{s.events.push('discard')},
+        confirmExecution:async()=>{
+          s.events.push('run')
+          view.policy.enabled=changes.enabled
+          view.policy.revision++
+          view.execution.policy={...view.policy,rules:Object.entries(changes.capabilities).map(([capability,enabled])=>({capability,enabled}))}
+          return {ok:true,value:structuredClone(view)}
+        }
+      }
+    })
+  })
+  const {button,state,change}=controls(page)
+  await button('AI').click()
+  await page.getByLabel('主机地址').fill('127.0.0.1:18080')
+  await page.getByLabel('访问密钥').fill('synthetic-input')
+  await button('连接').click()
+  const toggle=(name:string)=>page.getByRole('switch',{name,exact:true})
+  const approve=page.getByRole('region',{name:'确认自动整理'})
+  await toggle('自动整理素材').click()
+  await toggle('画面文字').click()
+  assert.ok(!await toggle('画面文字').isChecked())
+  assert.deepEqual((await state()).events,['check','once','prepare','run','prepare','run'])
+  await change({own:false})
+  await toggle('画面文字').click()
+  await approve.waitFor()
+  assert.equal((await state()).events.at(-1),'prepare')
+  await approve.getByRole('button',{name:'取消'}).click()
+  assert.ok(!await toggle('画面文字').isChecked())
+  assert.equal((await state()).events.at(-1),'discard')
+  await toggle('画面文字').click()
+  await approve.getByRole('button',{name:'开始自动整理'}).click()
+  assert.deepEqual((await state()).events.slice(-4),['prepare','discard','prepare','run'])
+  await toggle('自动整理素材').click()
+  assert.ok(!await toggle('自动整理素材').isChecked())
+  assert.equal(await approve.count(),0)
+}))
+
+await test('old addresses reach the current section without restoring tabs or the dashboard',()=>mount(async page=>{
+  for (const [from,to] of [['/ai-console','/settings/ai'],['/settings/ai/connections','/settings/ai'],
+    ['/settings/ai/task-models','/settings/ai?section=tasks'],['/ai/diagnostics','/settings/ai?section=diagnostics'],
+    ['/model-library','/settings/ai?section=local'],['/dashboard','/library'],['/settings/overview','/library']]) {
+    await page.evaluate(path=>{location.hash=path},from)
+    await page.waitForFunction(path=>location.hash==='#'+path,to)
+    if (to.includes('?')) {
+      const target=page.locator('details[data-section="'+to.split('=')[1]+'"]')
+      await target.locator('summary').first().waitFor()
+      assert.ok(await target.evaluate(el=>el.hasAttribute('open')))
+    }
+    if (to==='/library') await page.getByRole('link',{name:'打开设置'}).waitFor()
+    else await page.getByRole('region',{name:'推理主机'}).waitFor()
+    assert.equal(await page.locator('.ai-section-tabs').count(),0)
+  }
+}))
+
+await test('removing a cloud service can be cancelled or restored without its old credentials',()=>mount(async page=>{
+  await page.evaluate(()=>{
+    const w=window as any
+    let backends=[{id:'cloud-1',name:'测试云服务',enabled:true,transport:'pi',type:'openai-compatible',providerKind:'openai-compatible',
+      processingLocation:'external-service',baseUrl:'https://example.invalid/v1',defaultModel:'fixture',authMode:'api-key',capabilities:{vision:true},
+      credentialRef:'fixture-ref',credentialRevision:1}]
+    w.fixture63.removals=0
+    Object.assign(w.damClient,{
+      aiConnections:{credentialStatus:async()=>({configured:true})},
+      aiBackendList:async()=>structuredClone(backends),
+      aiBackendDelete:async()=>{w.fixture63.removals++;backends=[];return []},
+      aiBackendSave:async(input:any)=>{w.fixture63.restored=input;backends=[input];return backends}
+    })
+  })
+  const {button,state}=controls(page)
+  await button('AI').click()
+  await page.getByRole('button',{name:/测试云服务/}).click()
+  page.once('dialog',d=>d.dismiss())
+  await button('移除连接').click()
+  assert.equal((await state()).removals,0)
+  page.once('dialog',d=>d.accept())
+  await button('移除连接').click()
+  await button('恢复设置').click()
+  assert.equal((await state()).removals,1)
+  assert.equal(await page.getByLabel('API Key',{exact:true}).inputValue(),'')
+  await button('保存连接').click()
+  const restored=(await state()).restored
+  assert.equal(restored.name,'测试云服务')
+  assert.equal(restored.defaultModel,'fixture')
+  assert.notEqual(restored.id,'cloud-1')
+  assert.equal(restored.credentialRef,undefined)
+  assert.equal(restored.credentialRevision,undefined)
 }))

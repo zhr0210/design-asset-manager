@@ -111,6 +111,9 @@ export function createBasicAnalysisController(d: {
     return structuredClone(b);
   };
   const api = {
+    serviceName(id: string) {
+      return d.settings().aiBackends?.find(b => b.id === id)?.name;
+    },
     async resolveRule(
       capability: BasicCapability,
       backendId?: string,
@@ -168,7 +171,7 @@ export function createBasicAnalysisController(d: {
         return resourceReadiness(rule);
       } catch (error) {
         if (error instanceof Error && error.message === "BASIC_MODEL_CHANGED")
-          return { ready: false, needsReview: true, reason: "模型或配置已变化，请重新核对持续规则。" };
+          return { ready: false, needsReview: true, reason: "模型或服务已变化，请确认后继续。" };
         return {
           ready: false,
           reason:
@@ -481,7 +484,7 @@ export function createBasicAnalysisController(d: {
           workerBytes: b?.transport === "pi" ? VISUAL_ADMISSION_PROFILE.piWorkerBytes : 0,
           computeBytes: b ? localComputeBytes(b) : 0,
         });
-    return { ready, reason: ready ? "已配置，按共享资源预算执行。" : "等待共享资源；准备与执行需满足完整预算。" };
+    return { ready, reason: ready ? "已就绪。" : "正在等待可用资源。" };
   }
   async function register(
     t: Task,

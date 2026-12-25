@@ -221,7 +221,6 @@ macOS Metal/统一内存与Windows CPU/CUDA/原生约束分别验证，Pi只适�
 - [src/main/visual-ai/visual-admission.ts](../../src/main/visual-ai/visual-admission.ts)
 - [src/main/retrieval-workspace/retrieval-runtime.ts](../../src/main/retrieval-workspace/retrieval-runtime.ts)
 - [src/main/ipc/disabled-app.ipc.ts](../../src/main/ipc/disabled-app.ipc.ts)
-- `npm run test-ai-console-status-module`
 - `npm run test-ai-python-environment`
 - `npm run test-ai-python-runtime-host-context`
 - `npm run test-ai-runtime-host-context`

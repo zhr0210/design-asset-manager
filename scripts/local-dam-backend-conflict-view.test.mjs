@@ -1,4 +1,4 @@
-// Actual Backend settings + Pi connections + TaskModelSettings in Chromium.
+// Actual Pi connections + TaskModelSettings in Chromium.
 // Synthetic WorkspaceClient only: no Host, provider probe, login, or real data.
 // This is Renderer regression evidence, not formal product Computer Use.
 import assert from 'node:assert/strict'
@@ -20,7 +20,6 @@ const sourceTree = process.env.DAM_BACKEND_REGRESSION_SOURCE_TREE
 const sourceBlobs = process.env.DAM_BACKEND_REGRESSION_SOURCE_BLOBS ? JSON.parse(process.env.DAM_BACKEND_REGRESSION_SOURCE_BLOBS) : null
 assert.ok(!(sourceTree && sourceBlobs), 'use one complete-source override mechanism')
 const sourcePaths = [
-  'src/renderer/components/settings/AiBackendSettingsPanel.tsx',
   'src/renderer/components/asset/PiConnectionsPanel.tsx',
   'src/renderer/components/asset/TaskModelSettings.tsx'
 ]
@@ -35,7 +34,7 @@ for (const sourcePath of sourcePaths) {
   console.log(sourcePath + (blob ? ' git-blob=' + blob : '') + ' sha256=' + sha256(contents))
 }
 await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', format: 'iife', outfile: path.join(root, 'fixture.js'), logLevel: 'silent', plugins: [{ name: 'complete-actual-caller-snapshot', setup(builder) {
-  builder.onLoad({ filter: /(?:AiBackendSettingsPanel|PiConnectionsPanel|TaskModelSettings)\.tsx$/ }, args => {
+  builder.onLoad({ filter: /(?:PiConnectionsPanel|TaskModelSettings)\.tsx$/ }, args => {
     const contents = sources.get(path.resolve(args.path).toLowerCase())
     if (contents === undefined) throw Error('CALLER_SNAPSHOT_MISSING')
     return { contents, loader: 'tsx', resolveDir: path.dirname(args.path) }
@@ -91,8 +90,8 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
    setApiKey:deny('set-api-key'),migrateCredential:deny('migrate-credential'),clearCredential:deny('clear-credential'),
    login:deny('login'),loginStatus:deny('login-status'),cancelLogin:deny('cancel-login'),answerLogin:deny('answer-login'),openAuthUrl:deny('open-auth-url'),authDiagnostic:deny('auth-diagnostic')}
  });
- Promise.all([import('./src/renderer/components/settings/AiBackendSettingsPanel'),import('./src/renderer/components/asset/PiConnectionsPanel'),import('./src/renderer/components/asset/TaskModelSettings'),import('./src/renderer/stores/settings.store')]).then(([generic,pi,tasks,store])=>{
-  const Backend=generic.default,Pi=pi.default,Tasks=tasks.default,settingsStore=store.useSettingsStore,app=createRoot(document.getElementById('root'));
+ Promise.all([import('./src/renderer/components/asset/PiConnectionsPanel'),import('./src/renderer/components/asset/TaskModelSettings'),import('./src/renderer/stores/settings.store')]).then(([pi,tasks,store])=>{
+  const Pi=pi.default,Tasks=tasks.default,settingsStore=store.useSettingsStore,app=createRoot(document.getElementById('root'));
   settingsDefaults=clone(settingsStore.getState().settings);
   window.fixture={inspect:()=>clone({saved,writes,reads,forbidden,taskChoices,taskWrites,pendingTask,pendingRead,pendingSettingsRead,pendingStatusRead,pendingReadCount:readWaiters.length,pendingSettingsCount:settingsWaiters.length,settingsReads,reconcileResult,editing:hasTransientWorkspaceEdits()}),
    peer:(patch,emit=true)=>{saved=saved.map(item=>item.id==='backend:one'?{...item,...clone(patch)}:item);if(emit)notify()},
@@ -100,7 +99,7 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
    peerTasks:(next,emit=true)=>{taskChoices=clone(next);if(emit)notify()},holdTask:()=>{holdTask=true},releaseTask:()=>{holdTask=false;releaseTask?.();releaseTask=null},
    holdRead:()=>{holdRead=true},releaseRead:()=>{readWaiters.shift()?.()},holdSettingsRead:()=>{holdSettingsRead=true},releaseSettingsRead:()=>{settingsWaiters.shift()?.()},holdStatusRead:()=>{holdStatusRead=true},releaseStatusRead:()=>{releaseStatusRead?.();releaseStatusRead=null},
    startReconcile:()=>{reconcileResult='pending';void Promise.all([...reconcilers].map(callback=>Promise.resolve().then(()=>callback()))).then(()=>{reconcileResult='resolved'},()=>{reconcileResult='rejected'})},
-   reset:async(kind,deferInitialRead=false,initialConnectionRef=undefined)=>{app.render(null);await new Promise(resolve=>setTimeout(resolve,0));saved=clone(original);if(kind==='tasks')saved=saved.map(item=>({...item,enabled:true}));writes.length=0;reads.length=0;failNext=false;loseNextReply=false;taskChoices=clone(originalTasks);taskWrites=[];holdTask=false;pendingTask=false;releaseTask=null;holdRead=deferInitialRead;pendingRead=false;readWaiters=[];holdSettingsRead=false;pendingSettingsRead=false;settingsWaiters=[];settingsReads=0;holdStatusRead=false;pendingStatusRead=false;releaseStatusRead=null;reconcileResult='none';settingsStore.setState({settings:clone(settingsDefaults)});app.render(kind==='backend'?<Backend/>:kind==='pi'?<Pi initialConnectionRef={initialConnectionRef}/>:<Tasks/>)}
+   reset:async(kind,deferInitialRead=false,initialConnectionRef=undefined)=>{app.render(null);await new Promise(resolve=>setTimeout(resolve,0));saved=clone(original);if(kind==='tasks')saved=saved.map(item=>({...item,enabled:true}));writes.length=0;reads.length=0;failNext=false;loseNextReply=false;taskChoices=clone(originalTasks);taskWrites=[];holdTask=false;pendingTask=false;releaseTask=null;holdRead=deferInitialRead;pendingRead=false;readWaiters=[];holdSettingsRead=false;pendingSettingsRead=false;settingsWaiters=[];settingsReads=0;holdStatusRead=false;pendingStatusRead=false;releaseStatusRead=null;reconcileResult='none';settingsStore.setState({settings:clone(settingsDefaults)});app.render(kind==='pi'?<Pi initialConnectionRef={initialConnectionRef}/>:<Tasks/>)}
   };
  });
 ` } })
@@ -117,14 +116,13 @@ try {
   await page.waitForFunction(() => Boolean(window.fixture))
   const inspect = () => page.evaluate(() => window.fixture.inspect())
   const panels = [
-    { kind: 'backend', section: '模型服务配置', name: '服务名称', url: 'API 地址', model: '默认模型', save: '保存服务', refresh: '重新读取已保存的服务配置', cancel: '撤销更改', create: ['添加服务'] },
-    { kind: 'pi', section: '连接与账号', name: '连接名称', url: '服务地址', model: '模型名称', save: '保存连接', refresh: '刷新连接', cancel: '取消修改', create: ['连接本机服务', '使用模型 API', '使用 ChatGPT 账号'] }
+    { kind: 'pi', section: '连接与账号', name: '连接名称', url: '服务地址', model: '模型名称', save: '保存连接', refresh: '刷新连接', cancel: '取消修改', create: ['连接本机服务', '添加云服务', '使用 ChatGPT 账号'] }
   ]
   const region = panel => page.getByRole('region', { name: panel.section, exact: true })
   const field = (panel, key) => region(panel).getByRole(key === 'model' ? 'combobox' : 'textbox', { name: panel[key], exact: true })
   const button = (panel, name) => region(panel).getByRole('button', { name, exact: true })
   const save = panel => button(panel, panel.save)
-  const adopt = panel => button(panel, '核对后采用当前服务配置为基准')
+  const adopt = panel => button(panel, '保留输入，按最新设置修改')
   const reset = async panel => {
     await page.evaluate(kind => window.fixture.reset(kind), panel.kind)
     await region(panel).getByRole('button', { name: /^Original service/ }).waitFor()
@@ -141,7 +139,7 @@ try {
     assert.equal(await field(panel, 'name').inputValue(), name); assert.equal(await field(panel, 'url').inputValue(), 'http://127.0.0.1:4567/v1'); assert.equal(await field(panel, 'model').inputValue(), 'my-local-model')
   }
   const compare = async (panel, peerName) => {
-    await region(panel).getByText('核对当前已保存的服务配置', { exact: true }).click()
+    await region(panel).getByText('查看已保存的服务配置', { exact: true }).click()
     await region(panel).getByText(peerName, { exact: false }).filter({ hasNot: page.locator('button') }).last().waitFor()
     const text = await region(panel).innerText()
     assert.ok(text.includes('http://127.0.0.1:8901/v1')); assert.ok(text.includes('peer-model')); assert.ok(text.includes('Peer public note'))
@@ -172,7 +170,7 @@ try {
       let count = (await inspect()).reads.length; await page.evaluate(patch => window.fixture.peer(patch), peerPatch('First peer service')); await awaitReadsAfter(count)
       await compare(panel, 'First peer service'); await adopt(panel).click(); await retained(panel, 'Input across two peers')
       count = (await inspect()).reads.length; await page.evaluate(patch => window.fixture.peer(patch), peerPatch('Second peer service')); await awaitReadsAfter(count)
-      await region(panel).getByText('核对当前已保存的服务配置', { exact: true }).waitFor()
+      await region(panel).getByText('查看已保存的服务配置', { exact: true }).waitFor()
       await attemptUnreviewedSave(panel); assert.deepEqual((await inspect()).writes, [], 'previous adoption cannot authorize the later peer configuration')
       await retained(panel, 'Input across two peers'); await compare(panel, 'Second peer service'); await adopt(panel).click(); await save(panel).click()
       await page.waitForFunction(() => window.fixture.inspect().writes.length === 1 && !window.fixture.inspect().editing)
@@ -226,7 +224,7 @@ try {
   }
 
   await test('pi: visible cancel clears a new unsaved connection without restoring a removed ID', async () => {
-    const panel = panels[1]; await reset(panel); await button(panel, '连接本机服务').click(); await field(panel, 'name').fill('Cancelled fresh input')
+    const panel = panels[0]; await reset(panel); await button(panel, '连接本机服务').click(); await field(panel, 'name').fill('Cancelled fresh input')
     await page.waitForFunction(() => window.fixture.inspect().editing); await button(panel, '取消修改').click()
     await page.getByRole('region', { name: '编辑模型连接', exact: true }).waitFor({ state: 'detached' }); await page.waitForFunction(() => !window.fixture.inspect().editing)
     assert.deepEqual((await inspect()).writes, []); assert.equal((await inspect()).saved.length, 2)
@@ -237,13 +235,13 @@ try {
   const taskConnection = () => taskRegion().getByRole('combobox', { name: '视觉分析与标签连接', exact: true })
   const taskSave = () => taskRegion().getByRole('button', { name: '保存任务默认模型', exact: true })
   const taskRefresh = () => taskRegion().getByRole('button', { name: '重新读取任务默认模型', exact: true })
-  const taskAdopt = () => taskRegion().getByRole('button', { name: '核对后采用当前任务设置为基准', exact: true })
+  const taskAdopt = () => taskRegion().getByRole('button', { name: '保留选择，按最新设置修改', exact: true })
   const taskReset = async () => {
     await page.evaluate(() => window.fixture.reset('tasks')); await taskModel().waitFor()
     await page.waitForFunction(() => document.querySelector('input[aria-label="视觉分析与标签模型"]').value === 'original-model' && !window.fixture.inspect().editing)
   }
   const taskCompare = async model => {
-    await taskRegion().getByText('核对当前已保存的任务默认模型', { exact: true }).click()
+    await taskRegion().getByText('查看已保存的任务默认模型', { exact: true }).click()
     assert.ok((await taskRegion().innerText()).includes(model), 'comparison must show the currently saved task model')
   }
   const taskPeer = model => ({ analyze: { backendId: 'backend:two', model } })
@@ -265,7 +263,7 @@ try {
     await taskReset(); await taskModel().fill('input-across-task-peers'); let count = (await inspect()).reads.length
     await page.evaluate(next => window.fixture.peerTasks(next), taskPeer('first-peer-task')); await awaitReadsAfter(count); await taskCompare('first-peer-task'); await taskAdopt().click()
     count = (await inspect()).reads.length; await page.evaluate(next => window.fixture.peerTasks(next), taskPeer('second-peer-task')); await awaitReadsAfter(count)
-    await taskRegion().getByText('核对当前已保存的任务默认模型', { exact: true }).waitFor()
+    await taskRegion().getByText('查看已保存的任务默认模型', { exact: true }).waitFor()
     if (await taskSave().isEnabled()) await taskSave().click()
     assert.deepEqual((await inspect()).taskWrites, []); assert.equal(await taskModel().inputValue(), 'input-across-task-peers')
     await taskCompare('second-peer-task'); await taskAdopt().click(); await taskSave().click(); await page.waitForFunction(() => window.fixture.inspect().taskWrites.length === 1 && !window.fixture.inspect().editing)
@@ -297,28 +295,6 @@ try {
     assert.equal((await inspect()).taskChoices.analyze.model, 'task-committed-before-lost-response')
   })
 
-  await test('backend: a late initial list never overwrites a newly entered unsaved service', async () => {
-    const panel = panels[0]; await page.evaluate(() => window.fixture.reset('backend', true)); await page.waitForFunction(() => window.fixture.inspect().pendingRead)
-    await button(panel, '添加服务').click(); await edit(panel, 'New input during initial read'); await page.evaluate(() => window.fixture.releaseRead())
-    await region(panel).getByRole('button', { name: /^Original service/ }).waitFor(); await retained(panel, 'New input during initial read')
-    assert.equal((await inspect()).editing, true); assert.deepEqual((await inspect()).writes, [])
-    await save(panel).click(); await page.waitForFunction(() => window.fixture.inspect().writes.length === 1 && !window.fixture.inspect().editing)
-    const state = await inspect(); assert.equal(state.writes[0].expected, null); assert.notEqual(state.writes[0].config.id, 'backend:one'); assert.equal(state.saved.find(item => item.id === 'backend:one').name, 'Original service')
-    assert.equal(state.saved.filter(item => item.name === 'New input during initial read').length, 1)
-  })
-
-  await test('backend: a post-save stale required list rejects calibration and preserves the committed form', async () => {
-    const panel = panels[0]; await reset(panel); await edit(panel, 'Service committed before old read')
-    await page.evaluate(() => { window.fixture.holdRead(); window.fixture.startReconcile() }); await page.waitForFunction(() => window.fixture.inspect().pendingRead)
-    await save(panel).click(); await page.waitForFunction(() => window.fixture.inspect().writes.length === 1 && !window.fixture.inspect().editing)
-    assert.equal((await inspect()).saved.find(item => item.id === 'backend:one').name, 'Service committed before old read')
-    await page.evaluate(async () => { window.fixture.releaseRead(); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))) })
-    await page.waitForFunction(() => window.fixture.inspect().reconcileResult !== 'pending')
-    await retained(panel, 'Service committed before old read'); const state = await inspect()
-    assert.equal(state.reconcileResult, 'rejected', 'a still-mounted required read superseded by a save must reject admission')
-    assert.equal(state.editing, false); assert.equal(state.writes.length, 1)
-  })
-
   await test('tasks: a post-save stale required settings read rejects calibration and preserves committed choices', async () => {
     await taskReset(); await taskModel().fill('task-committed-before-old-read')
     await page.evaluate(() => { window.fixture.holdSettingsRead(); window.fixture.startReconcile() }); await page.waitForFunction(() => window.fixture.inspect().pendingSettingsRead)
@@ -332,7 +308,7 @@ try {
   })
 
   await test('pi: initial connection intent is consumed once and peer refresh cannot discard a later selected/new form or typed key', async () => {
-    const panel = panels[1]
+    const panel = panels[0]
     for (const mode of ['other', 'new']) {
       await page.evaluate(() => window.fixture.reset('pi', false, 'backend:one')); await field(panel, 'name').waitFor()
       await field(panel, 'name').fill('Input explicitly cancelled at initial connection'); await button(panel, '取消修改').click()
@@ -349,7 +325,7 @@ try {
   })
 
   for (const stage of ['list', 'status']) await test('pi: a post-save stale required ' + stage + ' reply rejects calibration and preserves the committed connection', async () => {
-    const panel = panels[1]; await reset(panel); await edit(panel, 'Pi committed before old ' + stage)
+    const panel = panels[0]; await reset(panel); await edit(panel, 'Pi committed before old ' + stage)
     await page.evaluate(stage => { if (stage === 'list') window.fixture.holdRead(); else window.fixture.holdStatusRead(); window.fixture.startReconcile() }, stage)
     await page.waitForFunction(stage => stage === 'list' ? window.fixture.inspect().pendingRead : window.fixture.inspect().pendingStatusRead, stage)
     await save(panel).click(); await page.waitForFunction(() => window.fixture.inspect().writes.length === 1 && !window.fixture.inspect().editing)
@@ -360,7 +336,7 @@ try {
     assert.equal(state.saved.find(item => item.id === 'backend:one').name, 'Pi committed before old ' + stage); assert.equal(state.editing, false); assert.equal(state.writes.length, 1)
   })
 
-  for (const kind of ['backend', 'pi', 'tasks']) await test(kind + ': required read supersession by a pending ordinary settings read cannot report false readiness', async () => {
+  for (const kind of ['pi', 'tasks']) await test(kind + ': required read supersession by a pending ordinary settings read cannot report false readiness', async () => {
     const panel = panels.find(value => value.kind === kind), tasks = kind === 'tasks'
     if (tasks) await taskReset(); else await reset(panel)
     await page.evaluate(tasks => { if (tasks) window.fixture.holdSettingsRead(); else window.fixture.holdRead(); window.fixture.startReconcile() }, tasks)

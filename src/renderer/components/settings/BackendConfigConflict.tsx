@@ -14,8 +14,8 @@ export default function BackendConfigConflict({ current, busy, onAdopt, onCopy }
 }) {
   return <Notice>
     {current ? <>
-      <p>此服务配置已在另一界面修改。你的输入仍保留，请核对后再保存。</p>
-      <details><summary>核对当前已保存的服务配置</summary><dl className="ui-meta" style={{ overflowWrap: 'anywhere' }}>
+      <p>此服务配置已在另一界面修改。你的输入仍保留，请检查后再保存。</p>
+      <details><summary>查看已保存的服务配置</summary><dl className="ui-meta" style={{ overflowWrap: 'anywhere' }}>
         <dt>名称</dt><dd>{current.name}</dd><dt>类型</dt><dd>{current.type}</dd>
         <dt>服务地址</dt><dd>{current.baseUrl}</dd><dt>默认模型</dt><dd>{current.defaultModel || '未指定'}</dd>
         <dt>启用状态</dt><dd>{current.enabled ? '已启用' : '未启用'}</dd>
@@ -26,7 +26,7 @@ export default function BackendConfigConflict({ current, busy, onAdopt, onCopy }
         <dt>能力声明</dt><dd>{Object.entries(current.capabilities).filter(([, enabled]) => enabled).map(([name]) => capabilityLabels[name] || name).join('、') || '暂无'}</dd>
         {current.notes && <><dt>备注</dt><dd>{current.notes}</dd></>}
       </dl><p>凭据继续由 DAM 安全管理；保存配置不会覆盖另一界面更新的凭据。</p></details>
-      <Button disabled={busy} onClick={onAdopt}>核对后采用当前服务配置为基准</Button>
+      <Button disabled={busy} onClick={onAdopt}>保留输入，按最新设置修改</Button>
     </> : <>
       <p>此服务配置已在另一界面移除。你的输入仍保留，可以另存为新服务或取消修改。</p>
       <Button disabled={busy} onClick={onCopy}>将输入另存为新服务</Button>

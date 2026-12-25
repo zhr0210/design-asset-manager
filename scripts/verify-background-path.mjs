@@ -6,10 +6,11 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
   visible,hidden,button,region,link,textbox,role,exact,digest,requireThat,model,images,count,inspectService}){
   const settings=async page=>{
     await link(page,'打开设置').click()
-    await button(page,'AI 与模型').click()
-    await link(page,'后台分析与资源').click()
+    await button(page,'AI').click()
+    await exact(page,'高级').click()
+    await exact(page,'后台记录与规则').click()
     const panel=region(page,'后台基础分析计划')
-    await visible(button(panel,'核对持续执行规则'))
+    await visible(button(panel,'查看执行范围'))
     return panel
   }
   const checkbox=(panel,name)=>role(panel,'checkbox',name)
@@ -18,7 +19,7 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
   const name=panel=>textbox(panel,'后台模型名称')
   const leave=async page=>link(page,'返回素材工作区').click()
   const review=async panel=>{
-    await button(panel,'核对持续执行规则').click()
+    await button(panel,'查看执行范围').click()
     const confirmation=region(panel,'确认后台持续执行')
     await visible(confirmation)
     requireThat(await confirmation.evaluate(async el=>{
@@ -64,7 +65,7 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
   await name(panel).fill(model)
   const confirm=await review(panel)
   const text=await confirm.innerText()
-  requireThat(text.includes(model)&&text.includes('本机')&&!text.includes('外部服务')&&!text.includes('短描述')&&!text.includes('OCR'),'Review does not describe a single local task')
+  requireThat(text.includes(model)&&text.includes('合成标签服务')&&text.includes('本机')&&!text.includes('外部服务')&&!text.includes('短描述')&&!text.includes('OCR'),'Review does not describe a single local task')
   await proof(desktop,'background-confirm')
   await button(confirm,'取消').click()
   await hidden(confirm)

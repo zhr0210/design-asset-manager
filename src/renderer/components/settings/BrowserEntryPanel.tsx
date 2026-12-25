@@ -21,7 +21,7 @@ export default function BrowserEntryPanel() {
       const client = getWorkspaceClient()
       if (!client) throw Error('本机 DAM 尚未连接。')
       setEntry(await client.prepareBrowserEntry())
-    } catch (cause) { setError(workspaceMutationErrorMessage(cause, '准备入口失败，请核对本机连接后重试。')) }
+    } catch (cause) { setError(workspaceMutationErrorMessage(cause, '准备入口失败，请检查本机连接后重试。')) }
     finally { setBusy(false) }
   }
   return <Group title="在浏览器里使用" footer="地址只能在这台电脑上打开一次，60 秒后失效。浏览器和桌面看到的是同一个资料库。">

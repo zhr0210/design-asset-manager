@@ -259,7 +259,7 @@ try {
   milestones.push('manual-tag-created-and-main-search-verified')
 
   await page.evaluate(() => { location.hash = '/tag-manager' })
-  await page.getByRole('heading', { name: '标签管理', exact: true }).first().waitFor()
+  await page.getByRole('heading', { name: '标签', exact: true }).first().waitFor()
   await page.getByRole('button', { name: '新建标签', exact: true }).click()
   let tagEditor = page.getByRole('dialog', { name: '新建标签', exact: true })
   await tagEditor.getByRole('textbox', { name: '标签名称', exact: true }).fill('Colors')

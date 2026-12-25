@@ -147,14 +147,14 @@ export async function verifyOrganization({pick,transcription=false,background=fa
     begin('T20 · desktop settings after import')
     await link(desktop,'打开设置').click()
     await visible(link(desktop,'返回素材工作区'))
-    await button(desktop,'AI 与模型').click()
+    await button(desktop,'AI').click()
     await visible(region(desktop,'连接与账号'))
     await visible(button(desktop,'连接本机服务'))
     await link(desktop,'返回素材工作区').click()
     begin('T20 · configure only the owned synthetic service through Settings')
     await link(web,'打开设置').click()
     await visible(link(web,'返回素材工作区'))
-    await button(web,'AI 与模型').click()
+    await button(web,'AI').click()
     await visible(region(web,'连接与账号'))
     record('browser can open the model panel after import')
     await button(web,'连接本机服务').click()
@@ -258,7 +258,7 @@ export async function verifyOrganization({pick,transcription=false,background=fa
     const inspectStatus=async page=>{
       if(page.isClosed())return {closed:true}
       const view=await page.locator('body').ariaSnapshot().catch(()=>'')
-      const markers=['打开设置','返回素材工作区','AI 与模型','连接本机服务','编辑模型连接','已保存','未保存修改','确认保存任务','确认运行标签','分析标签','正在处理','等待资源','任务已保存','生成失败','执行失败','不可用','尚未确认','重新查询','已收录','关闭资料库管理','修正 AI 标签','确认隐藏建议','尚未连接','保存失败','标签待确认','标签：叶片','几何','无结果','素材详细分析','已显示 1/1','已显示 0/0','当前标签建议','控制台']
+      const markers=['打开设置','返回素材工作区','AI','连接本机服务','编辑模型连接','已保存','未保存修改','确认保存任务','确认运行标签','分析标签','正在处理','等待资源','任务已保存','生成失败','执行失败','不可用','尚未确认','重新查询','已收录','关闭资料库管理','修正 AI 标签','确认隐藏建议','尚未连接','保存失败','标签待确认','标签：叶片','几何','无结果','素材详细分析','已显示 1/1','已显示 0/0','当前标签建议','控制台']
       return {size:view.length,visible:markers.filter(x=>view.includes(x)),alerts:(view.match(/- alert/g)||[]).length}
     }
     record('visible controls at first divergence',{desktop:await inspectStatus(desktop),web:await inspectStatus(web)})

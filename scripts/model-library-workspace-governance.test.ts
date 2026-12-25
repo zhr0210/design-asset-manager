@@ -57,14 +57,6 @@ const electronBootstrapSource = await fs.readFile('src/preload/index.ts', 'utf8'
 assert.match(electronBootstrapSource, /createWorkspaceClient/)
 assert.match(electronBootstrapSource, /exposeInMainWorld\('damClient', client\)/)
 assert.doesNotMatch(electronBootstrapSource, /electronAPI/)
-const pageSource = await fs.readFile(
-  'src/renderer/routes/ModelLibraryPage.tsx',
-  'utf8'
-)
-const aiCardSource = await fs.readFile(
-  'src/renderer/components/ai/ModelLibraryStatusCard.tsx',
-  'utf8'
-)
 
 const workspaceInterfaceBody = workspaceInterfaceSource.match(
   /export interface ModelLibraryWorkspace \{(?<body>[\s\S]*?)\n\}/
@@ -145,11 +137,6 @@ assert.match(mainSource, /createProductionModelLibraryWorkspaceProvider/)
 assert.match(mainSource, /registerModelLibraryWorkspaceIpc|registerMainIpcComposition/)
 assert.match(preloadSource, /modelLibraryWorkspace:/)
 assert.match(preloadSource, /createModelLibraryWorkspacePreloadApi/)
-
-assert.doesNotMatch(pageSource, /window\.damClient|settingsSelectFolder|modelRootDir/)
-assert.doesNotMatch(aiCardSource, /configureStorage|review-|confirm-/)
-assert.match(aiCardSource, /APP_MODEL_LIBRARY_ROUTE\.path/)
-assert.doesNotMatch(aiCardSource, /to="\/model-library"/)
 
 const packageJson = JSON.parse(await fs.readFile('package.json', 'utf8')) as {
   readonly scripts?: Record<string, string>

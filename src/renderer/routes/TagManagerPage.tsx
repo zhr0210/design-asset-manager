@@ -38,26 +38,26 @@ export default function TagManagerPage() {
     navigate('/library')
   }
   return <div className="ui-page ui-tool-page">
-    <PageHeader eyebrow="ORGANIZE" title="标签管理" actions={<>
+    <PageHeader title="标签" actions={<>
       <button className="ui-button ui-button-primary" disabled={!scope || loading} onClick={() => setEditor('new')}><Plus size={16} />新建标签</button>
     </>} />
     {error && <Notice tone="danger">{error}</Notice>}
     {tagLoadError && <Notice tone="danger">{tagLoadError}<button className="ui-button ui-button-secondary ml-3" onClick={() => void useAssetStore.getState().loadTags()}>重新加载标签</button></Notice>}
-    {!scope && !loading && <Notice>请先在资料库中创建或打开一个本地素材库。</Notice>}
+    {!scope && !loading && <Notice>先打开资料库，就能查看和编辑标签。</Notice>}
     <div className="ui-tool-toolbar">
       <label className="library-searchbar flex-1"><Search aria-hidden="true" /><input className="workspace-search-input" aria-label="搜索标签" placeholder="搜索名称或别名" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <select className="ui-input" aria-label="标签类别" value={filterType} onChange={event => setFilterType(event.target.value)}><option value="">全部类别</option>{projection.typeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
       <select className="ui-input" aria-label="标签排序" value={sortOrder} onChange={event => setSortOrder(event.target.value as AssetTagManagerSortOrder)}><option value="usage">最多使用</option><option value="name">名称排序</option></select>
     </div>
-    <p className="ui-meta my-5" role="status">{loading ? '正在读取标签…' : `${scope ? projection.rows.length : 0} 个标签 · 别名参与标签与素材检索`}</p>
+    <p className="ui-meta my-5" role="status">{loading ? '正在读取标签…' : `${scope ? projection.rows.length : 0} 个标签 · 也可以用别名搜索`}</p>
     {scope && projection.rows.length ? <div className="ui-card p-0 overflow-x-auto"><table className="w-full text-left"><thead><tr><th className="px-5 py-4">标签</th><th className="px-5 py-4">类别</th><th className="px-5 py-4">别名</th><th className="px-5 py-4">上级标签</th><th className="px-5 py-4 text-right">素材数</th><th className="px-5 py-4"><span className="sr-only">操作</span></th></tr></thead><tbody>
       {projection.rows.map(row => <tr key={row.tag.id} className="border-t" style={{ borderColor: 'var(--ui-border)' }}>
         <td className="px-5 py-4"><TagChip onClick={() => browse(row.tag)} name={row.tag.name} type={row.tag.type} colorClass={row.tag.color} source="manual" status="confirmed" showHoverTooltip={false} /></td>
         <td className="px-5 py-4 ui-muted">{row.categoryLabel}</td><td className="px-5 py-4 ui-muted">{row.aliasLabels.length ? row.aliasLabels.join(' · ') : '—'}</td><td className="px-5 py-4 ui-muted">{tags.find(tag => tag.id === row.tag.parentId)?.name ?? '无'}</td>
         <td className="px-5 py-4 text-right">{row.usageLabel}</td><td className="px-5 py-4"><button type="button" className="ui-button ui-button-secondary" aria-label={`编辑标签 ${row.tag.name}`} onClick={() => setEditor(row.tag)}><Pencil size={14} />编辑</button></td>
       </tr>)}
-    </tbody></table></div> : !loading && !tagLoadError && <div className="ui-card"><EmptyState icon={<Tags />} title={search || filterType ? '没有匹配的标签' : '从第一个标签开始'} description={search || filterType ? '试试其他关键词，或重置筛选。' : '新建标签，或在素材检查器中添加手动标签。'} />{(search || filterType) && <button className="ui-button ui-button-secondary" onClick={() => { setSearch(''); setFilterType('') }}>重置筛选</button>}</div>}
-    <details className="ui-detail-disclosure"><summary>当前可用的标签能力</summary><div><Notice>支持创建、编辑、别名及上级标签。层级用于组织标签，不自动给素材增加父标签。合并和永久删除仍需完成身份保留与恢复机制。</Notice></div></details>
+    </tbody></table></div> : !loading && !tagLoadError && <div className="ui-card"><EmptyState icon={<Tags />} title={search || filterType ? '没有匹配的标签' : '从第一个标签开始'} description={search || filterType ? '试试其他关键词，或重置筛选。' : '也可以在素材详情中添加标签。'} />{(search || filterType) && <button className="ui-button ui-button-secondary" onClick={() => { setSearch(''); setFilterType('') }}>重置筛选</button>}</div>}
+    <p className="ui-meta">上级标签只用来分组，不会自动添加到素材上。</p>
     {editor && scope && <TagEditor key={`${scope}:${editor === 'new' ? 'new' : editor.id}`} tag={editor === 'new' ? null : editor} scope={scope} onClose={() => setEditor(null)} />}
   </div>
 }
@@ -111,15 +111,15 @@ function TagEditor({ tag, scope, onClose }: { tag: Tag | null; scope: string; on
       <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{tag ? '编辑标签' : '新建标签'}</h2><button className="ui-icon-button" aria-label="关闭标签编辑" disabled={busy} onClick={onClose}><X size={18} /></button></div>
       {error && <Notice tone="danger">{error}{tag && <button type="button" className="ui-button ui-button-secondary mt-3" disabled={busy} onClick={() => void run(() => useAssetStore.getState().loadTags())}>重新读取已保存的标签</button>}</Notice>}
       {conflict && current && <Notice>
-        <p>标签已在另一界面修改。你的输入仍保留，请核对后再保存。</p>
-        <details><summary>核对当前已保存的标签</summary><dl><dt>名称</dt><dd>{current.name}</dd><dt>类别</dt><dd>{current.type === 'custom' ? '自定义' : current.type}</dd><dt>颜色</dt><dd><TagChip name={current.name} type={current.type} colorClass={current.color} source="manual" status="confirmed" showHoverTooltip={false} /></dd></dl></details>
-        <button type="button" className="ui-button ui-button-secondary mt-3" disabled={busy} onClick={() => { setExpected(metadata(current)); setFormBaseline(displayed(current)); setError(''); setAdopted(true) }}>核对后采用当前标签为基准</button>
+        <p>标签已在另一界面修改。你的输入仍保留，请查看后再保存。</p>
+        <details><summary>查看当前已保存的标签</summary><dl><dt>名称</dt><dd>{current.name}</dd><dt>类别</dt><dd>{current.type === 'custom' ? '自定义' : current.type}</dd><dt>颜色</dt><dd><TagChip name={current.name} type={current.type} colorClass={current.color} source="manual" status="confirmed" showHoverTooltip={false} /></dd></dl></details>
+        <button type="button" className="ui-button ui-button-secondary mt-3" disabled={busy} onClick={() => { setExpected(metadata(current)); setFormBaseline(displayed(current)); setError(''); setAdopted(true) }}>保留输入，按最新标签修改</button>
       </Notice>}
-      {adopted && !conflict && <Notice>已采用当前标签为保存基准。你的输入仍保留，尚未保存。</Notice>}
+      {adopted && !conflict && <Notice>已保留你的输入。保存后会更新最新的标签。</Notice>}
     {tagLoadError && <Notice tone="danger">{tagLoadError}<button className="ui-button ui-button-secondary ml-3" onClick={() => void useAssetStore.getState().loadTags()}>重新加载标签</button></Notice>}
       <form onSubmit={event => { event.preventDefault(); void run(async () => {
         const store = useAssetStore.getState()
-        if (conflict) throw new Error('请先核对并明确采用当前标签为基准。你的输入仍保留。')
+        if (conflict) throw new Error('请先查看其他窗口保存的标签。你的输入仍保留。')
         const result = tag ? await store.updateTag(tag.id, { name: name.trim(), type, color }, expected!) : await store.createTag({ name: name.trim(), type, color })
         if (!result) throw new Error('资料库已切换或服务不可用。')
         if (mounted.current) onClose()

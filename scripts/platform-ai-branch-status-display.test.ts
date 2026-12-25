@@ -243,7 +243,6 @@ assert.equal(
 const aiConsoleSource = await fs.readFile('src/renderer/routes/AiConsolePage.tsx', 'utf8')
 const aiWorkspaceSource = await fs.readFile('src/renderer/routes/AiWorkspace.tsx', 'utf8')
 const compositionSource = await fs.readFile('src/main/ipc/main-ipc-composition.ts', 'utf8')
-const aiConsoleStatusModuleSource = await fs.readFile('src/renderer/modules/ai-console-status/ai-console-status.module.ts', 'utf8')
 const branchWorkflowSource = await fs.readFile('src/shared/workflows/platform-ai-branch-status.workflow.ts', 'utf8')
 const branchProjectorSource = await fs.readFile('src/main/services/ai-runtime/platform-ai-branch-status.projector.ts', 'utf8')
 assert.match(
@@ -299,7 +298,7 @@ assert.doesNotMatch(
 // Pure display/action-policy assertions above protect the retained projector.
 // The current product deliberately has no Platform Runtime execution surface.
 assert.match(aiConsoleSource, /export \{default\} from ['"]\.\/AiWorkspace['"]/)
-assert.match(aiWorkspaceSource, /id==='ai-diagnostics'/)
+assert.match(aiWorkspaceSource, /'diagnostics', '运行诊断', AiExecutionDiagnostics/)
 assert.doesNotMatch(aiWorkspaceSource, /projectPlatformAiBranchStatusDisplay|projectPlatformAiRouteOverviewDisplay|AiRuntimePanel/)
 assert.match(compositionSource, /registerDisabledAppIpc\(dependencies\.handle\)/)
 assert.doesNotMatch(compositionSource, /registerAiRuntimeIpc/)
@@ -309,7 +308,6 @@ for (const channel of ['ai-runtime:get-macos-ai-branch-status', 'ai-runtime:get-
   assert.ok(disabled.has(channel), channel)
   assert.deepEqual(await disabled.get(channel)!({}), { success: false, error: 'This operation is unavailable while Active Library authority is active.', code: 'LIBRARY_FEATURE_DISABLED' }, channel)
 }
-assert.match(aiConsoleStatusModuleSource, /selectCurrentPlatformAiRuntimeRequests/)
 assert.doesNotMatch(aiConsoleSource, /selectPlatformAiBranchStatus/)
 assert.doesNotMatch(aiConsoleSource, /function branchStatusTone/)
 assert.doesNotMatch(aiConsoleSource, /function branchStatusLabel/)

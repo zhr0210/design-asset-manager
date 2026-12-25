@@ -8,7 +8,7 @@ export interface BackgroundSnapshot {schemaVersion:number;sessionToken:string;po
 export interface BackgroundConfig extends BackgroundScope {sessionToken:string;enabled:boolean;capabilities:Record<BasicCapability,boolean>;expectedRevision:number}
 export interface BackgroundConfigCommit extends BackgroundConfig {expectedSchemaVersion:number;allowUpgrade:boolean}
 export interface BackgroundDecision extends BackgroundScope {assetId:string;id:string;sessionToken:string;expectedRevision:number;action:'pause'|'resume'|'cancel'}
-export interface BackgroundReview {receipt:string;notice:string;requiresUpgrade:boolean}
+export interface BackgroundReview {receipt:string;notice:string;requiresUpgrade:boolean;ownerHostOnly?:boolean}
 export interface BackgroundExecutionRule {capability:BasicCapability;enabled:boolean;backendId:string;model:string;bindingSha256:string;location:'local'|'external';recipe:string}
 export interface BackgroundExecutionPolicy {enabled:boolean;revision:number;dailyCallLimit:number;rules:BackgroundExecutionRule[]}
 export interface BackgroundExecutionItem {intentId:string;assetId:string;assetTitle?:string;capability:BasicCapability;attemptId:string;attemptEpoch:number;state:string;requestId:string|null;effectId:string|null;updatedAt:string;interrupted:boolean}

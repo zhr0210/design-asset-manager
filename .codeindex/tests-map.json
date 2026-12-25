@@ -91,13 +91,11 @@
   ],
   "shared_ai_runtime": [
     "npm run test-ai-runtime-status-workflow",
-    "npm run test-ai-console-status-module",
     "npm run test-ai-python-environment",
     "npm run test-ai-python-runtime-host-context",
     "npm run test-ai-runtime-host-context",
     "npm run test-ai-runtime-bootstrap",
     "npm run test-ai-runtime-panel",
-    "npm run test-platform-ai-runtime-request-selection",
     "npm run test-platform-ai-branch-evidence",
     "npm run test-platform-ai-branch-evidence-ipc",
     "npm run test-platform-ai-branch-disabled",

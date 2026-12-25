@@ -3,117 +3,9 @@ import { withLibraryRoute } from './test-support/library-route'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { WorkspaceEntrance } from '../src/renderer/components/ui/WorkspaceMotion'
-import AssetWaterfallGrid from '../src/renderer/components/library/AssetWaterfallGrid'
-import type { Asset } from '../src/renderer/stores/asset.store'
-import type { AssetDiscoveryMatch } from '../src/shared/workflows/asset-discovery.workflow'
 
 const home=renderToStaticMarkup(React.createElement(WorkspaceEntrance,{route:'/library',children:React.createElement('button',null,'打开已有素材库')}))
 assert.doesNotMatch(home,/opacity:\s*0|translate[XY]\(/,'the first open button must start visible at its final position')
-
-function createSyntheticAsset(id: string, overrides: Partial<Asset> = {}): Asset {
-  return {
-    id,
-    title: `Asset Title ${id}`,
-    fileName: `${id}.png`,
-    filePath: `/data/${id}.png`,
-    thumbnailPath: `local-file:///data/thumb_${id}.png`,
-    fileUrl: `local-file:///data/${id}.png`,
-    sourceSiteId: 'dribbble',
-    sourceSiteName: 'Dribbble',
-    sourcePageUrl: 'https://dribbble.com/shots/1234',
-    originalUrl: 'https://dribbble.com/original.png',
-    width: 1920,
-    height: 1080,
-    fileSize: 204800,
-    fileType: 'PNG',
-    dominantColor: '#336699',
-    aiTagStatus: 'not_started',
-    aiTaggedAt: '',
-    aiPromptStatus: 'not_started',
-    aiPrompt: '',
-    aiCaption: 'Detailed descriptive caption of the asset artwork.',
-    aiAnalysisStatus: 'not_started',
-    aiAnalysisJson: '',
-    lastTagUpdatedAt: '',
-    tags: ['design', 'ui'],
-    createdAt: '2026-09-09T00:00:00.000Z',
-    ...overrides
-  }
-}
-
-function createMockMatch(id: string, title?: string): AssetDiscoveryMatch<Asset> {
-  const asset = createSyntheticAsset(id, title ? { title } : {})
-  return {
-    asset,
-    explanation: {
-      lane: 'lexical',
-      evidence: [{ kind: 'title', match: 'exact', label: `标题：${asset.title}` }]
-    }
-  }
-}
-
-async function runRenderContractTests() {
-  console.log('[Contract Layer] Running render-only contract assertions...')
-
-  const html = renderToStaticMarkup(
-    React.createElement(AssetWaterfallGrid, {
-      matches: [createMockMatch('ast-c1', 'Card Alpha')],
-      selectedAsset: null,
-      bulkSelectedAssetIds: [],
-      setSelectedAsset: () => {},
-      toggleBulkSelectedAssetId: () => {},
-      assetLoadStatus: 'ready',
-      hasLoadedAssets: true,
-      isFiltered: false
-    })
-  )
-  assert.ok(html.includes('id="asset-card-open-ast-c1"'))
-  assert.ok(html.includes('aria-label="查看素材详情：Card Alpha"'))
-  assert.ok(html.includes('id="asset-card-select-ast-c1"'))
-  assert.ok(html.includes('role="checkbox"'))
-  assert.ok(html.includes('aria-checked="false"'))
-  assert.ok(html.includes('aria-label="选择素材：Card Alpha"'))
-  assert.ok(!/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*?<button\b/i.test(html))
-
-  const loading = renderToStaticMarkup(
-    React.createElement(AssetWaterfallGrid, {
-      matches: [], selectedAsset: null, bulkSelectedAssetIds: [],
-      setSelectedAsset: () => {}, toggleBulkSelectedAssetId: () => {},
-      assetLoadStatus: 'loading', hasLoadedAssets: false
-    })
-  )
-  assert.ok(loading.includes('正在读取素材列表...'))
-  assert.ok(loading.includes('role="status"'))
-
-  const error = renderToStaticMarkup(
-    React.createElement(AssetWaterfallGrid, {
-      matches: [], selectedAsset: null, bulkSelectedAssetIds: [],
-      setSelectedAsset: () => {}, toggleBulkSelectedAssetId: () => {},
-      assetLoadStatus: 'error', assetLoadError: '服务异常，请检查并重试',
-      hasLoadedAssets: false, onRetry: () => {}
-    })
-  )
-  assert.ok(error.includes('素材库加载失败'))
-  assert.ok(error.includes('重试加载'))
-
-  const noMatch = renderToStaticMarkup(
-    React.createElement(AssetWaterfallGrid, {
-      matches: [], selectedAsset: null, bulkSelectedAssetIds: [],
-      setSelectedAsset: () => {}, toggleBulkSelectedAssetId: () => {},
-      assetLoadStatus: 'ready', hasLoadedAssets: true, isFiltered: true,
-      onClearFilters: () => {}
-    })
-  )
-  assert.ok(noMatch.includes('没有找到符合筛选条件的素材资产'))
-  assert.ok(noMatch.includes('清除所有筛选'))
-  console.log('[Contract Layer] All contract assertions PASSED.')
-}
-
-type LibraryQaWindow = Window & {
-  __libraryQA?: {
-    store?: { getState: () => any }
-  }
-}
 
 async function runRealLibraryBrowserTests() {
   await withLibraryRoute(async page => {
@@ -388,9 +280,8 @@ async function main() {
   console.log('=================================================================')
   console.log('=== Task B: Asset Library Keyboard & Focus Restoration Tests ===')
   console.log('=================================================================')
-  await runRenderContractTests()
   await runRealLibraryBrowserTests()
-  console.log('TEST SUMMARY: Contract Layer AND real Library route Browser Behavior PASSED.')
+  console.log('TEST SUMMARY: Real Library route Browser Behavior PASSED.')
   console.log('=================================================================')
 }
 

@@ -208,11 +208,33 @@ function observe(page) {
 
 async function about(page) {
   await link(page, '打开设置').click()
-  await button(page, '帮助与关于').click()
-  const panel = region(page, '当前构建')
-  await visible(exact(panel, report.build))
-  await visible(panel.getByText(/普通运行/))
+  await button(page, '关于与帮助').click()
+  const panel = region(page, 'DAM')
+  const version = panel.locator('[data-build]')
+  await visible(version)
+  requireThat(await version.getAttribute('data-build') === report.build, 'Unexpected build')
+  requireThat(await version.getAttribute('data-profile') === 'normal', 'Expected ordinary profile')
+  requireThat(/^\d+\.\d+\.\d+/.test(await version.innerText()), 'Expected application version')
   await proof(page, 'build')
+  if (mode === 'doctor') {
+    const initial = page.viewportSize()
+    if (page === web) await page.setViewportSize({ width: 640, height: 800 })
+    await button(page, '通用').click()
+    await button(page, page === web ? '深色外观' : '浅色外观').click()
+    await proof(page, 'general')
+    await button(page, '资料库').click()
+    await visible(button(page, '选择文件夹'))
+    await visible(button(page, '查看草稿'))
+    await visible(link(page, '找回旧素材'))
+    await proof(page, 'library-settings')
+    await button(page, 'AI').click()
+    await visible(button(page, '连接'))
+    for (const model of ['MiniCPM-V', 'EmbeddingGemma 2', 'Qwen4-35B-A3B']) await visible(exact(page, model))
+    await proof(page, 'ai-settings')
+    await button(page, '通用').click()
+    await button(page, '跟随系统外观').click()
+    if (page === web) await page.setViewportSize(initial)
+  }
 }
 
 async function launch(restart=false) {
@@ -265,7 +287,7 @@ async function launch(restart=false) {
     else report.browserResources.other404++
   })
   await log.send('Log.enable')
-  await button(desktop, '高级维护').click()
+  await button(desktop, '连接其他软件').click()
   await button(desktop, '准备浏览器入口').click()
   const entry = await textbox(desktop, '本机浏览器启动地址').inputValue()
   requireThat(entry === receipt.origin + '/launch', 'Unexpected browser entry')
@@ -710,9 +732,9 @@ async function reopen() {
 async function verifyRail(page, ready) {
   begin(surface(page) + ' · check mode hints and follow them ' + (ready ? 'with a library' : 'before opening'))
   await link(page, '打开设置').click()
-  await button(page, '外观与操作').click()
-  await visible(page.getByText(/^立即生效。系统打开“减少透明度”/))
-  await button(page, '快捷键').click()
+  await button(page, '通用').click()
+  for(const label of ['浅色外观','深色外观','跟随系统外观'])await visible(button(page,label))
+  await visible(role(page,'heading','快捷键'))
   await visible(exact(page, 'Tab 移动，回车打开'))
   await visible(page.getByText(/点击图片，或在圆圈上按空格$/))
   await visible(exact(page, '⇧ 点击首尾两张'))
@@ -851,11 +873,12 @@ async function verifyReconnect() {
 
 async function quit() {
   begin('quit via Settings with the browser connected')
-  await link(desktop, '打开设置').click()
-  await button(desktop, '退出整个 DAM').click()
-  const confirm = button(desktop, '保留草稿并退出 DAM')
+  await link(web, '打开设置').click()
+  await button(web, '关于与帮助').click()
+  await button(web, '退出整个 DAM').click()
+  const confirm = button(web, '保留草稿并退出 DAM')
   await visible(confirm)
-  await proof(desktop, 'quit-review')
+  await proof(web, 'quit-review')
   await confirm.click()
   await waitForExit(15000)
   requireThat(host.exitCode === 0, 'Host did not exit normally')

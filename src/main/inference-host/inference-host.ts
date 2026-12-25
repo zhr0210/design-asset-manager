@@ -15,12 +15,21 @@ interface HostRecord {
 const FRESH_MS = 15000
 const states = ['idle', 'loading', 'ready', 'stopping', 'failed']
 
+// Host setup uses the model filename for the assistant and fixed names for the other roles.
+export function supportsHostRole(role: HostRole, name: string) {
+  switch (role) {
+    case 'analysis': return /^minicpm-v(?:$|[-_.]\d)/i.test(name)
+    case 'embeddings': return /^embeddinggemma-2(?:$|[-_.])/i.test(name)
+    case 'assistant': return /^(?:local\/)?qwen4-35b-a3b(?:$|[-_.])/i.test(name)
+  }
+}
+
 function parseModels(value: unknown): Array<HostModel & { state: HostModelState }> {
   const report = value as { service?: unknown; protocol?: unknown; models?: unknown } | null
   if (report?.service !== 'dam-inference' || report.protocol !== 1 || !Array.isArray(report.models) || !report.models.length ||
       report.models.length > hostRoles.length) throw Error('HOST_UNSUPPORTED')
   const models = report.models.map(m => {
-    if (!m || !hostRoles.includes(m.role) || typeof m.name !== 'string' || !/^[\w./:-]{1,200}$/.test(m.name) ||
+    if (!m || !hostRoles.includes(m.role) || typeof m.name !== 'string' || !supportsHostRole(m.role, m.name) || !/^[\w./:-]{1,200}$/.test(m.name) ||
         !/^[a-f0-9]{64}$/.test(m.fingerprint) || !Number.isSafeInteger(m.maxImages) || m.maxImages < 1 || !states.includes(m.state))
       throw Error('HOST_UNSUPPORTED')
     return { role: m.role as HostRole, name: m.name as string, fingerprint: m.fingerprint as string,
@@ -116,7 +125,7 @@ export function createInferenceHost(d: {
   }
   /** A model the owner confirmed and the host still serves unchanged. */
   function model(role: HostRole): HostModel | null {
-    return record()?.models.find(m => m.role === role) ?? null
+    return record()?.models.find(m => m.role === role && supportsHostRole(role, m.name)) ?? null
   }
   function readiness(role: HostRole): { ready: boolean; reason: string } {
     if (checkedAt === null || now() - checkedAt > FRESH_MS) void refresh()
