@@ -3,7 +3,6 @@ import type { DoctorCheckContext, DoctorCheckResult, DoctorReport } from '../../
 import { detectPlatform } from '../platform/platform-detector'
 import { resolveManagedPaths } from '../platform/path-resolver'
 import type { RegisteredDoctorCheck, RunDoctorOptions } from './doctor.types'
-import { aiWorkerCheck } from './checks/ai-worker.check'
 import { nativeDepsCheck } from './checks/native-deps.check'
 import { nodeCheck } from './checks/node.check'
 import { pathCheck } from './checks/path.check'
@@ -21,7 +20,6 @@ export const DEFAULT_DOCTOR_CHECKS: RegisteredDoctorCheck[] = [
   pythonCheck,
   portCheck,
   nativeDepsCheck,
-  aiWorkerCheck,
   permissionCheck
 ]
 

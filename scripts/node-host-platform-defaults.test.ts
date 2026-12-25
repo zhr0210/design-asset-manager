@@ -76,7 +76,6 @@ for (const consumerPath of [
   'scripts/package-smoke-host-defaults.mjs',
   'scripts/verify-platform-common.mjs',
   'scripts/run-python-unittest.mjs',
-  'scripts/run-text-color-tests.py',
   'scripts/ai-console-ui-smoke.mjs'
 ]) {
   const source = await fs.readFile(consumerPath, 'utf8')

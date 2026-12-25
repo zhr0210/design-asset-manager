@@ -65,7 +65,6 @@ for (const badEvent of [event(99), event(7, {}), event(7, null, 'https://untrust
 const navigatedWindow = { isDestroyed: () => false, webContents: { id: 7, getURL: () => 'https://untrusted.invalid' } }
 assert.equal(isTrustedLibrarySender(event(7, null, 'https://untrusted.invalid'), navigatedWindow as any, 'file:///renderer/index.html'), false)
 assert.equal((await invoke('assets:delete', event(), asset.id)).code, 'LEGACY_DELETE_DISABLED')
-assert.equal((await invoke('ai-worker:run-prompt-reverse', event(), {})).code, 'LIBRARY_FEATURE_DISABLED')
 assert.equal((await invoke('library:media:read-preview', event(), { assetId: asset.id, libraryIdentity: authority.identity, generation: 'generation:old' })).code, 'library-generation-conflict')
 assert.equal((await invoke('library:media:read-preview', event(), { assetId: asset.id, libraryIdentity: authority.identity, generation: authority.generation, extraPath: '/private' })).code, 'library-operation-failed')
 assert.equal((await invoke('library:create:confirm', event(), { receipt: createPlan.value.plan.receipt, targetPath: '/private' })).code, 'library-operation-failed')

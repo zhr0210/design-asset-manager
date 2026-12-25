@@ -97,12 +97,12 @@ DAM自身的连接配置、受管模型与执行资源由App Host协调，独立
 
 **失败、取消与兼容保护。** 人工编辑/确认/拒绝优先，迟到结果可历史保留但不抢current。资源不足等待，不凭空增加attempt。已发送未确认保持unknown，重开不自动重发；未发送可按新session重新准入。暂停/关库/退出撤销新准入并收敛子任务，成功回读/通知重放不再次推理。
 
-**技术与平台边界。** 手动/后台共享实际执行与资源账本，本地OCR可独立准入。历史Worker poller只是旧lane，不能套到全部Pi/managed执行。真实质量、用量未知和取消费用分别记录。
+**技术与平台边界。** 手动/后台共享实际执行与资源账本，本地OCR可独立准入。真实质量、用量未知和取消费用分别记录。
 
 <a id="ocr"></a>
 ### OCR执行与人工修正
 
-**职责与状态权威。** OCR控制器拥有识别生命周期，持久结果及人工修正归当前Library Host；结果中的文字、位置、语言/配方证据与人工文本分别保存。当前能力不由旧FastAPI OCR通道是否启用决定。
+**职责与状态权威。** OCR控制器拥有识别生命周期，持久结果及人工修正归当前Library Host；结果中的文字、位置、语言/配方证据与人工文本分别保存。
 
 **正式入口与运行链。** 正式详情/基础分析/后台OCR→受限asset-ocr动作→当前素材/预览/环境资格→资源准入→自有私有Worker→校验有效文字或有效空结果→Host保存→回读。安装/环境验证、执行资格和识别质量是不同状态。
 
@@ -140,7 +140,7 @@ DAM自身的连接配置、受管模型与执行资源由App Host协调，独立
 
 **系统休眠与唤醒。** Electron 收到休眠或恢复通知，就作废先前的设备余量和驻留进程占用观测，保留实际占用名额、峰值与未确认退出状态。恢复时立即重采。系统读数按查询开始时间计，满 5 秒、倒退或失败不能作为可用余量。唤醒不会解除切库或维护暂停。当前提交的任务不因唤醒而重发。余量恢复后，前台先按预算判断，后台需再观察至少 10 秒稳定余量。可用内存状态和后台原因都取自同一个 Host。
 
-**技术与平台边界。** macOS 使用 Metal、共享 RAM 与 libproc。自有进程的采样按 PID 和创建时间核对当前物理占用、生命周期峰值、内核读盘字节与调入页数。读盘、逻辑读入、页面调入和设备换页是不同指标。Windows CUDA/CPU与原生Job等按实际路径；监测/终止不冒称硬OS上限。32个旧Runtime/branch/probe通道及通用Runtime Package生产入口由disabled-app拒绝；保留源码/测试不是当前入口。
+**技术与平台边界。** macOS 使用 Metal、共享 RAM 与 libproc。自有进程的采样按 PID 和创建时间核对当前物理占用、生命周期峰值、内核读盘字节与调入页数。读盘、逻辑读入、页面调入和设备换页是不同指标。Windows CUDA/CPU与原生Job等按实际路径；监测/终止不冒称硬OS上限。旧的 Runtime、Worker 和 Runtime Package 代码已按 [0501](../adr/0501-remove-retired-runtime-code.md) 删除。
 
 ## 失败、取消与兼容保护
 
@@ -148,7 +148,7 @@ DAM自身的连接配置、受管模型与执行资源由App Host协调，独立
 
 ## 技术与平台边界
 
-macOS Metal/统一内存与Windows CPU/CUDA/原生约束分别验证，Pi只适配允许协议、不替代本地加速/调度。普通CI的隔离不替代真实AI验收；只使用现有模型，不下载补齐或更新权重。旧FastAPI/poller/禁用Runtime通道按原阶段限定，不代表全部正式能力未实现。外部接口/SDK值核对实际安装与原始资料。
+macOS Metal/统一内存与Windows CPU/CUDA/原生约束分别验证，Pi只适配允许协议、不替代本地加速/调度。普通CI的隔离不替代真实AI验收；只使用现有模型，不下载补齐或更新权重。外部接口/SDK值核对实际安装与原始资料。
 
 ## 源码与详细机制
 
@@ -178,30 +178,19 @@ macOS Metal/统一内存与Windows CPU/CUDA/原生约束分别验证，Pi只适�
 - [pi-runtime/README.md](../../pi-runtime/README.md)
 - [src/main/ipc/ai-connection.ipc.ts](../../src/main/ipc/ai-connection.ipc.ts)
 - [pi-runtime/worker.mjs](../../pi-runtime/worker.mjs)
-- `npm run test-prompt-reverse-workflow`
-- `npm run test-openai-compatible-provider`
-- `npm run test-llama-openai-backend`
 - `npm run test-python-unittest`
-- `npm run test-ai-runtime-status-workflow`
 - [src/main/model-library-workspace/README.md](../../src/main/model-library-workspace/README.md)
 - [src/main/model-library-workspace/managed-model-library.ts](../../src/main/model-library-workspace/managed-model-library.ts)
 - [src/main/model-library-workspace/china-model-mirror.ts](../../src/main/model-library-workspace/china-model-mirror.ts)
 - [src/main/model-library-workspace/model-file-transfer.ts](../../src/main/model-library-workspace/model-file-transfer.ts)
 - [src/main/model-library/README.md](../../src/main/model-library/README.md)
 - [src/main/model-library-workspace/model-library-workspace.composition.ts](../../src/main/model-library-workspace/model-library-workspace.composition.ts)
-- `npm run test-legacy-model-management-containment`
-- `npm run test-model-acquisition-local-only`
-- `npm run test-model-artifact-readiness`
-- `npm run test-model-artifact-readiness-display`
 - `npm run test-model-library-catalog-admission-tracer`
 - [src/main/background-analysis/README.md](../../src/main/background-analysis/README.md)
 - [src/main/independent-tags/README.md](../../src/main/independent-tags/README.md)
 - [src/main/background-analysis/basic-analysis-controller.ts](../../src/main/background-analysis/basic-analysis-controller.ts)
 - [src/main/background-analysis/background-analysis-controller.ts](../../src/main/background-analysis/background-analysis-controller.ts)
 - [src/main/ipc/main-ipc-composition.ts](../../src/main/ipc/main-ipc-composition.ts)
-- `npm run test-ai-client-ipc-contract`
-- `node scripts/run-ts-test.mjs scripts/ai-result-sync-projector.test.ts`
-- `node scripts/run-ts-test.mjs scripts/ai-tag-suggestion-sync-sink.test.ts`
 - [src/main/ocr/README.md](../../src/main/ocr/README.md)
 - [src/main/background-ocr/README.md](../../src/main/background-ocr/README.md)
 - [src/main/ocr/ocr-controller.ts](../../src/main/ocr/ocr-controller.ts)
@@ -220,13 +209,9 @@ macOS Metal/统一内存与Windows CPU/CUDA/原生约束分别验证，Pi只适�
 - [src/main/local-ai-resources/resource-governor.ts](../../src/main/local-ai-resources/resource-governor.ts)
 - [src/main/visual-ai/visual-admission.ts](../../src/main/visual-ai/visual-admission.ts)
 - [src/main/retrieval-workspace/retrieval-runtime.ts](../../src/main/retrieval-workspace/retrieval-runtime.ts)
-- [src/main/ipc/disabled-app.ipc.ts](../../src/main/ipc/disabled-app.ipc.ts)
-- `npm run test-ai-python-environment`
-- `npm run test-ai-python-runtime-host-context`
-- `npm run test-ai-runtime-host-context`
 
 ## 验证与维护
 
-边界变更至少按实际影响检查：相同HTTP协议下的三类目标、资源不足且保持原绑定/目的地、前后台排程、空闲/活动驻留、取消后延迟close/旧launch、远端未知结果/限额及本地准备占用。检查选[资源策略回归](../../scripts/ai-resource-policy.test.ts)、[VisualAdmission集成](../../scripts/visual-admission.integration.test.ts)、[managed负向](../../scripts/managed-vision-negative.test.ts)、[实际进程runner](../../scripts/real-ai-runtime-process-runner.test.ts)等适用入口，不据链接称本轮已跑或全部服务已验。正式测试只用现有模型并遵守已明确资料/服务范围。
+边界变更至少按实际影响检查：相同HTTP协议下的三类目标、资源不足且保持原绑定/目的地、前后台排程、空闲/活动驻留、取消后延迟close/旧launch、远端未知结果/限额及本地准备占用。检查选[资源策略回归](../../scripts/ai-resource-policy.test.ts)、[VisualAdmission集成](../../scripts/visual-admission.integration.test.ts)、[managed负向](../../scripts/managed-vision-negative.test.ts)等适用入口，不据链接称本轮已跑或全部服务已验。正式测试只用现有模型并遵守已明确资料/服务范围。
 
 先按任务读阶段/适用契约和README，从最小相关回归按消费者扩大；普通界面发起→实际推理→内容质量/证据→Host保存回读→适用取消/重开分列。仅目录/probe/JSON正确不能证明用户功能。新增约束/索引按[三层行为验收](../../CONTRIBUTING.md#document-retrieval-validation)；实际身份/限制见[CURRENT-STATE](../handoff/CURRENT-STATE.md)，步骤见[真实验收](../agents/ui-ux-acceptance.md)。

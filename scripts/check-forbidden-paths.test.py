@@ -33,7 +33,7 @@ class CheckForbiddenPathsTest(unittest.TestCase):
 
     def test_docs_changes_are_advisory(self) -> None:
         findings = self.module.collect_findings(
-            ["docs/platform/RUNTIME_PACKAGE_EXECUTOR.md"],
+            ["docs/platform/CI_MATRIX.md"],
             self.config,
         )
 

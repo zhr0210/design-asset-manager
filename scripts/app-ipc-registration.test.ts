@@ -60,6 +60,7 @@ assert.equal(handlers.has('search:run'), false)
 assert.equal(handlers.has('extractor:scan-current-page'), false)
 assert.deepEqual([...handlers.keys()].filter(channel=>channel.startsWith('work-')).sort(),['work-media:enable','work-media:status'])
 assert.equal(events.size, 0)
+assert.deepEqual([...handlers.keys()].filter(channel => /^(?:aiRuntime|ai-runtime|ai-client|ai-worker|ai-model|cooperative-model|llama-runtime|runtime-package|macos-ai|ocr|doctor|settingsMigration):/.test(channel)), [], 'Removed runtime channels must stay unregistered.')
 
 function resolvePreloadInvokeChannels(source: string, constants: Map<string, string>): string[] {
   const channels: string[] = []
@@ -89,8 +90,7 @@ const preloadSources = await Promise.all([
   readFile(path.join(process.cwd(), 'src/shared/client/legacy-readonly-workspace.client.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/preload/index.ts'), 'utf8'),
   readFile(path.join(process.cwd(), 'src/shared/client/assistant.client.ts'), 'utf8'),
-  readFile(path.join(process.cwd(), 'src/preload/assistant-window.ts'), 'utf8'),
-  readFile(path.join(process.cwd(), 'src/preload/model-library-workspace.preload.ts'), 'utf8')
+  readFile(path.join(process.cwd(), 'src/preload/assistant-window.ts'), 'utf8')
 ])
 // The composition owns feature registrars; the Host composition root owns local
 // Client participation, draft and picker commands. Count both surfaces so the

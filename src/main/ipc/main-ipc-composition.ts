@@ -24,7 +24,6 @@ import {registerWorkMediaIpc} from './work-media.ipc'
 import { registerImageToolsIpc } from './image-tools.ipc'
 import type { createImageToolsController } from '../image-tools/image-tools-controller'
 import { registerActiveLibraryIpc, type ActiveLibraryIpcDependencies } from './active-library.ipc'
-import { registerDisabledAppIpc } from './disabled-app.ipc'
 import type { MainIpcHandleRegistrar } from './ipc-registrar'
 import { registerSettingsIpc, type SettingsFolderSelectionPort, type SettingsServicePort } from './settings.ipc'
 import { registerModelLibraryWorkspaceIpc } from './model-library-workspace.ipc'
@@ -69,7 +68,6 @@ export function registerMainIpcComposition(dependencies: MainIpcCompositionDepen
   if(dependencies.aiConnections)registerAiConnectionIpc({service:dependencies.aiConnections,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,openAuthUrl:dependencies.openAuthUrl})
   registerAiBackendIpc({connections:dependencies.aiConnections,onChanged:()=>dependencies.aiConnections?.configurationChanged(), settings: dependencies.settingsService, handle: dependencies.handle, isTrustedSender: event => dependencies.activeLibrary.isTrustedSender?.(event) === true })
   registerModelLibraryWorkspaceIpc(dependencies.modelLibraryWorkspace, dependencies.handle)
-  registerDisabledAppIpc(dependencies.handle)
   registerActiveLibraryIpc(dependencies.activeLibrary, dependencies.handle)
   registerImageToolsIpc({ controller: dependencies.imageTools, isMain: event => dependencies.activeLibrary.isTrustedSender?.(event) === true, handle: dependencies.handle })
   registerAssetOcrIpc({controller:dependencies.ocr,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true})

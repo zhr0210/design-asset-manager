@@ -2,8 +2,6 @@ import type { OrganizationScope } from '../../shared/contracts/library-organizat
 import { WorkspaceConnectionError } from '../../shared/client/workspace-connection-error'
 import { getWorkspaceClient } from '../workspace-client'
 import { create } from 'zustand'
-import type { AssetTaggingModelId } from '../../shared/workflows/asset-tagging.workflow'
-import { classifyAiTaskStatus, isAiTaskTerminalStatus } from '../../shared/workflows/ai-task-status.workflow'
 
 export interface Asset {
   id: string
@@ -106,7 +104,6 @@ interface AssetState {
   setSearchQuery: (query: string) => void
   setFilterSite: (site: string) => void
   setFilterTag: (tag: string) => void
-  setIncludePending: (val: boolean) => void
 
   // Bulk Assets Selection
   toggleBulkSelectedAssetId: (id: string) => void
@@ -120,15 +117,11 @@ interface AssetState {
 
   // Core API loading
   loadAssets: () => Promise<void>
-  addAsset: (asset: Omit<Asset, 'id' | 'createdAt' | 'aiTagStatus' | 'aiPromptStatus' | 'aiAnalysisStatus' | 'aiTaggedAt' | 'aiPrompt' | 'aiCaption' | 'aiAnalysisJson' | 'lastTagUpdatedAt'>) => Promise<void>
-  deleteAsset: (id: string) => Promise<void>
 
   // Tag CRUD Operations
   loadTags: () => Promise<void>
   createTag: (input: { name: string; type?: string; color?: string; description?: string; shorthand?: string; parentId?: string; isCategory?: boolean }) => Promise<any>
   updateTag: (id: string, input: any, expected?: { name: string; type: string; color: string | null }) => Promise<any>
-  deleteTag: (id: string) => Promise<any>
-  mergeTags: (sourceTagId: string, targetTagId: string) => Promise<any>
   createAlias: (tagId: string, alias: string) => Promise<any>
   removeAlias: (tagId: string, alias: string) => Promise<any>
   setParent: (tagId: string, parentId: string | null, expectedParentId?: string | null) => Promise<any>
@@ -139,19 +132,10 @@ interface AssetState {
   removeTagFromAsset: (assetId: string, tagId: string) => Promise<void>
   batchAddTagsToAssets: (assetIds: string[], tagIds: string[], options?: any, scope?: OrganizationScope) => Promise<void>
   batchRemoveTagsFromAssets: (assetIds: string[], tagIds: string[], scope?: OrganizationScope) => Promise<void>
-  replaceTagsForAssets: (assetIds: string[], oldTagId: string, newTagId: string) => Promise<void>
-  confirmAiTag: (assetTagId: string, assetId: string) => Promise<void>
-  rejectAiTag: (assetTagId: string, assetId: string) => Promise<void>
 
   // Caption operations
   updateAssetCaption: (assetId: string, caption: string, expectedCaption?: string) => Promise<void>
   resetAssetCaptionEdited: (assetId: string) => Promise<void>
-
-  // Real AI tagging pipeline
-  generateAiSuggestions: (assetId: string, modelsToRun?: readonly AssetTaggingModelId[]) => Promise<{ success: boolean; error?: string }>
-
-  // Qwen3-VL Advanced Prompt Reverse
-  runPromptReverse: (assetId: string, modelId: string, modelPath: string, options?: { promptTemplateId?: string; promptTemplateText?: string }) => Promise<any>
 }
 
 const api = getWorkspaceClient()
@@ -316,10 +300,6 @@ export const useAssetStore = create<AssetState>((set, get) => ({
       get().addActiveTagSearchQuery(`tag:${filterTag}`)
     }
   },
-  setIncludePending: (includePending) => {
-    set({ includePending })
-    get().loadAssets()
-  },
 
   // Bulk Assets Selection
   toggleBulkSelectedAssetId: (id) => {
@@ -457,36 +437,6 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     }
   },
 
-  addAsset: async (assetData) => {
-    void assetData
-    console.warn('[Store] Direct Asset writes are disabled; use the Main-owned Copy Into Library workflow.')
-  },
-
-  deleteAsset: async (id) => {
-    const epoch = latestLibraryEpoch
-    if (api) {
-      try {
-        const libraryApi = api.library
-        if (!libraryApi) throw new Error('素材回收服务不可用。')
-        const current = await libraryApi.trashInspect(id)
-        if (!current?.revision) throw new Error('Library Asset revision unavailable.')
-        const plan = await libraryApi.trashPrepare({ designAssetIdentity: id, expectedRevision: current.revision })
-        if (!plan?.plan?.receipt) throw new Error(plan?.error || 'Asset Trash plan unavailable.')
-        const res = await libraryApi.trashDispatch({ kind: 'confirm-plan', planReceipt: plan.plan.receipt })
-        if (epoch !== latestLibraryEpoch) return
-        if (res?.state === 'trash') {
-          await get().loadAssets()
-          await get().loadTags()
-          return
-        }
-        throw new Error('素材未能移到回收站。')
-      } catch {
-        console.error('[Store] Failed to move an Asset to Trash.')
-        throw new Error('素材未能移到回收站。')
-      }
-    }
-  },
-
   // Tag CRUD Operations
   loadTags: async () => {
     const requestId = ++latestTagLoadRequestId
@@ -529,39 +479,6 @@ export const useAssetStore = create<AssetState>((set, get) => ({
         return res.tag
       }
       throw new Error(res.error)
-    }
-  },
-
-  deleteTag: async (id) => {
-    const epoch = latestLibraryEpoch
-    if (api) {
-      const res = await api.tagDelete(id)
-      if (epoch !== latestLibraryEpoch) return undefined
-      if (res.success) {
-        await get().loadTags()
-        await get().loadAssets()
-        if (get().selectedAsset) {
-          await get().loadAssetTags(get().selectedAsset!.id)
-        }
-        return res.id
-      }
-      throw new Error(res.error)
-    }
-  },
-
-  mergeTags: async (sourceTagId, targetTagId) => {
-    const epoch = latestLibraryEpoch
-    if (api) {
-      const res = await api.tagMerge(sourceTagId, targetTagId)
-      if (epoch !== latestLibraryEpoch) return { success: false, error: '资料库已切换，请重新打开标签。' }
-      if (res.success) {
-        await get().loadTags()
-        await get().loadAssets()
-        if (get().selectedAsset) {
-          await get().loadAssetTags(get().selectedAsset!.id)
-        }
-      }
-      return res
     }
   },
 
@@ -653,47 +570,6 @@ export const useAssetStore = create<AssetState>((set, get) => ({
   batchRemoveTagsFromAssets: (assetIds, tagIds, scope) =>
     applyBatchTags(get, assetIds, () => api!.assetTagBatchRemove(assetIds, tagIds, scope)),
 
-  replaceTagsForAssets: async (assetIds, oldTagId, newTagId) => {
-    const epoch = latestLibraryEpoch
-    if (api) {
-      const res = await api.assetTagReplace(assetIds, oldTagId, newTagId)
-      if (epoch !== latestLibraryEpoch) return
-      if (res.success) {
-        await get().loadAssets()
-        await get().loadTags()
-        for (const aid of assetIds) {
-          await get().loadAssetTags(aid)
-        }
-      }
-    }
-  },
-
-  confirmAiTag: async (assetTagId, assetId) => {
-    const epoch = latestLibraryEpoch
-    if (api) {
-      const res = await api.assetTagConfirmAi(assetTagId)
-      if (epoch !== latestLibraryEpoch) return
-      if (res.success) {
-        await get().loadAssetTags(assetId)
-        await get().loadAssets()
-        await get().loadTags()
-      }
-    }
-  },
-
-  rejectAiTag: async (assetTagId, assetId) => {
-    const epoch = latestLibraryEpoch
-    if (api) {
-      const res = await api.assetTagRejectAi(assetTagId)
-      if (epoch !== latestLibraryEpoch) return
-      if (res.success) {
-        await get().loadAssetTags(assetId)
-        await get().loadAssets()
-        await get().loadTags()
-      }
-    }
-  },
-
   updateAssetCaption: async (assetId, caption, expectedCaption) => {
     const epoch = latestLibraryEpoch
     if (api) {
@@ -719,136 +595,4 @@ export const useAssetStore = create<AssetState>((set, get) => ({
       }
     }
   },
-
-  // Real AI tagging trigger. Mock fallbacks are intentionally blocked in product UI.
-  generateAiSuggestions: async (assetId, modelsToRun) => {
-    if (!api) {
-      return { success: false, error: 'Electron API is unavailable.' }
-    }
-
-    try {
-      const asset = get().assets.find((a: Asset) => a.id === assetId)
-      if (!asset) {
-        return { success: false, error: 'Asset not found in library.' }
-      }
-
-      console.log('[Store] Dispatching tag enqueue to Python AI Worker REST service...')
-      const tagRes = await api.aiEnqueueTag(assetId, asset.filePath, 0, modelsToRun ? [...modelsToRun] : undefined)
-      if (!tagRes?.success) {
-        return {
-          success: false,
-          error: tagRes?.error || 'Python AI Worker 未连接，已阻止本地 mock 标签写入。'
-        }
-      }
-
-      const batchRes = await api.aiProcessBatch()
-      if (!batchRes?.success) {
-        return {
-          success: false,
-          error: batchRes?.error || 'Python AI Worker 未能启动真实打标批处理。'
-        }
-      }
-
-      let finalStatus = 'running'
-      const startTime = Date.now()
-      while (Date.now() - startTime < 45000) {
-        await get().loadAssets()
-        const updatedAsset = get().assets.find((a: Asset) => a.id === assetId)
-        if (updatedAsset) {
-          finalStatus = updatedAsset.aiTagStatus
-          if (isAiTaskTerminalStatus(finalStatus)) {
-            break
-          }
-        }
-        await new Promise(resolve => setTimeout(resolve, 500))
-      }
-
-      const finalClassification = classifyAiTaskStatus(finalStatus)
-      if (finalClassification.isFailure) {
-        return { success: false, error: '真实 AI 打标任务失败，请检查 Python Worker 日志和模型依赖。' }
-      }
-
-      if (!finalClassification.isSuccess) {
-        return { success: false, error: '真实 AI 打标任务超时，未写入 mock 标签。' }
-      }
-
-      return { success: true }
-    } catch (err: any) {
-      return {
-        success: false,
-        error: `真实 AI 打标不可用，已阻止 mock fallback：${err?.message || String(err)}`
-      }
-    } finally {
-      await get().loadAssetTags(assetId)
-      await get().loadAssets()
-      await get().loadTags()
-    }
-  },
-
-  runPromptReverse: async (assetId: string, modelId: string, modelPath: string, options?: { promptTemplateId?: string; promptTemplateText?: string }) => {
-    if (api && api.aiWorkerRunPromptReverse) {
-      try {
-        const asset = get().assets.find((a: Asset) => a.id === assetId)
-        if (!asset) return { success: false, error: 'Asset not found in library.' }
-
-        // Update selected asset state to processing status
-        set((state) => {
-          const updatedAssets = state.assets.map((a) => {
-            if (a.id === assetId) {
-              return { ...a, aiPromptStatus: 'running' }
-            }
-            return a
-          })
-          const matched = updatedAssets.find((a) => a.id === assetId)
-          return {
-            assets: updatedAssets,
-            selectedAsset: matched || state.selectedAsset
-          }
-        })
-
-        const res = await api.aiWorkerRunPromptReverse({ assetId, filePath: asset.filePath, modelId, modelPath, ...options })
-        
-        await get().loadAssets()
-        return res
-      } catch (err) {
-        console.error('[Store] runPromptReverse failed:', err)
-        set((state) => {
-          const updatedAssets = state.assets.map((a) => {
-            if (a.id === assetId) {
-              return { ...a, aiPromptStatus: 'failed' }
-            }
-            return a
-          })
-          const matched = updatedAssets.find((a) => a.id === assetId)
-          return {
-            assets: updatedAssets,
-            selectedAsset: matched || state.selectedAsset
-          }
-        })
-        return { success: false, error: String(err) }
-      }
-    }
-    return { success: false, error: 'damClient is offline.' }
-  }
 }))
-
-// Subscribe to background AI completed task SQLite sync notifications
-if (api && api.onAiTaskSynced) {
-  const win = window as any
-  if (typeof win.__cleanup_ai_task_synced__ === 'function') {
-    try {
-      win.__cleanup_ai_task_synced__()
-    } catch (e) {
-      console.warn('[Store] Error cleaning up previous AI task synced listener:', e)
-    }
-  }
-  win.__cleanup_ai_task_synced__ = api.onAiTaskSynced(async (_event: any, data: { assetId: string }) => {
-    console.log('[Store] Received AI completed task synced notification for asset:', data.assetId)
-    const store = useAssetStore.getState()
-    await store.loadAssets()
-    await store.loadTags()
-    if (store.selectedAsset && store.selectedAsset.id === data.assetId) {
-      await store.loadAssetTags(data.assetId)
-    }
-  })
-}

@@ -525,7 +525,7 @@ assert.ok(libraryStart.firstRead.some((item) => item.path.startsWith('docs/adr/0
 assert.ok(libraryStart.validations.includes('npm run test-library-start-foundation'))
 assert.ok(libraryStart.validations.includes('npm run test-asset-authority-baseline'))
 assert.ok(libraryStart.states.some((state) => state.reality === 'Validated Tracer'))
-assert.ok(!libraryStart.firstRead.some((item) => ['CONTEXT.md', 'package.json', 'src/main/services/asset.service.ts'].includes(item.path)))
+assert.ok(!libraryStart.firstRead.some((item) => ['CONTEXT.md', 'package.json'].includes(item.path)))
 assert.equal(jsonRoute(['--task', '只读素材库启动接口']).routes[0].id, 'asset-lifecycle')
 
 const libraryManifest = jsonRoute(['--task', 'Validate portable Library Manifest identity and compatibility'])
@@ -536,7 +536,7 @@ assert.ok(libraryManifest.firstRead.some((item) => item.path === 'scripts/librar
 assert.ok(libraryManifest.firstRead.some((item) => item.path.startsWith('docs/adr/0276-') && item.required))
 assert.ok(libraryManifest.firstRead.some((item) => item.path.startsWith('docs/adr/0282-') && item.required))
 assert.ok(libraryManifest.validations.includes('npm run test-library-start-foundation'))
-assert.ok(!libraryManifest.firstRead.some((item) => ['CONTEXT.md','package.json','src/main/services/asset.service.ts'].includes(item.path)))
+assert.ok(!libraryManifest.firstRead.some((item) => ['CONTEXT.md','package.json'].includes(item.path)))
 assert.equal(jsonRoute(['--task', 'asset deletion']).routes[0].id, 'asset-lifecycle')
 
 const filesystemEligibility = jsonRoute(['--task', 'Observe filesystem eligibility without write probes'])
@@ -548,7 +548,7 @@ for (const prefix of ['docs/adr/0276-','docs/adr/0282-','docs/adr/0291-']) {
   assert.ok(filesystemEligibility.firstRead.some((item) => item.path.startsWith(prefix) && item.required))
 }
 assert.ok(filesystemEligibility.validations.includes('npm run test-library-start-foundation'))
-assert.ok(!filesystemEligibility.firstRead.some((item) => ['CONTEXT.md','package.json','src/main/services/asset.service.ts'].includes(item.path)))
+assert.ok(!filesystemEligibility.firstRead.some((item) => ['CONTEXT.md','package.json'].includes(item.path)))
 
 const exclusiveLibraryLock = jsonRoute([
   '--task', 'Prove a real cross-process Exclusive Library Lock with crash release'
@@ -558,7 +558,7 @@ assert.ok(exclusiveLibraryLock.firstRead.some((item) => item.path === 'src/main/
 assert.ok(exclusiveLibraryLock.firstRead.some((item) => item.path === 'src/main/library-lifecycle/active-library-session.ts'))
 assert.ok(exclusiveLibraryLock.firstRead.some((item) => item.path.startsWith('docs/adr/0276-') && item.required))
 assert.ok(exclusiveLibraryLock.validations.includes('npm run test-library-start-foundation'))
-assert.ok(!exclusiveLibraryLock.firstRead.some((item) => ['CONTEXT.md','package.json','src/main/services/asset.service.ts'].includes(item.path)))
+assert.ok(!exclusiveLibraryLock.firstRead.some((item) => ['CONTEXT.md','package.json'].includes(item.path)))
 assert.equal(jsonRoute(['--task', 'library open inspection']).routes[0].id, 'asset-lifecycle')
 
 const libraryOpenComposition = jsonRoute([
@@ -571,7 +571,7 @@ for (const prefix of ['docs/adr/0276-', 'docs/adr/0282-', 'docs/adr/0482-']) {
   assert.ok(libraryOpenComposition.firstRead.some((item) => item.path.startsWith(prefix) && item.required))
 }
 assert.ok(libraryOpenComposition.validations.includes('npm run test-library-start-foundation'))
-assert.ok(!libraryOpenComposition.firstRead.some((item) => ['CONTEXT.md', 'package.json', 'src/main/services/asset.service.ts'].includes(item.path)))
+assert.ok(!libraryOpenComposition.firstRead.some((item) => ['CONTEXT.md', 'package.json'].includes(item.path)))
 
 const libraryCreation = jsonRoute([
   '--task', 'Plan new-library creation without mutations and preserve reserve capacity'
@@ -583,7 +583,7 @@ for (const prefix of ['docs/adr/0275-', 'docs/adr/0282-', 'docs/adr/0291-']) {
   assert.ok(libraryCreation.firstRead.some((item) => item.path.startsWith(prefix) && item.required))
 }
 assert.ok(libraryCreation.validations.includes('npm run test-library-creation-planner'))
-assert.ok(!libraryCreation.firstRead.some((item) => ['CONTEXT.md', 'package.json', 'src/main/services/asset.service.ts'].includes(item.path)))
+assert.ok(!libraryCreation.firstRead.some((item) => ['CONTEXT.md', 'package.json'].includes(item.path)))
 const chineseLibraryCreation = jsonRoute(['--task', '规划创建一个新素材库且不写入文件'])
 assert.ok(chineseLibraryCreation.firstRead.some((item) =>
   item.path === 'src/main/library-lifecycle/library-creation-planner.ts'
@@ -632,23 +632,22 @@ const explicitRuntime = jsonRoute(['--module', 'ai-runtime'])
 assert.equal(explicitRuntime.routes[0].id, 'ai-runtime')
 
 const realModelPath = jsonRoute(['--task', '确认 macOS OCR 当前是否有 Real Model Path，而不只是一条 Runtime Probe'])
-assert.ok(realModelPath.firstRead.some((item) => item.path === 'scripts/ai-runtime-panel-contract.test.ts'))
-assert.ok(realModelPath.firstRead.find((item) => item.path === 'scripts/ai-runtime-panel-contract.test.ts').required)
+assert.ok(realModelPath.firstRead.some((item) => item.path === 'src/main/ocr/ocr-controller.ts'))
+assert.ok(realModelPath.firstRead.find((item) => item.path === 'src/main/ocr/ocr-controller.ts').required)
 
 const asyncAnalysis = jsonRoute([
   '--task',
   'Keep a new asset visible while OCR tags and captions are analyzed asynchronously'
 ])
-assert.ok(asyncAnalysis.firstRead.some((item) => item.path === 'src/main/ipc/ai-client.ipc.ts'))
+assert.ok(asyncAnalysis.firstRead.some((item) => item.path === 'src/main/ipc/basic-analysis.ipc.ts'))
 
 const aiResultWriteback = jsonRoute([
   '--task',
   '修复批量图片 AI 分析完成后标签、描述和 embedding 没有通过 Electron 写回素材库，也没有通知素材工作区刷新的问题'
 ])
 for (const expectedPath of [
-  'src/main/ipc/ai-client.ipc.ts',
-  'src/main/services/ai-client.service.ts',
-  'src/main/services/ai-client/ai-result-sync.projector.ts'
+  'src/main/ipc/basic-analysis.ipc.ts',
+  'src/main/background-analysis/basic-analysis-controller.ts'
 ]) assert.ok(aiResultWriteback.firstRead.some((item) => item.path === expectedPath))
 
 const promptReverseHistory = jsonRoute([
@@ -663,108 +662,24 @@ const downloadedModelReadiness = jsonRoute([
   'Fix model readiness so downloaded weights are not shown as usable until validation and activation complete'
 ])
 assert.equal(downloadedModelReadiness.routes[0].id, 'model-library')
-assert.ok(downloadedModelReadiness.firstRead.some((item) => item.path === 'src/shared/workflows/model-artifact-readiness.workflow.ts'))
+assert.ok(downloadedModelReadiness.firstRead.some((item) => item.path === 'src/main/local-inference/local-models.ts'))
 
 const explicitPromptReverse = jsonRoute(['--module', 'prompt-reverse'])
 assert.equal(explicitPromptReverse.routes[0].id, 'prompt-reverse')
 assert.ok(!explicitPromptReverse.firstRead.some((item) => item.path.includes('/providers/')))
-const explicitNativePromptReverse = jsonRoute([
-  '--module',
-  'prompt-reverse',
-  '--task',
-  'native qwen3vl prompt reverse'
-])
-assert.ok(explicitNativePromptReverse.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-
-const nativePromptWithoutExternal = jsonRoute([
-  '--task',
-  'Fix native prompt reverse without external provider'
-])
-assert.ok(nativePromptWithoutExternal.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-assert.ok(!nativePromptWithoutExternal.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')))
-
-const externalPromptWithoutNative = jsonRoute([
-  '--task',
-  'Fix external reverse prompt provider failure without changing native provider'
-])
-assert.ok(externalPromptWithoutNative.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')))
-assert.ok(!externalPromptWithoutNative.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-
-const nestedPromptConstraints = jsonRoute([
-  '--task',
-  'Keep Asset Workspace unchanged while fixing external reverse prompt provider failure without changing native provider'
-])
-assert.ok(nestedPromptConstraints.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')))
-assert.ok(!nestedPromptConstraints.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-
-const externalPromptPurposeAfterConstraint = jsonRoute([
-  '--task',
-  'Use external provider instead of native provider for reverse prompt'
-])
-assert.ok(externalPromptPurposeAfterConstraint.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')))
-assert.ok(!externalPromptPurposeAfterConstraint.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-
-const nativePromptPurposeAfterConstraint = jsonRoute([
-  '--task',
-  'Use native provider rather than external provider for reverse prompt'
-])
-assert.ok(nativePromptPurposeAfterConstraint.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-assert.ok(!nativePromptPurposeAfterConstraint.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')))
-
 for (const task of [
-  'Switch from native provider to external provider for reverse prompt',
-  'Use external provider instead of native provider when running reverse prompt',
+  'native qwen3vl prompt reverse',
+  'Fix external reverse prompt provider failure without changing native provider',
+  'Keep Asset Workspace unchanged while fixing external reverse prompt provider failure without changing native provider',
   'Use external provider, not native provider, for reverse prompt',
   '使用外部 provider 而不是原生 provider 来反推提示词',
-  'Switch the reverse-prompt provider from Qwen3-VL to an OpenAI-compatible endpoint.',
-  '把图片反推从原生 Qwen3VL 改成 llama-openai 服务。',
-  'Change reverse prompt from native Qwen3VL to an external endpoint.',
-  'Replace the native prompt provider by the external OpenAI-compatible adapter.',
-  'Replace native reverse-prompt inference via an external OpenAI-compatible backend.',
   'Route image-to-prompt away from local Qwen3-VL and through an OpenAI-compatible provider.',
-  '反推提示词 provider 由原生 Qwen3VL 切换至外部 OpenAI-compatible。'
-]) {
-  const pack = jsonRoute(['--task', task])
-  assert.ok(pack.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')), task)
-  assert.ok(!pack.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')), task)
-}
-
-const switchToNativePrompt = jsonRoute([
-  '--task',
-  'Switch from external provider to native provider for reverse prompt'
-])
-assert.ok(switchToNativePrompt.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-assert.ok(!switchToNativePrompt.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')))
-
-const replaceWithNativePrompt = jsonRoute([
-  '--task',
-  'Replace the OpenAI-compatible prompt backend with native local inference.'
-])
-assert.ok(replaceWithNativePrompt.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-assert.ok(!replaceWithNativePrompt.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')))
-
-const changeToNativePrompt = jsonRoute([
-  '--task',
-  '反推提示词从外部 provider 切到原生 Qwen3VL。'
-])
-assert.ok(changeToNativePrompt.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-assert.ok(!changeToNativePrompt.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')))
-
-const returnToNativePrompt = jsonRoute([
-  '--task',
-  '将图像转提示词的执行端由云端服务换回本机原生后端。'
-])
-assert.ok(returnToNativePrompt.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')))
-assert.ok(!returnToNativePrompt.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')))
-
-for (const task of [
-  'Move reverse-prompt execution off OpenAI-compatible and onto native Qwen3-VL.',
-  '反推图片改用本地 Qwen3VL，弃用外部 provider。',
+  'Replace the OpenAI-compatible prompt backend with native local inference.',
   '将外部反推后端迁移至原生 Qwen3VL。'
 ]) {
   const pack = jsonRoute(['--task', task])
-  assert.ok(pack.firstRead.some((item) => item.path.endsWith('qwen3vl-prompt.provider.ts')), task)
-  assert.ok(!pack.firstRead.some((item) => item.path.endsWith('openai-compatible.provider.ts')), task)
+  assert.equal(pack.routes[0].id, 'prompt-reverse', task)
+  assert.ok([...pack.firstRead, ...pack.deferred.context].some((item) => item.path === 'src/main/ai-gateway/ai-connection-service.ts'), task)
 }
 
 const settingsPersistence = jsonRoute([
@@ -838,11 +753,10 @@ assert.ok(modelLibrary.states.some((state) => state.reality === 'Target Architec
 assert.ok(!modelLibrary.states.some((state) => state.reality === 'Validated Tracer'))
 assert.ok(!modelLibrary.firstRead.some((item) => item.path === 'src/main/model-library/model-library.ts'))
 assert.ok(modelLibrary.firstRead.some((item) => item.path.startsWith('docs/adr/0152-')))
-assert.ok(modelLibrary.validations.includes('npm run test-legacy-model-management-containment'))
-assert.ok(modelLibrary.validations.includes('npm run test-model-artifact-readiness'))
+assert.ok(modelLibrary.validations.includes('npm run test-local-inference'))
 assert.ok(!modelLibrary.validations.includes('npm run test-model-library-core-tracer'))
 assert.ok(!modelLibrary.validations.includes('npm run test-model-library-verified-blob-store-tracer'))
-assert.ok(modelLibrary.warnings.some((warning) => /Legacy direct.*managed-model/.test(warning)))
+assert.ok(modelLibrary.warnings.some((warning) => /separate states/.test(warning)))
 
 const modelLibraryCore = jsonRoute(['--task', 'Design and validate Model Library core interface'])
 assert.equal(modelLibraryCore.routes[0].id, 'model-library-core')
@@ -1106,7 +1020,7 @@ for (const task of [
 ]) {
   const pack = jsonRoute(['--task', task])
   assert.ok(pack.firstRead.some((item) =>
-    item.path === 'src/shared/workflows/model-artifact-readiness.workflow.ts'
+    item.path === 'src/main/local-inference/local-models.ts'
   ), task)
 }
 
@@ -1151,7 +1065,7 @@ const chineseDownloadedModelReadiness = jsonRoute([
   '修复下载好的模型未完成校验就显示可用'
 ])
 assert.ok(chineseDownloadedModelReadiness.firstRead.some((item) =>
-  item.path === 'src/shared/workflows/model-artifact-readiness.workflow.ts'
+  item.path === 'src/main/local-inference/local-models.ts'
 ))
 
 const unknown = jsonRoute(['--task', 'quantum payroll reconciliation'], 2)

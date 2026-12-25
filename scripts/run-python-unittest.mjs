@@ -10,16 +10,6 @@ const candidates = resolveNodeHostPlatformDefaults(process.platform).pythonUnitT
 const testArgs = ['-u', '-m', 'unittest', 'discover', '-s', 'ai-service/tests', '-v']
 const env = {
   ...process.env,
-  HF_HUB_OFFLINE: '1',
-  TRANSFORMERS_OFFLINE: '1',
-  HF_HOME: path.join(testRoot, 'huggingface'),
-  HF_HUB_CACHE: path.join(testRoot, 'huggingface', 'hub'),
-  TRANSFORMERS_CACHE: path.join(testRoot, 'huggingface', 'transformers'),
-  DESIGN_ASSET_MANAGER_DISABLE_USER_DATA_ACCESS: '1',
-  DESIGN_ASSET_MANAGER_TASK_CACHE_DB: path.join(testRoot, 'tasks-cache.db'),
-  DESIGN_ASSET_MANAGER_RUNTIME_DB: path.join(testRoot, 'runtime.db'),
-  DESIGN_ASSET_MANAGER_MODEL_ROOT: path.join(testRoot, 'models'),
-  DESIGN_ASSET_MANAGER_MODEL_ROOT_DIR: path.join(testRoot, 'models'),
   PYTHONPYCACHEPREFIX: path.join(testRoot, 'pycache')
 }
 

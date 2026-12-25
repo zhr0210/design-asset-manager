@@ -3,8 +3,7 @@
 ## Current F candidate (2026-10-08)
 
 Current production Main uses `createAppStorage` under the selected Electron
-`userData/app-state`; the legacy database path below is a historical Phase 9C
-observation. Current preloads are `index` and `assistant-window`.
+`userData/app-state`. Current preloads are `index` and `assistant-window`.
 Browser uses the authenticated local Host HTTP transport and has no browser
 preload. The static tests check those actual consumers.
 
@@ -38,7 +37,7 @@ The current electron-builder config declares:
 
 ## Resource Paths
 
-SQLite data is verified as a known packaging-path gap: `src/main/db/index.ts` still resolves the runtime database from `homedir()/DesignAssetManager`. This must not be changed in Phase 9C because database path behavior and migration are reserved for Phase 13.
+SQLite 数据库由当前资料库的 Host 打开，位置就是用户选择的资料库，不依赖固定的主目录。
 
 Preload entries must remain declared in `electron.vite.config.ts`:
 

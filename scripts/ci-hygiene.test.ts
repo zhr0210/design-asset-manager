@@ -5,7 +5,6 @@ import path from 'node:path'
 type CiArtifactDenylist = {
   rootDeniedEntries?: string[]
   allowedDistTempEntries?: string[]
-  allowedWorkflowCommands?: string[]
   workflowForbiddenPatterns?: string[]
   requiredWorkflowGuardrails?: string[]
 }
@@ -28,12 +27,9 @@ const workflow = await fs.readFile(workflowPath, 'utf8')
 const packageJson = JSON.parse(await fs.readFile(packageJsonPath, 'utf8')) as {
   scripts?: Record<string, string>
 }
-// Only a whole line that equals an allowed command is exempt from the patterns below.
-const allowedCommands = new Set(denylist.allowedWorkflowCommands ?? [])
-const executableSurface = workflow.split(/\r?\n/).filter((line) => !allowedCommands.has(line.trim())).join('\n')
 
 for (const pattern of denylist.workflowForbiddenPatterns ?? []) {
-  assert.doesNotMatch(executableSurface, new RegExp(pattern, 'i'), `Forbidden CI command pattern found: ${pattern}`)
+  assert.doesNotMatch(workflow, new RegExp(pattern, 'i'), `Forbidden CI command pattern found: ${pattern}`)
 }
 
 for (const guardrail of denylist.requiredWorkflowGuardrails ?? []) {

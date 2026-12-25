@@ -5,10 +5,7 @@ import {
   formatAssetDateTime,
   formatAssetFileSize,
   projectAssetCaptionDisplay,
-  projectAssetDetailDisplay,
-  projectAssetLibraryCardDisplay,
-  projectAssetTagPreview,
-  projectDashboardRecentAssetDisplays
+  projectAssetDetailDisplay
 } from '../src/shared/workflows/asset-display.workflow'
 
 const asset = {
@@ -28,32 +25,6 @@ const asset = {
   aiCaptionIsUserEdited: 0,
   tags: ['Scraped', 'Pinterest.com', 'A4竖版', 'App界面']
 }
-
-assert.deepEqual(projectAssetTagPreview(asset.tags, 3), {
-  visibleTags: ['Scraped', 'Pinterest.com', 'A4竖版'],
-  overflowCount: 1,
-  overflowLabel: '+1',
-  hasOverflow: true
-})
-assert.deepEqual(projectAssetTagPreview(['', '  ', 'Valid'], 0), {
-  visibleTags: [],
-  overflowCount: 1,
-  overflowLabel: '+1',
-  hasOverflow: true
-})
-
-assert.deepEqual(projectAssetLibraryCardDisplay(asset), {
-  id: 'asset-1',
-  titleLabel: 'Bookshop Website',
-  previewSrc: 'file.jpg',
-  sourceSiteLabel: 'Pinterest',
-  tagPreview: {
-    visibleTags: ['Scraped', 'Pinterest.com', 'A4竖版'],
-    overflowCount: 1,
-    overflowLabel: '+1',
-    hasOverflow: true
-  }
-})
 
 assert.deepEqual(projectAssetDetailDisplay(asset), {
   id: 'asset-1',
@@ -121,38 +92,9 @@ assert.equal(formatAssetFileSize(2048, 1, false), '2.0KB')
 assert.equal(formatAssetDate('not-a-date'), '-')
 assert.equal(formatAssetDateTime('not-a-date'), '-')
 
-assert.deepEqual(projectDashboardRecentAssetDisplays([
-  asset,
-  { ...asset, id: 'asset-2', title: 'Second', fileUrl: null, thumbnailPath: 'second-thumb.jpg', fileSize: 1024 * 1024 },
-  { ...asset, id: 'asset-3', title: 'Third' }
-], { limit: 2 }).map((item) => ({
-  id: item.id,
-  titleLabel: item.titleLabel,
-  previewSrc: item.previewSrc,
-  fileSummaryLabel: item.fileSummaryLabel,
-  createdDateLabel: item.createdDateLabel
-})), [
-  {
-    id: 'asset-1',
-    titleLabel: 'Bookshop Website',
-    previewSrc: 'file.jpg',
-    fileSummaryLabel: 'JPG • 3.4MB',
-    createdDateLabel: formatAssetDate(asset.createdAt)
-  },
-  {
-    id: 'asset-2',
-    titleLabel: 'Second',
-    previewSrc: 'second-thumb.jpg',
-    fileSummaryLabel: 'JPG • 1.0MB',
-    createdDateLabel: formatAssetDate(asset.createdAt)
-  }
-])
-
-const sharedIndexSource = await fs.readFile('src/shared/index.ts', 'utf8')
 const inspectorSource = await fs.readFile('src/renderer/components/library/canvas/LibraryDetails.tsx', 'utf8')
 const captionPanelSource = await fs.readFile('src/renderer/components/asset/AssetCaptionPanel.tsx', 'utf8')
 
-assert.match(sharedIndexSource, /asset-display\.workflow/)
 assert.match(inspectorSource, /projectAssetDetailDisplay/)
 assert.match(captionPanelSource, /projectAssetCaptionDisplay/)
 assert.doesNotMatch(inspectorSource, /selectedAsset\.width}\s*x\s*\{selectedAsset\.height/)

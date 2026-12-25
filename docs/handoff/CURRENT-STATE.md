@@ -1,5 +1,13 @@
 # DAM 当前可用状态
 
+## 2026-12-25 · 删除已退役的旧代码
+
+分支 `t3/remove-retired` 按 [ADR 0501](../adr/0501-remove-retired-runtime-code.md) 删除没有现行入口的旧代码、测试和说明，用户可见功能不变。深度推理仍由主机完成。Qwen3-VL、SigLIP2 和工作集视频取帧的后端没有页面入口，尚未删除。
+
+- 类型检查、构建和持续集成同款检查在本机通过。开发构建的 `verify-dam` 十五个场景全部通过，使用合成素材和模型替身。
+- 另跑了 84 个读取源码的测试。九个在改动前的 `main` 上同样失败，另有十个只针对 Windows，都没有接入持续集成，本次未修。
+- **未验证**：Windows 实机、重新打包后的安装版。
+
 ## 2026-12-25 · 本机 AI 一键安装
 
 分支 `t3/local-ai-install` 按 [ADR 0500](../adr/0500-required-local-models-install-with-one-click.md) 完成。首次引导和「设置 → AI」点一次，就下载、试运行并连接看图整理和按意思搜索的模型。只支持 Apple 芯片的 Mac。

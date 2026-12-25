@@ -1,159 +1,16 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import {
-  ASSET_TAGGING_CATEGORY_INFO,
-  ASSET_TAGGING_MODEL_OPTIONS,
-  createAssetTaggingPlan,
-  createAssetTaggingTaskSubmission,
-  normalizeAssetTaggingCategory,
-  normalizeAssetTaggingModelIds,
-  projectAssetLibrarySidebar,
-  projectAssetLibraryTagFilterChips,
   projectAssetTagInput,
   projectAssetTagManager,
   projectAssetTagPicker,
-  projectAssetTaggingComputeBanner,
-  projectAssetTaggingCategoryOptions,
   projectAssetTaggingConfirmedTags,
   projectAssetTagChipDisplay,
-  projectAssetTaggingModelSelectionSections,
-  projectAssetTaggingPanelDisplay,
-  projectAssetTaggingSuggestionReviewItems,
-  projectPendingAssetTagSuggestions,
-  toggleAssetTaggingModelSelection,
   ASSET_TAG_PRESET_COLORS,
   ASSET_TAG_TYPES,
   CUSTOM_ASSET_TAG_COLOR_CLASS,
-  DEFAULT_ASSET_TAG_COLOR_CLASS,
   getAssetTagColorClass
 } from '../src/shared/workflows/asset-tagging.workflow'
-
-assert.equal(normalizeAssetTaggingCategory('anime'), 'anime')
-assert.equal(normalizeAssetTaggingCategory('not-a-category'), 'unknown')
-assert.equal(normalizeAssetTaggingCategory(null), 'unknown')
-
-assert.deepEqual(createAssetTaggingPlan('anime').modelsToRun, ['wd_tagger'])
-assert.deepEqual(createAssetTaggingPlan('design').modelsToRun, ['ram', 'florence2', 'design_rule'])
-assert.deepEqual(createAssetTaggingPlan('unknown').modelsToRun, ['ram', 'design_rule'])
-assert.deepEqual(normalizeAssetTaggingModelIds(['ram', 'ram', 'not-a-model', 'florence2']), ['ram', 'florence2'])
-assert.deepEqual(createAssetTaggingTaskSubmission({ category: 'anime' }).modelsToRun, ['wd_tagger'])
-assert.deepEqual(createAssetTaggingTaskSubmission({ modelsToRun: ['ram', 'not-a-model', 'ram', 'wd_tagger'] }), {
-  modelsToRun: ['ram', 'wd_tagger'],
-  modelName: 'custom_pipeline:ram,wd_tagger'
-})
-
-const uiPlan = createAssetTaggingPlan('ui')
-assert.equal(uiPlan.categoryInfo.typeLabel, '界面截图 (UI)')
-assert.equal(uiPlan.categoryInfo.modelLabel, 'Florence-2')
-assert.ok(uiPlan.modelOptions.some((model) => model.id === 'ram' && model.layer === 'base'))
-assert.ok(uiPlan.modelOptions.some((model) => model.id === 'florence2' && model.layer === 'enhanced'))
-
-const modelSections = projectAssetTaggingModelSelectionSections()
-assert.deepEqual(modelSections.map((section) => section.code), ['base', 'enhanced'])
-assert.equal(modelSections[0].title, '第一组：基础标签层')
-assert.equal(modelSections[0].iconTone, 'purple')
-assert.deepEqual(modelSections[0].items.map((item) => item.id), ['ram'])
-assert.equal(modelSections[0].items[0].name, 'RAM++ 通用标签')
-assert.equal(modelSections[1].title, '第二组：专项增强层')
-assert.equal(modelSections[1].iconTone, 'indigo')
-assert.deepEqual(modelSections[1].items.map((item) => item.id), ['florence2', 'wd_tagger', 'clip', 'design_rule'])
-assert.equal(modelSections[1].items.find((item) => item.id === 'wd_tagger')?.desc, '二次元 / 动漫 / 角色特征提取，仅动漫素材建议开启。')
-
-assert.deepEqual(projectAssetTaggingCategoryOptions(), [
-  { value: 'design', label: '商业设计图' },
-  { value: 'ui', label: '界面截图' },
-  { value: 'document', label: '文档大图' },
-  { value: 'anime', label: '动漫原画' },
-  { value: 'illustration', label: '手绘插画' },
-  { value: 'photo', label: '摄影照片' },
-  { value: 'product', label: '商品展示' },
-  { value: 'unknown', label: '未知类别' }
-])
-
-assert.deepEqual(toggleAssetTaggingModelSelection(['ram'], 'florence2'), ['ram', 'florence2'])
-assert.deepEqual(toggleAssetTaggingModelSelection(['ram', 'florence2'], 'ram'), ['florence2'])
-
-assert.deepEqual(projectAssetTaggingPanelDisplay({
-  scanState: 'idle',
-  category: 'ui',
-  selectedModels: ['ram']
-}), {
-  isScanning: false,
-  submitDisabled: false,
-  submitLabel: 'AI 智能打标',
-  progressLabel: '',
-  progressComplete: false,
-  emptySuggestionLabel: '该素材暂无 AI 智能标签建议。点击上方“AI 智能打标”生成推荐标签。'
-})
-assert.equal(projectAssetTaggingPanelDisplay({
-  scanState: 'idle',
-  selectedModels: []
-}).submitDisabled, true)
-assert.equal(projectAssetTaggingPanelDisplay({
-  scanState: 'routing',
-  selectedModels: ['ram']
-}).progressLabel, '正在提交真实 AI Worker 打标任务...')
-assert.equal(projectAssetTaggingPanelDisplay({
-  scanState: 'classified',
-  category: 'ui',
-  selectedModels: ['ram']
-}).progressLabel, '已识别/锁定类型: 界面截图 (UI)')
-assert.equal(projectAssetTaggingPanelDisplay({
-  scanState: 'tagging',
-  selectedModels: ['ram', 'not-a-model', 'florence2']
-}).progressLabel, '正在等待真实模型返回：[RAM++, Florence-2]')
-assert.deepEqual(projectAssetTaggingPanelDisplay({
-  scanState: 'completed',
-  selectedModels: ['ram']
-}), {
-  isScanning: true,
-  submitDisabled: true,
-  submitLabel: '分析中...',
-  progressLabel: '真实 AI 标签建议已完成。',
-  progressComplete: true,
-  emptySuggestionLabel: '该素材暂无 AI 智能标签建议。点击上方“AI 智能打标”生成推荐标签。'
-})
-
-for (const category of Object.keys(ASSET_TAGGING_CATEGORY_INFO)) {
-  const plan = createAssetTaggingPlan(category)
-  assert.ok(plan.modelsToRun.length > 0)
-  for (const modelId of plan.modelsToRun) {
-    assert.ok(ASSET_TAGGING_MODEL_OPTIONS[modelId])
-  }
-}
-
-const pendingSuggestions = projectPendingAssetTagSuggestions([
-  { id: 'confirmed', status: 'confirmed', tag_name: 'Logo' },
-  { id: 'first', status: 'pending', tag_name: '  Logo  ' },
-  { id: 'duplicate', status: 'pending', tag_name: 'logo' },
-  { id: 'empty', status: 'pending', tag_name: '   ' },
-  { id: 'second', status: 'pending', tag_name: 'Brand' },
-  { id: 'rejected', status: 'rejected', tag_name: 'Poster' }
-])
-
-assert.deepEqual(pendingSuggestions.map((suggestion) => suggestion.id), ['first', 'second'])
-
-const reviewItems = projectAssetTaggingSuggestionReviewItems([
-  { id: 'first', status: 'pending', tag_name: '  Logo  ', confidence: 0.884 },
-  { id: 'duplicate', status: 'pending', tag_name: 'logo', confidence: 0.2 },
-  { id: 'over', status: 'pending', tag_name: 'Poster', confidence: 1.5 },
-  { id: 'under', status: 'pending', tag_name: 'Layout', confidence: -1 },
-  { id: 'confirmed', status: 'confirmed', tag_name: 'Ignored', confidence: 1 }
-])
-
-assert.deepEqual(reviewItems.map((item) => ({
-  id: item.id,
-  tagName: item.tagName,
-  confidenceLabel: item.confidenceLabel,
-  confirmCode: item.confirmAction.code,
-  rejectCode: item.rejectAction.code
-})), [
-  { id: 'first', tagName: 'Logo', confidenceLabel: '88%', confirmCode: 'confirm_ai_tag', rejectCode: 'reject_ai_tag' },
-  { id: 'over', tagName: 'Poster', confidenceLabel: '100%', confirmCode: 'confirm_ai_tag', rejectCode: 'reject_ai_tag' },
-  { id: 'under', tagName: 'Layout', confidenceLabel: '0%', confirmCode: 'confirm_ai_tag', rejectCode: 'reject_ai_tag' }
-])
-assert.equal(reviewItems[0].confirmAction.label, '确认采纳此标签')
-assert.equal(reviewItems[0].rejectAction.label, '拒绝此标签')
 
 assert.deepEqual(projectAssetTagChipDisplay({
   source: 'ai_florence',
@@ -310,111 +167,6 @@ assert.equal(projectAssetTagInput([
 assert.equal(projectAssetTagInput([], { inputValue: '  ' }).canCreate, false)
 assert.equal(projectAssetTagInput([], { inputValue: 'Minimal' }).duplicateLabel, '该标签已添加')
 
-const librarySidebarProjection = projectAssetLibrarySidebar([
-  { id: 'style', name: 'Minimal', type: 'style', usageCount: 4 },
-  { id: 'unused', name: 'Unused', type: 'custom', usageCount: 0 },
-  { id: 'ai', name: 'AI Suggested', type: 'ai', usageCount: 2 },
-  { id: 'extra', name: 'Partner', type: 'partner', usageCount: 1 }
-], { activeQueries: ['tag:Minimal', 'special:ai_pending'], assetsCount: 12 })
-assert.deepEqual(librarySidebarProjection.shortcuts.map((shortcut) => ({
-  code: shortcut.code,
-  label: shortcut.label,
-  query: shortcut.query,
-  iconKey: shortcut.iconKey,
-  countLabel: shortcut.countLabel,
-  isActive: shortcut.isActive
-})), [
-  { code: 'all', label: '全部素材资源', query: undefined, iconKey: 'compass', countLabel: '12', isActive: false },
-  { code: 'untagged', label: '无任何标签素材', query: 'special:untagged', iconKey: 'sliders', countLabel: undefined, isActive: false },
-  { code: 'ai_pending', label: 'AI 待确认标签', query: 'special:ai_pending', iconKey: 'sparkles', countLabel: undefined, isActive: true }
-])
-assert.deepEqual(librarySidebarProjection.groups.map((group) => ({
-  typeKey: group.typeKey,
-  title: group.title,
-  items: group.items.map((item) => ({
-    id: item.tag.id,
-    query: item.query,
-    label: item.label,
-    countLabel: item.countLabel,
-    isActive: item.isActive
-  }))
-})), [
-  {
-    typeKey: 'style',
-    title: '风格',
-    items: [{ id: 'style', query: 'tag:Minimal', label: '#Minimal', countLabel: '4', isActive: true }]
-  },
-  {
-    typeKey: 'ai',
-    title: '智能打标',
-    items: [{ id: 'ai', query: 'tag:AI Suggested', label: '#AI Suggested', countLabel: '2', isActive: false }]
-  },
-  {
-    typeKey: 'partner',
-    title: 'partner',
-    items: [{ id: 'extra', query: 'tag:Partner', label: '#Partner', countLabel: '1', isActive: false }]
-  }
-])
-
-assert.deepEqual(projectAssetLibrarySidebar([], { activeQueries: [], assetsCount: Number.NaN }).shortcuts[0], {
-  code: 'all',
-  label: '全部素材资源',
-  iconKey: 'compass',
-  countLabel: '0',
-  isActive: true,
-  activeClassName: 'bg-brand-50 text-brand-700 font-bold',
-  idleClassName: 'hover:bg-slate-50 text-slate-600',
-  iconClassName: 'text-slate-500'
-})
-
-assert.deepEqual(projectAssetLibraryTagFilterChips([
-  'tag:Minimal',
-  'type:style',
-  'source:Pinterest',
-  'special:untagged',
-  'special:ai_pending',
-  'loose keyword'
-]).map((chip) => ({
-  query: chip.query,
-  typeLabel: chip.typeLabel,
-  valueLabel: chip.valueLabel,
-  iconKey: chip.iconKey,
-  toneClassName: chip.toneClassName
-})), [
-  { query: 'tag:Minimal', typeLabel: '标签', valueLabel: 'Minimal', iconKey: 'tag', toneClassName: 'bg-brand-50 text-brand-700 border-brand-200' },
-  { query: 'type:style', typeLabel: '分类', valueLabel: '风格', iconKey: 'compass', toneClassName: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  { query: 'source:Pinterest', typeLabel: '来源', valueLabel: 'Pinterest', iconKey: 'database', toneClassName: 'bg-slate-100 text-slate-700 border-slate-200' },
-  { query: 'special:untagged', typeLabel: '条件', valueLabel: '无标签素材', iconKey: 'sliders', toneClassName: 'bg-rose-50 text-rose-700 border-rose-200' },
-  { query: 'special:ai_pending', typeLabel: '条件', valueLabel: 'AI待确认素材', iconKey: 'sparkles', toneClassName: 'bg-purple-50 text-purple-700 border-purple-200' },
-  { query: 'loose keyword', typeLabel: '关键词', valueLabel: 'loose keyword', iconKey: 'sliders', toneClassName: 'bg-slate-50 text-slate-600 border-slate-200' }
-])
-
-assert.deepEqual(projectAssetTaggingComputeBanner({
-  workerOffline: true,
-  gpuDeviceName: 'Ignored GPU',
-  gpuUtilizationPercent: 88,
-  queuedTaskCount: 3
-}), {
-  titleLabel: 'AI 智能打标算力状态',
-  statusLabel: '离线 (本地降级)',
-  detailLabel: '本地打标服务未开启，暂时无法使用反推。',
-  indicatorClass: 'bg-rose-400 animate-ping'
-})
-
-assert.deepEqual(projectAssetTaggingComputeBanner({
-  workerOffline: false,
-  gpuDeviceName: 'Apple Silicon (MPS)',
-  gpuUtilizationPercent: 24,
-  queuedTaskCount: 2
-}), {
-  titleLabel: 'AI 智能打标算力状态',
-  statusLabel: '运行中',
-  detailLabel: 'GPU: Apple Silicon (MPS) • 显存利用: 24% • 任务积压: 2 个',
-  indicatorClass: 'bg-emerald-500 animate-pulse'
-})
-
-assert.equal(projectAssetTaggingComputeBanner({}).detailLabel, 'GPU: NVIDIA Card • 显存利用: 0% • 任务积压: 0 个')
-
 const confirmedProjection = projectAssetTaggingConfirmedTags([
   { id: 'rel-1', tag_id: 'tag-1', status: 'confirmed', tag_name: '  UI设计  ', tag_type: 'style', tag_color: 'ui-color', source: 'manual', confidence: 1 },
   { id: 'rel-duplicate', tag_id: 'tag-1', status: 'confirmed', tag_name: 'UI设计 Duplicate', confidence: 0.5 },
@@ -462,8 +214,6 @@ const tagSelectorSource = await fs.readFile('src/renderer/components/tag/TagSele
 const tagInputSource = await fs.readFile('src/renderer/components/tag/TagInput.tsx', 'utf8')
 const tagManagerSource = await fs.readFile('src/renderer/routes/TagManagerPage.tsx', 'utf8')
 const librarySource = await fs.readFile('src/renderer/routes/Library.tsx', 'utf8')
-const storeSource = await fs.readFile('src/renderer/stores/asset.store.ts', 'utf8')
-const aiClientSource = await fs.readFile('src/main/services/ai-client.service.ts', 'utf8')
 assert.match(assetTagPanelSource, /projectAssetTaggingConfirmedTags/)
 assert.match(assetTagPanelSource, /CUSTOM_ASSET_TAG_COLOR_CLASS/)
 assert.match(tagChipSource, /projectAssetTagChipDisplay/)
@@ -476,10 +226,6 @@ assert.match(tagInputSource, /fixed z-\[9999\]/)
 assert.match(tagManagerSource, /projectAssetTagManager/)
 // Tag browsing no longer mounts unrelated compute telemetry; its projection tests remain above.
 assert.match(librarySource, /tagQueries=\{activeTagSearchQueries\}/)
-assert.match(aiClientSource, /createAssetTaggingTaskSubmission/)
-assert.match(storeSource, /generateAiSuggestions/)
-assert.doesNotMatch(storeSource, /createAssetTaggingTaskSubmission/)
-assert.doesNotMatch(storeSource, /generateMockAiSuggestions/)
 assert.doesNotMatch(assetTagPanelSource, /new Set<string>/)
 assert.doesNotMatch(assetTagPanelSource, /status\s*===\s*['"]confirmed['"]/)
 assert.doesNotMatch(assetTagPanelSource, /tag:\$\{rel\.tag_name\}/)
@@ -510,16 +256,14 @@ assert.doesNotMatch(tagChipSource, /confidence\s*<\s*0\.6/)
 assert.doesNotMatch(tagChipSource, /confidence\s*\*\s*100/)
 assert.doesNotMatch(tagChipSource, /getSourceLabel/)
 assert.doesNotMatch(tagChipSource, /group-hover\/chip/)
-assert.doesNotMatch(aiClientSource, /custom_pipeline:\$\{modelsToRun\.join/)
 
 // Shared preset colors and types checks
 assert.ok(ASSET_TAG_PRESET_COLORS.length > 0)
 assert.equal(ASSET_TAG_PRESET_COLORS[0].label, '靛蓝 (Style)')
-assert.equal(DEFAULT_ASSET_TAG_COLOR_CLASS, ASSET_TAG_PRESET_COLORS[0].value)
 assert.equal(CUSTOM_ASSET_TAG_COLOR_CLASS, ASSET_TAG_PRESET_COLORS[7].value)
 assert.ok(ASSET_TAG_TYPES.length > 0)
 assert.equal(ASSET_TAG_TYPES[0].value, 'style')
-assert.equal(ASSET_TAG_TYPES[0].colorClass, DEFAULT_ASSET_TAG_COLOR_CLASS)
+assert.equal(ASSET_TAG_TYPES[0].colorClass, ASSET_TAG_PRESET_COLORS[0].value)
 assert.equal(ASSET_TAG_TYPES[7].colorClass, CUSTOM_ASSET_TAG_COLOR_CLASS)
 assert.equal(getAssetTagColorClass('style'), 'bg-indigo-50 text-indigo-700 border border-indigo-200')
 assert.equal(getAssetTagColorClass('nonexistent'), 'bg-pink-50 text-pink-700 border border-pink-200')

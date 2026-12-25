@@ -14,7 +14,7 @@
 
 <a id="rule-007"></a>
 
-- The macOS route overview dependency button should show install only when runtime dependency evidence is missing; once dependencies are available, it becomes a detect/refresh action and must not call the install IPC.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-010"></a>
 
@@ -22,19 +22,19 @@
 
 <a id="rule-011"></a>
 
-- OCR real evidence uses one shared generated-image response shape. Promotion requires a finite result with at least one detected text box; dependency or artifact gaps remain missing requirements.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-012"></a>
 
-- Runtime readiness must not suppress model dependency/artifact missing requirements; only a real model path may hide gaps from unused alternative lanes.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-013"></a>
 
-- Missing requirements and display-only next actions prioritize the workflow's primary runtime lane before alternative-lane gaps.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-015"></a>
 
-- MPS/CUDA fixed-tensor execution is runtime evidence only. It may prove `runtime_probe_ready`, but cannot promote any workflow to `real_model_path`.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-016"></a>
 
@@ -46,47 +46,47 @@
 
 <a id="rule-020"></a>
 
-- Prompt Reverse projection must call filesystem presence local evidence, never readiness. It may offer an explicit attempt that can produce runtime evidence, but the pre-run state remains unverified.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-022"></a>
 
-- Model artifact evidence may project to multiple platform runtime-lane IDs for the same shared workflow; branch projectors consume only their own lanes so macOS MPS/Metal and Windows CUDA remain platform details rather than separate product workflows.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-023"></a>
 
-- AI task polling should use shared terminal/success/failure classification for `synced`, `completed`, and `failed` instead of hard-coded renderer checks.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-024"></a>
 
-- AI Client IPC channels, request payloads, Worker-shaped responses, queue stats, and task-sync events must use `contracts/ai-client.contract.ts` across main, preload, and service boundaries.
+- 旧 AI Client 通道已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-025"></a>
 
-- AI queue display summaries and row labels should use shared projection so overview and runtime panels show the same queue vocabulary.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-029"></a>
 
-- macOS/Windows AI capability matrix title, description, status labels, and badge classes should use shared AI Runtime Status projection rather than component-local platform copy or status maps.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-030"></a>
 
-- Shared AI capability matrix renderer inputs should use the platform-neutral Worker probe-with-runtime-versions shape, not macOS/Windows concrete probe result unions or renderer-local cross-platform probe types.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-031"></a>
 
-- AI runtime capability status, capability rows, Worker capability probes, Worker lane probes, and Worker probe result envelopes should live in platform-neutral runtime types; macOS/Windows runtime type files may add platform-specific lane IDs, metadata, and device details only.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-032"></a>
 
-- AI Runtime panel runtime/health badges, icon semantics, health-result copy, and summary counts should use shared AI Runtime Status projection rather than renderer-local status maps or filters.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-033"></a>
 
-- AI Runtime panel platform-specific branch titles, Worker probe titles, CUDA/MPS compatibility copy, fixed-tensor execution copy, and default probe failure messages should use shared AI Runtime Status projection rather than renderer-local platform ternaries.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-037"></a>
 
-- Worker probe connection headers should use the platform-neutral Worker probe envelope and branch-keyed connection marker metadata; shared workflow code should not compare concrete OS marker strings directly. Platform-specific probe displays may add MPS/CUDA/ONNX route tiles. A missing probe is evidence-insufficient (`尚未探测`), not fallback, planned, or failure.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-043"></a>
 
@@ -102,7 +102,7 @@
 
 <a id="rule-046"></a>
 
-- Tag Manager AI compute banner status, detail copy, and indicator tone should use shared projection rather than route-local Worker/GPU checks.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-047"></a>
 
@@ -134,15 +134,15 @@
 
 <a id="rule-054"></a>
 
-- Doctor and Path Governance panels should use shared display projection for status labels, badge classes, check labels, platform labels, report dates, details fallback, managed-path summary, and path masking rather than renderer-local dictionaries.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-055"></a>
 
-- Settings Migration panels and plans should use shared display projection for status badge styling/labels, plan/report status resolution, plan summary key-value labels, backup list formatting, and list empty labels rather than component-local status maps or size formatters.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-057"></a>
 
-- OCR dependency selected-provider availability should use `ocr-dependency.workflow.ts`; main-process environment checks should build provider evidence and let shared projection decide `selectedProviderAvailable`.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-058"></a>
 
@@ -172,79 +172,79 @@
 
 <a id="rule-004"></a>
 
-- Platform AI Branch Status contracts must keep one response shape for Windows and macOS; platform differences belong in runtime-lane evidence.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-005"></a>
 
-- Platform AI Branch Status panel copy, Chinese workflow titles/summaries, status tones, primary-lane flags, evidence summaries, missing summaries, and display-only action labels belong in shared workflow projection; renderer panels should not reinterpret business status or localize it independently.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-006"></a>
 
-- Platform AI route overview titles, descriptions, priorities, dependency action labels/actions/icons, diagnostic tile labels, runtime-lane captions, macOS-only diagnostic visibility, and Windows runtime-lane summaries belong in shared workflow projection.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-008"></a>
 
-- Platform AI Branch Status channel-response selection belongs in shared workflow code and may only rank `workflow/status/evidence/missing/runtimeLanes`; display-only `title/summary/nextAction` must not affect selection.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-009"></a>
 
-- Platform AI Action Plan projection maps status and missing requirements to existing model, runtime, backend, or manual-refresh UI operations. Renderer code executes the projected command but must not infer the destination from labels or evidence text.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-014"></a>
 
-- `aiRuntime:probeOcrRealEvidence` is an additive, user-triggered operation shared by Windows and macOS; it does not alter the Platform AI Branch Status response shape.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-017"></a>
 
-- Model Artifact Readiness vocabulary describes dependency/artifact/load evidence only; it must not expose local model paths or private cache locations.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-018"></a>
 
-- Model Artifact Readiness display projection owns active prompt-model readiness, model-row source/status/action labels, cooperative model readiness details, download progress, and GGUF/mmproj artifact tile labels; renderer model lists should not branch on artifact or Worker readiness states locally.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-021"></a>
 
-- Worker cooperative-model readiness input uses one shared snapshot contract across main-process evidence mapping and renderer row projection; model rows should consume the combined shared row display rather than composing readiness, download, and action state independently.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-027"></a>
 
-- AI runtime compatibility, incompatible-status metadata, and Llama runtime display states should use shared projection so Settings and AI Console share the same status vocabulary.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-028"></a>
 
-- Llama service health is runtime evidence only. `real_model_path` requires a fresh successful text plus generated-image inference probe through GGUF/mmproj.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-034"></a>
 
-- Platform AI default branch fallback should use `DEFAULT_PLATFORM_AI_BRANCH` from shared AI Runtime Status projection so renderer entry points and shared projectors do not hand-write default branch policy.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-035"></a>
 
-- Platform AI runtime metadata constants should use shared capability, current-platform, fallback-status, and lane-status helpers; concrete macOS/Windows constant files should keep lane topology and platform runtime labels only.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-036"></a>
 
-- Platform AI branch-to-OS mapping belongs in shared runtime metadata helpers; main-process projectors should consume the helper rather than owning branch/platform maps.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-038"></a>
 
-- Platform AI branch runtime metadata selection should use branch-keyed descriptors for metadata keys and markers; renderer/shared workflow callers should not hand-roll macOS/Windows branch lookup order.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-039"></a>
 
-- Platform AI branch status workflow cards should use shared display metadata for action button visibility and icon intent; renderer panels should not branch on workflow status or action-plan kind to decide card controls.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-040"></a>
 
-- AI Console overview status cards should use shared display projection for GPU risk, service-health labels, and model readiness vocabulary.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-041"></a>
 
-- AI Console runtime dependency install toast/log copy and result summaries should use shared display projection; renderer handlers may call existing platform-specific preload methods but should not format package failures, durations, or managed-runtime labels locally.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-042"></a>
 
-- Prompt Reverse panel state labels and action suggestions should use shared projection so GGUF/Llama and native routes share one renderer-ready vocabulary.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-056"></a>
 

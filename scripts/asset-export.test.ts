@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,6 +8,7 @@ import sharp from 'sharp'
 import { createActiveLibraryHost } from '../src/main/library-lifecycle'
 import { createProductionActiveLibraryHostDependencies } from '../src/main/library-lifecycle/production-active-library-dependencies'
 import { convertPicture } from '../src/main/asset-export/convert'
+import { createBoundedWorkZip, workZipEntryNames, WORK_ZIP_MAX_BYTES } from '../src/main/work-mode/bounded-work-zip'
 import { createAssetExport, type AssetExportDesktop } from '../src/main/asset-export/asset-export'
 
 const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-export-')))
@@ -143,6 +145,14 @@ await test('a browser receives one file or one archive, and a new download repla
   assert.equal(zip.type, 'application/zip')
   exports.release('client:a')
   assert.throws(() => exports.readDownload(all.reference.split('/').pop()!))
+})
+
+await test('archive entries get safe unique names, and oversized archives are refused', async () => {
+  assert.deepEqual(workZipEntryNames(['../x.png', 'x.png', 'x.PNG', 'CON.png', 'e\u0301.png', '\u00e9.png']),
+    ['x.png', 'x (2).png', 'x (3).PNG', '_CON.png', '\u00e9.png', '\u00e9 (2).png'])
+  assert.ok(Buffer.byteLength(workZipEntryNames(['界'.repeat(100) + '.png'])[0]) <= 120)
+  await assert.rejects(createBoundedWorkZip([{ name: 'large.png', bytes: randomBytes(4096) }], 100), /ZIP输出超过/)
+  await assert.rejects(createBoundedWorkZip([{ name: 'too-large', bytes: Buffer.alloc(WORK_ZIP_MAX_BYTES + 1) }]), /总输入/)
 })
 
 await host.close()

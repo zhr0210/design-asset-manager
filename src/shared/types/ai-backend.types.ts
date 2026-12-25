@@ -68,36 +68,6 @@ export type AiModelListResult = {
   error?: AiBackendError;
 };
 
-export type OpenAIChatMessage =
-  | {
-      role: 'system' | 'user' | 'assistant';
-      content: string;
-    }
-  | {
-      role: 'user';
-      content: Array<
-        | { type: 'text'; text: string }
-        | { type: 'image_url'; image_url: { url: string } }
-      >;
-    };
-
-export type OpenAIChatInput = {
-  model?: string;
-  messages: OpenAIChatMessage[];
-  temperature?: number;
-  topP?: number;
-  maxTokens?: number;
-};
-
-export type OpenAIChatResult = {
-  success: boolean;
-  backendId: string;
-  modelId?: string;
-  content?: string;
-  rawResponse?: unknown;
-  error?: AiBackendError;
-};
-
 export type PromptReverseBackendMode =
   | 'native-qwen3vl'
   | 'openai-compatible'
@@ -112,16 +82,4 @@ export type AiPromptReverseSettings = {
   maxImageSize: 768 | 1024 | 1280;
   temperature: number;
   topP: number;
-};
-
-export type ExternalPromptReverseInput = {
-  assetId: string;
-  filePath: string;
-  modelId?: string;
-  promptTemplateId?: string;
-  promptTemplateText?: string;
-  maxImageSize?: 768 | 1024 | 1280;
-  temperature?: number;
-  topP?: number;
-  maxTokens?: number;
 };

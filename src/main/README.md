@@ -2,7 +2,7 @@
 
 Main组合App状态、当前Library、连接/资源与原生拥有者；registerMainIpcComposition只注册命名能力。Desktop/Browser共享Host而保持角色，Native/Worker的scope更窄。
 
-旧Runtime/branch/probe/通用Runtime Package生产通道由disabled-app拒绝。managed模型管理/专用OCR/Pi等使用各自现行入口，不能用旧通道状态否定它们。
+旧的 Runtime、Worker 和 Runtime Package 代码已按 [ADR 0501](../../docs/adr/0501-remove-retired-runtime-code.md) 删除。
 
 ## 入口与协作
 

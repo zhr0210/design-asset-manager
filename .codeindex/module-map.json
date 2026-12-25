@@ -100,7 +100,7 @@
       "readme": "src/shared/README.md"
     },
     "ai-worker": {
-      "purpose": "Python inference worker, model adapters, queues, evaluation tools and worker-owned task state.",
+      "purpose": "Python workers that Electron starts over private standard input and output.",
       "owns": [
         "ai-service/**"
       ],
@@ -242,22 +242,6 @@
           "reality": "Current Implementation",
           "reason": "Renderer Asset projection mapping and current Main bridge state.",
           "read_mode": "symbol",
-          "priority": 3
-        },
-        {
-          "path": "src/shared/contracts/asset.contract.ts",
-          "triggers": [
-            "ipc",
-            "contract",
-            "bridge",
-            "delete",
-            "保存",
-            "删除"
-          ],
-          "role": "contract",
-          "reality": "Current Implementation",
-          "reason": "Shared Asset IPC Interface and compatibility seam.",
-          "read_mode": "full",
           "priority": 3
         },
         {
@@ -1585,7 +1569,7 @@
       ]
     },
     "ai-analysis": {
-      "summary": "Contextual AI tagging, captions, OCR, deep analysis and Electron-owned result synchronization.",
+      "summary": "AI tagging, captions, OCR, deep analysis and Host-owned result commits.",
       "aliases": [
         "ai analysis",
         "ai generated",
@@ -1628,7 +1612,6 @@
       ],
       "modules": [
         "electron-main",
-        "ai-worker",
         "renderer",
         "preload",
         "shared"
@@ -1636,13 +1619,12 @@
       "states": [
         {
           "reality": "Current Implementation",
-          "summary": "Worker-backed tagging, caption/OCR projection and Electron-owned result synchronization exist in partial live slices.",
+          "summary": "Basic and background analysis run through managed or connected executors; the Active Library Host validates and commits each result.",
           "evidence": [
-            "src/main/services/ai-client.service.ts",
-            "src/main/ipc/ai-client.ipc.ts",
-            "src/main/services/ai-client/ai-result-sync.projector.ts",
-            "src/renderer/stores/asset.store.ts",
-            "ai-service/app.py"
+            "src/main/background-analysis/basic-analysis-controller.ts",
+            "src/main/background-analysis/background-analysis-controller.ts",
+            "src/main/ipc/basic-analysis.ipc.ts",
+            "src/renderer/stores/asset.store.ts"
           ]
         },
         {
@@ -1657,72 +1639,53 @@
       ],
       "read_first": [
         {
-          "path": "src/shared/contracts/ai-client.contract.ts",
-          "role": "contract",
+          "path": "src/main/ipc/basic-analysis.ipc.ts",
+          "anchor": "registerBasicAnalysisIpc",
+          "role": "composition",
           "reality": "Current Implementation",
-          "reason": "Cross-process AI Client Interface and sync events.",
-          "read_mode": "full",
+          "reason": "Trusted IPC for item analysis requests.",
+          "read_mode": "symbol",
           "priority": 1,
           "required": true
         },
         {
-          "path": "src/main/ipc/ai-client.ipc.ts",
-          "anchor": "registerAiClientIpc",
-          "role": "composition",
+          "path": "src/main/background-analysis/basic-analysis-controller.ts",
+          "anchor": "createBasicAnalysisController",
+          "role": "implementation",
           "reality": "Current Implementation",
-          "reason": "Live Electron composition of AI Client polling and request handlers.",
+          "reason": "Binds each capability, runs it and hands the result to the Host.",
           "read_mode": "symbol",
           "priority": 2,
           "required": true
         },
         {
-          "path": "src/main/services/ai-client.service.ts",
-          "anchor": "class AiClientService",
+          "path": "src/main/background-analysis/background-analysis-controller.ts",
+          "anchor": "createBackgroundAnalysisController",
           "role": "implementation",
           "reality": "Current Implementation",
-          "reason": "Electron orchestration and Worker polling path.",
+          "reason": "Background scope, claims, waiting and resume.",
           "read_mode": "symbol",
           "priority": 3
         },
         {
-          "path": "src/main/services/ai-client/ai-result-sync.projector.ts",
-          "anchor": "projectAiTaskSyncAction",
-          "role": "interface",
+          "path": "src/main/background-analysis/basic-analysis-storage.ts",
+          "role": "implementation",
           "reality": "Current Implementation",
-          "reason": "Pure Worker-result projection before authoritative writes.",
-          "read_mode": "symbol",
+          "reason": "Claim-fenced evidence and current-result transactions.",
+          "read_mode": "full",
           "priority": 4
         },
         {
-          "path": "src/renderer/stores/asset.store.ts",
-          "anchor": "generateAiSuggestions",
-          "role": "caller",
-          "reality": "Current Implementation",
-          "reason": "Contextual Asset Workspace AI caller.",
-          "read_mode": "symbol",
-          "priority": 6
-        },
-        {
-          "path": "ai-service/app.py",
-          "anchor": "enqueue_tag",
-          "role": "adapter",
-          "reality": "Current Implementation",
-          "reason": "Python Worker HTTP composition and inference routes.",
-          "read_mode": "symbol",
-          "priority": 7
-        },
-        {
-          "path": "scripts/ai-client-ipc-contract.test.ts",
+          "path": "scripts/basic-analysis-controller.test.ts",
           "role": "test",
           "reality": "Current Implementation",
-          "reason": "Focused cross-process contract evidence.",
+          "reason": "Focused request, cancel and commit evidence.",
           "read_mode": "full",
           "priority": 5
         }
       ],
       "test_profiles": [
-        "ai_analysis",
-        "python_ai_worker"
+        "ai_analysis"
       ],
       "adrs": [
         {
@@ -1798,14 +1761,14 @@
         "Do not treat a Runtime Probe or installed model file as a proven Real Model Path."
       ],
       "warnings": [
-        "AI slices are partial; inspect the exact Electron-to-Worker-to-SQLite call path before claiming an automatic pipeline."
+        "Check the exact controller-to-Host commit path before claiming that a capability works."
       ],
       "documentation": [
         "docs/subsystems/ai-system.md"
       ]
     },
     "prompt-reverse": {
-      "summary": "Asset Workspace image-to-prompt actions, backend routing, native Python execution, external providers and Electron-owned result persistence.",
+      "summary": "Asset Workspace image-to-prompt actions, connection routing and Host-owned result persistence.",
       "aliases": [
         "prompt reverse",
         "user-confirmed prompt history",
@@ -1842,13 +1805,12 @@
         "renderer",
         "electron-main",
         "shared",
-        "ai-worker",
         "pi-runtime"
       ],
       "states": [
         {
           "reality": "Current Implementation",
-          "summary": "Current manual controlled-preview reverse uses VisualAiPanel and runVisionRequest with Main trusted IPC and Active Library Host; follow transport imports for gateway/response implementations. Legacy Worker is restricted, not the current authority.",
+          "summary": "Current manual controlled-preview reverse uses VisualAiPanel and runVisionRequest with Main trusted IPC and Active Library Host; follow transport imports for gateway/response implementations.",
           "evidence": [
             "src/renderer/components/asset/VisualAiPanel.tsx",
             "src/main/visual-ai/openai-vision.transport.ts",
@@ -1862,7 +1824,7 @@
           "anchor": "VisualAiPanel",
           "role": "caller",
           "reality": "Current Implementation",
-          "reason": "Current manual controlled-preview caller; no Legacy Worker authority.",
+          "reason": "Current manual controlled-preview caller.",
           "read_mode": "symbol",
           "priority": 1,
           "required": true
@@ -1905,40 +1867,24 @@
           ]
         },
         {
-          "path": "src/main/services/ai-worker/providers/qwen3vl-prompt.provider.ts",
-          "anchor": "class Qwen3vlPromptProvider",
+          "path": "src/main/ai-gateway/ai-connection-service.ts",
           "triggers": [
             "native",
-            "qwen3vl",
-            "qwen3-vl",
-            "python",
-            "本地",
-            "原生"
-          ],
-          "role": "adapter",
-          "reality": "Target Architecture",
-          "reason": "Historical native provider source retained for explicit native investigations; current product Worker path remains restricted.",
-          "read_mode": "symbol",
-          "priority": 6,
-          "required": false
-        },
-        {
-          "path": "src/main/services/ai-worker/providers/openai-compatible.provider.ts",
-          "anchor": "runPromptReverse",
-          "triggers": [
             "external",
             "openai-compatible",
             "llama-openai",
             "cloud",
+            "provider",
+            "本地",
+            "原生",
             "外部",
             "云端"
           ],
           "role": "adapter",
-          "reality": "Target Architecture",
-          "reason": "Retained legacy provider reference for explicit investigations; active reverse dispatch is the controlled-preview transport listed above.",
-          "read_mode": "symbol",
-          "priority": 6,
-          "required": false
+          "reality": "Current Implementation",
+          "reason": "Connection routing for local, host and cloud providers.",
+          "read_mode": "full",
+          "priority": 6
         }
       ],
       "test_profiles": [
@@ -1975,18 +1921,17 @@
         }
       ],
       "avoid": [
-        "Do not treat provider configuration as permission to upload an Asset or silently fall back to external inference.",
-        "Do not assume the Python FastAPI prompt endpoint is the native live path; the current native provider launches a focused Python subprocess."
+        "Do not treat provider configuration as permission to upload an Asset or silently fall back to external inference."
       ],
       "warnings": [
-        "The current AI Worker IPC writes Prompt Reverse results directly to the process-global SQLite schema; inspect that compatibility seam before changing persistence."
+        "Results are suggestions until the user confirms them; the Host owns the write."
       ],
       "documentation": [
         "docs/subsystems/ai-system.md"
       ]
     },
     "ai-runtime": {
-      "summary": "Current managed vision/OCR/retrieval/Pi execution, resource lifecycle and retained disabled legacy Runtime diagnostics.",
+      "summary": "Local inference, managed vision, OCR, retrieval and Pi execution with shared resource admission.",
       "aliases": [
         "ai runtime",
         "model runtime",
@@ -2024,8 +1969,10 @@
       "states": [
         {
           "reality": "Current Implementation",
-          "summary": "Managed vision is a current owned-process path; OCR/retrieval/Pi have separate executors. Legacy Runtime/branch/probe IPC is disabled by production composition.",
+          "summary": "Local inference, managed vision, OCR, retrieval and Pi have separate owned processes under one resource governor.",
           "evidence": [
+            "src/main/local-inference/local-inference.ts",
+            "src/main/local-ai-resources/resource-governor.ts",
             "src/main/services/ai-runtime/managed-vision-runtime.ts"
           ]
         },
@@ -2039,40 +1986,40 @@
       ],
       "read_first": [
         {
-          "path": "src/shared/contracts/ai-runtime.contract.ts",
-          "role": "contract",
+          "path": "src/main/local-inference/local-inference.ts",
+          "anchor": "createLocalInference",
+          "role": "composition",
           "reality": "Current Implementation",
-          "reason": "Shared Runtime Interface and comparable platform response shape.",
-          "read_mode": "full",
+          "reason": "Installs and runs the local analysis and search models.",
+          "read_mode": "symbol",
           "priority": 1,
-          "required": true
+          "required": false
         },
         {
-          "path": "src/main/services/ai-runtime/ai-runtime-manager.ts",
-          "anchor": "class AiRuntimeManager",
+          "path": "src/main/local-ai-resources/resource-governor.ts",
+          "anchor": "createLocalAiResourceGovernor",
           "role": "interface",
           "reality": "Current Implementation",
-          "reason": "Runtime lifecycle orchestration Module.",
+          "reason": "Device resource admission across all local executors.",
           "read_mode": "symbol",
           "priority": 2
         },
         {
-          "path": "src/main/ipc/ai-runtime.ipc.ts",
-          "anchor": "registerAiRuntimeIpc",
-          "role": "adapter",
+          "path": "src/main/ocr/ocr-controller.ts",
+          "anchor": "createOcrController",
+          "triggers": [
+            "ocr",
+            "real model path",
+            "真实模型路径",
+            "model load",
+            "模型加载"
+          ],
+          "role": "implementation",
           "reality": "Current Implementation",
-          "reason": "Current Electron Runtime IPC Adapter and composition.",
+          "reason": "OCR lifecycle and its private worker.",
           "read_mode": "symbol",
-          "priority": 3
-        },
-        {
-          "path": "src/main/services/ai-runtime/ai-runtime-host-context.ts",
-          "anchor": "createAiRuntimeHostContext",
-          "role": "adapter",
-          "reality": "Current Implementation",
-          "reason": "Host/platform dependency injection seam.",
-          "read_mode": "full",
-          "priority": 4
+          "priority": 3,
+          "required": true
         },
         {
           "path": "src/renderer/routes/AiConsolePage.tsx",
@@ -2094,34 +2041,6 @@
           "priority": 7
         },
         {
-          "path": "scripts/ai-runtime-panel-contract.test.ts",
-          "triggers": [
-            "real model path",
-            "model load",
-            "ocr real evidence",
-            "onnx",
-            "probe evidence",
-            "真实模型路径",
-            "模型加载",
-            "ocr 真实证据",
-            "探测证据"
-          ],
-          "role": "test",
-          "reality": "Current Implementation",
-          "reason": "Focused Runtime panel and probe-action evidence.",
-          "read_mode": "full",
-          "priority": 6,
-          "required": true
-        },
-        {
-          "path": "scripts/ai-runtime-manager.test.ts",
-          "role": "test",
-          "reality": "Current Implementation",
-          "reason": "Focused Runtime lifecycle evidence.",
-          "read_mode": "full",
-          "priority": 7
-        },
-        {
           "path": "src/main/services/ai-runtime/managed-vision-runtime.ts",
           "anchor": "createManagedVisionRuntime",
           "role": "composition",
@@ -2136,6 +2055,14 @@
             "模型退出",
             "模型驻留"
           ]
+        },
+        {
+          "path": "scripts/local-inference.test.ts",
+          "role": "test",
+          "reality": "Current Implementation",
+          "reason": "Install, verification, residency and exit evidence.",
+          "read_mode": "full",
+          "priority": 6
         }
       ],
       "test_profiles": [
@@ -2177,7 +2104,6 @@
         "Do not branch product workflow or response shapes merely because Runtime adapters differ by OS."
       ],
       "warnings": [
-        "Legacy ai-runtime.ipc.ts and ai-runtime-manager tests are retained seams, not ordinary enabled Runtime controls.",
         "Real-model, device and platform qualification must be checked independently from probes or source wiring."
       ],
       "documentation": [
@@ -2185,7 +2111,7 @@
       ]
     },
     "model-library": {
-      "summary": "Current managed model inventory/source/transfer plus contained legacy mutation seams and separate signed-catalog architecture.",
+      "summary": "Model installation, inventory, sources and transfer, plus the separate signed-catalog architecture.",
       "aliases": [
         "model library",
         "model weight",
@@ -2231,14 +2157,14 @@
         "electron-main",
         "renderer",
         "preload",
-        "shared",
-        "ai-worker"
+        "shared"
       ],
       "states": [
         {
           "reality": "Current Implementation",
-          "summary": "Formal managed-model inventory, verified source/transfer and explicit use coexist with contained old mutation channels; the signed Catalog core/pilot is a separate bounded path.",
+          "summary": "One action installs the required local models; the managed inventory and the signed catalog pilot are separate paths.",
           "evidence": [
+            "src/main/local-inference/local-models.ts",
             "src/main/model-library-workspace/managed-model-library.ts"
           ]
         },
@@ -2254,101 +2180,24 @@
       ],
       "read_first": [
         {
-          "path": "src/main/services/ai-models/legacy-model-mutation.policy.ts",
-          "anchor": "blockLegacyModelMutation",
-          "role": "interface",
+          "path": "src/main/local-inference/local-models.ts",
+          "anchor": "LOCAL_MODEL_FILES",
+          "role": "contract",
           "reality": "Current Implementation",
-          "reason": "Single fail-closed result used by every active legacy model-mutation entry point.",
+          "reason": "Pinned files, sizes and SHA-256 values of the required local models.",
           "read_mode": "symbol",
           "priority": 1,
           "required": true
         },
         {
-          "path": "src/main/ipc/ai-model.ipc.ts",
-          "anchor": "registerAiModelIpc",
-          "role": "adapter",
+          "path": "src/main/local-inference/local-inference.ts",
+          "anchor": "createLocalInference",
+          "role": "implementation",
           "reality": "Current Implementation",
-          "reason": "Live direct-model listing, blocked mutation requests and best-effort legacy cancellation.",
+          "reason": "Download, verify, activate and remove the required models.",
           "read_mode": "symbol",
           "priority": 2,
           "required": true
-        },
-        {
-          "path": "src/main/ipc/llama-runtime.ipc.ts",
-          "anchor": "registerLlamaRuntimeIpc",
-          "triggers": [
-            "llama",
-            "gguf",
-            "mmproj",
-            "combined installer",
-            "组合安装"
-          ],
-          "role": "adapter",
-          "reality": "Current Implementation",
-          "reason": "Read-only plan and detection remain available while the legacy combined Runtime/GGUF install start is blocked.",
-          "read_mode": "symbol",
-          "priority": 3
-        },
-        {
-          "path": "src/main/ipc/cooperative-model.ipc.ts",
-          "anchor": "registerCooperativeModelIpc",
-          "triggers": [
-            "cooperative model",
-            "clip",
-            "siglip",
-            "ocr model",
-            "协作模型"
-          ],
-          "role": "adapter",
-          "reality": "Current Implementation",
-          "reason": "Separate cooperative-model listing with blocked acquisition/deletion and best-effort legacy cancellation.",
-          "read_mode": "symbol",
-          "priority": 4
-        },
-        {
-          "path": "src/shared/workflows/model-artifact-readiness.workflow.ts",
-          "anchor": "projectModelArtifactRowDisplay",
-          "triggers": [
-            "readiness",
-            "progress",
-            "artifact row",
-            "quantization",
-            "quantized",
-            "gguf",
-            "variant",
-            "就绪",
-            "进度",
-            "校验",
-            "验证",
-            "激活",
-            "可用",
-            "量化",
-            "变体"
-          ],
-          "role": "interface",
-          "reality": "Current Implementation",
-          "reason": "Pure model artifact readiness and progress display projection.",
-          "read_mode": "symbol",
-          "priority": 5
-        },
-        {
-          "path": "ai-service/models/wd_tagger.py",
-          "anchor": "def load",
-          "triggers": [
-            "worker",
-            "implicit download",
-            "local only",
-            "huggingface",
-            "wd tagger",
-            "translation",
-            "隐式下载",
-            "仅本地"
-          ],
-          "role": "implementation",
-          "reality": "Current Implementation",
-          "reason": "Representative Worker loader that now fails locally instead of fetching missing artifacts.",
-          "read_mode": "symbol",
-          "priority": 6
         },
         {
           "path": "src/main/model-library-workspace/managed-model-library.ts",
@@ -2364,6 +2213,22 @@
             "模型库存",
             "本地模型"
           ]
+        },
+        {
+          "path": "src/main/model-library-workspace/model-file-transfer.ts",
+          "triggers": [
+            "download",
+            "resume",
+            "checksum",
+            "下载",
+            "续传",
+            "校验"
+          ],
+          "role": "implementation",
+          "reality": "Current Implementation",
+          "reason": "Resumable, verified file transfer.",
+          "read_mode": "full",
+          "priority": 4
         }
       ],
       "test_profiles": [
@@ -2418,11 +2283,9 @@
       ],
       "avoid": [
         "Do not download, delete, verify or inspect model weights during a routing query or without approval for the exact high-risk action.",
-        "Do not treat model weights as Runtime Packages or infer that filesystem presence is a verified install transaction.",
-        "Do not re-enable a legacy downloader while the pinned, verified, transactional Model Artifact Installer is absent."
+        "Do not treat model weights as Runtime Packages or infer that filesystem presence is a verified install transaction."
       ],
       "warnings": [
-        "Legacy direct/cooperative/Llama mutation policies do not describe every current managed-model action.",
         "Downloaded, structurally valid, runtime-supported and real-inference-qualified are separate states; development validation never downloads weights."
       ],
       "documentation": [
@@ -2977,8 +2840,7 @@
           "summary": "The live Electron composition exposes a dedicated Model Library route, exact IPC/Preload bridge and AI Console status link; this build fails closed because no publisher-signed release Catalog is embedded.",
           "evidence": [
             "src/main/index.ts",
-            "src/main/ipc/model-library-workspace.ipc.ts",
-            "src/preload/model-library-workspace.preload.ts"
+            "src/main/ipc/model-library-workspace.ipc.ts"
           ]
         },
         {
@@ -3108,7 +2970,7 @@
       ]
     },
     "runtime-package": {
-      "summary": "Explicit Runtime Package manifest selection, validation, execution, progress and managed installation.",
+      "summary": "Installation, verification and rollback of the local inference engine package.",
       "aliases": [
         "runtime package",
         "runtime installer",
@@ -3144,13 +3006,10 @@
       "states": [
         {
           "reality": "Current Implementation",
-          "summary": "Runtime Package contracts, isolated session/executor checks and legacy UI exist; the current production IPC composition keeps Runtime Package operations disabled.",
+          "summary": "The local inference installer downloads the pinned engine archive, verifies it and activates it. The former generic Runtime Package channel was removed (ADR 0501).",
           "evidence": [
-            "src/main/index.ts",
-            "src/shared/contracts/runtime-package.contract.ts",
-            "src/main/ipc/runtime-package.ipc.ts",
-            "src/main/runtime-package/runtime-package-session.service.ts",
-            "src/main/runtime-package/runtime-package-executor.ts"
+            "src/main/local-inference/local-inference.ts",
+            "src/main/services/ai-runtime/managed-gguf-packages.ts"
           ]
         },
         {
@@ -3164,93 +3023,32 @@
       ],
       "read_first": [
         {
-          "path": "src/shared/contracts/runtime-package.contract.ts",
-          "anchor": "CHANNEL_RUNTIME_PACKAGE_EXECUTE_SELECTION",
-          "role": "contract",
+          "path": "src/main/services/ai-runtime/managed-gguf-packages.ts",
+          "anchor": "createManagedGgufPackages",
+          "role": "implementation",
           "reality": "Current Implementation",
-          "reason": "Public selection, confirmation, execution-status and error compatibility seam.",
-          "read_mode": "full",
+          "reason": "Pinned engine archives, verification and installation.",
+          "read_mode": "symbol",
           "priority": 1,
           "required": true
         },
         {
-          "path": "src/main/ipc/main-ipc-composition.ts",
-          "anchor": "registerMainIpcComposition",
+          "path": "src/main/local-inference/local-inference.ts",
+          "anchor": "createLocalInference",
           "role": "composition",
           "reality": "Current Implementation",
-          "reason": "Current IPC composition; Runtime Package operations remain explicitly disabled.",
+          "reason": "One-click installation state and recovery.",
           "read_mode": "symbol",
           "priority": 2,
-          "required": true
+          "required": false
         },
         {
-          "path": "src/main/ipc/runtime-package.ipc.ts",
-          "anchor": "registerRuntimePackageIpc",
-          "role": "adapter",
+          "path": "scripts/local-inference.test.ts",
+          "role": "test",
           "reality": "Current Implementation",
-          "reason": "Trusted local manifest picker and Runtime Package IPC Adapter.",
-          "read_mode": "symbol",
-          "priority": 3,
-          "required": true
-        },
-        {
-          "path": "src/main/runtime-package/runtime-package-session.service.ts",
-          "anchor": "class RuntimePackageSessionService",
-          "role": "interface",
-          "reality": "Current Implementation",
-          "reason": "Process-local selection authority, confirmation, execution retention and status Interface.",
-          "read_mode": "symbol",
-          "priority": 4,
-          "required": true
-        },
-        {
-          "path": "src/main/runtime-package/runtime-package-executor.ts",
-          "anchor": "class FileSystemRuntimePackageExecutor",
-          "role": "implementation",
-          "reality": "Current Implementation",
-          "reason": "Serialized download, verification, extraction, installation and rollback orchestration.",
-          "read_mode": "symbol",
-          "priority": 5
-        },
-        {
-          "path": "src/main/runtime-package/runtime-package-source.ts",
-          "anchor": "createLocalRuntimePackageSource",
-          "triggers": [
-            "source",
-            "remote",
-            "catalog",
-            "github",
-            "mirror",
-            "offline",
-            "来源",
-            "远程",
-            "目录",
-            "镜像",
-            "离线"
-          ],
-          "role": "adapter",
-          "reality": "Current Implementation",
-          "reason": "Current local/bundled source boundary and explicit remote-source rejection.",
+          "reason": "Install, resume and failure evidence.",
           "read_mode": "full",
-          "priority": 5
-        },
-        {
-          "path": "src/shared/workflows/runtime-package-product.workflow.ts",
-          "anchor": "projectRuntimePackageSelectionDisplay",
-          "triggers": [
-            "status",
-            "progress",
-            "error",
-            "projection",
-            "状态",
-            "进度",
-            "错误"
-          ],
-          "role": "interface",
-          "reality": "Current Implementation",
-          "reason": "Pure selection, execution and error display projection.",
-          "read_mode": "full",
-          "priority": 6
+          "priority": 4
         }
       ],
       "test_profiles": [
@@ -3305,7 +3103,7 @@
         "Do not treat Runtime Packages as model weights or application update artifacts."
       ],
       "warnings": [
-        "Current production Runtime Package operations are disabled; isolated local-manifest tests do not prove a live installation path. Remote catalog, mirrors and offline-full distribution remain unimplemented."
+        "Signed remote engine catalogs, mirrors and offline distributions are not implemented."
       ],
       "documentation": [
         "docs/subsystems/ai-system.md"
@@ -3356,7 +3154,6 @@
             "src/main/services/settings.service.ts",
             "src/main/ipc/settings.ipc.ts",
             "src/renderer/stores/settings.store.ts",
-            "src/main/path-migration/path-migration-executor.ts",
             "src/main/platform/path-resolver.ts",
             "src/renderer/routes/Settings.tsx"
           ]
@@ -3466,23 +3263,6 @@
           "priority": 6
         },
         {
-          "path": "src/main/path-migration/path-migration-executor.ts",
-          "triggers": [
-            "migration",
-            "migrate",
-            "move path",
-            "rollback",
-            "迁移",
-            "移动路径",
-            "回滚"
-          ],
-          "role": "implementation",
-          "reality": "Current Implementation",
-          "reason": "Current explicit migration executor.",
-          "read_mode": "full",
-          "priority": 7
-        },
-        {
           "path": "scripts/settings-migration.test.ts",
           "triggers": [
             "migration",
@@ -3497,7 +3277,7 @@
           "reality": "Current Implementation",
           "reason": "Focused migration planning and rollback evidence.",
           "read_mode": "full",
-          "priority": 8
+          "priority": 7
         }
       ],
       "test_profiles": [

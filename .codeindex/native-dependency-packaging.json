@@ -29,7 +29,7 @@
   "pathChecks": {
     "sqlitePathUsesManagedDatabaseDir": false,
     "userDataPathUsesElectronUserData": false,
-    "sqlitePathGap": "src/main/db/index.ts still resolves the runtime database from homedir()/DesignAssetManager; actual migration is reserved for Phase 13.",
+    "sqlitePathGap": "none: each library database is opened by the Active Library Host from the library the user chose.",
     "preloadEntryPoints": [
       "src/preload/index.ts",
       "src/preload/browser.ts"

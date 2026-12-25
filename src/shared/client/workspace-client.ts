@@ -4,7 +4,7 @@ import type { VectorApi } from '../contracts/vector-trace.contract'
 import type { AiResourcePolicy } from '../contracts/local-ai-resources.contract'
 import type {WorkScope,WorkResult} from '../contracts/work-set.contract'
 import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
-import type { WorkspaceDraftApi, WorkspaceDraftInput, WorkspaceDraftScope } from '../contracts/workspace-draft.contract'
+import type { WorkspaceDraftApi, WorkspaceDraftInput } from '../contracts/workspace-draft.contract'
 import type { TransitionReview } from '../contracts/workspace-transition.contract'
 import {CREATIVE_READ,CREATIVE_SAVE,type CreativeRead,type CreativeSave,type CreativeSnapshot} from '../contracts/creative-notes.contract'
 import { LIBRARY_FORMAT_READ, LIBRARY_FORMAT_UPGRADE, type LibraryFormat } from '../contracts/library-format.contract'
@@ -45,92 +45,6 @@ import {
   CHANNEL_AI_BACKEND_SAVE
 } from '../contracts/ai-backend.contract'
 import type { AiBackendActionRequest, AiBackendDeleteRequest, AiBackendSaveRequest } from '../contracts/ai-backend.contract'
-import {
-  CHANNEL_LLAMA_RUNTIME_CANCEL_INSTALL,
-  CHANNEL_LLAMA_RUNTIME_CREATE_INSTALL_PLAN,
-  CHANNEL_LLAMA_RUNTIME_DETECT_HARDWARE,
-  CHANNEL_LLAMA_RUNTIME_GET_STATUS,
-  CHANNEL_LLAMA_RUNTIME_START_INSTALL,
-  CHANNEL_LLAMA_RUNTIME_START_SERVER,
-  CHANNEL_LLAMA_RUNTIME_STOP_SERVER,
-  CHANNEL_LLAMA_RUNTIME_TEST_SERVER,
-  llamaRuntimeInstallProgressChannel
-} from '../contracts/llama-runtime.contract'
-import type { LlamaCreateInstallPlanRequest, LlamaServerControlRequest, LlamaStartInstallRequest } from '../contracts/llama-runtime.contract'
-import {
-  CHANNEL_OCR_CHECK_ENVIRONMENT,
-  CHANNEL_OCR_INSTALL_EASYOCR,
-  CHANNEL_OCR_CANCEL_INSTALL,
-  CHANNEL_OCR_GET_INSTALL_LOG,
-  CHANNEL_OCR_INSTALL_LOG_UPDATE
-} from '../contracts/ocr-dependency.contract'
-import {
-  CHANNEL_DOCTOR_CLEAR_LAST_REPORT,
-  CHANNEL_DOCTOR_GET_LAST_REPORT,
-  CHANNEL_DOCTOR_LIST_CHECKS,
-  CHANNEL_DOCTOR_REPAIR_CHECK,
-  CHANNEL_DOCTOR_RUN_ALL,
-  CHANNEL_DOCTOR_RUN_CHECK,
-  CHANNEL_DOCTOR_RUN_CHECKS
-} from '../contracts/doctor.contract'
-import type { DoctorRepairCheckRequest, DoctorRunCheckRequest, DoctorRunRequest } from '../contracts/doctor.contract'
-import {
-  CHANNEL_AI_RUNTIME_GET_ACTIVE_RUNTIME,
-  CHANNEL_AI_RUNTIME_GET_CLIP_SIGLIP_ONNX_STATUS,
-  CHANNEL_AI_RUNTIME_GET_RUNTIME_STATE,
-  CHANNEL_AI_RUNTIME_GET_MACOS_AI_BRANCH_STATUS,
-  CHANNEL_AI_RUNTIME_GET_MACOS_CAPABILITIES,
-  CHANNEL_AI_RUNTIME_GET_WINDOWS_CAPABILITIES,
-  CHANNEL_AI_RUNTIME_GET_PYTHON_MPS_STATUS,
-  CHANNEL_AI_RUNTIME_GET_PYTHON_CUDA_STATUS,
-  CHANNEL_AI_RUNTIME_GET_WINDOWS_AI_BRANCH_STATUS,
-  CHANNEL_AI_RUNTIME_HEALTH_CHECK,
-  CHANNEL_AI_RUNTIME_HEALTH_CHECK_ALL,
-  CHANNEL_AI_RUNTIME_LIST_RUNTIMES,
-  CHANNEL_AI_RUNTIME_PROBE_ONNX_MODEL_LOAD,
-  CHANNEL_AI_RUNTIME_PROBE_OCR_REAL_EVIDENCE,
-  CHANNEL_AI_RUNTIME_PROBE_PYTHON_MPS_EXECUTION,
-  CHANNEL_AI_RUNTIME_PROBE_PYTHON_CUDA_EXECUTION,
-  CHANNEL_AI_RUNTIME_RESTART_RUNTIME,
-  CHANNEL_AI_RUNTIME_SELECT_ACTIVE_RUNTIME,
-  CHANNEL_AI_RUNTIME_START_RUNTIME,
-  CHANNEL_AI_RUNTIME_STOP_RUNTIME,
-  CHANNEL_AI_RUNTIME_UPDATE_RUNTIME_CONFIG,
-  type AiRuntimeOnnxModelLoadProbeRequest
-} from '../contracts/ai-runtime.contract'
-import {
-  CHANNEL_AI_ENQUEUE_TAG,
-  CHANNEL_AI_MODEL_STATUS,
-  CHANNEL_AI_MODEL_UNLOAD,
-  CHANNEL_AI_PROCESS_BATCH,
-  CHANNEL_AI_ROUTING_PREVIEW,
-  EVENT_AI_TASK_SYNCED,
-  type AiTaskSyncedEvent,
-  type EnqueueTagRequest,
-  type RoutingPreviewRequest
-} from '../contracts/ai-client.contract'
-import type { AiRuntimeConfig } from '../types/ai-runtime.types'
-import {
-  CHANNEL_SETTINGS_MIGRATION_ANALYZE,
-  CHANNEL_SETTINGS_MIGRATION_CREATE_PLAN,
-  CHANNEL_SETTINGS_MIGRATION_DRY_RUN,
-  CHANNEL_SETTINGS_MIGRATION_LIST_BACKUPS
-} from '../contracts/settings-migration.contract'
-import type {
-  SettingsMigrationAnalyzeRequest,
-  SettingsMigrationCreatePlanRequest,
-  SettingsMigrationDryRunRequest,
-  SettingsMigrationListBackupsRequest
-} from '../contracts/settings-migration.contract'
-import {
-  CHANNEL_RUNTIME_PACKAGE_EXECUTE_SELECTION,
-  CHANNEL_RUNTIME_PACKAGE_GET_EXECUTION_STATUS,
-  CHANNEL_RUNTIME_PACKAGE_SELECT_LOCAL_MANIFEST
-} from '../contracts/runtime-package.contract'
-import type {
-  RuntimePackageExecuteSelectionRequest,
-  RuntimePackageGetExecutionStatusRequest
-} from '../contracts/runtime-package.contract'
 import { createModelLibraryWorkspacePreloadApi } from
   './model-library-workspace.client'
 import { createLegacyReadOnlyWorkspaceClient } from './legacy-readonly-workspace.client'
@@ -444,30 +358,14 @@ return Object.freeze({
       tagAliases: asset.tagAliases ?? []
     }))
   },
-  saveAsset: (asset: any, tags?: string[]) => transport.invoke('assets:save', { asset, tags }),
-  deleteAsset: (_id: string) => Promise.resolve({ success: false, error: 'Legacy asset deletion is disabled for Active Library data.', code: 'LEGACY_DELETE_DISABLED' }),
-  extractColorPalette: (filePath: string, textBoxes?: any[]) => transport.invoke('assets:extract-palette', { filePath, textBoxes }),
-  triggerExtractSave: (assetId: string, filePath: string) => transport.invoke('assets:trigger-extract-save', { assetId, filePath }),
-
-  // Listen for AI task completion and SQLite sync event
-  onAiTaskSynced: (callback: (event: ClientEvent, data: AiTaskSyncedEvent) => void) => {
-    transport.on(EVENT_AI_TASK_SYNCED, callback)
-    return () => {
-      transport.removeListener(EVENT_AI_TASK_SYNCED, callback)
-    }
-  },
 
   // Tags IPC API
   tagCreate: async (input: any) => { const result = await transport.invoke('tag:create', input); return result?.success ? { success: true, tag: result.value.tag } : result },
   tagUpdate: async (id: string, input: any, expected?: { name: string; type: string; color: string | null }) => { const result = await transport.invoke('tag:update', { id, input, ...(expected === undefined ? {} : { expected }) }); return result?.success ? { success: true, tag: result.value } : result },
-  tagDelete: (id: string) => transport.invoke('tag:delete', id),
-  tagMerge: (sourceTagId: string, targetTagId: string) => transport.invoke('tag:merge', { sourceTagId, targetTagId }),
-  tagGet: async (id: string) => { const result = await transport.invoke('tag:get', id); return result?.success ? { success: true, tag: result.value } : result },
   tagList: async (filter?: any) => {
     const result = await transport.invoke('tag:list', filter)
     return result?.success ? { success: true, tags: result.value } : result
   },
-  tagSearch: async (query: string) => { const result = await transport.invoke('tag:search', query); return result?.success ? { success: true, tags: result.value } : result },
   tagCreateAlias: (tagId: string, alias: string) => transport.invoke('tag:create-alias', { tagId, alias }),
   tagRemoveAlias: (tagId: string, alias: string) => transport.invoke('tag:remove-alias', { tagId, alias }),
   tagSetParent: (tagId: string, parentId: string | null, expectedParentId?: string | null) => transport.invoke('tag:set-parent', { tagId, parentId, ...(expectedParentId === undefined ? {} : { expectedParentId }) }),
@@ -477,35 +375,10 @@ return Object.freeze({
   assetTagRemove: async (assetId: string, tagId: string) => { const result = await transport.invoke('asset-tag:remove', { assetId, tagId }); return result?.success ? { success: true } : result },
   assetTagBatchAdd: (assetIds: string[], tagIds: string[], options?: any, scope?: OrganizationScope) => transport.invoke('asset-tag:batch-add', { assetIds, tagIds, options, ...(scope && {scope}) }),
   assetTagBatchRemove: (assetIds: string[], tagIds: string[], scope?: OrganizationScope) => transport.invoke('asset-tag:batch-remove', { assetIds, tagIds, ...(scope && {scope}) }),
-  assetTagReplace: (assetIds: string[], oldTagId: string, newTagId: string) => transport.invoke('asset-tag:replace', { assetIds, oldTagId, newTagId }),
   assetTagListByAsset: async (assetId: string) => {
     const result = await transport.invoke('asset-tag:list-by-asset', { assetId })
     return result?.success ? { success: true, relations: result.value } : result
   },
-  assetTagConfirmAi: (assetTagId: string) => transport.invoke('asset-tag:confirm-ai', assetTagId),
-  assetTagRejectAi: (assetTagId: string) => transport.invoke('asset-tag:reject-ai', assetTagId),
-
-  // Tag Search IPC API
-  tagSearchAssets: async (queries: string[]) => { const result = await transport.invoke('tag-search:assets', queries); return result?.success ? { success: true, assets: result.value } : result },
-  tagSearchUntagged: async () => { const result = await transport.invoke('tag-search:untagged'); return result?.success ? { success: true, assets: result.value } : result },
-  tagSearchAiPending: () => transport.invoke('tag-search:ai-pending'),
-
-  // REST AI Client IPC API
-  aiEnqueueTag: (assetId: string, filePath: string, priority?: number, modelsToRun?: EnqueueTagRequest['modelsToRun']) => transport.invoke(
-    CHANNEL_AI_ENQUEUE_TAG,
-    { assetId, filePath, priority, modelsToRun } satisfies EnqueueTagRequest
-  ),
-  aiProcessBatch: () => transport.invoke(CHANNEL_AI_PROCESS_BATCH),
-  aiModelStatus: () => transport.invoke(CHANNEL_AI_MODEL_STATUS),
-  aiModelUnload: () => transport.invoke(CHANNEL_AI_MODEL_UNLOAD),
-  aiRoutingPreview: (filePath: string) => transport.invoke(
-    CHANNEL_AI_ROUTING_PREVIEW,
-    { filePath } satisfies RoutingPreviewRequest
-  ),
-
-  // Custom Category Overrides API
-  assetsSaveCustomCategory: (assetId: string, category: string) => transport.invoke('assets:save-custom-category', { assetId, category }),
-  assetsGetCustomCategory: (assetId: string) => transport.invoke('assets:get-custom-category', assetId),
 
   // Caption operations API
   updateAssetCaption: async (assetId: string, caption: string, expectedCaption?: string) => { const result = await transport.invoke('assets:update-caption', { assetId, caption, ...(expectedCaption === undefined ? {} : { expectedCaption }) }); return result?.success ? { success: true } : result },
@@ -523,134 +396,6 @@ return Object.freeze({
   aiBackendDelete: (request: AiBackendDeleteRequest, expected?: AiBackendConfig | null) => transport.invoke(CHANNEL_AI_BACKEND_DELETE, request, expected),
   aiBackendHealthCheck: (request: AiBackendActionRequest) => transport.invoke(CHANNEL_AI_BACKEND_HEALTH_CHECK, request),
   aiBackendListModels: (request: AiBackendActionRequest) => transport.invoke(CHANNEL_AI_BACKEND_LIST_MODELS, request),
-  llamaRuntimeDetectHardware: () => transport.invoke(CHANNEL_LLAMA_RUNTIME_DETECT_HARDWARE),
-  llamaRuntimeCreateInstallPlan: (request?: LlamaCreateInstallPlanRequest) => transport.invoke(CHANNEL_LLAMA_RUNTIME_CREATE_INSTALL_PLAN, request),
-  llamaRuntimeStartInstall: (request: LlamaStartInstallRequest) => transport.invoke(CHANNEL_LLAMA_RUNTIME_START_INSTALL, request),
-  llamaRuntimeCancelInstall: () => transport.invoke(CHANNEL_LLAMA_RUNTIME_CANCEL_INSTALL),
-  llamaRuntimeGetStatus: () => transport.invoke(CHANNEL_LLAMA_RUNTIME_GET_STATUS),
-  llamaRuntimeStartServer: (request?: LlamaServerControlRequest) => transport.invoke(CHANNEL_LLAMA_RUNTIME_START_SERVER, request),
-  llamaRuntimeStopServer: () => transport.invoke(CHANNEL_LLAMA_RUNTIME_STOP_SERVER),
-  llamaRuntimeTestServer: (request?: LlamaServerControlRequest) => transport.invoke(CHANNEL_LLAMA_RUNTIME_TEST_SERVER, request),
-  llamaRuntimeOpenInstallRoot: () => transport.invoke('llama-runtime:open-install-root'),
-  llamaHealthCheck: (baseUrl?: string) => transport.invoke("llama-runtime:health-check", { baseUrl }),
-  llamaRuntimeListLocalModels: () => transport.invoke('llama-runtime:list-local-models'),
-  onLlamaRuntimeInstallProgress: (installId: string, callback: (event: any, data: any) => void) => {
-    const channel = llamaRuntimeInstallProgressChannel(installId)
-    transport.on(channel, callback)
-    return () => {
-      transport.removeListener(channel, callback)
-    }
-  },
-
-  // OCR R3 dependency and dynamic pip install APIs
-  ocrCheckEnvironment: () => transport.invoke(CHANNEL_OCR_CHECK_ENVIRONMENT),
-  ocrInstallEasyOcr: () => transport.invoke(CHANNEL_OCR_INSTALL_EASYOCR),
-  ocrInstallCompressedTensors: () => transport.invoke('ocr:install-compressed-tensors'),
-  ocrCancelInstall: () => transport.invoke(CHANNEL_OCR_CANCEL_INSTALL),
-  ocrGetInstallLog: (currentCount?: number) => transport.invoke(CHANNEL_OCR_GET_INSTALL_LOG),
-  onOcrInstallLog: (callback: (event: any, message: string) => void) => {
-    transport.on(CHANNEL_OCR_INSTALL_LOG_UPDATE, callback)
-    return () => {
-      transport.removeListener(CHANNEL_OCR_INSTALL_LOG_UPDATE, callback)
-    }
-  },
-
-  // AI Worker IPC API
-  aiWorkerRunPromptReverse: (params: { assetId: string; filePath: string; modelId: string; modelPath: string }) => transport.invoke('ai-worker:run-prompt-reverse', params),
-  aiWorkerGetGpuStatus: () => transport.invoke('ai-worker:get-gpu-status'),
-  aiWorkerClearGpuMemory: () => transport.invoke('ai-worker:clear-gpu-memory'),
-
-  // Doctor IPC API
-  doctor: {
-    runAll: (request?: DoctorRunRequest) => transport.invoke(CHANNEL_DOCTOR_RUN_ALL, request),
-    runChecks: (checkIds: string[], request?: Omit<DoctorRunRequest, 'checkIds'>) => transport.invoke(CHANNEL_DOCTOR_RUN_CHECKS, { ...request, checkIds }),
-    runCheck: (checkId: string, request?: Omit<DoctorRunCheckRequest, 'checkId'>) => transport.invoke(CHANNEL_DOCTOR_RUN_CHECK, { ...request, checkId }),
-    repairCheck: (checkId: string, request?: Omit<DoctorRepairCheckRequest, 'checkId'>) => transport.invoke(CHANNEL_DOCTOR_REPAIR_CHECK, { ...request, checkId }),
-    getLastReport: () => transport.invoke(CHANNEL_DOCTOR_GET_LAST_REPORT),
-    clearLastReport: () => transport.invoke(CHANNEL_DOCTOR_CLEAR_LAST_REPORT),
-    listChecks: () => transport.invoke(CHANNEL_DOCTOR_LIST_CHECKS)
-  },
-
-  // AI Runtime IPC API
-  aiRuntime: {
-    listRuntimes: () => transport.invoke(CHANNEL_AI_RUNTIME_LIST_RUNTIMES),
-    getRuntimeState: (runtimeId: string) => transport.invoke(CHANNEL_AI_RUNTIME_GET_RUNTIME_STATE, { runtimeId }),
-    getActiveRuntime: () => transport.invoke(CHANNEL_AI_RUNTIME_GET_ACTIVE_RUNTIME),
-    getMacOSCapabilities: () => transport.invoke(CHANNEL_AI_RUNTIME_GET_MACOS_CAPABILITIES),
-    getWindowsCapabilities: () => transport.invoke(CHANNEL_AI_RUNTIME_GET_WINDOWS_CAPABILITIES),
-    getMacOSAiBranchStatus: () => transport.invoke(CHANNEL_AI_RUNTIME_GET_MACOS_AI_BRANCH_STATUS),
-    getWindowsAiBranchStatus: () => transport.invoke(CHANNEL_AI_RUNTIME_GET_WINDOWS_AI_BRANCH_STATUS),
-    getPythonMpsStatus: () => transport.invoke(CHANNEL_AI_RUNTIME_GET_PYTHON_MPS_STATUS),
-    getPythonCudaStatus: () => transport.invoke(CHANNEL_AI_RUNTIME_GET_PYTHON_CUDA_STATUS),
-    probePythonMpsRuntime: () => transport.invoke(CHANNEL_AI_RUNTIME_PROBE_PYTHON_MPS_EXECUTION),
-    probePythonCudaRuntime: () => transport.invoke(CHANNEL_AI_RUNTIME_PROBE_PYTHON_CUDA_EXECUTION),
-    getClipSiglipOnnxStatus: () => transport.invoke(CHANNEL_AI_RUNTIME_GET_CLIP_SIGLIP_ONNX_STATUS),
-    probeOnnxModelLoad: (request?: AiRuntimeOnnxModelLoadProbeRequest) => transport.invoke(CHANNEL_AI_RUNTIME_PROBE_ONNX_MODEL_LOAD, request),
-    probeOcrRealEvidence: () => transport.invoke(CHANNEL_AI_RUNTIME_PROBE_OCR_REAL_EVIDENCE),
-    selectActiveRuntime: (runtimeId: string) => transport.invoke(CHANNEL_AI_RUNTIME_SELECT_ACTIVE_RUNTIME, { runtimeId }),
-    startRuntime: (runtimeId: string) => transport.invoke(CHANNEL_AI_RUNTIME_START_RUNTIME, { runtimeId }),
-    stopRuntime: (runtimeId: string) => transport.invoke(CHANNEL_AI_RUNTIME_STOP_RUNTIME, { runtimeId }),
-    restartRuntime: (runtimeId: string) => transport.invoke(CHANNEL_AI_RUNTIME_RESTART_RUNTIME, { runtimeId }),
-    healthCheck: (runtimeId: string) => transport.invoke(CHANNEL_AI_RUNTIME_HEALTH_CHECK, { runtimeId }),
-    healthCheckAll: () => transport.invoke(CHANNEL_AI_RUNTIME_HEALTH_CHECK_ALL),
-    updateRuntimeConfig: (runtimeId: string, config: Partial<AiRuntimeConfig>) => transport.invoke(CHANNEL_AI_RUNTIME_UPDATE_RUNTIME_CONFIG, { runtimeId, config })
-  },
-
-  // Runtime Package IPC API
-  runtimePackage: {
-    selectLocalManifest: () => transport.invoke(CHANNEL_RUNTIME_PACKAGE_SELECT_LOCAL_MANIFEST),
-    executeSelection: (request: RuntimePackageExecuteSelectionRequest) => transport.invoke(
-      CHANNEL_RUNTIME_PACKAGE_EXECUTE_SELECTION,
-      request
-    ),
-    getExecutionStatus: (request: RuntimePackageGetExecutionStatusRequest) => transport.invoke(
-      CHANNEL_RUNTIME_PACKAGE_GET_EXECUTION_STATUS,
-      request
-    )
-  },
-
-  // Settings Migration IPC API
-  settingsMigration: {
-    createPlan: (request?: SettingsMigrationCreatePlanRequest) => transport.invoke(CHANNEL_SETTINGS_MIGRATION_CREATE_PLAN, request),
-    dryRun: (request?: SettingsMigrationDryRunRequest) => transport.invoke(CHANNEL_SETTINGS_MIGRATION_DRY_RUN, request),
-    analyze: (request?: SettingsMigrationAnalyzeRequest) => transport.invoke(CHANNEL_SETTINGS_MIGRATION_ANALYZE, request),
-    listBackups: (request?: SettingsMigrationListBackupsRequest) => transport.invoke(CHANNEL_SETTINGS_MIGRATION_LIST_BACKUPS, request)
-  },
-
-  // AI Model IPC API
-  aiModelList: () => transport.invoke('ai-model:list'),
-  aiModelDownload: (modelId: string) => transport.invoke('ai-model:download', { modelId }),
-  aiModelCancelDownload: (modelId: string) => transport.invoke('ai-model:cancel-download', { modelId }),
-  aiModelDelete: (modelId: string) => transport.invoke('ai-model:delete', { modelId }),
-  aiModelVerifyCompatibility: (modelId: string) => transport.invoke('ai-model:verify-compatibility', { modelId }),
-  onAiModelDownloadProgress: (modelId: string, callback: (event: any, data: any) => void) => {
-    const channel = `ai-model:download-progress:${modelId}`
-    transport.on(channel, callback)
-    return () => {
-      transport.removeListener(channel, callback)
-    }
-  },
-
-  // Cooperative Model IPC API
-  cooperativeModelList: () => transport.invoke("cooperative-model:list"),
-  cooperativeModelDownload: (modelId: string) => transport.invoke("cooperative-model:download", { modelId }),
-  cooperativeModelCancelDownload: (modelId: string) => transport.invoke("cooperative-model:cancel-download", { modelId }),
-  cooperativeModelDelete: (modelId: string) => transport.invoke("cooperative-model:delete", { modelId }),
-  onCooperativeModelDownloadProgress: (modelId: string, callback: (event: any, data: any) => void) => {
-    const channel = "cooperative-model:download-progress:" + modelId
-    transport.on(channel, callback)
-    return () => {
-      transport.removeListener(channel, callback)
-    }
-  },
-
-  // macOS AI dependency installer
-  macosAiInstallDeps: () => transport.invoke('macos-ai:install-deps'),
-
-  // Path Governance APIs
-  getAssetLibraryPathGovernanceReport: () => transport.invoke('assets:path-governance-report'),
-  applyPathMigration: (options?: { deleteLegacyFiles?: boolean }) => transport.invoke('assets:apply-path-migration', options),
-  getPathMigrationReport: () => transport.invoke('assets:path-migration-report')
 })
 
 }

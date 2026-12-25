@@ -115,7 +115,7 @@ App profile 拥有恢复草稿，Library 拥有明确提交的业务内容。收
 - `npm run test-native-open-dialog`
 - `npm run test-asset-store-loading`
 
-媒体源码：[work-media-storage](../../src/main/work-mode/work-media-storage.ts)，[媒体控制器](../../src/main/work-mode/work-media-controller.ts)。
+媒体源码：[work-media-storage](../../src/main/work-mode/work-media-storage.ts)。
 
 ## 验证与维护
 
