@@ -228,3 +228,34 @@ await test('the last library is remembered, except after the owner closes it', (
     }
   } finally { fs.rmSync(directory, { recursive: true }) }
 })
+
+await test('a quit waits for the command whose file selection it just cancelled',async()=>{
+  let cancelSelection!:()=>void
+  const host=createWorkspaceTransitions({
+    snapshot:async()=>({fingerprint:'same',drafts:0,nativeDrafts:0,accounts:0,onlyClient:true}),
+    flush:async()=>{},notify:()=>{}
+  })
+  await host.settled()
+  const opening=host.request('main','switch-library',()=>new Promise(resolve=>{cancelSelection=()=>resolve('cancelled')}))
+  while(!host.applying())await new Promise(resolve=>setImmediate(resolve))
+  await assert.rejects(host.request('main','quit',async()=>'quit'),/请先完成或取消/)
+  let settled=false
+  const quitting=host.settled().then(()=>{settled=true;return host.request('main','quit',async()=>'quit')})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(settled,false)
+  cancelSelection()
+  assert.equal(await opening,'cancelled')
+  assert.equal(await quitting,'quit')
+})
+
+await test('an open review does not hold a quit back to fire later',async()=>{
+  const host=createWorkspaceTransitions({
+    snapshot:async()=>({fingerprint:'same',drafts:1,nativeDrafts:0,accounts:0}),flush:async()=>{},notify:()=>{}
+  })
+  const switching=host.request('browser','switch-library',async()=>'switched')
+  await host.settled()
+  const open=host.pending('browser')!
+  await assert.rejects(host.request('main','quit',async()=>'quit'),/请先完成或取消/)
+  host.cancel('browser',open.id)
+  await switching
+})

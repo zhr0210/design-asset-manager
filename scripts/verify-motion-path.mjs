@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export async function verifyMotion({
+export async function verifyMotion({ pick,
   desktop, web, home, library, begin, proof, record, visible, hidden, button, region,
   link, textbox, role, exact, digest, requireThat, run, env,
 }) {
@@ -47,15 +47,12 @@ export async function verifyMotion({
   ],{env,timeout:20000}).catch(error => { if (error.code !== 'ENOENT') throw error; return swiftClip() })
   const source = await digest(clip)
   await button(desktop,'创建素材库').click()
-  await button(desktop,'打开文件夹 library').click()
-  await button(desktop,'选择此文件夹').click()
+  await pick('openDirectory',library)
   await button(desktop,'确认创建并打开').click()
   for (const page of pages) await visible(region(page,'素材库为空'))
   begin('T24 · review and confirm movie intake on desktop')
   await button(desktop,'添加素材').first().click()
-  await button(desktop,'打开文件夹 studio').click()
-  await button(desktop,'Pulse.mp4').click()
-  await button(desktop,'选择文件').click()
+  await pick('openFile',clip)
   await visible(exact(desktop,'MP4'))
   await proof(desktop,'review-movie')
   await button(desktop,'确认复制并收录').click()

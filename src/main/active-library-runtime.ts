@@ -12,7 +12,8 @@ export function createProductionActiveLibraryHost(platform: ProductionLibraryPla
     selectLibraryDirectory: async purpose => {
       const title = purpose==='backup-destination'?'选择保存完整备份的位置':purpose==='restore-source'?'选择 DAM 备份文件夹':
         purpose==='restore-destination'?'选择存放恢复副本的位置':'选择素材库文件夹'
-      const result = await showNativeOpenDialog({ title, buttonLabel: '选择文件夹', properties: ['openDirectory'] })
+      const result = await showNativeOpenDialog({ title, buttonLabel: '选择文件夹',
+        properties: purpose === 'restore-source' ? ['openDirectory'] : ['openDirectory', 'createDirectory'] })
       return result.canceled || result.filePaths.length !== 1
         ? { kind: 'cancelled' as const }
         : { kind: 'selected' as const, directory: result.filePaths[0] }

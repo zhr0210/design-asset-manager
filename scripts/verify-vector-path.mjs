@@ -4,7 +4,7 @@ import sharp from 'sharp'
 import {editorCommand,editTracedPath} from './test-support/vector-editor.mjs'
 import {sampleShape,alternateArt,compareTracing} from './test-support/vector-fixtures.mjs'
 
-export async function verifyVectorPath({desktop,web,home,library,restartWorkspace,begin,proof,record,
+export async function verifyVectorPath({pick,desktop,web,home,library,restartWorkspace,begin,proof,record,
   visible,hidden,button,region,link,textbox,role,exact,digest,requireThat}) {
   let pages=[desktop,web]
   const editor=process.env.DAM_VERIFY_INKSCAPE
@@ -31,14 +31,11 @@ export async function verifyVectorPath({desktop,web,home,library,restartWorkspac
     record('verified source and managed bytes',{hashes})
   }
   await button(desktop,'创建素材库').click()
-  await button(desktop,'打开文件夹 library').click()
-  await button(desktop,'选择此文件夹').click()
+  await pick('openDirectory',library)
   await button(desktop,'确认创建并打开').click()
   for (const page of pages) await visible(region(page,'素材库为空'))
   await button(desktop,'添加素材').first().click()
-  await button(desktop,'打开文件夹 studio').click()
-  await button(desktop,'Loops.png').click()
-  await button(desktop,'选择文件').click()
+  await pick('openFile',source)
   await button(desktop,'确认复制并收录').click()
   await visible(exact(desktop,'已收录 1 个素材，来源文件已保留。'))
   await button(desktop,'关闭资料库管理').click()
@@ -110,14 +107,12 @@ export async function verifyVectorPath({desktop,web,home,library,restartWorkspac
     let file
     if (page===desktop) {
       await output.click()
-      await button(page,'打开文件夹 chosen').click()
-      await button(page,'取消').click()
+      await pick('openDirectory')
       await visible(dialog.getByText(/已取消导出/))
       requireThat(!(await fs.readdir(desktopDir)).length,'Cancelled export wrote a file')
       const exportHere=async()=>{
         await output.click()
-        await button(page,'打开文件夹 chosen').click()
-        await button(page,'选择此文件夹').click()
+        await pick('openDirectory',desktopDir)
       }
       await exportHere()
       await visible(exact(dialog,'已导出 '+name))
@@ -238,8 +233,7 @@ export async function verifyVectorPath({desktop,web,home,library,restartWorkspac
   begin('T34 · reselect the original library from a new process')
   for(const page of pages) await visible(button(page,'打开已有素材库'))
   await button(desktop,'打开已有素材库').click()
-  await button(desktop,'打开文件夹 library').click()
-  await button(desktop,'选择此文件夹').click()
+  await pick('openDirectory',library)
   for (const page of pages) {
     await count(page,2)
     await inspect(page,'vector-reopened')
@@ -248,10 +242,7 @@ export async function verifyVectorPath({desktop,web,home,library,restartWorkspac
   await closeLibrary()
   begin('T34 · restore a closed library to a different directory')
   for(const dir of ['backup','restored','again']) await fs.mkdir(join(home,dir))
-  const select=async(...folders)=>{
-    for (const folder of folders) await button(desktop,'打开文件夹 '+folder).click()
-    await button(desktop,'选择此文件夹').click()
-  }
+  const select=(...folders)=>pick('openDirectory',join(home,...folders))
   await exact(desktop,'完整备份与恢复').click()
   await button(desktop,'备份上次素材库').click()
   await select('backup')

@@ -59,7 +59,9 @@ export function createFileSelection(input: {
     const directory = await check(session.directory)
     const files = await fs.readdir(directory, { withFileTypes: true })
     const extensions = new Set(session.options.filters?.flatMap(filter => filter.extensions.map(extension => extension.toLowerCase())) ?? [])
-    const matching = files.filter(file => !file.isSymbolicLink() && (file.isDirectory() || (file.isFile() && (extensions.size === 0 || extensions.has('*') || extensions.has(path.extname(file.name).slice(1).toLowerCase())))))
+    // Like the system's own dialog: hidden items only where the purpose needs them. A typed path still reaches them.
+    const hidden = session.options.properties?.includes('showHiddenFiles') ?? false
+    const matching = files.filter(file => !file.isSymbolicLink() && (hidden || !file.name.startsWith('.')) && (file.isDirectory() || (file.isFile() && (extensions.size === 0 || extensions.has('*') || extensions.has(path.extname(file.name).slice(1).toLowerCase())))))
       .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))
     const entries = matching.slice(0, FILE_PICKER_MAX_ENTRIES).map(file => ({ id: addPath(session, path.join(directory, file.name)), name: file.name, kind: file.isDirectory() ? 'directory' as const : 'file' as const }))
     const parent = path.dirname(directory)
@@ -79,7 +81,7 @@ export function createFileSelection(input: {
       return new Promise(resolve => {
         const session: Selection = { id: `file-selection:${randomUUID()}`, owner, options, generation: input.generation(), paths: new Map(), directory, roots: [], resolve,
           timer: setTimeout(() => finish(session, { canceled: true, filePaths: [] }), 10 * 60_000) }
-        session.roots = rootPaths.map(root => ({ id: addPath(session, root), name: input.syntheticRoot ? '合成测试目录' : root, kind: 'directory' }))
+        session.roots = rootPaths.map(root => ({ id: addPath(session, root), name: input.syntheticRoot ? '合成测试目录' : root === os.homedir() ? '个人文件夹' : root === '/' ? '整个磁盘' : root, kind: 'directory' }))
         sessions.set(session.id, session); owned.set(owner, session.id)
         input.notify(owner)
       })
@@ -121,6 +123,7 @@ export function createFileSelection(input: {
     },
     cancel(owner: string, id: string) { finish(get(owner, id), { canceled: true, filePaths: [] }); return { success: true } },
     revoke(owner: string) { for (const session of [...sessions.values()]) if (session.owner === owner) finish(session, { canceled: true, filePaths: [] }) },
-    cancelAll() { for (const session of [...sessions.values()]) finish(session, { canceled: true, filePaths: [] }) }
+    /** True when there was a selection to cancel. */
+    cancelAll() { const open = [...sessions.values()]; for (const session of open) finish(session, { canceled: true, filePaths: [] }); return open.length > 0 }
   })
 }

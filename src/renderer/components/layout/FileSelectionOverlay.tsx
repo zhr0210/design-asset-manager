@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Folder, File, FolderPlus } from 'lucide-react'
 import type { FilePickerSnapshot } from '../../../shared/contracts/file-selection.contract'
 import { getWorkspaceClient } from '../../workspace-client'
-import { useUIStore } from '../../stores/ui.store'
 import { Button, Notice, ReviewSheet } from '../ui/WorkspacePrimitives'
 import '../../styles/file-picker.css'
 
@@ -14,7 +13,6 @@ export default function FileSelectionOverlay() {
   const [newFolder, setNewFolder] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const theme = useUIStore(state => state.theme)
   const sequence = useRef(0)
   const busyOwner = useRef<number | null>(null)
   const api = getWorkspaceClient()?.files
@@ -61,7 +59,7 @@ export default function FileSelectionOverlay() {
     if (isCurrent()) setPicker(null)
   }) }
   return <ReviewSheet label={picker.title} busy={busy} onCancel={cancel} transitionSurface
-    surfaceClassName={`gallery-design minimal-prototype gallery-review-surface ${theme === 'dark' ? 'dark' : ''}`}>
+    surfaceClassName="gallery-design minimal-prototype gallery-review-surface">
     <div className="file-picker">
       <header><h2>{picker.title}</h2><p className="ui-meta">{picker.mode === 'directory' ? '选择文件夹；选择后仍会检查该位置是否符合本次用途。' : picker.multiple ? '选择一个或多个文件，再确认。' : '选择一个文件，再确认。'}</p></header>
       <form className="file-picker-path" onSubmit={event => { event.preventDefault(); void browse({ path: directory }) }}>

@@ -62,6 +62,18 @@ try {
   await assert.rejects(picker.confirm('fixture-owner', { session: singleSnapshot.id, entries: singleSnapshot.entries.slice(0, 2).map(entry => entry.id) }), /只能选择一个/)
   await picker.confirm('fixture-owner', { session: singleSnapshot.id, entries: [singleSnapshot.entries[0].id] })
   assert.equal((await pendingSingle).filePaths.length, 1)
+  await fs.mkdir(path.join(root, '.settings'))
+  for (const [properties, visible] of [[['openDirectory'], false], [['openDirectory', 'showHiddenFiles'], true]] as const) {
+    const hiddenStarted = new Promise<void>(resolve => { notifyStarted = resolve })
+    const pendingHidden = picker.select('fixture-owner', { properties: [...properties] })
+    await hiddenStarted
+    const names = (await picker.pending('fixture-owner'))!.entries.map(entry => entry.name)
+    assert.equal(names.includes('.settings'), visible, 'hidden folders appear only where the purpose needs them')
+    assert.ok(names.includes('bulk'))
+    assert.equal(picker.cancelAll(), true, 'quitting learns that a selection was open')
+    assert.equal((await pendingHidden).canceled, true)
+  }
+  assert.equal(picker.cancelAll(), false)
   console.log('PASS scoped picker rejects targets before filesystem resolution, retains session and permits in-scope directories')
 } finally {
   fs.realpath = originalRealpath

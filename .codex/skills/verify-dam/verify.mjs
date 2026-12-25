@@ -226,6 +226,13 @@ async function launch(restart=false) {
   const connected = performance.now()
   host = app.process()
   exited = once(host, 'exit')
+  await app.evaluate(({ dialog }) => {
+    globalThis.damDialogs = []
+    dialog.showOpenDialog = (...args) => new Promise(answer => {
+      const { properties, message } = args.at(-1)
+      globalThis.damDialogs.push({ attached: args.length === 2, properties, message, answer })
+    })
+  })
   desktop = await app.firstWindow({ timeout: 15000 })
   const windowReady = performance.now()
   // A library that was open at the last quit opens again by itself.
@@ -362,7 +369,30 @@ async function cards(page, expected) {
   record('visible cards and decoded thumbnails', { surface: surface(page), expected })
 }
 
+/** The desktop asks the system for files and folders, which nothing here can operate: check the request and answer it. */
+async function pick(kind, ...paths) {
+  const deadline = Date.now() + 10000
+  while (!await app.evaluate(() => globalThis.damDialogs.length)) {
+    requireThat(Date.now() < deadline, 'No system dialog was requested')
+    await desktop.waitForTimeout(50)
+  }
+  const asked = await app.evaluate((_, filePaths) => {
+    const { answer, ...request } = globalThis.damDialogs.shift()
+    answer({ canceled: !filePaths.length, filePaths })
+    return request
+  }, paths)
+  requireThat(asked.attached && asked.message && asked.properties.includes(kind), 'Unexpected system dialog request')
+  requireThat(await desktop.locator('.file-picker').count() === 0, 'The page picker must not appear on the desktop')
+  record('system dialog request, answered by this script', asked)
+}
+
 async function choose(page, file) {
+  if (page === desktop) {
+    await pick('openFile', ...(file ? [file] : names).map(name => join(sources, name)))
+    await visible(button(page, '确认复制并收录'))
+    for (const name of file ? [file] : names) await visible(exact(page, name))
+    return
+  }
   await button(page, '打开文件夹 sources').click()
   const listing = role(page, 'group', '目录内容')
   await visible(exact(page, '仅选择当前列表中的文件，不包含子文件夹。'))
@@ -381,10 +411,9 @@ async function choose(page, file) {
 async function intake() {
   await seed()
   begin('desktop · create library via empty folder')
+  requireThat((await fs.readdir(library)).length === 0, 'Destination is not empty')
   await button(desktop, '创建素材库').click()
-  await button(desktop, '打开文件夹 library').click()
-  await visible(exact(desktop, '此目录中没有可选择的项目。'))
-  await button(desktop, '选择此文件夹').click()
+  await pick('openDirectory', library)
   await button(desktop, '确认创建并打开').click()
   for (const page of [desktop, web]) {
     await visible(region(page, '素材库为空'))
@@ -872,16 +901,16 @@ try {
     await verifyReconnect()
     await copies(names)
   } else if (mode === 'organization'||mode === 'transcription'||mode === 'background') {
-    await verifyOrganization({ background:mode==='background', transcription:mode==='transcription', desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
+    await verifyOrganization({ pick, background:mode==='background', transcription:mode==='transcription', desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
       link, textbox, role, exact, digest, requireThat })
   } else if (mode === 'vector') {
-    await verifyVectorPath({ desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
+    await verifyVectorPath({ pick, desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
       link, textbox, role, exact, digest, requireThat })
   } else if (mode === 'motion') {
-    await verifyMotion({ desktop, web, home, library, run, env,
+    await verifyMotion({ pick, desktop, web, home, library, run, env,
       begin, proof, record, visible, hidden, button, region, link, textbox, role, exact, digest, requireThat })
   } else if (mode === 'tidal' || mode === 'tidal-web') {
-    await verifyTidal({ desktop, web, home, library, idle, startOnWeb: mode === 'tidal-web',
+    await verifyTidal({ pick, desktop, web, home, library, idle, startOnWeb: mode === 'tidal-web',
       begin, proof, record, visible, hidden, button, region, link, textbox, role, exact, digest, requireThat })
   } else if (mode !== 'doctor') {
     await intake()

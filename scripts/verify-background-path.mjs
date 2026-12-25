@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import {join} from 'node:path'
 import sharp from 'sharp'
 
-export async function verifyBackground({desktop,web,home,library,restartWorkspace,begin,proof,record,
+export async function verifyBackground({pick,desktop,web,home,library,restartWorkspace,begin,proof,record,
   visible,hidden,button,region,link,textbox,role,exact,digest,requireThat,model,images,count,inspectService}){
   const settings=async page=>{
     await link(page,'打开设置').click()
@@ -50,9 +50,7 @@ export async function verifyBackground({desktop,web,home,library,restartWorkspac
     await sharp({create:{width:2048,height:1536,channels:3,background:color}}).png().toFile(file)
     files.push([file,await digest(file)])
     await button(desktop,'添加素材').first().click()
-    await button(desktop,'打开文件夹 studio').click()
-    await button(desktop,title+'.png').click()
-    await button(desktop,'选择文件').click()
+    await pick('openFile',file)
     await button(desktop,'确认复制并收录').click()
     await visible(exact(desktop,'已收录 1 个素材，来源文件已保留。'))
     await button(desktop,'关闭资料库管理').click()
@@ -107,8 +105,7 @@ export async function verifyBackground({desktop,web,home,library,restartWorkspac
   desktop=latest.desktop;web=latest.web
   begin('#48 · verify actual suggestions, no historical or paused work and no resubmission after full restart')
   await button(desktop,'打开已有素材库').click()
-  await button(desktop,'打开文件夹 library').click()
-  await button(desktop,'选择此文件夹').click()
+  await pick('openDirectory',library)
   for(const page of [desktop,web]){
     await button(page,'重新查询').click()
     await count(page,3)

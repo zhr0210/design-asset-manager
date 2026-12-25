@@ -16,7 +16,8 @@
 .gallery-design .lc-media-missing span{font-size:10px}
 /* Native macOS controls float over the canvas; no rendered titlebar strip. */
 .native-window-drag{position:fixed;top:0;left:80px;right:0;height:12px;z-index:90;-webkit-app-region:drag}
-.gallery-design.gallery-review-surface{height:100%;min-height:0;background:rgba(30,33,40,.18);--ui-text:var(--ink);--ui-muted:var(--muted);--ui-surface:var(--surface);--ui-surface-muted:var(--surface-soft);--ui-accent:var(--accent);--ui-accent-soft:var(--accent-soft)}
+/* `.minimal-prototype` takes its colors from the page's --ui-* tokens; defining those from its colors here would be a cycle that leaves both empty. */
+.gallery-design.gallery-review-surface{flex-direction:row;height:100%;min-height:0;background:rgba(30,33,40,.18)}
 .gallery-design.gallery-review-surface .ui-sheet,.gallery-design.gallery-review-surface .ui-card{border:0;background:var(--popover-glass);box-shadow:none;backdrop-filter:blur(24px)}
 .gallery-design.gallery-review-surface .ui-button{border:0;color:var(--ink);background:var(--capsule-glass);background-image:none;box-shadow:none}
 .gallery-design.gallery-review-surface .ui-button-primary{background:var(--accent-soft)}

@@ -27,6 +27,8 @@ export function createWorkspaceTransitions(input: {
   let review: Review | undefined
   let preparing = false, applying = false, stopped = false
   const deferredRefreshes = new Map<string, () => void>()
+  const settling = new Set<() => void>()
+  const settle = () => { if (applying || (preparing && !review)) return; for (const done of [...settling]) done(); settling.clear() }
   const publishRefreshes = () => {
     const latest = [...deferredRefreshes.values()]
     deferredRefreshes.clear()
@@ -52,6 +54,8 @@ export function createWorkspaceTransitions(input: {
   }
   return Object.freeze({
     applying: () => applying || stopped,
+    /** Resolves once no transition is being prepared or applied; an open review does not hold it up. */
+    settled: () => new Promise<void>(resolve => { settling.add(resolve); settle() }),
     afterApply(key: string, refresh: () => void) {
       if (stopped) return
       if (applying) deferredRefreshes.set(key, refresh)
@@ -77,8 +81,9 @@ export function createWorkspaceTransitions(input: {
           review = record
           armExpiry(record)
           input.notify(owner)
+          settle()
         })
-      } finally { preparing = false }
+      } finally { preparing = false; settle() }
     },
     pending(owner: string): TransitionReview | null { return review?.owner === owner ? { ...review.view } : null },
     async confirm(owner: string, id: string): Promise<{ changed: boolean }> {
@@ -103,6 +108,7 @@ export function createWorkspaceTransitions(input: {
         if (review === record) armExpiry(record)
         applying = false
         input.notify(review?.owner ?? null, stopped)
+        settle()
       }
     },
     cancel(owner: string, id: string) {

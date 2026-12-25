@@ -29,7 +29,7 @@ async function poster(index, file) {
   await poster.png().toFile(file)
 }
 
-export async function verifyTidal({ desktop, web, home, library, idle, startOnWeb, begin, proof, record,
+export async function verifyTidal({ pick, desktop, web, home, library, idle, startOnWeb, begin, proof, record,
   visible, hidden, button, region, link, textbox, role, exact, digest, requireThat }) {
   const start = startOnWeb ? web : desktop
   const other = startOnWeb ? desktop : web
@@ -96,17 +96,24 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   }
   requireThat(new Set(hashes).size === subjects.length, 'Fixture collision')
   record('candidate viewports', { desktop: await desktop.evaluate(() => [innerWidth, innerHeight]), web: web.viewportSize() })
+  const selectDirectory = async (...folders) => {
+    if (start === desktop) return pick('openDirectory', join(home, ...folders))
+    for (const folder of folders) await button(start, '打开文件夹 ' + folder).click()
+    await button(start, '选择此文件夹').click()
+  }
   await button(start, '创建素材库').click()
-  await button(start, '打开文件夹 library').click()
-  await button(start, '选择此文件夹').click()
+  await selectDirectory('library')
   await button(start, '确认创建并打开').click()
   for (const page of pages) await visible(region(page, '素材库为空'))
   for (const [i, [title, , caption]] of subjects.entries()) {
     begin('T01 · copy sample ' + i)
     await button(start, '添加素材').first().click()
-    await button(start, '打开文件夹 set-' + i).click()
-    await button(start, title + '.png').click()
-    await button(start, '选择文件').click()
+    if (start === desktop) await pick('openFile', source(i))
+    else {
+      await button(start, '打开文件夹 set-' + i).click()
+      await button(start, title + '.png').click()
+      await button(start, '选择文件').click()
+    }
     await button(start, '确认复制并收录').click()
     await visible(exact(start, '已收录 1 个素材，来源文件已保留。'))
     await button(start, '关闭资料库管理').click()
@@ -507,10 +514,6 @@ export async function verifyTidal({ desktop, web, home, library, idle, startOnWe
   await button(start, '关闭素材库').click()
   for (const page of pages) await visible(button(page, '重新打开上次素材库'))
   begin('T02 · back up a closed library and verify the archive')
-  const selectDirectory = async (...folders) => {
-    for (const folder of folders) await button(start, '打开文件夹 ' + folder).click()
-    await button(start, '选择此文件夹').click()
-  }
   await exact(start,'完整备份与恢复').click()
   await button(start,'备份上次素材库').click()
   await selectDirectory('backup-location')

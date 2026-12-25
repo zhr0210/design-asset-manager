@@ -1,5 +1,4 @@
 import { workspaceMediaUrl } from '../../workspace-client'
-import {useUIStore} from '../../stores/ui.store'
 import { getWorkspaceClient } from '../../workspace-client'
 import { IntakeRecoveryPanel } from './IntakeRecoveryPanel'
 import React, { useState } from 'react'
@@ -45,7 +44,6 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
   onAuthorityChangeComplete,
   refreshProjection
 }: ActiveLibraryControlsProps, ref) {
-  const theme=useUIStore(s=>s.theme)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [createPlan, setCreatePlan] = useState<CreateLibraryPlanProjection | null>(null)
@@ -206,7 +204,7 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
     {error && !createPlan && !copyPlan && <Notice tone="danger" data-testid="library-action-error">{error}</Notice>}
     {lastCapture && <Notice tone="positive" data-testid="library-capture-complete">已收录 {lastCapture.items.filter(item => item.state === 'promoted').length} 个素材，来源文件已保留。</Notice>}
 
-    {createPlan && <ReviewSheet surfaceClassName={`gallery-design minimal-prototype gallery-review-surface ${theme==='dark'?'dark':''}`} label="确认创建素材库" busy={busy !== null} onCancel={() => setCreatePlan(null)}><div data-testid="library-create-review" className="ui-card">
+    {createPlan && <ReviewSheet surfaceClassName="gallery-design minimal-prototype gallery-review-surface" label="确认创建素材库" busy={busy !== null} onCancel={() => setCreatePlan(null)}><div data-testid="library-create-review" className="ui-card">
       <div className="ui-section-heading"><span>确认创建素材库</span><Button variant="ghost" disabled={busy !== null} aria-label="取消创建预览" onClick={() => setCreatePlan(null)}><X /></Button></div>
       <p className="ui-muted mb-4 text-[13px] leading-7">所选位置已通过检查。将在这里保存导入素材的副本和预览，不会移动现有来源文件。</p>
       <div className="ui-actions">
@@ -215,7 +213,7 @@ export default React.forwardRef<ActiveLibraryControlActions,ActiveLibraryControl
       </div>
     </div>{error && <Notice tone="danger" data-testid="library-action-error" className="mx-6 mb-5">{error}</Notice>}</ReviewSheet>}
 
-    {copyPlan && <ReviewSheet surfaceClassName={`gallery-design minimal-prototype gallery-review-surface ${theme==='dark'?'dark':''}`} label="确认添加素材" busy={busy !== null} onCancel={() => setCopyPlan(null)}><div data-testid="library-copy-review" data-plan-receipt={copyPlan.receipt} className="ui-card">
+    {copyPlan && <ReviewSheet surfaceClassName="gallery-design minimal-prototype gallery-review-surface" label="确认添加素材" busy={busy !== null} onCancel={() => setCopyPlan(null)}><div data-testid="library-copy-review" data-plan-receipt={copyPlan.receipt} className="ui-card">
       <div className="ui-section-heading"><span>确认添加素材</span><Button variant="ghost" disabled={busy !== null} aria-label="取消添加副本预览" onClick={() => setCopyPlan(null)}><X /></Button></div>
       <p className="ui-meta mb-3">已选择 {copyPlan.summary.selectedCount} 个；可收录 {copyPlan.summary.eligibleCount} 个；排除 {copyPlan.summary.excludedCount} 个。</p>
       <ul className="max-h-48 overflow-y-auto divide-y" style={{borderColor:'var(--ui-border)'}}>
