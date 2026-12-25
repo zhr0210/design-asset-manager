@@ -997,6 +997,7 @@ function setupIpcHandlers() {
     changed:scope=>{void assetCard?.refresh();publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED,scope);publishWorkspaceEvent(OCR_CHANGED,scope);void tagRecovery?.flush(scope)}})
   backgroundAnalysis=createBackgroundAnalysisController({basic:basicAnalysis,flush:scope=>tagRecovery!.flush(scope),host:activeLibraryHost,admission:visualAdmission,holdOcr:()=>ocr!.holdForMaintenance(),visuals:{suspendAndDrain:async()=>{tagRecovery?.invalidate();await backgroundOcr?.suspendAndDrain();await Promise.all([basicAnalysis!.suspendAndDrain(),tagBatches!.suspendAndDrain(),tagExecution!.suspendAndDrain(),visualAi!.suspendAndDrain()])},resume:()=>{basicAnalysis!.resume();ocr!.resume();tagBatches!.resume();tagExecution!.resume();visualAi!.resume()}}})
   libraryCommands = createActiveLibraryCommands({
+    dragDirectory: join(app.getPath('temp'), 'dam-drag-out'),
     host: activeLibraryHost,
     onAuthorityWillChange: libraryQuiescence.onAuthorityWillChange,
     onAuthorityDidChange: async () => { await libraryQuiescence.onAuthorityDidChange(); publishWorkspaceEvent('workspace:changed', activeLibraryHost?.inspect()) },

@@ -3,9 +3,9 @@
 Manual and AI dynamic folder navigation freeze their distinct Host search scope.
 Dynamic membership is computed from current tag evidence before Host ranking and
 paging. The Canvas uses Host membership and pinned ordering. Source-only updates
-refresh existing rows and flag possible changes without re-embedding.
+refresh existing rows and coalesce changes into a fresh query.
 
-The Library keeps the explanation for an accepted page separate from progress and cancellation. A connection change invalidates outstanding reads. Only a pending first-page read can restart on reconnection. A membership refresh follows the accepted request across pagination and checks the connection again. Unrelated palette changes never invalidate a page. Selecting or inspecting while a replacement for the same search is pending holds the existing order until another explicit query. A changed source, permission, scope or serving space still takes precedence.
+The Library keeps the explanation for an accepted page separate from progress and cancellation. A connection change invalidates outstanding reads. Only a pending first-page read can restart on reconnection. A membership refresh follows the accepted request across pagination and checks the connection again. Selecting or inspecting while a replacement for the same search is pending temporarily holds the existing order. A changed source, permission, scope or serving space still takes precedence.
 
 [Similar images](SimilarityReview.tsx) reads the accepted first page only on request. It uses a separate cancellation ID, keeps the grid and selection intact, and releases the review on disconnect or a change to a participating image. The Host checks dependencies again before returning image pairs or groups.
 
@@ -103,7 +103,7 @@ user corrections and visual-model fallback text, confirms local batch scope/v8 f
 and copies/edits/restores text. `ocr-drafts.ts` retains unsaved edits in memory across inspector/routing changes;
 library transitions and window close reuse the unsaved-content guard. Inference is on demand, never a list-read side effect.
 
-C search uses the Host's bounded snapshots and separately refreshes visible rows. Source filters distinguish titles, confirmed tags/aliases, suggestions, current descriptions, OCR and reverse prompts; colour percentage is a deterministic preview measurement and a hard condition for semantic/image results. Switching lookup modes keeps source/colour conditions. Explicit requery changes membership; background refresh, failed requests and cancellation preserve accepted pagination, selection and scroll. See `src/main/asset-search/README.md` and the dated C handoff for the actual Browser scope.
+C search uses the Host's bounded snapshots and separately refreshes visible rows. Source filters distinguish titles, confirmed tags/aliases, suggestions, current descriptions, OCR and reverse prompts; colour percentage is a deterministic preview measurement and a hard condition for semantic/image results. Switching lookup modes keeps source/colour conditions. Automatic requery updates membership and restores loaded depth. A failed or canceled refresh keeps applicable results. See `src/main/asset-search/README.md` and the dated C handoff for the actual Browser scope.
 
 The palette renders no persistent HEX/percentage/help legend; swatch titles retain values and interactions.
 The embedded metadata editor has no nested height cap or overflow clipping. Tag suggestions use a themed
@@ -119,6 +119,6 @@ resume guard. Formal regression: library-startup-navigation.e2e.test.mjs.
 
 ## 查找结果与操作目标
 
-`useHostAssetSearch` 在同一查找首次派发前记录操作序号。`LibraryCanvas` 在指针和激活键按下时通知，检查、勾选和清除选择也通知。此后同一条件的重查返回，若操作序号已变且原页有效，则保留原请求和翻页游标，并提示可再查。当前库、会话、空间、例图与智能筛选的失效处理优先。新条件立即停止显示原页。
+`useHostAssetSearch` 在同一查找首次派发前记录操作序号。`LibraryCanvas` 在指针和激活键按下时通知，检查、勾选和清除选择也通知。此后同一条件的重查返回，若操作序号已变且原页有效，则保留原请求和翻页游标，稍后自动更新。当前库、会话、空间、例图与智能筛选的失效处理优先。新条件立即停止显示原页。
 
 正式入口一次接收整页。`npm run test-library-search-continuity` 验证交互和重连。`npm run test-library-text-first` 和 `npm run measure-search-delivery` 只在隔离的合成路由中比较先显示文字命中的方案。该路由在编译时检查派发点，仅在未绑定智能筛选的全新混合查询中并行读取文字。命中仍用正式卡片，翻页跟随实际被接受的请求。实验不能授予模型资格或用于推断真实引擎耗时。

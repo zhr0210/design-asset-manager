@@ -15,7 +15,7 @@ export async function verifyVectorPath({pick,desktop,web,home,library,restartWor
     requireThat(version,'Unable to identify design software')
     record('editor identity',{version})
   }
-  const count=async(page,n)=>visible(exact(region(page,'检索状态'),'已显示 '+n+'/'+n))
+  const count = (page, n) => page.waitForFunction(expected => document.querySelectorAll('article[data-asset-id]').length === expected, n)
   const source=join(home,'studio','Loops.png')
   const desktopDir=join(home,'chosen')
   const name='Loops-描摹.svg'
@@ -32,15 +32,11 @@ export async function verifyVectorPath({pick,desktop,web,home,library,restartWor
   }
   await button(desktop,'创建素材库').click()
   await pick('openDirectory',library)
-  await button(desktop,'确认创建并打开').click()
   for (const page of pages) await visible(region(page,'素材库为空'))
   await button(desktop,'添加素材').first().click()
   await pick('openFile',source)
-  await button(desktop,'确认复制并收录').click()
-  await visible(exact(desktop,'已收录 1 个素材，来源文件已保留。'))
-  await button(desktop,'关闭资料库管理').click()
+  await visible(exact(desktop,'已添加 1 张'))
   await count(desktop,1)
-  await button(web,'重新查询').click()
   await count(web,1)
   await checkOriginals(library,[original])
 
@@ -176,7 +172,6 @@ export async function verifyVectorPath({pick,desktop,web,home,library,restartWor
     await page.bringToFront()
     const query=textbox(page,'搜索素材')
     await query.fill('')
-    await button(page,'重新查询').click()
     await count(page,2)
     const assetTile=target=>page.getByRole('article').filter({has:button(page,'查看 '+target)})
     const src=await assetTile('Loops').getAttribute('data-asset-id')
@@ -207,8 +202,7 @@ export async function verifyVectorPath({pick,desktop,web,home,library,restartWor
   }
   begin('T34 · trash and restore just the SVG')
   await button(web,'移到回收站').click()
-  await button(web,'确认移到回收站').click()
-  await hidden(button(web,'确认移到回收站'))
+  await visible(button(web,'撤销'))
   await button(web,'回收站').click()
   await visible(button(web,'恢复素材'))
   await web.getByRole('article').locator('img').first().evaluate(img=>img.decode())

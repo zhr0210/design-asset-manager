@@ -10,7 +10,7 @@
 
 ## How to get to it (user POV)
 
-- 网页搜索 `tidal-june`，点「智能筛选 → 保存当前搜索」。
+- 网页搜索 `tidal-june`，点「筛选 → 已保存的搜索 → 保存当前搜索」。
 - 桌面从设置退出整个 DAM，重启后通过「准备浏览器入口」建立新连接，再选「打开已有素材库」。
 
 ## Driving it with Playwright

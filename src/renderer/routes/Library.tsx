@@ -12,7 +12,7 @@ import { AssetNotes } from '../components/library/canvas/AssetNotes'
 import ImageToolsPanel from '../components/asset/ImageToolsPanel'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { RefreshCw, ScanSearch } from 'lucide-react'
+import { useTrash } from '../components/library/useTrash'
 import { useNavigate } from 'react-router-dom'
 import type { LibraryViewMode } from '../stores/library-view.store'
 import VisualAiPanel from '../components/asset/VisualAiPanel'
@@ -34,7 +34,7 @@ import { useAssetWorkspaceSession } from '../asset-workspace-session.context'
 // Presentational & panel components
 import AssetEditor from '../components/asset/AssetEditor'
 import BulkActionModal from '../components/library/BulkActionModal'
-import ActiveLibraryControls, {type ActiveLibraryControlActions} from '../components/library/ActiveLibraryControls'
+import { useLibraryControls } from '../components/library/ActiveLibraryControls'
 
 export default function Library() {
   const navigate = useNavigate()
@@ -62,7 +62,6 @@ export default function Library() {
     toggleBulkSelectedAssetId,
     addBulkSelectedAssetIds,
     clearBulkSelectedAssetIds,
-    deleteAsset,
     loadAssets,
     loadTags,
     filterTag,
@@ -75,7 +74,6 @@ export default function Library() {
     hasLoadedAssets
   } = useAssetStore()
 
-  const libraryControlsRef=useRef<ActiveLibraryControlActions>(null)
   const [noteAsset,setNoteAsset]=useState<Asset|null>(null)
   useEffect(() => {
     const searchShortcut = (event: KeyboardEvent) => {
@@ -113,7 +111,6 @@ export default function Library() {
     update()
     return stop
   }, [session])
-  const refreshLibraryState = () => session.refresh('inspect')
   const refreshReadyLibrary = () => session.refresh('ready-assets')
 
   // Track last opened asset id and card trigger elements for focus restoration
@@ -185,7 +182,7 @@ export default function Library() {
   useEffect(()=>getWorkspaceClient()?.onConnectionChanged?.(state=>{
     if(!state.connected)pauseExternalExample()
   }),[])
-  const refreshSearch=useRef<HTMLButtonElement>(null)
+  const filterRef=useRef<HTMLButtonElement>(null)
   const hostedSearch = useHostAssetSearch(libraryProjection,searchQuery,filterSite,activeTagSearchQueries,assets,{...searchOptions,...searchFolderScope},
     (example,action)=>setSearchOptions(previous=>previous.example===example?
       {...previous,example:action==='pause'?{}:undefined}:previous))
@@ -274,7 +271,8 @@ export default function Library() {
   const [organizationIntent,setOrganizationIntent]=useState<OrganizationIntent|null>(null)
   const [exportIds,setExportIds]=useState<string[]|null>(null)
   useEffect(()=>{setOrganizationIntent(null);setBulkActionType(null);setExportIds(null)},[scope])
-  const authorityWillChange = () => setLibraryError('')
+  const library = useLibraryControls(libraryProjection, refreshReadyLibrary)
+  const trash = useTrash(scope, refreshReadyLibrary)
   const popout = async () => {
     if (!currentAsset || openingCard || !libraryProjection.identity || !libraryProjection.generation) return
     const api = getWorkspaceClient()?.assetCard
@@ -355,19 +353,16 @@ export default function Library() {
     toolsPanel={aiScope&&<ImageToolsPanel revision={currentAsset.revision} fileType={currentAsset.fileType} scope={{...aiScope,assetId:currentAsset.id}}/>}
     aiPanel={aiScope&&<VisualAiPanel scope={aiScope} assetIds={[currentAsset.id]} target={currentAsset} promptDraft={view.prompts[currentAsset.id]??''} onUsePrompt={value=>view.setPrompt(currentAsset.id,value)} onChanged={refreshAi} onConfigure={()=>navigate(appPath('ai-console'))}/>}
     onConfigureAi={()=>navigate(appPath('ai-console'))} error={cardError}/>:<p className="lc-empty">请先导入或选择一个素材。</p>
-  const details=selectedAsset?<LibraryDetails exportAsset={()=>setExportIds([selectedAsset.id])} findColor={findColor} ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} creativeSuggestion={creativeSuggestion?.assetId===selectedAsset.id?creativeSuggestion:undefined} onCreativeSuggestionHandled={()=>setCreativeSuggestion(undefined)} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} openNotes={()=>setNoteAsset(selectedAsset)} editor={suggestions=><AssetEditor asset={selectedAsset} suggestions={suggestions} onSearchTag={searchTag} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited}/>} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} deleteAsset={deleteAsset}/></>} openCard={()=>changeMode("card")}/>:null
+  const details=selectedAsset?<LibraryDetails exportAsset={()=>setExportIds([selectedAsset.id])} findColor={findColor} ocrAssetIds={bulkSelectedAssetIds} analysis={analysis} libraryScope={libraryProjection.state==='ready'?{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}:undefined} creativeSuggestion={creativeSuggestion?.assetId===selectedAsset.id?creativeSuggestion:undefined} onCreativeSuggestionHandled={()=>setCreativeSuggestion(undefined)} organize={setOrganizationIntent} key={`${scope}:${selectedAsset.id}`} asset={selectedAsset} close={()=>setSelectedAsset(null)} openNotes={()=>setNoteAsset(selectedAsset)} editor={suggestions=><AssetEditor asset={selectedAsset} suggestions={suggestions} onSearchTag={searchTag} updateAssetCaption={updateAssetCaption} resetAssetCaptionEdited={resetAssetCaptionEdited}/>} tools={<>{workspaceTools}<AssetDeleteButton assetId={selectedAsset.id} busy={trash.busy} remove={trash.remove}/></>} openCard={()=>changeMode("card")}/>:null
   const partial=hostedSearch.coverage&&hostedSearch.lane!=='lexical-only'&&hostedSearch.coverage.indexed<hostedSearch.coverage.total
   const searchNotes=[
     (example?.grant||example?.assetId)&&<p key="example" className="example-source">
       {example.grant?'外部例图 · 仅本次':('库内例图 · '+(exampleTitle||'当前库中的图片'))} · {exampleRange}
       {exampleLimits.length>0?' · '+exampleLimits.join('、'):''}{searchQuery.trim()?' · 已保留搜索词，不用于相似度排序':''}</p>,
-    hostedSearch.index?.state!=='ready'&&<p key="index">文字索引仍在准备</p>,
-    partial&&<p key="coverage">图文覆盖 {hostedSearch.coverage!.indexed}/{hostedSearch.coverage!.total}，其余图片暂时只按文字查找</p>,
+    partial&&<p key="coverage">还有 {hostedSearch.coverage!.total-hostedSearch.coverage!.indexed} 张图片只能按文字查找</p>,
     hostedSearch.cancelNotice&&<p key="cancel">{hostedSearch.cancelNotice}</p>,
-    hostedSearch.ready&&hostedSearch.notice&&<p key="notice">{hostedSearch.notice}</p>,
+    hostedSearch.ready&&hostedSearch.notice&&<p key="notice">{hostedSearch.notice.includes('仅按文字和筛选查找')?'画面搜索暂不可用，本次仅按文字和筛选查找。':hostedSearch.notice}</p>,
     hostedSearch.nearest&&hostedSearch.matches.length>0&&<p key="nearest">没有明确匹配，以下是画面最接近的素材</p>,
-    hostedSearch.renewed&&<p key="renewed">上次结果已到期，已重新查询并从第一页显示。</p>,
-    hostedSearch.hasUpdates&&<p key="updates">内容已更新，当前结果顺序保留；重新查询可更新排序。</p>,
     hostedSearch.error&&<p key="error" role="alert">{hostedSearch.error}</p>,
     retrievalFeedback.error&&<p key="feedback" role="alert">{retrievalFeedback.error}</p>,
   ].filter(Boolean)
@@ -378,9 +373,9 @@ export default function Library() {
       if(intent.suggestion)setCreativeSuggestion(intent.suggestion)
       view.setMode('library')
       revealAsset()
-    }} total={hostedSearch.ready?hostedSearch.total:undefined} resume={resume} holdOrder={hostedSearch.holdOrder} locationNotice={locationError&&<div role="alert" className="gallery-notice">
+    }} total={hostedSearch.ready?hostedSearch.total:undefined} resume={resume} holdOrder={hostedSearch.holdOrder} locationNotice={library.dragging ? library.notice : trash.notice || library.notice || locationError&&<div role="alert" className="gallery-notice">
       {locationError}<button onClick={session.dismissLocationError}>关闭定位提示</button>
-    </div>} revealAsset={reveal?.scope===scope?reveal.sequence:undefined} organization={organization} organize={setOrganizationIntent} addFiles={()=>libraryControlsRef.current?.addFiles()} key={scope} scope={scope} authority={libraryProjection} assets={displayAssets} matches={discovery.matches} tags={tags} selected={selectedAsset}
+    </div>} revealAsset={reveal?.scope===scope?reveal.sequence:undefined} organization={organization} organize={setOrganizationIntent} addFiles={library.addFiles} trash={trash} key={scope} scope={scope} authority={libraryProjection} assets={displayAssets} matches={discovery.matches} tags={tags} selected={selectedAsset}
       pick={asset=>{if(asset)hostedSearch.holdOrder();view.setMode('library');setSelectedAsset(asset)}}
       suggestedColor={suggestedColor} dismissColor={()=>setSuggestedColor(undefined)}
       smart={{open:smartOpen,show:()=>setSmartOpen(true),close:()=>setSmartOpen(false),detach:detachSmart,coverage:hostedSearch.coverage,
@@ -391,33 +386,28 @@ export default function Library() {
           setSearchOptions(saved.options)
           hostedSearch.reload()
         }}}
-      filtersActive={Boolean(searchOptions.color||searchOptions.example||searchOptions.fields||searchOptions.includePending===false)}
-      includePending={searchesSuggestions(searchOptions)} submitSearch={hostedSearch.submit} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} searchMethodLabel={searchOptions.example?'以图查找':searchOptions.mode==='semantic'?'画面含义':searchOptions.mode==='hybrid'?'文字＋画面':searchOptions.mode==='lexical'?'文字与标签':'自动'}
+      filtersActive={Boolean(searchOptions.smartFilter||searchOptions.color||searchOptions.example||searchOptions.fields||searchOptions.includePending===false)}
+      includePending={searchesSuggestions(searchOptions)} submitSearch={hostedSearch.submit} searchBusy={hostedSearch.busy} searchFolder={setSearchFolderScope} filterRef={filterRef}
       searchControl={libraryProjection.state==='ready'&&<section aria-label="检索控件" className="retrieval-options">
         <SearchFilters key={scope} suggestedColor={suggestedColor} options={searchOptions} setOptions={editOptions} colors={hostedSearch.colors}/>
         <RetrievalSearchControls observeCoverage={hostedSearch.observeCoverage} assets={assets} key={'retrieval:'+scope} onStatus={setRetrievalFeedback} scope={{libraryIdentity:libraryProjection.identity!,generation:libraryProjection.generation!}} options={searchOptions} setOptions={editOptions} selectedIds={bulkSelectedAssetIds} selectedAsset={bulkSelectedAssetIds.length===1?displayAssets.find(a=>a.id===bulkSelectedAssetIds[0]):selectedAsset}/>
-        <details><summary>文字索引维护</summary><p>索引由当前素材与有效分析重建，不删除素材、人工内容或保存结果。</p><button disabled={hostedSearch.busy} onClick={()=>void hostedSearch.rebuild()}>重建文字索引</button></details>
       </section>}
       searchStatus={libraryProjection.state==='ready'&&<section aria-label="检索状态" className="library-search-status">
-        <span role="status">{hostedSearch.busy?'正在查询…':!hostedSearch.ready?'等待查询结果':
-          hostedSearch.hasUpdates?`当前显示 ${hostedSearch.matches.length} 份，上次查询共 ${hostedSearch.total} 份`:
-          `已显示 ${hostedSearch.matches.length}/${hostedSearch.total}`}</span>
-        {retrievalFeedback.busy&&<span role="status">正在核对检索操作…</span>}
+        {retrievalFeedback.busy&&<span role="status">正在读取图片…</span>}
+        {hostedSearch.busy&&<span role="status">正在查找…</span>}
         {hostedSearch.busy&&<button onClick={()=>{
           hostedSearch.cancel()
           pauseExternalExample()
         }}>取消查询</button>}
-        {hostedSearch.hasMore&&<button disabled={hostedSearch.busy} onClick={()=>void hostedSearch.loadMore()}>加载更多搜索结果</button>}
-        {hostedSearch.similarity&&<SimilarityButton key={hostedSearch.similarity.pageId} source={hostedSearch.similarity} invalidate={hostedSearch.invalidateSimilarity} fallback={refreshSearch}/>}
-        <button className="icon" ref={refreshSearch} aria-label="重新查询" title="重新查询" disabled={hostedSearch.busy} onClick={hostedSearch.reload}><RefreshCw/></button>
-        <button className="icon" aria-haspopup="dialog" aria-label="智能筛选" title="把当前查找存成智能筛选" onClick={()=>setSmartOpen(true)}><ScanSearch/></button>
+        {hostedSearch.similarity&&<SimilarityButton key={hostedSearch.similarity.pageId} source={hostedSearch.similarity} invalidate={hostedSearch.invalidateSimilarity} fallback={filterRef}/>}
+        {hostedSearch.error&&!hostedSearch.busy&&<button onClick={hostedSearch.reload}>重试搜索</button>}
         {searchOptions.smartFilter&&<button onClick={handleClearFilters} aria-label="退出智能筛选">{searchOptions.smartFilter.name} ×</button>}
         {searchNotes.length>0&&<div className="search-notes">{searchNotes}</div>}
       </section>}
       query={searchQuery} setQuery={query=>{detachSmart();setSearchQuery(query)}} tagQueries={activeTagSearchQueries} addTag={searchTag} removeTag={query=>{detachSmart();removeActiveTagSearchQuery(query)}} clearFilters={handleClearFilters}
       bulkIds={bulkSelectedAssetIds} toggleBulk={id=>{hostedSearch.holdOrder();toggleBulkSelectedAssetId(id)}} addBulk={ids=>{hostedSearch.holdOrder();addBulkSelectedAssetIds(ids)}}
       clearBulk={()=>{hostedSearch.holdOrder();clearBulkSelectedAssetIds()}} bulkAction={setBulkActionType} status={assetLoadStatus} error={assetLoadError} loaded={hasLoadedAssets} retry={refreshReadyLibrary}
-      controls={<>{libraryError&&<div role="alert" className="lc-notice">{libraryError}<button onClick={()=>void refreshReadyLibrary()}>重新检查</button></div>}<ActiveLibraryControls ref={libraryControlsRef} projection={libraryProjection} onAuthorityWillChange={authorityWillChange} onAuthorityReady={async()=>{await refreshReadyLibrary();hostedSearch.reload()}} onAuthorityChangeComplete={()=>session.refresh('authority-change')} refreshProjection={refreshLibraryState}/></>}
+      controls={<>{libraryError&&<div role="alert" className="lc-notice">{libraryError}<button onClick={()=>void refreshReadyLibrary()}>重新检查</button></div>}{library.controls}</>}
       details={view.mode==='card'?<div className="single-card" role="region" aria-label="单素材卡片">{singleCard}</div>:details} showAll={()=>view.setMode('library')} register={registerCardTrigger}/>
     {noteAsset&&libraryProjection.state==='ready'&&createPortal(<AssetNotes notice={locationError} key={scope+noteAsset.id} asset={noteAsset} current={noteSource??undefined} scope={aiScope!} notebook={notebook} close={()=>setNoteAsset(null)}/>,document.body)}
     {exportIds&&aiScope&&<div className="gallery-design organization-dialog-root"><ExportDialog scope={aiScope} ids={exportIds} assets={new Map([...assets,...displayAssets].map(asset=>[asset.id,asset]))} close={()=>setExportIds(null)}/></div>}

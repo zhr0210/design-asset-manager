@@ -51,9 +51,7 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
     files.push([file,await digest(file)])
     await button(desktop,'添加素材').first().click()
     await pick('openFile',file)
-    await button(desktop,'确认复制并收录').click()
-    await visible(exact(desktop,'已收录 1 个素材，来源文件已保留。'))
-    await button(desktop,'关闭资料库管理').click()
+    await visible(exact(desktop,'已添加 1 张'))
     await count(desktop,total)
   }
   begin('#48 · explicitly choose only automatic tag suggestions')
@@ -107,7 +105,6 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
   await button(desktop,'打开已有素材库').click()
   await pick('openDirectory',library)
   for(const page of [desktop,web]){
-    await button(page,'重新查询').click()
     await count(page,3)
     for(const title of ['Lagoon','Lagoon-two','Lagoon-three']){
       await button(page,'查看 '+title).click()

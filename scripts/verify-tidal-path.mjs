@@ -34,14 +34,12 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
   const start = startOnWeb ? web : desktop
   const other = startOnWeb ? desktop : web
   const pages = [start, other]
-  const listing = page => region(page, '检索状态')
-  const count = (page, n) => visible(exact(listing(page), '已显示 ' + n + '/' + n))
+  const count = (page, n) => page.waitForFunction(expected => document.querySelectorAll('article[data-asset-id]').length === expected, n)
   const requery = async (page, n) => {
-    await button(page, '重新查询').click()
     await count(page, n)
   }
   const openSmartFilter = async (page, expectedCaptions, label) => {
-    await button(page, '智能筛选').click()
+    await button(page,'筛选').click(); await button(page,'已保存的搜索').click()
     const smart = role(page, 'dialog', '智能筛选')
     await visible(smart)
     const openFilter = button(smart, '打开筛选 ' + filterName)
@@ -103,7 +101,6 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
   }
   await button(start, '创建素材库').click()
   await selectDirectory('library')
-  await button(start, '确认创建并打开').click()
   for (const page of pages) await visible(region(page, '素材库为空'))
   for (const [i, [title, , caption]] of subjects.entries()) {
     begin('T01 · copy sample ' + i)
@@ -114,9 +111,7 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
       await button(start, title + '.png').click()
       await button(start, '选择文件').click()
     }
-    await button(start, '确认复制并收录').click()
-    await visible(exact(start, '已收录 1 个素材，来源文件已保留。'))
-    await button(start, '关闭资料库管理').click()
+    await visible(exact(start, '已添加 1 张'))
     await count(start, i + 1)
     if (!caption) continue
     begin('T01 · describe new sample ' + i)
@@ -162,7 +157,7 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
       await visible(exact(region(start, '画面描述'), caption))
       await button(start, '关闭素材详情').click()
       await hidden(region(start, '画面描述'))
-      await button(start, '智能筛选').click()
+      await button(start,'筛选').click(); await button(start,'已保存的搜索').click()
       const smart = role(start, 'dialog', '智能筛选')
       await visible(smart)
       await button(smart, '保存当前搜索').click()
@@ -172,7 +167,7 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
       await visible(smart.getByText('文字与标签'))
       await visible(smart.getByText('相关程度'))
       await visible(smart.getByText(/已确认|建议/))
-      const smartUpgrade = smart.getByRole('checkbox', { name: /升级.*v17|v17.*升级/ })
+      const smartUpgrade = smart.getByRole('checkbox', { name: /升级素材库/ })
       const readyToSave = smart.getByRole('button', { name: '保存智能筛选', exact: true, disabled: false })
       await visible(smartUpgrade.or(readyToSave).first())
       if (await smartUpgrade.isVisible()) {
@@ -274,7 +269,7 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
   await visible(exact(band,'怎么算出来的'))
   await firstSwatch.press('Shift+F10')
   await role(start,'menuitem','按此颜色查找').click()
-  const settings=role(start,'dialog','检索与索引维护')
+  const settings=role(start,'dialog','筛选')
   const input=textbox(settings,'查找颜色代码')
   await visible(input)
   requireThat(await input.inputValue()===hex,'Swatch was not prefilled')
@@ -283,11 +278,11 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
   await role(settings,'combobox','颜色近色范围').selectOption('15')
   await proof(start,'color-filter')
   await button(settings,'应用颜色筛选').click()
-  await visible(settings.getByText(/颜色测量 [1-5]\/[1-5]/))
+  await visible(button(settings,'移除颜色筛选'))
   await count(start,1)
   await visible(start.getByRole('article').getByText('人工描述：潮汐 七月版'))
   await button(settings,'移除颜色筛选').click()
-  await button(settings,'收起检索设置').click()
+  await button(settings,'收起筛选').click()
   await count(start,1)
   requireThat(await textbox(start,'搜索素材').inputValue()==='七月版','Removing color cleared text')
   await firstSwatch.click({button:'right'})
@@ -485,8 +480,8 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
   const focused = await returned.evaluate(button=>button===document.activeElement)
   record('T06 · return before selection review',{focused, idle})
   requireThat(focused,'July trigger did not regain keyboard focus')
-  await button(start,'核对已选素材').click()
-  const selection=role(start,'dialog','核对已选素材')
+  await button(start,'查看已选').click()
+  const selection=role(start,'dialog','查看已选')
   const selectedNames=await selection.getByRole('strong').allTextContents()
   requireThat(selectedNames.join() === 'Tidal,Proof,Blank','Selection order changed')
   await proof(start,'selection-readback')
@@ -496,8 +491,7 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
   await findJuly(other)
   await button(other, '查看 Tidal').click()
   await button(other, '移到回收站').click()
-  await button(other, '确认移到回收站').click()
-  await hidden(button(other, '确认移到回收站'))
+  await visible(button(other,'撤销'))
   await button(other, '回收站').click()
   await visible(button(other, '恢复素材'))
   await proof(other, 'recoverable')

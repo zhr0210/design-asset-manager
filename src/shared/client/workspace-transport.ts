@@ -7,6 +7,7 @@ export interface WorkspaceTransport {
   on(channel: string, listener: (...args: any[]) => void): void
   removeListener(channel: string, listener: (...args: any[]) => void): void
   nativeFiles?: boolean
+  filePath?(file: File): string
   mediaUrl?(reference: string): string
   onReconcile?(listener: () => Promise<void>): () => void
   connectionState?(): { connected: boolean; reconciling: boolean }

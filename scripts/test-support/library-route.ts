@@ -19,9 +19,9 @@ export interface LibraryFixture {
 
 /** The fixture's picture lane returns every row, so tests about text results choose text search first. */
 export async function searchByTextOnly(page:Page) {
-  await page.getByRole('button',{name:'查找方式与检索筛选',exact:true}).click()
+  await page.getByRole('button',{name:'筛选',exact:true}).click()
   await page.getByRole('combobox',{name:'素材查找方式'}).selectOption('lexical')
-  await page.getByRole('button',{name:'收起检索设置',exact:true}).click()
+  await page.getByRole('button',{name:'收起筛选',exact:true}).click()
 }
 
 function createRouteEntry(repoRoot: string, fixture: LibraryFixture): string {

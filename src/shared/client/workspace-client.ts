@@ -18,6 +18,8 @@ import { CHANNEL_ASSET_CARD_OPEN, CHANNEL_ASSET_CARD_DRAFT, EVENT_ASSET_CARD_CHA
 import {
   CHANNEL_LIBRARY_ADD_DISPATCH,
   CHANNEL_LIBRARY_ADD_INSPECT,
+  CHANNEL_LIBRARY_DROP_PREPARE,
+  CHANNEL_LIBRARY_DROP_DISPATCH,
   CHANNEL_LIBRARY_ADD_PREPARE,
   CHANNEL_LIBRARY_CLOSE,
   CHANNEL_LIBRARY_CREATE_CONFIRM,
@@ -369,6 +371,14 @@ return Object.freeze({
       return result?.success?result.value:result
     },
     reopen: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_REOPEN); return result?.success ? result.value : result },
+    dropPrepare: transport.filePath && (async (files: File[], identity: string, generation: string) => {
+      const result = await transport.invoke(CHANNEL_LIBRARY_DROP_PREPARE, files.map(file => transport.filePath!(file)), identity, generation)
+      return result?.success ? result.value : result
+    }),
+    dropDispatch: transport.filePath && (async (receipt: string) => {
+      const result = await transport.invoke(CHANNEL_LIBRARY_DROP_DISPATCH, { receipt })
+      return result?.success ? result.value : result
+    }),
     addPrepare: async () => { const result = await transport.invoke(CHANNEL_LIBRARY_ADD_PREPARE); return result?.success ? result.value : result },
     addDispatch: async (receipt: string) => { const result = await transport.invoke(CHANNEL_LIBRARY_ADD_DISPATCH, { receipt }); return result?.success ? result.value : result },
     addInspect: async (batchIdentity: string) => { const result = await transport.invoke(CHANNEL_LIBRARY_ADD_INSPECT, { batchIdentity }); return result?.success ? result.value : result },

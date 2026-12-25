@@ -185,7 +185,7 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
 
     const searchInput = page.getByRole('textbox', { name: '搜索素材' })
     const untaggedBtn = page.getByRole('button', { name: '未标签', exact: true })
-    await page.getByRole('button', { name: '标签筛选', exact: true }).click()
+    await page.getByRole('button', { name: '筛选', exact: true }).click()
     await untaggedBtn.click()
     await page.keyboard.press('Escape')
     await searchInput.fill('蓝色')
@@ -274,7 +274,7 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
     await page.locator('#asset-card-open-poster-red').waitFor({ state: 'detached' })
 
     // Non-color-only active state text must identify active color and threshold.
-    const retrievalDialog = page.getByRole('dialog', { name: '检索与索引维护' })
+    const retrievalDialog = page.getByRole('dialog', { name: '筛选' })
     assert.match(await retrievalDialog.textContent() ?? '', /#336699.*40%/)
 
     // Second swatch handoff must update prefilled HEX, and canceling without confirm must NOT overwrite active filter.
@@ -283,7 +283,7 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
     await page.getByRole('menuitem', { name: '按此颜色查找', exact: true }).click()
     await hexInput.waitFor({ state: 'visible' })
     assert.equal((await hexInput.inputValue()).toUpperCase(), '#CC8822', 'A subsequent "按此颜色查找" must sync the draft HEX input')
-    await page.getByRole('button', { name: '收起检索设置', exact: true }).click()
+    await page.getByRole('button', { name: '收起筛选', exact: true }).click()
     await page.waitForTimeout(300)
     const searchesAfterCancel = await page.evaluate((from) => (window as any).__colorHarness.searches.slice(from), countBeforeSecondHandoff)
     assert.equal(searchesAfterCancel.some((s: any) => s.color?.hex === '#CC8822'), false, 'Dismissing without confirmation must not apply the draft color')
@@ -291,7 +291,7 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
 
     // Undo / remove color filter must restore non-color matches while preserving query + untagged.
     const countBeforeRemove = await page.evaluate(() => (window as any).__colorHarness.searches.length)
-    await page.getByRole('button', { name: '查找方式与检索筛选' }).click()
+    await page.getByRole('button', { name: '筛选', exact:true }).click()
     await page.getByRole('button', { name: '移除颜色筛选', exact: true }).click()
     await page.waitForFunction((from) => {
       const tail = (window as any).__colorHarness.searches.slice(from)
@@ -306,8 +306,7 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
     // Re-apply then clear all filters via menu.
     await page.getByRole('button', { name: '应用颜色筛选', exact: true }).click()
     await page.waitForFunction(() => Boolean((window as any).__colorHarness.searches.at(-1)?.color))
-    await page.getByRole('button', { name: '更多功能菜单' }).click()
-    await page.getByRole('menuitem', { name: '清除所有筛选', exact: true }).click()
+    await page.getByRole('button', { name: '清除所有筛选', exact: true }).click()
     await page.waitForFunction(() => {
       const last = (window as any).__colorHarness.searches.at(-1)
       return last?.query === '' && !last?.untagged && last?.color === undefined

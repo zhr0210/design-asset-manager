@@ -23,7 +23,7 @@ export function currentCriteria(query:string,site:string,tags:string[],options:S
   const mode=example?'image':options.mode!=='auto'?options.mode:query.trim()&&!dated&&canSearchByImage(coverage)?'hybrid':'lexical'
   const spaceId=mode!=='lexical'?coverage?.spaceId:undefined
   const serving=coverage?.spaces?.find(row=>row.spaceId===spaceId)
-  if(mode!=='lexical'&&(!spaceId||!coverage||!(coverage.spaces?serving?.runnerAvailable:spaceId===coverage.selectedSpaceId)))throw Error('当前图文检索空间未准备好，请先检查索引或改用文字。')
+  if(mode!=='lexical'&&(!spaceId||!coverage||!(coverage.spaces?serving?.runnerAvailable:spaceId===coverage.selectedSpaceId)))throw Error('暂时无法按画面查找，请改用文字。')
   const imageRevision=example?.assetId?assets.get(example.assetId)?.revision:undefined
   if(example&&(!imageRevision||example.revision&&example.revision!==imageRevision))
     throw Error('不能确认库内例图的版本，请重新选择。')

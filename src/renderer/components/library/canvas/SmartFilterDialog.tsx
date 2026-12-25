@@ -31,12 +31,11 @@ function Summary({ c, folder }: { c: SmartCriteria; folder?: string }) {
   return <dl className="smart-summary">
     <dt>范围</dt><dd>{scope}</dd>
     <dt>筛选</dt><dd>{restrictions.join('、') || '不限'}</dd>
-    <dt>字段</dt><dd>{c.fields?.map(f => fieldNames[f]).join('、') || '全部可检索字段'}</dd>
+    <dt>文字来源</dt><dd>{c.fields?.map(f => fieldNames[f]).join('、') || '全部文字'}</dd>
     <dt>标签</dt><dd>{c.tagScope === 'confirmed-only' ? '仅已确认' : '包含待确认的 AI 建议'}</dd>
     <dt>查找方式</dt><dd>{modeNames[c.mode]}</dd>
     <dt>排序</dt><dd>{sortNames[c.sort]}</dd>
-    {c.imageAssetId && <><dt>库内例图</dt><dd>{c.imageAssetId} · {c.imageRevision}</dd></>}
-    {c.spaceId && <><dt>图文空间</dt><dd>{c.spaceId}</dd></>}
+    {c.imageAssetId && <><dt>库内例图</dt><dd>已选择</dd></>}
   </dl>
 }
 
@@ -98,7 +97,7 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
         const { requestId: _request, retryOf: _retry, ...unsaved } = proposal
         edit(unsaved)
         setMissingReceipt(false)
-        setError('原请求已保存其他内容。本次修改仍保留，请核对后再保存。')
+        setError('搜索条件已变化，请检查后再保存。')
         return true
       }
     }
@@ -106,7 +105,7 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
     changed(receipt.id)
     setNotice(proposal.kind === 'delete' ? '已删除筛选，素材保持不变。'
       : now?.revision === receipt.revision ? '已保存「' + now.name + '」'
-      : '此请求已保存。之后内容又有变化，请核对当前列表。')
+      : '保存后内容有变化，请查看最新列表。')
     return true
   }
 
@@ -128,11 +127,11 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
       if (proposal?.requestId) {
         if (!accept(response.value, proposal)) {
           setMissingReceipt(!response.value.receipt)
-          setError('暂未查到匹配的保存回执。输入仍保留，请核对当前列表。')
+          setError('暂时无法确认是否已保存，输入已保留。')
         }
       } else setError(message)
     } catch {
-      if (mounted.current === run) setError('暂时无法核对智能筛选，请检查连接后重试。')
+      if (mounted.current === run) setError('暂时无法读取已保存的搜索，请检查连接后重试。')
     } finally {
       if (mounted.current === run) setWorking(false)
     }
@@ -160,7 +159,7 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
       setDraft({ kind, name: item?.name ?? '', criteria, query: criteria?.query ?? '',
         ...(kind !== 'create' && item ? { id: item.id, expectedRevision: item.revision } : {}) })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '请核对当前检索条件。')
+      setError(reason instanceof Error ? reason.message : '请检查搜索条件。')
     }
   }
 
@@ -170,7 +169,7 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
       const criteria = current()
       edit({ ...draft, criteria, query: criteria.query })
       setError('')
-      setNotice('已替换为画布上的条件，保存前请核对范围。')
+      setNotice('已换成当前搜索条件。')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '无法使用当前条件。')
     }
@@ -209,17 +208,17 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
       if (result?.success === false) {
         if (!['smart-filter-conflict', 'smart-filter-paused', 'smart-filter-upgrade-required', 'library-upgrade-space-required',
           'library-upgrade-backup-unavailable', 'library-generation-conflict', 'library-identity-conflict'].includes(result.code)) {
-          setError('保存回执尚未确认，请先核对原请求。')
+          setError('请先查看上次保存的结果。')
           return
         }
         const { requestId: _request, retryOf: _retry, ...original } = proposal
         edit(original)
         await read(undefined, result.error || '未能保存，修改仍然保留。')
       } else if (!result?.value || !accept(result.value, proposal)) {
-        setError('保存回执尚未确认，请先核对。')
+        setError('请先查看上次保存的结果。')
       }
     } catch {
-      if (mounted.current === run) setError('连接中断，无法确认是否已保存。请先核对原请求。')
+      if (mounted.current === run) setError('连接中断，无法确认是否已保存。请先查看保存结果。')
     } finally {
       busy.current = false
       if (mounted.current === run) setWorking(false)
@@ -284,13 +283,13 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
         </fieldset>}
       {needsUpgrade && !waiting && <label className="organization-upgrade">
         <input type="checkbox" disabled={working} checked={upgrade} onChange={e => setUpgrade(e.target.checked)}/>
-        <span>同意先备份再升级到 v17，旧版应用将无法打开此库。
+        <span>同意先备份再升级素材库，旧版应用将无法打开此库。
           {catalog.schemaVersion < 16 && '升级还会清理工作集的历史备注和用色。素材备注、独立色板和原件保留。'}</span></label>}
       {waiting ? <>
-        <p>保存结果待核对，已保留输入。</p>
+        <p>已保留输入。</p>
         {missingReceipt && <section className="smart-conflict">
-          <p>以下是当前已保存的筛选。若尚未收到回执，原请求仍可能完成。放弃只会移除本地草稿。</p>
-          <ul>{catalog.filters.map(item => <li key={item.id}>{item.name} · 版本 {item.revision} · {item.criteria?.query || '无关键词'}</li>)}</ul>
+          <p>以下是当前已保存的筛选。上次保存可能仍在进行。放弃只会移除本地草稿。</p>
+          <ul>{catalog.filters.map(item => <li key={item.id}>{item.name} · {item.criteria?.query || '无关键词'}</li>)}</ul>
           {!catalog.filters.length && <p>尚无已保存的筛选。</p>}
         </section>}
         <footer>
@@ -301,15 +300,15 @@ export function SmartFilterDialog({ scope, current, folder, open, close, changed
               edit({ ...editable, retryOf: draft.retryOf ?? requestId })
               setMissingReceipt(false)
               setError('')
-              setNotice('已返回编辑。再次保存会核对原请求，避免重复创建。')
+              setNotice('已返回编辑，再次保存不会重复创建。')
             }}>返回编辑</button>
           </>}
-          <button type="button" disabled={working} onClick={() => void read(draft)}>核对保存结果</button>
+          <button type="button" disabled={working} onClick={() => void read(draft)}>查看保存结果</button>
         </footer>
       </> : <>
         {conflict && <section className="smart-conflict">
           <p>原筛选已变化，当前修改仍保留。</p>
-          {latest ? <><p>库中版本 {latest.revision} · {latest.name} · {latest.criteria?.query || '无关键词'}</p>
+          {latest ? <><p>库中内容 · {latest.name} · {latest.criteria?.query || '无关键词'}</p>
             {latest.criteria && <Summary c={latest.criteria} folder={latest.folderName}/>}</> : <p>原筛选已删除。</p>}
         </section>}
         <footer>

@@ -52,7 +52,7 @@ export async function verifyOrganization({pick,transcription=false,background=fa
     page.on('dialog',async modal=>{record(label+' native dialog',{kind:modal.type()});await modal.dismiss()})
   }
   const source=join(home,'studio','Lagoon.png')
-  const count=async(page,n)=>visible(exact(region(page,'检索状态'),'已显示 '+n+'/'+n))
+  const count = (page, n) => page.waitForFunction(expected => document.querySelectorAll('article[data-asset-id]').length === expected, n)
   const close=async page=>{
     const action=button(page,'关闭素材详情')
     if(await action.isVisible())await action.click()
@@ -60,7 +60,6 @@ export async function verifyOrganization({pick,transcription=false,background=fa
   const details=page=>region(page,'素材详细分析')
   const inspect=async page=>{
     await close(page)
-    await button(page,'重新查询').click()
     await count(page,1)
     await button(page,'查看 Lagoon').click()
     await visible(details(page))
@@ -140,13 +139,10 @@ export async function verifyOrganization({pick,transcription=false,background=fa
     const original=await digest(source)
     await button(desktop,'创建素材库').click()
     await pick('openDirectory',library)
-    await button(desktop,'确认创建并打开').click()
     await visible(region(desktop,'素材库为空'))
     await button(desktop,'添加素材').first().click()
     await pick('openFile',source)
-    await button(desktop,'确认复制并收录').click()
-    await visible(exact(desktop,'已收录 1 个素材，来源文件已保留。'))
-    await button(desktop,'关闭资料库管理').click()
+    await visible(exact(desktop,'已添加 1 张'))
     await count(desktop,1)
     begin('T20 · desktop settings after import')
     await link(desktop,'打开设置').click()

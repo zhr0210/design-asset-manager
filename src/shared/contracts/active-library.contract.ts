@@ -75,6 +75,7 @@ export type LibraryArchiveReceipt = {
 }
 
 export interface ActiveLibraryHostProjection {
+  name?: string
   state: ActiveLibraryHostState
   identity: string | null
   generation: string | null
@@ -411,6 +412,8 @@ export const CHANNEL_LIBRARY_CLOSE = 'library:close'
 export const CHANNEL_LIBRARY_BACKUP = 'library:backup'
 export const CHANNEL_LIBRARY_RESTORE = 'library:restore-archive'
 export const CHANNEL_LIBRARY_REOPEN = 'library:reopen'
+export const CHANNEL_LIBRARY_DROP_PREPARE = 'library:drop:prepare'
+export const CHANNEL_LIBRARY_DROP_DISPATCH = 'library:drop:dispatch'
 export const CHANNEL_LIBRARY_ADD_PREPARE = 'library:add:prepare'
 export const CHANNEL_LIBRARY_ADD_DISPATCH = 'library:add:dispatch'
 export const CHANNEL_LIBRARY_ADD_INSPECT = 'library:add:inspect'
