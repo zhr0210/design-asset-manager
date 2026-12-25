@@ -23,12 +23,12 @@ const states = {
   running: '正在执行',
   succeeded: '已保存',
   failed: '执行未完成',
-  unknown: '需要核对中断结果',
+  unknown: '需要检查中断结果',
   abandoned: '已放弃',
 }
 const reasons: Record<string, string> = {
   'automatic-executor-not-integrated': '自动执行还没有开启',
-  'memory-unknown': '内存证据未知',
+  'memory-unknown': '无法读取可用内存',
   'memory-insufficient': '内存余量不足',
   'power-unknown': '供电状态未知',
   'waiting-external-power': '等待外接电源',
@@ -253,11 +253,11 @@ export default function BackgroundAnalysisPanel({ scope, assetId }: { scope?: Ba
           重新读取计划
         </button>
       </header>
-      <p>收集计划只记录需要处理的项目。已授权的持续规则会执行其中符合条件的任务。</p>
+      <p>这里可以查看已处理的图片、修改服务和每日调用上限。</p>
       {view && (
         <>
           <p>{view.value.policy.enabled ? '已启用新素材计划' : '新素材计划未启用'}</p>
-          {updated && <p role="status">已读取其他窗口更新的规则，请核对后再保存。</p>}
+          {updated && <p role="status">已读取其他窗口更新的规则，请检查后再保存。</p>}
           <BackgroundExecutionPanel
             refresh={refresh}
             scope={view.scope}
@@ -276,7 +276,7 @@ export default function BackgroundAnalysisPanel({ scope, assetId }: { scope?: Ba
                           .join('、') || '未选能力'
                       : '暂停'}
                   </p>
-                  <p>下方显示库中当前的选项。恢复之前的输入将替换当前选项，仍需重新核对。</p>
+                  <p>下方显示库中当前的选项。恢复之前的输入将替换当前选项，仍需重新检查。</p>
                   <button onClick={() => setPrevious(null)}>采用当前收集计划</button>
                   <button
                     onClick={() => {
@@ -443,14 +443,14 @@ export default function BackgroundAnalysisPanel({ scope, assetId }: { scope?: Ba
             </div>
           )}
           <details>
-            <summary>准入证据与等待原因</summary>
+            <summary>内存和等待原因</summary>
             <p>
               {view.value.availableMemoryMiB === null
                 ? '可用内存未知'
-                : `系统空闲内存约 ${view.value.availableMemoryMiB} MiB；不代表模型可用预算。`}
+                : `系统空闲内存约 ${view.value.availableMemoryMiB} MiB。`}
             </p>
             {view.value.resourceReasons.map(reason => (
-              <p key={reason}>{reasons[reason] ?? '执行资格尚未验证'}</p>
+              <p key={reason}>{reasons[reason] ?? '暂时无法运行'}</p>
             ))}
           </details>
         </>

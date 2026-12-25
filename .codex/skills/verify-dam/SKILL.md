@@ -14,7 +14,7 @@ description: "在 macOS 上验收 DAM 的 Electron 桌面与本机网页。复�
 - 使用包含原生源码的完整 Git 检出、macOS 图形会话、Xcode 命令行工具、Node.js 和 npm。需要本机已按锁文件准备好的 Electron、Playwright、sharp 和原生依赖。可用 `npm ci` 准备干净检出，注意它会重建 `node_modules` 并运行安装脚本，已有可用依赖时不要重装。浏览器优先用已安装的 Playwright Chromium，否则用 `/Applications/Google Chrome.app`。缺依赖时报告缺口，助手不负责安装或下载。
 - 在本次验收命令中清除调试及 Node 模式变量。先执行 `env -u DEBUG -u PWDEBUG -u ELECTRON_RUN_AS_NODE ./.codex/skills/verify-dam/verify.mjs doctor`。出现 `READY dam-… desktop + browser` 才代表可操作。自检随后自动退出，等待 `PASS` 和退出码 0。每个功能命令都会在自己的实例上再次执行检查。
 - 助手把本次工作区的构建输入复制到私有临时目录，复用仓库依赖，在副本内运行 `npm run build`。构建号来自该次产物。源码目录、已有 `out` 和工作树内生成的身份文件无需改写。不要在同一轮中改动输入、脚本或依赖。
-- Playwright 启动普通 Electron 入口 `.`，传入本轮绝对 `--dam-profile`。设置中的“帮助与关于”必须显示本次构建号和“普通运行”。通过“高级维护 → 准备浏览器入口”把本机一次性地址直接交给新建的无头浏览器，在同一 Host 上建立独立会话。不要复制地址到日志或复用上次连接。
+- Playwright 启动普通 Electron 入口 `.`，传入本轮绝对 `--dam-profile`。设置中的“关于与帮助”必须显示本次版本号，版本元素的 data-profile 必须是 normal。通过“连接其他软件 → 准备浏览器入口”把本机一次性地址直接交给新建的无头浏览器，在同一 Host 上建立独立会话。不要复制地址到日志或复用上次连接。
 - 两次运行分别拥有构建副本、HOME、配置、动态回环端口、浏览器上下文、素材和证据目录。一次运行里的两端共用同一 Host 和同一临时库。不要让另一个 Host 打开这个库。
 
 ### 核对已安装的 macOS 副本
@@ -51,7 +51,7 @@ description: "在 macOS 上验收 DAM 的 Electron 桌面与本机网页。复�
 
 ## Cleanup
 
-正常结束保持浏览器连接，桌面进入“打开设置 → 退出整个 DAM → 保留草稿并退出 DAM”。等待自有 Host 以 0 退出，再关闭浏览器，移除临时构建、配置与库，重新计算证据文件摘要。`result.json` 中 `passed`、`cleanup.normalExit`、`hostStopped`、`browserStopped`、`tempRemoved` 应为真，`evidenceVerified` 等于证据组数。
+正常结束保持浏览器连接，浏览器进入“打开设置 → 关于与帮助 → 退出整个 DAM → 保留草稿并退出 DAM”。等待自有 Host 以 0 退出，再关闭浏览器，移除临时构建、配置与库，重新计算证据文件摘要。`result.json` 中 `passed`、`cleanup.normalExit`、`hostStopped`、`browserStopped`、`tempRemoved` 应为真，`evidenceVerified` 等于证据组数。
 
 需要中断时给当前助手一次 Ctrl+C，等它收尾。失败时只回收本次持有的进程，保留失败记录，强制退出不算正常通过。若清理失败，核实报告及终端中本次临时目录的归属和占用，未确认前保留目录，不按名称批量结束进程或删除通配目录。不要清除证据目录。
 

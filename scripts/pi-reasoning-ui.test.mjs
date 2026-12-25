@@ -37,17 +37,17 @@ try{
   await page.getByLabel('执行接口').selectOption('legacy');assert.deepEqual(await page.getByLabel('思考强度').locator('option').evaluateAll(options=>options.map(o=>o.value)),['']);assert.deepEqual(await page.evaluate(()=>window.calls),['save'])
  })
  await test('editing effort clears an existing review and prevents stale confirmation',async()=>{
-  await reset();await page.getByRole('button',{name:'核对生成图片能力验证'}).click();await page.getByRole('region',{name:'确认模型能力验证'}).waitFor()
+  await reset();await page.getByRole('button',{name:'测试连接'}).click();await page.getByRole('region',{name:'确认模型能力验证'}).waitFor()
   await page.getByLabel('思考强度').selectOption('low');await page.getByRole('region',{name:'确认模型能力验证'}).waitFor({state:'detached'});assert.deepEqual(await page.evaluate(()=>window.calls),['prepare','discard'])
  })
  await test('own capability-save feedback adopts proof without a false external conflict',async()=>{
-  await reset();await page.getByLabel('思考强度').selectOption('low');await page.getByRole('button',{name:'保存连接'}).click();await page.getByRole('button',{name:'核对生成图片能力验证'}).click();await page.getByRole('button',{name:'同意发送生成测试图'}).click()
+  await reset();await page.getByLabel('思考强度').selectOption('low');await page.getByRole('button',{name:'保存连接'}).click();await page.getByRole('button',{name:'测试连接'}).click();await page.getByRole('button',{name:'同意发送生成测试图'}).click()
   await page.getByRole('status').filter({hasText:'生成图片与完整 JSON 验证通过'}).waitFor();assert.equal(await page.getByRole('button',{name:'保存连接'}).isEnabled(),true);assert.equal(await page.getByText(/上次模型验证：.*思考强度：低/).count(),1);assert.equal(await page.getByRole('region',{name:'确认模型能力验证'}).count(),0)
   await page.getByLabel('思考强度').selectOption('high');await page.getByRole('status').filter({hasText:'生成图片与完整 JSON 验证通过'}).waitFor({state:'detached'})
  })
  await test('failed probe retires its one-use review and allows a fresh review',async()=>{
-  await reset();await page.evaluate(()=>window.probeFails=true);await page.getByRole('button',{name:'核对生成图片能力验证'}).click();await page.getByRole('button',{name:'同意发送生成测试图'}).click();await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('region',{name:'确认模型能力验证'}).count(),0)
-  await page.getByRole('button',{name:'核对生成图片能力验证'}).click();await page.getByRole('region',{name:'确认模型能力验证'}).waitFor();assert.deepEqual(await page.evaluate(()=>window.calls),['prepare','confirm','prepare'])
+  await reset();await page.evaluate(()=>window.probeFails=true);await page.getByRole('button',{name:'测试连接'}).click();await page.getByRole('button',{name:'同意发送生成测试图'}).click();await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('region',{name:'确认模型能力验证'}).count(),0)
+  await page.getByRole('button',{name:'测试连接'}).click();await page.getByRole('region',{name:'确认模型能力验证'}).waitFor();assert.deepEqual(await page.evaluate(()=>window.calls),['prepare','confirm','prepare'])
  })
  await test('rapid cancel/reselect reuses pending and cached native catalog reads',async()=>{
   await page.goto('file://'+path.join(root,'index.html'));await page.getByRole('button',{name:/Luna fixture/}).click()

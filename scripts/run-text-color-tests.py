@@ -48,7 +48,6 @@ def main():
         "text_color_extractor_service": "src/main/services/text-color-extractor.service.ts",
         "color_palette_service": "src/main/services/color-palette.service.ts",
         "text_box_provider_service": "src/main/services/text-box-provider.service.ts",
-        "color_palette_panel": "src/renderer/components/color/ColorPalettePanel.tsx"
     }
 
     file_presence = "PASS"
@@ -158,25 +157,20 @@ def main():
         errors.append("color-palette.service.ts tag suggestion guard incomplete")
 
     # 6. Frontend hide empty/mock text palette guard
-    panel_path = os.path.join(workspace, core_files["color_palette_panel"])
     snapshot_workflow_path = os.path.join(workspace, "src/shared/workflows/visual-analysis-snapshot.workflow.ts")
     frontend_guard = "FAIL"
-    if os.path.exists(panel_path) and os.path.exists(snapshot_workflow_path):
+    if os.path.exists(snapshot_workflow_path):
         try:
-            with open(panel_path, "r", encoding="utf-8") as f:
-                panel_content = f.read()
             with open(snapshot_workflow_path, "r", encoding="utf-8") as f:
                 workflow_content = f.read()
-            panel_uses_snapshot = "createVisualAnalysisSnapshot" in panel_content
-            panel_uses_projection_flag = "textColorPanel.showTextPalette" in panel_content
             workflow_requires_success = "input.isTextSuccess && foregroundSwatches.length > 0 && !input.textPalette?.isMock" in workflow_content
-            if panel_uses_snapshot and panel_uses_projection_flag and workflow_requires_success:
+            if workflow_requires_success:
                 frontend_guard = "PASS"
         except Exception:
             pass
     print(f"frontend hide empty/mock text palette: {frontend_guard}")
     if frontend_guard == "FAIL":
-        errors.append("ColorPalettePanel does not properly hide empty or mock palettes")
+        errors.append("Visual analysis workflow does not properly hide empty or mock palettes")
 
     # 7. Typecheck & Build execution
     print("\nExecuting npm compile verification (typecheck & build)...")

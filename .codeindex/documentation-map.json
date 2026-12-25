@@ -60,7 +60,6 @@
         "src/renderer/asset-workspace-session.adapter.ts",
         "src/renderer/components/library/ActiveLibraryControls.tsx",
         "src/renderer/components/library/BulkActionModal.tsx",
-        "src/renderer/components/settings/AiBackendSettingsPanel.tsx",
         "src/renderer/components/tag/TagSelector.tsx",
         "src/renderer/components/ui/WorkspaceMotion.tsx",
         "src/renderer/components/ui/WorkspacePrimitives.tsx",

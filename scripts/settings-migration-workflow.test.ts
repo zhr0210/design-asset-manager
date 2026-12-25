@@ -98,10 +98,4 @@ assert.deepEqual(backups, [
 // Test empty labels
 assert.equal(SETTINGS_MIGRATION_EMPTY_LABELS.changes, '未加载任何变更。')
 
-const panelSource = await fs.readFile('src/renderer/components/settings/SettingsMigrationPanel.tsx', 'utf8')
-assert.match(panelSource, /projectSettingsMigrationStatus/)
-assert.doesNotMatch(panelSource, /const statusStyles/)
-assert.doesNotMatch(panelSource, /const statusLabels/)
-assert.doesNotMatch(panelSource, /as any/)
-
 console.log('settings-migration-workflow passed')

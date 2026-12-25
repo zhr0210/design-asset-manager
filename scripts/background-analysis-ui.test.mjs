@@ -119,7 +119,7 @@ try{
   await tags.uncheck()
   await page.getByRole('checkbox',{name:'自动分析新入库素材'}).check()
   await page.getByRole('checkbox',{name:'OCR',exact:true}).check()
-  await page.getByRole('button',{name:'核对持续执行规则'}).click()
+  await page.getByRole('button',{name:'查看执行范围'}).click()
   await page.getByRole('button',{name:'确认保存持续规则'}).click()
   await page.waitForFunction(()=>window.saved.policy.revision===2)
   const restore=page.getByRole('button',{name:'恢复本页计划输入'})

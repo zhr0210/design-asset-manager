@@ -44,7 +44,7 @@ try {
   const inspect = () => page.evaluate(() => window.fixture.inspect())
   const name = () => page.getByRole('textbox', { name: '标签名称', exact: true })
   const save = () => page.getByRole('button', { name: '保存标签', exact: true })
-  const adopt = () => page.getByRole('button', { name: '核对后采用当前标签为基准', exact: true })
+  const adopt = () => page.getByRole('button', { name: '保留输入，按最新标签修改', exact: true })
   await test('empty persisted color keeps an unchanged displayed form clean while CAS retains its raw baseline', async () => {
     await reset({ persistedColor: '' })
     await page.waitForFunction(() => !window.fixture.inspect().dirty)
@@ -65,7 +65,7 @@ try {
     await reset(); await name().fill('My retained input')
     await page.evaluate(() => window.fixture.remote({ name: 'Peer saved tag', type: 'peer-category', persistedColor: 'bg-blue-100 text-blue-700 border border-blue-200', color: 'bg-blue-100 text-blue-700 border border-blue-200' }))
     await adopt().waitFor(); await save().click(); assert.deepEqual((await inspect()).writes, [])
-    await page.getByText('核对当前已保存的标签', { exact: true }).click(); assert.equal(await page.getByRole('dialog',{name:'编辑标签',exact:true}).locator('dd').nth(0).innerText(),'Peer saved tag')
+    await page.getByText('查看当前已保存的标签', { exact: true }).click(); assert.equal(await page.getByRole('dialog',{name:'编辑标签',exact:true}).locator('dd').nth(0).innerText(),'Peer saved tag')
     await adopt().click(); assert.equal(await name().inputValue(), 'My retained input')
     await save().click(); await page.getByRole('dialog', { name: '编辑标签', exact: true }).waitFor({ state: 'detached' })
     const state = await inspect(); assert.equal(state.saved.name, 'My retained input'); assert.deepEqual(state.writes[0].expected, { name: 'Peer saved tag', type: 'peer-category', color: 'bg-blue-100 text-blue-700 border border-blue-200' })

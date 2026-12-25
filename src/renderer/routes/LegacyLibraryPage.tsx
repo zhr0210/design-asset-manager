@@ -31,7 +31,7 @@ const emptyProjection: LegacyReadOnlyProjection = {
 export default function LegacyLibraryPage() {
   const api = requireWorkspaceClient()?.legacyReadonly
   const [projection, setProjection] = useState<LegacyReadOnlyProjection>(emptyProjection)
-  const [download,setDownload]=useState<{id:string;sha256:string}|null>(null)
+  const [download,setDownload]=useState<{id:string}|null>(null)
   const [review, setReview] = useState<LegacyReadOnlyReview | null>(null)
   const [items, setItems] = useState<readonly LegacyReadOnlyAssetProjection[]>([])
   const [query, setQuery] = useState('')
@@ -127,7 +127,7 @@ export default function LegacyLibraryPage() {
     link.download=`${name||'素材'} 原件副本.${file.extension}`
     link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),60000)
-    setDownload({id:item.id,sha256:file.sha256})
+    setDownload({id:item.id})
   })
 
   const visible = useMemo(() => {
@@ -176,7 +176,7 @@ export default function LegacyLibraryPage() {
     </section>}
 
     {!initialLoading && authorityUnknown && <section data-testid="legacy-state" className="ui-card">
-      <h2>旧库状态待核对</h2>
+      <h2>旧库状态待检查</h2>
       {busy && <Notice>{busyLabel(busy)}</Notice>}
       {error && <LegacyError message={error} onRetry={() => run('refresh', () => refresh({ resetPreviews: true }))} />}
     </section>}
@@ -207,7 +207,7 @@ export default function LegacyLibraryPage() {
           number="3"
           icon={<Check />}
           title="审阅并只读打开"
-          description="核对素材、标签和关系数量后再确认。"
+          description="检查素材、标签和关系数量后再确认。"
         />
       </ol>
 
@@ -310,7 +310,7 @@ export default function LegacyLibraryPage() {
                 <Button disabled={busy!==null} onClick={()=>void recover(item)}>取回原件副本</Button>
                 {item.tags.map((tag) => <StatusBadge key={tag} tone="neutral">{tag}</StatusBadge>)}
               </div>
-              {download?.id===item.id&&<p role="status" style={{overflowWrap:'anywhere'}}>已请求下载，请核对接收文件。SHA-256 {download.sha256}</p>}
+              {download?.id===item.id&&<p role="status" style={{overflowWrap:'anywhere'}}>已请求下载，请查看下载的文件。</p>}
             </article>)}
           </div>
         : <EmptyState
@@ -400,14 +400,14 @@ function safeError(error: unknown) {
   if (message === 'LEGACY_OPEN_UNCONFIRMED') return '旧库打开结果尚未确认，请重新读取。'
   if (message === 'LEGACY_STATE_UNKNOWN') return '无法核实当前旧库状态，请重新读取。'
   if (message === 'LEGACY_READONLY_UNAVAILABLE') return '旧素材只读入口暂不可用。请稍后重试。'
-  return '旧库操作未完成，请核对所选数据库和对应素材文件夹后重试。'
+  return '旧库操作未完成，请检查所选数据库和对应素材文件夹后重试。'
 }
 
 function busyLabel(value: string) {
   return ({
     'initial-load': '正在读取旧库状态…',
     refresh: '正在重新读取状态…',
-    recover: '正在只读核对原件…',
+    recover: '正在只读检查原件…',
     prepare: '正在等待你选择数据库和素材文件夹…',
     confirm: '正在只读打开旧库…',
     close: '正在关闭旧库…'

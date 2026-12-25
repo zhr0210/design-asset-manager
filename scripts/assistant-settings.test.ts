@@ -76,7 +76,7 @@ await test('settings separate catalog identity, local component checks, image qu
     assert.doesNotMatch(await page.locator('body').innerText(), /未安装|private source/)
     await button('重新读取助手状态').click()
     const panel = page.getByRole('region', { name: '助手模型' })
-    const quant = panel.getByRole('combobox', { name: '核对量化版本' })
+    const quant = panel.getByRole('combobox', { name: '选择量化版本' })
     await panel.getByText('在这台设备上运行的条件', { exact: true }).click()
     await quant.waitFor()
     assert.match(await panel.innerText(), platform === 'win32' ? /NVIDIA/ : /Apple M3/)
@@ -89,7 +89,7 @@ await test('settings separate catalog identity, local component checks, image qu
     assert.match(await panel.innerText(), /mmproj-BF16/)
     assert.match(await panel.innerText(), platform === 'win32' ? /自定义/ : /DFlash2/)
     assert.equal(calls.length, 0)
-    await button('核对本地文件').click()
+    await button('检查本地文件').click()
     await panel
       .getByText(/文件一致/)
       .first()
@@ -101,8 +101,8 @@ await test('settings separate catalog identity, local component checks, image qu
     await quant.selectOption('UD-IQ3_XXS')
     assert.doesNotMatch(await panel.innerText(), /文件一致/)
     if (platform === 'win32') assert.match(await panel.innerText(), /标准清单/)
-    await button('核对本地文件').click()
-    await button('停止核对').click()
+    await button('检查本地文件').click()
+    await button('停止检查').click()
     await panel.getByText(/已取消/).waitFor()
     assert.equal(calls[1].requestId, calls[2].requestId)
     assert.deepEqual(

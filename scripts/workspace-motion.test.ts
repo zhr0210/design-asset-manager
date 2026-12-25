@@ -10,8 +10,8 @@ import { appPath } from '../src/shared/workflows/app-navigation.workflow'
 const ROUTES = [
   { path: appPath('settings'), heading: '设置' },
   { path: appPath('tag-manager'), heading: '标签' },
-  { path: appPath('model-library'), heading: '本地视觉模型' },
-  { path: appPath('ai-console'), heading: 'AI 与模型' }
+  { path: appPath('model-library'), heading: 'AI' },
+  { path: appPath('ai-console'), heading: 'AI' }
 ] as const
 
 type WorkspaceQa = {
@@ -71,6 +71,7 @@ const settings = {
 const record = (name, value) => { calls.push(name); return Promise.resolve(value) }
 let folderSelection = 0
 const damClient = Object.freeze({
+  inferenceHost:{read:()=>record('inferenceHost.read',{configured:false,models:[],state:'unconfigured'}),onChanged:()=>()=>{}},
   managedVision:{status:async()=>{throw Error('unconfigured fixture')}},
   managedModels:{read:async()=>{throw Error('unconfigured fixture')}},
   retrievalModels:{read:async()=>{throw Error('unconfigured fixture')}},
@@ -208,16 +209,14 @@ async function main() {
 
     await navigate(page, '/settings', '设置')
     const settingsGroup = page.getByRole('navigation', { name: '设置分类' })
-    const appearance = settingsGroup.getByRole('button', { name: '外观与操作', exact: true })
+    const appearance = settingsGroup.getByRole('button', { name: '通用', exact: true })
     const storage = settingsGroup.getByRole('button', { name: '资料库', exact: true })
-    const advanced = settingsGroup.getByRole('button', { name: '帮助与关于', exact: true })
+    const advanced = settingsGroup.getByRole('button', { name: '关于与帮助', exact: true })
     assert.equal(await appearance.getAttribute('aria-pressed'), 'true')
     await appearance.focus()
     await appearance.press('ArrowRight')
     assert.equal(await storage.getAttribute('aria-pressed'), 'true')
     assert.equal(await storage.evaluate((element) => element === document.activeElement), true)
-    const libraryDraft = page.getByRole('textbox', { name: '素材存储路径偏好' })
-    await libraryDraft.fill('/synthetic/unsaved-library')
     await storage.press('End')
     assert.equal(await advanced.getAttribute('aria-pressed'), 'true')
     await advanced.press('Home')
@@ -225,13 +224,12 @@ async function main() {
     await appearance.press('End')
     assert.equal(await advanced.getAttribute('aria-pressed'), 'true')
     await storage.click()
-    assert.equal(await libraryDraft.inputValue(), '/synthetic/unsaved-library', 'Storage draft must survive category switches')
-    const browseFolder = page.getByRole('button', { name: '浏览文件夹', exact: true })
+    const browseFolder = page.getByRole('button', { name: '选择文件夹', exact: true })
     await browseFolder.click()
-    assert.equal(await libraryDraft.inputValue(), '/synthetic/picked-library')
+    await page.getByText('/synthetic/picked-library',{exact:true}).waitFor()
     await browseFolder.click()
-    assert.equal(await libraryDraft.inputValue(), '/synthetic/picked-library', 'Cancelled folder selection must retain the draft')
-    assert.equal(await page.evaluate(() => (window as any).__workspaceMotionQA.calls.filter((call: string) => call === 'settingsSave').length), 0)
+    await page.getByText('/synthetic/picked-library',{exact:true}).waitFor()
+    assert.equal(await page.evaluate(() => (window as any).__workspaceMotionQA.calls.filter((call: string) => call === 'settingsSave').length), 1)
     await appearance.click()
     await page.getByRole('button', { name: '浅色外观' }).click()
     await page.screenshot({ path: path.join(evidenceDirectory, 'settings-light.png'), fullPage: true })
@@ -247,27 +245,19 @@ async function main() {
         await page.screenshot({ path: path.join(evidenceDirectory, 'tags.png'), fullPage: true })
       }
       if (route.path === appPath('ai-console')) {
-        const aiSections = page.getByRole('navigation', { name: 'AI 与模型分类' })
-        const connections = aiSections.getByRole('link', { name: '主机与服务', exact: true })
-        const tasks = aiSections.getByRole('link', { name: '任务用哪个模型', exact: true })
-        const models = aiSections.getByRole('link', { name: '本地模型与 OCR', exact: true })
-        assert.equal(await aiSections.getByRole('link').count(), 5)
-        assert.equal(await connections.getAttribute('aria-current'), 'page')
-        await connections.focus()
-        await connections.press('Tab')
-        assert.equal(await tasks.evaluate((element) => element === document.activeElement), true)
+        assert.equal(await page.locator('.ai-section-tabs').count(),0)
+        const advanced = page.locator('summary').filter({hasText:/^高级$/})
+        if(!await advanced.evaluate(el=>el.parentElement!.hasAttribute('open'))) await advanced.press('Enter')
+        const tasks = page.locator('summary').filter({hasText:/^任务用哪个模型$/})
+        await advanced.focus()
+        await advanced.press('Tab')
+        assert.equal(await tasks.evaluate(el=>el===document.activeElement),true)
         await tasks.press('Enter')
-        await page.getByRole('heading', { name: '任务用哪个模型', exact: true }).waitFor({ state: 'visible' })
-        assert.equal(await tasks.getAttribute('aria-current'), 'page')
+        await page.getByRole('heading', { name: '任务用哪个模型', exact: true }).waitFor()
+        await page.locator('summary').filter({hasText:/^本机文字识别$/}).press('Enter')
+        await page.getByRole('region',{name:'本地 OCR 环境'}).waitFor()
         assert.equal(await page.locator('[data-workspace-route]').getAttribute('data-workspace-route'), '/settings')
-        await tasks.focus()
-        await tasks.press('Tab')
-        assert.equal(await models.evaluate((element) => element === document.activeElement), true)
-        await models.press('Enter')
-        await page.getByRole('heading', { name: '本地视觉模型', exact: true }).waitFor({ state: 'visible' })
-        assert.equal(await models.getAttribute('aria-current'), 'page')
-        assert.equal(await page.locator('[data-workspace-route]').getAttribute('data-workspace-route'), '/settings')
-        await connections.click()
+        await advanced.press('Enter')
         await navigate(page, route.path, route.heading)
         assert.equal(await page.getByRole('button', { name: '打开导航菜单', exact: true }).count(), 0)
         const shell = page.locator('.workspace-shell')
@@ -293,7 +283,7 @@ async function main() {
         }
       }
     }, { routes: rapidRoutes })
-    await navigate(page, appPath('ai-console'), 'AI 与模型')
+    await navigate(page, appPath('ai-console'), 'AI')
     const qa = await page.evaluate(() => (window as unknown as { __workspaceMotionQA: WorkspaceQa }).__workspaceMotionQA)
     assert.equal(qa.maxRouteSurfaceCount, 1, 'Rapid route changes must never retain an old route surface')
     assert.deepEqual(externalRequests, [], 'The isolated workspace smoke must not attempt external network requests')
@@ -301,8 +291,9 @@ async function main() {
     assert.ok(qa.calls.includes('settingsLoad'))
     assert.equal(qa.calls.includes('listSites'), false)
     assert.equal(qa.calls.includes('listDownloads'),false)
-    for (const read of ['library.inspect', 'aiBackendList', 'assetOcr.status', 'modelLibraryWorkspace.summarize']) assert.ok(qa.calls.includes(read), `Shared Client fixture must exercise ${read}`)
-    const writes = ['saveSite', 'deleteSite', 'startLoginSite', 'completeLoginSite', 'clearDownloads', 'settingsSave', 'drafts.put', 'drafts.remove', 'assetOcr.configure', 'modelLibraryWorkspace.configureStorage']
+    for (const read of ['library.inspect', 'aiBackendList', 'assetOcr.status', 'inferenceHost.read']) assert.ok(qa.calls.includes(read), `Shared Client fixture must exercise ${read}`)
+    const writes = ['saveSite', 'deleteSite', 'startLoginSite', 'completeLoginSite', 'clearDownloads', 'modelLibraryWorkspace.summarize', 'drafts.put', 'drafts.remove', 'assetOcr.configure', 'modelLibraryWorkspace.configureStorage']
+    assert.equal(qa.calls.filter(call=>call==='settingsSave').length,1)
     assert.equal(qa.calls.some((call) => writes.includes(call)), false, 'Smoke must not perform a write-like Client action')
     await context.close()
 
@@ -335,9 +326,10 @@ async function main() {
         }
       }
     }, { routes: rapidRoutes })
-    await navigate(motionPage, appPath('ai-console'), 'AI 与模型')
+    await navigate(motionPage, appPath('ai-console'), 'AI')
     const motionQa = await motionPage.evaluate(() => (window as unknown as { __workspaceMotionQA: WorkspaceQa }).__workspaceMotionQA)
     assert.equal(motionQa.maxRouteSurfaceCount, 1)
+    assert.ok(!motionQa.calls.includes('settingsSave'))
     assert.equal(motionQa.calls.some(call => writes.includes(call)), false, 'Normal-motion smoke must not perform a write-like Client action')
 
     assert.equal(await motionPage.getByRole('button', { name: '打开导航菜单', exact: true }).count(), 0)
