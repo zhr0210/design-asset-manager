@@ -10,3 +10,8 @@ export function editsText(element: Element | null): boolean {
   if (!(element instanceof HTMLElement)) return false
   return element.isContentEditable || element.matches('textarea,select,input:not([type=checkbox],[type=range],[type=radio],[type=button])')
 }
+
+/** Text that can be read and copied beside the canvas; ⌘A pressed there is not about the assets. */
+export function readsText(element: Element | null, regions = '[role="dialog"],.gallery-details'): boolean {
+  return Boolean(element?.isConnected && element.closest(regions))
+}

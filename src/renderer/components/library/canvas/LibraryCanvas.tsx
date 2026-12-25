@@ -17,8 +17,7 @@ import type {OrganizationModel} from './useLibraryOrganization'
 import {folderLabel,type OrganizationIntent} from './OrganizationModal'
 import {FloatingNavigation} from '../../gallery/FloatingNavigation'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { editsText, rangeOf } from './selection'
-import { ORGANIZATION_ASSET_LIMIT as FOLDER_LIMIT } from '../../../../shared/contracts/library-organization.contract'
+import { editsText, rangeOf, readsText } from './selection'
 import { Inbox, Folder, FolderPlus, Trash2, Settings2, X, Plus, RefreshCw, Palette, Sparkles, Check, ScanSearch, SwatchBook, LibraryBig, FilterX, Grid2x2, Grid3x3 } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import WorkspaceRail from '../../layout/WorkspaceRail'
@@ -104,9 +103,10 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const visibleIds=useMemo(()=>new Set(descriptions.keys()),[descriptions])
  const hiddenCount=p.bulkIds.filter(id=>!visibleIds.has(id)).length
  const chosen=useMemo(()=>new Set(p.bulkIds),[p.bulkIds])
- const rangeStart=useRef<string|null>(null)
+ const rangeStart=useRef<string|null>(null),lastPointer=useRef<Element|null>(null)
  const choose=(id:string,range:boolean)=>{
-   const from=rangeStart.current
+   // Clearing the selection also ends the range that began in it.
+   const from=rangeStart.current!==null&&chosen.has(rangeStart.current)?rangeStart.current:null
    rangeStart.current=id
    if(range&&p.addBulk)p.addBulk(rangeOf([...visibleIds],from,id))
    else p.toggleBulk(id)
@@ -243,18 +243,18 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    inspect:(asset,intent)=>p.assistantInspect?.(asset,intent)})
  useEffect(()=>{
    if(missing||!assetPage||manage||comparison||!p.addBulk||!visibleIds.size)return
+   const note=(event:PointerEvent)=>{lastPointer.current=event.target as Element}
    const selectAll=(event:KeyboardEvent)=>{
      if(event.defaultPrevented||event.isComposing||event.altKey||event.shiftKey||!(event.metaKey||event.ctrlKey)||event.key.toLowerCase()!=='a')return
-     if(editsText(document.activeElement)||document.querySelector('[aria-modal="true"],dialog[open]'))return
+     if(editsText(document.activeElement)||readsText(lastPointer.current)||readsText(document.activeElement,'[role="dialog"]')||document.querySelector('[aria-modal="true"],dialog[open]'))return
      event.preventDefault()
      p.addBulk!([...visibleIds])
      if(p.browse?.more)setNotice(`已勾选当前显示的 ${visibleIds.size} 份。还有更多未显示，向下滚动后可再次全选。`)
    }
+   window.addEventListener('pointerdown',note,true)
    window.addEventListener('keydown',selectAll)
-   return()=>window.removeEventListener('keydown',selectAll)
+   return()=>{window.removeEventListener('pointerdown',note,true);window.removeEventListener('keydown',selectAll)}
  })
- /** One folder change covers at most this many; the Host refuses more. */
- const withinFolderLimit=()=>{if(p.bulkIds.length<=FOLDER_LIMIT)return true;setNotice(`一次最多整理 ${FOLDER_LIMIT} 份素材，请减少勾选后分批进行。`);return false}
  const compare=()=>{
    const selection=p.bulkIds.map(id=>assetById.get(id)).filter((asset):asset is Asset=>Boolean(asset?.revision))
    if(selection.length!==p.bulkIds.length){setNotice('正在核对已选素材，请稍后再试或移除不可用的引用。');return}
@@ -271,7 +271,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const renderFolder=(f:typeof folders[number])=><div className="saved-folder" key={f.id}><FolderCard name={f.name} count={f.kind==='palette'?f.colors.length:f.assetIds.length} covers={f.kind==='assets'?coverAssets(f.assetIds):undefined} colors={f.kind==='palette'?f.colors.map(c=>c.hex):undefined} onOpen={()=>go({destination:'folders',folder:f.id})}/><button className="folder-edit" aria-label={`编辑文件夹 ${f.name}`} onClick={()=>p.organize?.({kind:'edit',folderId:f.id})}><Settings2 size={13}/></button></div>
  const renderFolders=()=> <div className="folder-gallery">{folderChildren.filter(f=>f.kind==='assets').map(renderFolder)}{visibleAiFolders.map(f=><FolderCard key={f.id} ai name={f.name} count={f.count} covers={aiCovers(f.coverIds)} onOpen={()=>go({destination:'folders',ai:f.id})}/>)}{folderChildren.filter(f=>f.kind==='palette').map(renderFolder)}</div>
  const removeMembers=()=>{
-   if(currentFolder && p.bulkIds.length && withinFolderLimit())
+   if(currentFolder && p.bulkIds.length)
      p.organize?.({kind:'unassign',folderId:currentFolder.id,assetIds:p.bulkIds})
  }
  const copyColor=async(hex:string)=>{try{await navigator.clipboard.writeText(hex);setNotice('已复制 '+hex)}catch{setNotice('复制失败，请重试。')}}
@@ -281,7 +281,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const selection=!missing&&assetPage&&p.bulkIds.length>0&&<div className="selectionbar glass" role="group" aria-label="已选素材操作">
    <span><b>{p.bulkIds.length}</b> 份已选</span>{hiddenCount>0&&<span role="status">当前未显示 {hiddenCount} 份</span>}
    {assistant.attach}{p.bulkIds.length>1&&<button onClick={compare}>比较已选素材</button>}
-   <button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>{if(withinFolderLimit())p.organize?.({kind:'assign',assetIds:p.bulkIds})}}>加入文件夹</button>
+   <button disabled={!p.organization?.snapshot||p.organization.busy} onClick={()=>p.organize?.({kind:'assign',assetIds:p.bulkIds})}>加入文件夹</button>
    {currentFolder?.kind==='assets'&&<button disabled={p.organization?.busy} onClick={()=>void removeMembers()}>从此文件夹移除</button>}
    <button onClick={()=>p.bulkAction('add')}>批量添加标签</button><button onClick={()=>p.bulkAction('remove')}>批量移除标签</button>
    <button onClick={()=>p.exportAssets?.(p.bulkIds)}>导出</button><button onClick={()=>setReview(true)}>核对已选素材</button><button className="icon" aria-label="取消选择" title="取消选择" onClick={p.clearBulk}><X/></button></div>
