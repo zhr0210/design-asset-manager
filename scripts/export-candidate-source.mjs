@@ -4,7 +4,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import archiver from 'archiver'
-import { windowsBackupBuildClosure } from './windows-backup-build-closure.mjs'
+import { BUILD_IDENTITY_FILE, buildInputDigest, buildInputHashes, MACOS_BUILT_INPUTS } from './build-inputs.mjs'
 
 // Local source artifact only. No credentials/profile/library/runtime state,
 // Git commit, stage, remote, model installation or product build is performed.
@@ -25,7 +25,7 @@ const names = [...new Set(git(['ls-files', '--cached', '--others', '--exclude-st
 const roots = ['src/', 'scripts/', 'docs/', 'ai-service/', 'host-inference/', 'pi-runtime/', '.codeindex/', '.github/']
 const verifier = '.codex/skills/verify-dam/verify.mjs'
 const governance = ['LESSONS.md', 'docs/agents/DEVELOPMENT-PROBLEMS.md', verifier, '.codex/skills/verify-dam/SKILL.md',
-  ...['README', 'intake', 'search', 'focus', 'caption', 'tidal'].map(name => '.codex/skills/verify-dam/features/' + name + '.md')]
+  ...names.filter(name => /^\.codex\/skills\/verify-dam\/features\/[a-z-]+\.md$/i.test(name))]
 git(['ls-files', '--cached', '--error-unmatch', '--', ...governance])
 const exact = new Set([...governance, 'AGENTS.md', 'ARCHITECTURE.md', 'CONTRIBUTING.md', 'CONTEXT.md', 'DESIGN.md', 'ORIGINAL_REQUEST.md', 'PROJECT.md', 'README.md', 'TASK.md',
   '.gitattributes', '.gitignore', 'package.json', 'package-lock.json', 'electron.vite.config.ts', 'postcss.config.js', 'tailwind.config.js', 'tsconfig.json',
@@ -72,32 +72,17 @@ for (const name of names.sort((a, b) => a.localeCompare(b))) {
 }
 for (const name of governance) if (!fileHashes[name]) throw Error('MISSING_GOVERNANCE_SOURCE:' + name)
 
-// Independently account the published build-input recipe, without changing
-// generated identity. Source/resource drift blocks export as this candidate.
-const product = {}, generated = 'src/shared/build-identity.generated.ts'
-async function productWalk(directory) {
-  for (const item of await fs.readdir(path.join(root, directory), { withFileTypes: true })) {
-    const name = path.posix.join(directory, item.name)
-    if (item.isSymbolicLink()) throw Error('PRODUCT_INPUT_LINK_REFUSED')
-    if (item.isDirectory()) await productWalk(name)
-    else if (name !== generated && /\.(ts|tsx|css|js|mjs|cjs|json|cpp|c|cs|py)$/.test(name)) product[name] = await hashFile(path.join(root, name))
-  }
-}
-await productWalk('src'); await productWalk('ai-service/tools')
-const fixed = ['build/installer.nsh', 'scripts/run-electron-builder.mjs', 'scripts/electron-builder-runner-options.mjs', 'scripts/native-package-inputs.mjs',
-  'package.json', 'package-lock.json', 'electron.vite.config.ts', 'host-inference/gateway.mjs', 'scripts/build-identity.mjs',
-  'pi-runtime/worker.mjs', 'pi-runtime/provider-policy.json', 'pi-runtime/auth-interaction.mjs', 'pi-runtime/openai-chatgpt-auth.mjs', 'pi-runtime/model-reasoning.mjs', 'pi-runtime/release.json',
-  'scripts/windows-backup-build-closure.mjs']
-for (const name of fixed) product[name] = await hashFile(path.join(root, name))
-if (process.platform === 'win32') Object.assign(product, (await windowsBackupBuildClosure(root)).files)
-const sourceBuildText = await fs.readFile(path.join(root, generated), 'utf8')
+// The build must match the exported source. Source or resource drift since the
+// last build blocks the export; the generated identity is never changed here.
+const product = await buildInputHashes(root)
+const sourceBuildText = await fs.readFile(path.join(root, BUILD_IDENTITY_FILE), 'utf8')
 const sourceBuild = JSON.parse(sourceBuildText.slice(sourceBuildText.indexOf('{'), sourceBuildText.lastIndexOf('}') + 1))
 const sortedHashes = hashes => Object.fromEntries(Object.entries(hashes).sort(([a], [b]) => a.localeCompare(b)))
-const productDigest = sha(JSON.stringify(sortedHashes(product)))
-if (sourceBuild.sourceDigest !== productDigest || sourceBuild.sourceCount !== Object.keys(product).length) throw Error('CURRENT_SOURCE_NO_LONGER_MATCHES_CANDIDATE_BUILD')
+if (sourceBuild.sourceDigest !== buildInputDigest(product) || sourceBuild.sourceCount !== Object.keys(product).length) throw Error('CURRENT_SOURCE_NO_LONGER_MATCHES_CANDIDATE_BUILD')
 const includedSourceHashes = {}, omitted = []
 for (const [name, digest] of Object.entries(product)) {
   if (fileHashes[name] === digest) includedSourceHashes[name] = digest
+  else if (MACOS_BUILT_INPUTS.includes(name)) omitted.push({ path: name, sha256: digest, reason: 'Built on macOS from exported sources; rebuild on target' })
   else if (name.startsWith('build/windows-backup-runtime/') || name.startsWith('node_modules/')) omitted.push({ path: name, sha256: digest, reason: 'Windows generated resource or platform dependency; rebuild on target' })
   else throw Error('REQUIRED_PRODUCT_SOURCE_NOT_EXPORTED:' + name)
 }

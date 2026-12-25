@@ -229,7 +229,8 @@ function eligible(a: ExecutionBinding, id: string) {
     .get(id) as any;
 }
 function held(a: ExecutionBinding, c: BackgroundExecutionClaim) {
-  check(a, c);
+  // Not the asset: a picture moved to the trash meanwhile must still give up its claim, or nothing else runs.
+  check(a, { libraryIdentity: c.libraryIdentity, generation: c.generation, sessionToken: c.sessionToken });
   const h = a.backgroundAuthority.claims.get(c.token);
   if (
     !h ||
