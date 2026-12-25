@@ -22,7 +22,7 @@ const originalHead = git(['rev-parse', 'HEAD']).trim(), originalBranch = git(['b
 const indexPath = git(['rev-parse', '--path-format=absolute', '--git-path', 'index']).trim()
 const indexBefore = await hashFile(indexPath)
 const names = [...new Set(git(['ls-files', '--cached', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean))]
-const roots = ['src/', 'scripts/', 'docs/', 'ai-service/', 'pi-runtime/', '.codeindex/', '.github/']
+const roots = ['src/', 'scripts/', 'docs/', 'ai-service/', 'host-inference/', 'pi-runtime/', '.codeindex/', '.github/']
 const verifier = '.codex/skills/verify-dam/verify.mjs'
 const governance = ['LESSONS.md', 'docs/agents/DEVELOPMENT-PROBLEMS.md', verifier, '.codex/skills/verify-dam/SKILL.md',
   ...['README', 'intake', 'search', 'focus', 'caption', 'tidal'].map(name => '.codex/skills/verify-dam/features/' + name + '.md')]
@@ -85,7 +85,7 @@ async function productWalk(directory) {
 }
 await productWalk('src'); await productWalk('ai-service/tools')
 const fixed = ['build/installer.nsh', 'scripts/run-electron-builder.mjs', 'scripts/electron-builder-runner-options.mjs', 'scripts/native-package-inputs.mjs',
-  'package.json', 'package-lock.json', 'electron.vite.config.ts', 'scripts/build-identity.mjs',
+  'package.json', 'package-lock.json', 'electron.vite.config.ts', 'host-inference/gateway.mjs', 'scripts/build-identity.mjs',
   'pi-runtime/worker.mjs', 'pi-runtime/provider-policy.json', 'pi-runtime/auth-interaction.mjs', 'pi-runtime/openai-chatgpt-auth.mjs', 'pi-runtime/model-reasoning.mjs', 'pi-runtime/release.json',
   'scripts/windows-backup-build-closure.mjs']
 for (const name of fixed) product[name] = await hashFile(path.join(root, name))

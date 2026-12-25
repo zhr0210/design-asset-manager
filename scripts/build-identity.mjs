@@ -8,7 +8,7 @@ await walk('src')
 for(const name of ['scripts/launch-local-dam.mjs','scripts/local-dam-launch-command.mjs'])files[name]=createHash('sha256').update(await fs.readFile(name)).digest('hex')
 for(const name of ['build/installer.nsh','scripts/run-electron-builder.mjs','scripts/electron-builder-runner-options.mjs','scripts/native-package-inputs.mjs'])files[name]=createHash('sha256').update(await fs.readFile(name)).digest('hex')
 await walk('ai-service/tools')
-for(const name of ['package.json','package-lock.json','electron.vite.config.ts','scripts/build-identity.mjs','pi-runtime/worker.mjs','pi-runtime/provider-policy.json','pi-runtime/auth-interaction.mjs','pi-runtime/openai-chatgpt-auth.mjs','pi-runtime/model-reasoning.mjs','pi-runtime/release.json'])files[name]=createHash('sha256').update(await fs.readFile(name)).digest('hex')
+for(const name of ['package.json','package-lock.json','electron.vite.config.ts','host-inference/gateway.mjs','scripts/build-identity.mjs','pi-runtime/worker.mjs','pi-runtime/provider-policy.json','pi-runtime/auth-interaction.mjs','pi-runtime/openai-chatgpt-auth.mjs','pi-runtime/model-reasoning.mjs','pi-runtime/release.json'])files[name]=createHash('sha256').update(await fs.readFile(name)).digest('hex')
 if(process.platform==='darwin') { for(const name of ['scripts/build-macos-runtime.mjs','build/macos-runtime/owned-memory','build/macos-runtime/video'])files[name]=createHash('sha256').update(await fs.readFile(name)).digest('hex') }
 files['scripts/windows-backup-build-closure.mjs']=createHash('sha256').update(await fs.readFile('scripts/windows-backup-build-closure.mjs')).digest('hex')
 if(process.platform==='win32')Object.assign(files,(await windowsBackupBuildClosure()).files)

@@ -33,7 +33,7 @@ async function digest(files, ...facts) {
 }
 
 await mkdir(out, { recursive: true, mode: 0o700 })
-for (const name of ['gateway.mjs', 'embedding_worker.py']) await copyFile(join(here, name), join(out, name))
+for (const name of ['gateway.mjs', 'serve.mjs', 'embedding_worker.py']) await copyFile(join(here, name), join(out, name))
 
 const llama = join(engines, 'llama-b13360')
 try { await access(join(llama, 'llama-server')) }
@@ -91,7 +91,7 @@ await writeFile(join(out, 'com.dam.inference-host.plist'), `<?xml version="1.0" 
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>com.dam.inference-host</string>
-<key>ProgramArguments</key><array>${[process.execPath, join(out, 'gateway.mjs'), join(out, 'config.json')].map(a => `<string>${text(a)}</string>`).join('')}</array>
+<key>ProgramArguments</key><array>${[process.execPath, join(out, 'serve.mjs'), join(out, 'config.json')].map(a => `<string>${text(a)}</string>`).join('')}</array>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>
 <key>StandardOutPath</key><string>${text(join(out, 'host.log'))}</string>
 <key>StandardErrorPath</key><string>${text(join(out, 'host.log'))}</string>

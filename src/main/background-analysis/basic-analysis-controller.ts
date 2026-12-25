@@ -177,7 +177,7 @@ export function createBasicAnalysisController(d: {
           ready: false,
           reason:
             rule.capability === "ocr"
-              ? d.ocrRuntime.unavailabilityReason?.() || "请连接推理主机，或验证本地 OCR 环境。"
+              ? d.ocrRuntime.unavailabilityReason?.() || "请到“设置 → AI”安装或连接推理服务，或验证本地 OCR 环境。"
               : "请启用并验证当前图像模型。",
         };
       }
@@ -482,7 +482,7 @@ export function createBasicAnalysisController(d: {
       const host = d.resourceReadiness?.(rule);
       if (host && !host.ready) return host;
       return d.admission.canAdmitRemote(rule.capability === "ocr" ? HOST_OCR_RESERVE_BYTES : undefined)
-        ? { ready: true, reason: "在你的推理主机上运行。" }
+        ? { ready: true, reason: "在你自己的推理服务上运行。" }
         : { ready: false, reason: "等待本机完成图片准备。" };
     }
     const reason = backgroundResourceWait(d.admission.resourceStatus());

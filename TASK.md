@@ -4,6 +4,10 @@
 
 不在本次范围：插件平台、悬浮图片集合、音频索引、MiniCPM 微调、助手接云端模型。使用合成素材与隔离配置，只用主机已有的模型文件。[#86](https://github.com/zhr0210/design-asset-manager/pull/86) 已于 2026-12-24 经用户同意合入 `main`，本分支随后推送并另建 PR；不发布。行为见[交互规格](docs/design/INTERACTIONS.md)，决定见 [0496](docs/adr/0496-local-programs-use-the-library-through-scoped-mcp-keys.md)、[0497](docs/adr/0497-heavy-models-run-on-a-host-the-user-owns.md)，实际结果见[当前状态](docs/handoff/CURRENT-STATE.md)。
 
+## 本机 AI 一键安装（2026-12-25）
+
+用户同意下载模型，要求做本机 AI 一键安装。首次引导和设置里点一次，就下载、试运行并连接看图整理和按意思搜索的模型。只限 Apple 芯片的 Mac，模型来自魔搭。不含助手模型，不做 Windows。决定见 [0500](docs/adr/0500-required-local-models-install-with-one-click.md)。
+
 ## 前项：#82 画廊标签采纳接入正式数据层（2026-12-23）
 
 用户同意在 [#82](https://github.com/zhr0210/design-asset-manager/issues/82) 把[画廊实验](experiments/gallery/README.md#标签写入正式素材库)的采纳、忽略、添加和删除改由正式 Host 保存。只用隔离的临时库和合成素材。不替换正式工作台入口，不接用户库，不下载模型，不改连接配置。

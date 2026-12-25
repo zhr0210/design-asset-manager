@@ -38,7 +38,7 @@ export const ocrMessage=(error:unknown)=>{
   OCR_RESULT_INCOMPLETE:'画面文字过多，没有读完。可以框选局部补读。',
   OCR_RESULT_CONFLICT:'其他地方已更新文字。已保留草稿，请重新载入后比较。',
   OCR_SOURCE_CHANGED:'素材预览已变化，本次结果没有保存。',
-  OCR_RUNTIME_UNAVAILABLE:'还不能识别文字。请连接自己的推理主机，或选择本地识别工具。',
+  OCR_RUNTIME_UNAVAILABLE:'还不能识别文字。请到“设置 → AI”安装或连接推理服务，或选择本地识别工具。',
   OCR_TIMEOUT:'文字识别超时，本次没有保存结果。',
   OCR_CANCELLED:'文字识别已取消。',
   OCR_PROCESS_EXIT_UNCONFIRMED:'尚未确认文字识别已停止，请稍后重试。',

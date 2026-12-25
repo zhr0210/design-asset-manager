@@ -13557,6 +13557,38 @@
         "onboarding",
         "first start"
       ]
+    },
+    {
+      "id": "0500",
+      "title": "本机必备模型一键安装，由应用自己运行",
+      "path": "docs/adr/0500-required-local-models-install-with-one-click.md",
+      "topics": [
+        "progressive-ai",
+        "platform-runtime"
+      ],
+      "facets": [
+        "product",
+        "architecture",
+        "resources",
+        "trust"
+      ],
+      "classification": "Core",
+      "status": "accepted",
+      "detail": null,
+      "references": [
+        "0170",
+        "0497",
+        "0499"
+      ],
+      "keywords": [
+        "一键安装",
+        "本机模型",
+        "下载模型",
+        "llama.cpp",
+        "MiniCPM",
+        "EmbeddingGemma",
+        "local install"
+      ]
     }
   ],
   "keywordPolicy": "Bilingual title concepts plus explicit scope labels for selected decisions; heuristic navigation, never a compatibility/applicability verdict."

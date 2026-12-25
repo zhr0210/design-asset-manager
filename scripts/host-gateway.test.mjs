@@ -147,3 +147,27 @@ test('a large model may use the memory of idle models, never of busy ones', asyn
     assert.equal((await call('/v1/embeddings', { model: 'vectors', input: [{ type: 'query', value: 'a' }] })).status, 200)
   } finally { memory = () => 999 }
 })
+
+test('embeddings may also come from a server on a socket, in the order they were asked', async () => {
+  const file = join(folder, 'vectors.mjs')
+  await writeFile(file, `
+import { createServer } from 'node:http'
+createServer(async (req, res) => {
+  if (req.url === '/health') return res.end('ok')
+  let text = ''
+  for await (const part of req) text += part
+  const { input } = JSON.parse(text)
+  if (text.includes('bad')) { res.statusCode = 400; return res.end('{}') }
+  res.end(JSON.stringify({ data: input.map(({ content: [part] }, index) => ({ index, embedding: Array(768).fill(part.text ? part.text.length : -1) })).reverse() }))
+}).listen(process.argv[2])
+`)
+  const own = createGateway({ listen: '127.0.0.1', port: 0, keySha256: sha(key), models: { embeddings: { name: 'vectors', transport: 'http',
+    command: [process.execPath, file, '{socket}'], fingerprint: sha('v'), memoryBytes: 1, idleSeconds: 60, parallel: 1, startSeconds: 10 } } }, { availableBytes: () => 9 })
+  const { port } = await own.listen()
+  const ask = input => fetch(`http://127.0.0.1:${port}/v1/embeddings`, { method: 'POST', headers: { authorization: 'Bearer ' + key }, body: JSON.stringify({ model: 'vectors', input }) })
+  try {
+    const { data } = await (await ask([{ type: 'query', value: 'ab' }, { type: 'image', value: 'AA==' }, { type: 'document', value: 'abc' }])).json()
+    assert.deepEqual(data.map(row => row.embedding[0]), ['task: search result | query: ab'.length, -1, 3])
+    assert.equal((await ask([{ type: 'query', value: 'bad' }])).status, 422)
+  } finally { await own.close() }
+})

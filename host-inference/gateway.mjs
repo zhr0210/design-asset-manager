@@ -2,18 +2,18 @@
 // Model processes listen on private Unix sockets or stdio, start on first use and stop when idle.
 import { spawn, execFile } from 'node:child_process'
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, request } from 'node:http'
 import { isIP } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 export const PROTOCOL = 1
 const ROLES = ['analysis', 'assistant', 'embeddings']
+// The query wording EmbeddingGemma 2 was trained with; the Python worker reads the same text from the model folder.
+const QUERY_PROMPT = 'task: search result | query: '
 const MAX_BODY = 32 * 1024 ** 2
 const run = promisify(execFile)
 
@@ -39,6 +39,7 @@ export function readConfig(value) {
     if (!/^[a-f0-9]{64}$/.test(m.fingerprint)) throw Error(role + ': fingerprint')
     for (const key of ['memoryBytes', 'idleSeconds', 'parallel', 'startSeconds'])
       if (!Number.isSafeInteger(m[key]) || m[key] < 1) throw Error(role + ': ' + key)
+    if (![undefined, 'stdio', 'http'].includes(m.transport)) throw Error(role + ': transport')
   }
   return value
 }
@@ -57,6 +58,8 @@ export function createModel(role, options, env = {}) {
   const available = env.availableBytes ?? availableBytes
   let child, starting, idle, active = 0, state = 'idle', failure = null, loadMs = null, stopped = false
   const waiting = []
+  // Embeddings come from a stdio worker, or from llama-server over its socket like the other roles.
+  const stdioWorker = role === 'embeddings' && options.transport !== 'http'
 
   function touch() {
     clearTimeout(idle)
@@ -80,12 +83,17 @@ export function createModel(role, options, env = {}) {
       if (await available() < options.memoryBytes) throw new Refusal(503, 'HOST_MEMORY_LOW')
     }
     const home = await mkdtemp(join(tmpdir(), 'dam-host-'))
+    // Closing while this waited for memory must not leave a model that nobody owns.
+    if (stopped) {
+      await rm(home, { recursive: true, force: true })
+      throw new Refusal(503, 'HOST_STOPPING')
+    }
     const socket = join(home, 'model.sock')
     const [file, ...args] = options.command.map(a => a.replaceAll('{socket}', socket).replaceAll('{home}', home))
     const started = performance.now()
     state = 'loading'
     failure = null
-    const stdio = role === 'embeddings' ? ['pipe', 'pipe', 'ignore'] : ['ignore', 'ignore', 'ignore']
+    const stdio = stdioWorker ? ['pipe', 'pipe', 'ignore'] : ['ignore', 'ignore', 'ignore']
     const spawned = spawn(file, args, {
       cwd: home, detached: true, shell: false, stdio,
       env: { PATH: '/usr/bin:/bin', HOME: home, TMPDIR: home, LANG: 'en_US.UTF-8', HF_HUB_OFFLINE: '1',
@@ -108,7 +116,7 @@ export function createModel(role, options, env = {}) {
       spawned.once('error', end)
       spawned.once('close', end)
     })
-    if (role === 'embeddings') owned.worker = lineWorker(spawned)
+    if (stdioWorker) owned.worker = lineWorker(spawned)
     const deadline = Date.now() + options.startSeconds * 1000
     try {
       if (owned.worker) {
@@ -175,9 +183,9 @@ export function createModel(role, options, env = {}) {
     async rest() {
       if (state === 'ready' && !active && !waiting.length) await stop()
     },
-    close() {
+    async close() {
       stopped = true
-      return stop()
+      await Promise.all([stop(), starting?.catch(() => {})])
     },
     status: () => ({ role, name: options.name, fingerprint: options.fingerprint, state, active, waiting: waiting.length,
       loadMs, error: failure, inputModalities: options.inputModalities ?? ['text', 'image'], maxImages: options.maxImages ?? 1,
@@ -233,6 +241,28 @@ function lineWorker(process) {
       process.stdin.write(JSON.stringify({ id, items }) + '\n')
     }),
   }
+}
+
+/** llama-server takes one content list per item and answers with unit vectors. */
+function embedOverHttp(socketPath, items, signal) {
+  const payload = JSON.stringify({ input: items.map(({ type, value }) => ({ content: [type === 'image'
+    ? { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + value } }
+    : { type: 'text', text: (type === 'query' ? QUERY_PROMPT : '') + value }] })) })
+  return new Promise((resolve, reject) => {
+    const r = request({ socketPath, path: '/v1/embeddings', method: 'POST', agent: false, signal,
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } }, async response => {
+      try {
+        const parts = []
+        for await (const part of response) parts.push(part)
+        if (response.statusCode !== 200) throw new Refusal(response.statusCode < 500 ? 422 : 502, response.statusCode < 500 ? 'EMBEDDING_INPUT_INVALID' : 'MODEL_FAILED')
+        const rows = JSON.parse(Buffer.concat(parts).toString('utf8')).data?.sort((a, b) => a.index - b.index).map(row => row.embedding)
+        if (rows?.length !== items.length || rows.some(row => row?.length !== 768)) throw Error('embedding shape')
+        resolve(rows)
+      } catch (error) { reject(signal.aborted ? new Refusal(499, 'CANCELLED') : error) }
+    })
+    r.once('error', error => reject(signal.aborted ? new Refusal(499, 'CANCELLED') : error))
+    r.end(payload)
+  })
 }
 
 async function readBody(req) {
@@ -308,7 +338,7 @@ export function createGateway(input, env) {
           !['query', 'document', 'image'].includes(i.type) || typeof i.value !== 'string' || !i.value))
         throw new Refusal(400, 'REQUEST_INVALID')
       const model = same(named(body.model, ['embeddings']))
-      const vectors = await model.use(signal, owned => owned.worker.embed(items))
+      const vectors = await model.use(signal, owned => owned.worker ? owned.worker.embed(items) : embedOverHttp(owned.socket, items, signal))
       return json(res, 200, { object: 'list', model: body.model, fingerprint: model.options.fingerprint,
         data: vectors.map((embedding, index) => ({ object: 'embedding', index, embedding })) })
     }
@@ -335,11 +365,4 @@ export function createGateway(input, env) {
       await closed
     },
   }
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const gateway = createGateway(JSON.parse(readFileSync(process.argv[2], 'utf8')))
-  const { address, port } = await gateway.listen()
-  console.log(`DAM inference host ready on http://${address}:${port}`)
-  for (const name of ['SIGINT', 'SIGTERM']) process.once(name, () => void gateway.close().then(() => process.exit(0)))
 }

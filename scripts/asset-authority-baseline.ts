@@ -46,6 +46,9 @@ export async function readAssetAuthoritySources(): Promise<AssetAuthoritySources
   for (const directory of ['src/main', 'src/preload', 'src/renderer', 'src/shared']) {
     await visit(directory)
   }
+  // Main also runs this file, which is shared with the standalone inference host.
+  const gateway = 'host-inference/gateway.mjs'
+  sources.set(gateway, await fs.readFile(gateway, 'utf8'))
   return sources
 }
 

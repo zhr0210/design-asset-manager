@@ -15,6 +15,7 @@ export async function stageApplication(repo, candidate) {
   const inputs = [
     'src',
     'ai-service/tools',
+    'host-inference',
     'build/installer.nsh',
     'package.json',
     'package-lock.json',

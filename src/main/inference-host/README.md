@@ -1,6 +1,6 @@
 # 推理主机连接
 
-让 DAM 使用你自己的另一台电脑做标签、描述、画面文字、画面含义和助手。主机一侧的部署见 [host-inference](../../../host-inference/README.md)，取舍见 [ADR 0497](../../../docs/adr/0497-heavy-models-run-on-a-host-the-user-owns.md)。
+让 DAM 使用你自己的另一台电脑做标签、描述、画面文字、画面含义和助手。主机一侧的部署见 [host-inference](../../../host-inference/README.md)，本机模型由[一键安装](../local-inference/README.md)以同样方式接入，取舍见 [ADR 0497](../../../docs/adr/0497-heavy-models-run-on-a-host-the-user-owns.md)。
 
 | 文件 | 责任 |
 | --- | --- |
