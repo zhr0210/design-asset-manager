@@ -49,10 +49,8 @@ await test('a receipt cannot move between clients, queries, grants, cursors, rev
   f.host().cancelSemanticOwner('desktop')
   await assert.rejects(review(),/EXPIRED/)
   const current=await context(f)
-  await f.fill(undefined,next.spaceId)
-  await f.switchTo(next.spaceId)
-  await assert.rejects(f.host().reviewSimilarAssets(current.input,'desktop'))
-  await f.switchTo(old.spaceId)
+  f.models.delete(old.spaceId)
+  assert.equal((await f.fill()).spaceId,next.spaceId)
   await assert.rejects(f.host().reviewSimilarAssets(current.input,'desktop'))
 }))
 

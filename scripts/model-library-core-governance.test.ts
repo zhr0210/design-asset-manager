@@ -103,14 +103,11 @@ for (const sourcePath of await sourceFilesUnder(moduleRoot)) {
   }
 }
 assert.deepEqual(filesystemImporters.sort(), [
-  `${moduleRoot}/gguf-model-artifact.ts`,
   `${moduleRoot}/managed-directory.internal.ts`,
   `${moduleRoot}/model-artifact-format-validation.internal.ts`,
   `${moduleRoot}/model-storage-authority.internal.ts`,
   `${moduleRoot}/model-storage-root-registry.internal.ts`,
-  `${moduleRoot}/transactional-model-library.internal.ts`,
-  `${moduleRoot}/vision-model-artifact.ts`,
-  `${moduleRoot}/vision-model-binding.ts`
+  `${moduleRoot}/transactional-model-library.internal.ts`
 ])
 assert.deepEqual(
   sqliteImporters.sort(),
@@ -227,18 +224,6 @@ assert.match(
 const admittedCatalogInternalImporters: string[] = []
 const admittedCatalogInternalImportPattern =
   /from\s*['"][^'"]*model-catalog-admission\.internal(?:\.[cm]?[jt]s)?['"]/i
-const dataOnlyImporters = new Set([
-  'src/main/model-library-workspace/huggingface-model-source.ts',
-  'src/main/model-library-workspace/model-file-transfer.ts',
-  'src/main/model-library-workspace/china-model-mirror.ts',
-  'src/main/model-library-workspace/huggingface-model-discovery.ts',
-  'src/main/model-library-workspace/managed-model-library.ts',
-  'src/main/services/ai-runtime/managed-gguf-transport.ts',
-  'src/main/services/ai-runtime/managed-gguf-packages.ts',
-  'src/main/services/ai-runtime/managed-vision-runtime.ts',
-  'src/main/retrieval-workspace/retrieval-model-library.ts'
-])
-
 for (const forbiddenSample of [
   'from "./model-catalog-admission.internal"',
   "from './model-catalog-admission.internal.js'",
@@ -309,12 +294,6 @@ for (const forbiddenSample of [
 for (const sourcePath of productionSourceFiles) {
   const source = await fs.readFile(sourcePath, 'utf8')
   const repoPath = sourcePath.split(path.sep).join('/')
-  if (dataOnlyImporters.has(repoPath)) {
-    assert.match(source, productionConnectionPattern)
-    assert.doesNotMatch(source, /model-library\/(?:transactional-model-library|model-storage-|model-catalog-admission|model-library)(?:\.|['"])/,
-      'Data consumers must not acquire the retained transactional/catalog/storage tracer authority.')
-    continue
-  }
   if (allowedProductionConnectionImporters.has(repoPath)) {
     assert.match(
       source,

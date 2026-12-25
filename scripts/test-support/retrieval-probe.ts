@@ -4,13 +4,12 @@ import {createHash} from 'node:crypto'
 import sharp from 'sharp'
 import {checkRetrievalSubjects,readSubjectImages,subjectQuestions} from '../../src/main/retrieval-workspace/subject-checks'
 import {decodeVector} from '../../src/main/retrieval-workspace/vector-storage'
-import {runComparison, type Task} from './retrieval-experiment'
 import {runEncoder,type ProbeContext,type ProbeRequest} from './encoder-process'
 
 const digest=(data:Buffer)=>createHash('sha256').update(data).digest('hex')
 const encode=(image:Buffer)=>image.toString('base64')
 export async function probeSamples(){
-  const subjects=await readSubjectImages(path.resolve('ai-service/tools/retrieval_worker.py'))
+  const subjects=await readSubjectImages(path.resolve('ai-service/tools/retrieval_probe'))
   const references=await Promise.all(subjects.map(image=>sharp(image).resize(164).jpeg({quality:80}).toBuffer()))
   const controls=await Promise.all(Array.from({length:12},(_,i)=>
     sharp({create:{width:144,height:112,channels:3,background:{r:i*21,g:255-i*20,b:50+(i%4)*55}}}).jpeg().toBuffer()))
@@ -67,25 +66,4 @@ export async function measureEncoder(context:ProbeContext,space:string,samples:A
   return {space,views,referenceViews,images,queries,metrics,checks,reused:rows.length-missing.length,
     textQueries:queries.length-samples.references.length,imageQueries:samples.references.length,
     vectorBytes:rows.length*(768*4+32),built:missing.length}
-}
-
-type Observation=Awaited<ReturnType<typeof measureEncoder>>
-export function compareProbes(a:Observation,b:Observation) {
-  if(a.space===b.space || JSON.stringify([a.views,a.referenceViews])!==JSON.stringify([b.views,b.referenceViews]))
-    throw Error('PROBE_COMPARISON')
-  const assets=a.images.map(({id,view},i)=>({id,view,title:'control '+i,fileType:'jpg',createdAt:'2026-12-01',
-    tagAliases:i<2?subjectQuestions.map(([,texts])=>texts[i]):[]}))
-  const encodeAt=(result:Observation,i:number)=>({images:result.images,encoded:{space:result.space,vector:result.queries[i]}})
-  const questions=[...subjectQuestions.flatMap(([stratum,texts])=>texts.map(query=>({stratum,query}))),
-    ...a.referenceViews.map(()=>({stratum:'image' as const,query:''}))]
-  const tasks:Task[]=questions.map(({stratum,query},i)=>({
-    id:String(i),series:'subject'+i%2,views:[assets[i%2].view],stratum,split:'tune',targets:[assets[i%2].id],
-    input:{assets,permitted:new Set(assets.map(x=>x.id)),...encodeAt(a,i),
-      request:{mode:stratum==='image'?'image':'semantic',query,tagScope:'confirmed-only'}},
-    candidate:encodeAt(b,i)
-  }))
-  const semantic=runComparison(tasks,'encoder','tune')
-  for(const task of tasks)if(task.stratum!=='image')task.input.request.mode='hybrid'
-  const hybrid=runComparison(tasks,'encoder','tune')
-  return {...semantic,hybrid}
 }

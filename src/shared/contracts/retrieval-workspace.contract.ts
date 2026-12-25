@@ -35,65 +35,16 @@ export interface RetrievalQualification {
   testedAt:string
   peakRamBytes:number
 }
-export interface RetrievalModelSummary {
-  id:string
-  name:string
-  bytes:number
-  source:'modelscope-cn'
-  repository:string
-  revision:string
-  license:'apache-2.0'
-  trusted:boolean
-  qualified:boolean
-  qualification:RetrievalQualification|null
-  lastSourceCheck:number
-}
-export interface RetrievalTransferSummary {
-  id:string
-  state:'running'|'paused'|'interrupted'|'failed'|'complete'|'abandoned'
-  completedBytes:number
-  totalBytes:number
-  error:string|null
-  modelId:string|null
-}
-export interface RetrievalInstallReview {
-  receipt:string
-  name:string
-  source:'modelscope-cn'
-  repository:string
-  revision:string
-  license:'apache-2.0'
-  bytes:number
-  freeDiskBytes:number
-  reserveRamBytes:number
-}
-export interface RetrievalWorkspaceStatus {
-  models:RetrievalModelSummary[]
-  tasks:RetrievalTransferSummary[]
-  runtime:{state:'unconfigured'|'inactive'|'checking'|'loading'|'ready'|'stopping'|'unknown'|'failed';
-    modelId:string|null;spaceId:string|null;error:string|null;peakRamBytes:number|null;loadMs:number|null;pythonSelected:boolean}
-}
 export interface RetrievalSpaceReview {
   spaceId:string
-  fingerprint:string
-  imageRecipe:string
-  textRecipe:string
-  dimension:number
-  runnerAvailable:boolean
-  qualityReady:boolean
-  stored:number
   indexed:number
-  missing:number
-  estimatedPeakBytes:number
-  readyToSwitch:boolean
-  reviewId:string
+  runnerAvailable:boolean
 }
 
 export interface RetrievalCoverage {
   spaces?:RetrievalSpaceReview[]
-  verifyingSwitch?:boolean
   servingGeneration?:number
-  state:'unprepared'|'ready'|'partial'|'building'|'recovering'
+  state:'unprepared'|'ready'|'partial'|'building'
   spaceId:string|null
   selectedSpaceId:string|null
   indexed:number
@@ -109,7 +60,7 @@ export function canSearchByImage(coverage:RetrievalCoverage|null|undefined):bool
 }
 export interface RetrievalScope {libraryIdentity:string;generation:string}
 export interface QueryFileReview {grant:string;name:string;bytes:number;expiresAt:number;inputSha256:string}
-export interface RetrievalGenerationRequest extends RetrievalScope {selection:'whole-library'|'selected';assetIds?:readonly string[];targetSpaceId?:string;reviewId?:string}
+export interface RetrievalGenerationRequest extends RetrievalScope {selection:'whole-library'|'selected';assetIds?:readonly string[]}
 export interface AssetSemanticSearchRequest extends AssetSearchRequest {
   mode:'semantic'|'hybrid'|'image'
   queryId?:string
@@ -153,9 +104,7 @@ export interface AssetSemanticSearchPage extends AssetSearchPage {
 const validId=(value:unknown)=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:~-]{0,255}$/.test(value)
 export function parseRetrievalGeneration(value:unknown):RetrievalGenerationRequest {
   const v=value as RetrievalGenerationRequest
-  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['libraryIdentity','generation','selection','assetIds','targetSpaceId','reviewId'].includes(k))||
-    v.reviewId!==undefined&&(!v.targetSpaceId||typeof v.reviewId!=='string'||!/^[a-f0-9]{64}$/.test(v.reviewId))||
-    v.targetSpaceId!==undefined&&(typeof v.targetSpaceId!=='string'||!/^[a-f0-9]{64}$/.test(v.targetSpaceId))||
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['libraryIdentity','generation','selection','assetIds'].includes(k))||
     !validId(v.libraryIdentity)||!validId(v.generation)||!['whole-library','selected'].includes(v.selection)||
     v.selection==='whole-library'&&v.assetIds!==undefined||v.selection==='selected'&&(!Array.isArray(v.assetIds)||v.assetIds.length<1||v.assetIds.length>5000||v.assetIds.some(id=>!validId(id))))throw Error('RETRIEVAL_SELECTION_INVALID')
   return v
@@ -169,18 +118,4 @@ export function parseAssetSemanticSearch(value:unknown):AssetSemanticSearchReque
     externalGrant!==undefined&&(typeof externalGrant!=='string'||!/^query-file:[a-f0-9-]{36}$/.test(externalGrant))||
     mode==='image'&&Boolean(imageAssetId)===Boolean(externalGrant)||mode!=='image'&&(imageAssetId!==undefined||externalGrant!==undefined||!lexical.query.trim()))throw Error('RETRIEVAL_QUERY_INVALID')
   return value as AssetSemanticSearchRequest
-}
-export type RetrievalModelAction=
-  |{kind:'review-install'|'select-runtime'|'release-idle'|'cancel-validation'}
-  |{kind:'confirm-install';receipt:string}
-  |{kind:'pause'|'resume'|'abandon';taskId:string}
-  |{kind:'verify-use'|'revoke'|'restore';modelId:string}
-export function parseRetrievalModelAction(value:unknown):RetrievalModelAction {
-  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('RETRIEVAL_ACTION_INVALID')
-  const v=value as Record<string,unknown>,keys=Object.keys(v).sort().join(',')
-  if(['review-install','select-runtime','release-idle','cancel-validation'].includes(String(v.kind))&&keys==='kind')return v as RetrievalModelAction
-  if(v.kind==='confirm-install'&&keys==='kind,receipt'&&typeof v.receipt==='string'&&/^retrieval-review:[a-f0-9-]{36}$/.test(v.receipt))return v as RetrievalModelAction
-  if(['pause','resume','abandon'].includes(String(v.kind))&&keys==='kind,taskId'&&typeof v.taskId==='string'&&/^retrieval-transfer:[a-f0-9-]{36}$/.test(v.taskId))return v as RetrievalModelAction
-  if(['verify-use','revoke','restore'].includes(String(v.kind))&&keys==='kind,modelId'&&typeof v.modelId==='string'&&/^retrieval-model:[a-f0-9-]{36}$/.test(v.modelId))return v as RetrievalModelAction
-  throw Error('RETRIEVAL_ACTION_INVALID')
 }

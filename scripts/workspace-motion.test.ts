@@ -72,9 +72,6 @@ const record = (name, value) => { calls.push(name); return Promise.resolve(value
 let folderSelection = 0
 const damClient = Object.freeze({
   inferenceHost:{read:()=>record('inferenceHost.read',{configured:false,models:[],state:'unconfigured'}),onChanged:()=>()=>{}},
-  managedVision:{status:async()=>{throw Error('unconfigured fixture')}},
-  managedModels:{read:async()=>{throw Error('unconfigured fixture')}},
-  retrievalModels:{read:async()=>{throw Error('unconfigured fixture')}},
   aiResources:{read:async()=>{throw Error('unconfigured fixture')}},
   buildIdentity: () => Promise.resolve({buildId:'dam-fixture',builtAt:'fixture',platform:'fixture',arch:'fixture'}),
   onLegacyLibraryChanged:()=>()=>{},

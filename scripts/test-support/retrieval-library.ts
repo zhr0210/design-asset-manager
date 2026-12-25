@@ -38,12 +38,9 @@ async function fixture() {
     current: old.spaceId, spoof: false, shortage: false, failOne: false,
     beforeImage: undefined as undefined | ((signal: AbortSignal) => Promise<void>),
     beforeQuery: undefined as undefined | ((text: string, signal: AbortSignal) => Promise<void>),
-    encodes: [] as string[], probes: [] as string[], imageProbes: [] as string[],
-    brokenLanguage: '', brokenSpace: '', brokenImages: false
+    encodes: [] as string[], probes: [] as string[]
   }
   const runtime = {
-    subjectImages: () => Promise.all(['red','blue'].map(background=>
-      sharp({create:{width:24,height:24,channels:3,background}}).jpeg().toBuffer())),
     currentSpace: () => models.get(state.current) ?? null,
     qualificationForSpace: (spaceId: string) => models.get(spaceId) ?? null,
     async embedImages(images: Uint8Array[], signal: AbortSignal, _priority?: string, id = state.current) {
@@ -54,10 +51,7 @@ async function fixture() {
       if (state.failOne) { state.failOne = false; throw Error('RETRIEVAL_IMAGE_UNSUPPORTED') }
       const vectors = await Promise.all(images.map(async image => {
         const { channels } = await sharp(image).stats()
-        if(images.length===2){
-          state.imageProbes.push(id)
-          if (state.brokenImages&&id===state.brokenSpace) return vector(id,true)
-        }else state.encodes.push(id)
+        state.encodes.push(id)
         return vector(id, channels[0].mean > channels[2].mean)
       }))
       return { space: state.spoof ? { ...space, fingerprint: 'f'.repeat(64) } : space, vectors }
@@ -68,10 +62,7 @@ async function fixture() {
       state.probes.push(id)
       await state.beforeQuery?.(texts[0], signal)
       return { space: state.spoof ? { ...space, fingerprint: 'f'.repeat(64) } : space,
-        vectors: texts.map((_,i) => {
-          const language=texts[0].includes('portrait')?'mixed':texts[0].includes('astronaut')?'en':'zh'
-          return vector(id, (state.brokenLanguage===language&&id===state.brokenSpace)?i!==0:i===0)
-        }) }
+        vectors: texts.map((_,i) => vector(id, i===0)) }
     }
   }
   let paths: string[] = []
@@ -83,8 +74,6 @@ async function fixture() {
   const scope = () => ({ libraryIdentity:host.inspect().identity!, generation:host.inspect().generation! })
   const review = () => host.readRetrievalCoverage()
   const entry = (value: RetrievalCoverage, id = next.spaceId) => value.spaces?.find(row => row.spaceId === id)
-  const switchTo = async (id = next.spaceId, at?: RetrievalCoverage) =>
-    host.switchRetrievalSpace(scope(), id, entry(at ?? await review(), id)?.reviewId ?? '0'.repeat(64))
   const wait = async () => {
     for (let index = 0; index < 500; index++) {
       const status = await review()
@@ -93,14 +82,19 @@ async function fixture() {
     }
     throw Error('generation did not settle')
   }
-  const start = async (ids?: string[], targetSpaceId?: string) =>
+  const start = async (ids?: string[]) =>
     host.startRetrievalGeneration({ ...scope(), ...(ids ? { selection:'selected' as const, assetIds:ids } :
-      { selection:'whole-library' as const }), ...(targetSpaceId && { targetSpaceId }) })
-  const fill = async (ids?: string[], targetSpaceId?: string) => {
-    await start(ids, targetSpaceId)
-    const done = await wait()
-    assert.equal(done.jobs[0].state, 'complete', JSON.stringify(done.jobs[0]))
-    return done
+      { selection:'whole-library' as const }) })
+  /** Runs one job to its end, on `spaceId` when given, and leaves the current model as it was. */
+  const fill = async (ids?: string[], spaceId = state.current) => {
+    const before = state.current
+    state.current = spaceId
+    try {
+      await start(ids)
+      const done = await wait()
+      assert.equal(done.jobs[0].state, 'complete', JSON.stringify(done.jobs[0]))
+      return done
+    } finally { state.current = before }
   }
   const add = async (...names: string[]) => {
     paths = []
@@ -155,7 +149,7 @@ async function fixture() {
     const assets = await add('red', 'blue')
     await fill()
     state.current = next.spaceId
-    return { state, models, admission, review, entry, switchTo, wait, start, fill, add, trash, restore, assets, query, reopen,
+    return { state, models, admission, review, entry, wait, start, fill, add, trash, restore, assets, query, reopen,
       host: () => host, scope, registry, backup, dispose }
   } catch (error) { await dispose(); throw error }
 }

@@ -62,14 +62,11 @@ else {
    return{fixture:asset.fileName,hasEvidence:!!asset.visualAi,searchFindsOwnPrompt:text?projectAssetDiscovery({assets:projected,query:text,tagScope:'includes-pending'}).matches.some(m=>m.asset.id===asset.id):false,aiFolder:folders[0].assetIds.includes(asset.id),output:asset.visualAi||null}
   })
   const ready=projected.filter(a=>a.visualAi)
-  if(ready.length){const catalog=await host.readWorkSets(scope,'evaluation-device');await host.writeWorkSet({...scope,sessionToken:catalog.sessionToken,allowUpgrade:true,command:{kind:'create',value:{name:'AI Evaluation References',assetIds:ready.map(a=>a.id),columns:2}}},'evaluation-device')}
   await host.close();await host.reopen()
   const restored=await host.listAssets()
   assert.deepEqual(restored.map(a=>a.visualAi),projected.map(a=>a.visualAi))
-  const next=host.inspect();const sets=await host.readWorkSets({libraryIdentity:next.identity!,generation:next.generation!},'evaluation-device')
-  assert.equal(sets.sets[0]?.assetIds.length??0,ready.length)
   assert.deepEqual(await Promise.all(files.map(digest)),before)
-  await fs.writeFile(path.join(root,'report.json'),JSON.stringify({state:result.state,model,host:{arch:os.arch(),cpu:os.cpus()[0]?.model,memoryGiB:os.totalmem()/2**30},generatedFixtures:true,realUserMaterials:false,qualityVerdict:'requires-human-review',serverPeakRssKiB:peakRssKiB||null,memoryNote:'Optional sampled server RSS; not whole unified GPU memory or a sustained peak guarantee.',totalMs:Math.round(performance.now()-startedAt),successfulCommitIntervals:timings,timingNote:'Intervals between successful commits; preceding failed attempts are included. See server timing for individual inference duration.',checks,restored:true,workSetReferences:ready.length,sourceHashesPreserved:true},null,2))
+  await fs.writeFile(path.join(root,'report.json'),JSON.stringify({state:result.state,model,host:{arch:os.arch(),cpu:os.cpus()[0]?.model,memoryGiB:os.totalmem()/2**30},generatedFixtures:true,realUserMaterials:false,qualityVerdict:'requires-human-review',serverPeakRssKiB:peakRssKiB||null,memoryNote:'Optional sampled server RSS; not whole unified GPU memory or a sustained peak guarantee.',totalMs:Math.round(performance.now()-startedAt),successfulCommitIntervals:timings,timingNote:'Intervals between successful commits; preceding failed attempts are included. See server timing for individual inference duration.',checks,restored:true,sourceHashesPreserved:true},null,2))
   console.log(JSON.stringify({state:result.state,completed:ready.length,qualityVerdict:'requires-human-review',artifacts:root}))
   if(result.state!=='completed')process.exitCode=1
  }finally{if(timer)clearInterval(timer);ai.invalidate();await host.close()}

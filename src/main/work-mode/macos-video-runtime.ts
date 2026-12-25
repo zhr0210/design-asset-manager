@@ -2,7 +2,6 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { verifiedMacExecutable, readOwnedMacProcessMemory } from '../platform/macos-owned-memory'
-import { MACOS_RUNTIME_IDENTITY } from '../platform/macos-runtime-identity.generated'
 import type { VisualAdmission } from '../visual-ai/visual-admission'
 import type { VideoMetadata, WorkVideoRuntime } from './windows-video-runtime'
 
@@ -70,8 +69,7 @@ export function createMacVideoRuntime(input: {admission?: VisualAdmission; direc
     queue = next.catch(() => {})
     return next.finally(() => operations.delete(controller))
   }
-  return {identity:'macos-avfoundation:'+MACOS_RUNTIME_IDENTITY.sourceDigest,
-    cancelAll() {for (const controller of operations) controller.abort()},
+  return {cancelAll() {for (const controller of operations) controller.abort()},
     probe:(file,signal)=>serial(effective=>execute([file],effective),signal),
     frame:(file,ticks,staging,signal)=>serial(async effective=>{
       if (!Number.isSafeInteger(ticks) || ticks < 0) throw Error('视频时间无效。')

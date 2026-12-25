@@ -1,42 +1,39 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assertPublicModelUrl,openUpstreamFile,sourceRelease } from '../src/main/model-library-workspace/huggingface-model-source'
+import { assertChinaModelUrl, openChinaMirrorFile, type ChinaMirrorFile } from '../src/main/model-library-workspace/china-model-mirror'
 
-await test('model acquisition refuses direct Hugging Face and its international storage redirects',()=>{
-  for(const url of ['https://huggingface.co/Qwen/model','https://cas-bridge.xethub.hf.co/object',
-    'https://cdn-lfs.huggingface.co/object','https://hf-mirror.com.evil.example/model','https://hf-mirror.com/api/models/Qwen/model'])
-    assert.throws(()=>assertPublicModelUrl(url),/MODEL_SOURCE_REDIRECT_REJECTED/)
-  for(const url of ['https://modelscope.cn/api/v1/models/Qwen/model',
-    'https://cdn-lfs-cn-1.modelscope.cn/object']) assert.doesNotThrow(()=>assertPublicModelUrl(url))
+const signal = new AbortController().signal, revision = 'd'.repeat(40)
+const file: ChinaMirrorFile = { name: 'model.gguf', bytes: 8, sha256: 'a'.repeat(64), revision,
+  downloadUrl: `https://modelscope.cn/api/v1/models/OpenBMB/model/repo?Revision=${revision}&FilePath=model.gguf` }
+
+await test('model downloads refuse Hugging Face, its mirrors and look-alike hosts', () => {
+  for (const url of ['https://huggingface.co/Qwen/model', 'https://cas-bridge.xethub.hf.co/object', 'https://hf-mirror.com/api/models/Qwen/model',
+    'https://modelscope.cn.evil.example/model', 'http://modelscope.cn/model', 'https://user@modelscope.cn/model'])
+    assert.throws(() => assertChinaModelUrl(url), /MODEL_SOURCE_REDIRECT_REJECTED/)
+  for (const url of ['https://modelscope.cn/api/v1/models/Qwen/model', 'https://cdn-lfs-cn-1.modelscope.cn/object'])
+    assert.doesNotThrow(() => assertChinaModelUrl(url))
 })
 
-await test('a mirror hash mismatch or redirect back to Hugging Face cannot issue a model byte request there',async()=>{
-  const release=sourceRelease('qwen3-vl-2b-instruct'),file=release.files[0]
-  let byteRequests=0
-  const metadata=(hash:string)=>new Response(JSON.stringify({Code:200,Data:{Files:[{Path:file.name,Size:file.bytes,Sha256:hash,Revision:'d'.repeat(40),Type:'blob'}]}}))
-  await assert.rejects(openUpstreamFile(release,file,0,async()=>metadata('0'.repeat(64)),new AbortController().signal),/MODEL_MIRROR_FILE_UNAVAILABLE/)
-  await assert.rejects(openUpstreamFile(release,file,0,async(url)=>{
-    if(url.includes('/repo/files?'))return metadata(file.sha256)
-    byteRequests++;assert.equal(new URL(url).hostname,'modelscope.cn')
-    return new Response('',{status:302,headers:{Location:'https://huggingface.co/not-approved/model'}})
-  },new AbortController().signal),/MODEL_SOURCE_REDIRECT_REJECTED/)
-  assert.equal(byteRequests,1)
+await test('a redirect to another host never receives a request', async () => {
+  const calls: string[] = []
+  await assert.rejects(openChinaMirrorFile(file, 0, async url => {
+    calls.push(new URL(url).hostname)
+    return new Response('', { status: 302, headers: { Location: 'https://huggingface.co/not-approved/model' } })
+  }, signal), /MODEL_SOURCE_REDIRECT_REJECTED/)
+  assert.deepEqual(calls, ['modelscope.cn'])
 })
 
-await test('an exact Chinese mirror maps full hashes to its own pinned file revisions and never falls back to direct HF',async()=>{
-  const release=sourceRelease('qwen3-vl-2b-instruct'), file=release.files[0], calls:string[]=[]
-  const mirrorRevision='d'.repeat(40)
-  const response=await openUpstreamFile(release,file,7,async(url,options)=>{
-    calls.push(url);assert.equal(options.credentials,'omit')
-    if(url.includes('/repo/files?'))return new Response(JSON.stringify({Code:200,Data:{Files:release.files.map(f=>({
-      Path:f.name,Size:f.bytes,Sha256:f.sha256,Revision:mirrorRevision,Type:'blob',Mode:'33188'
-    }))}}))
-    assert.equal(new URL(url).hostname,'modelscope.cn')
-    assert.equal(new URL(url).searchParams.get('Revision'),mirrorRevision)
-    assert.equal(new URL(url).searchParams.get('FilePath'),file.name)
-    assert.equal(new Headers(options.headers).get('Range'),'bytes=7-')
-    return new Response(new Uint8Array([1]),{status:206,headers:{'Content-Range':`bytes 7-7/${file.bytes}`}})
-  },new AbortController().signal)
-  assert.equal(response.status,206);await response.body?.cancel()
-  assert.ok(calls.length>=2);assert.ok(calls.every(url=>!new URL(url).hostname.endsWith('hf.co')&&new URL(url).hostname!=='huggingface.co'))
+await test('a resumed download asks for the remaining bytes on every approved hop and sends no credentials', async () => {
+  const calls: string[] = []
+  const response = await openChinaMirrorFile(file, 7, async (url, options) => {
+    calls.push(new URL(url).hostname)
+    assert.equal(options.credentials, 'omit')
+    assert.equal(options.redirect, 'manual')
+    assert.equal(new Headers(options.headers).get('Range'), 'bytes=7-')
+    return calls.length === 1 ? new Response('', { status: 302, headers: { Location: 'https://cdn-lfs-cn-1.modelscope.cn/object' } })
+      : new Response(new Uint8Array([1]), { status: 206, headers: { 'Content-Range': 'bytes 7-7/8' } })
+  }, signal)
+  assert.equal(response.status, 206)
+  await response.body?.cancel()
+  assert.deepEqual(calls, ['modelscope.cn', 'cdn-lfs-cn-1.modelscope.cn'])
 })

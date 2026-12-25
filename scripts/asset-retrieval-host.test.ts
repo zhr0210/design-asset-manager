@@ -24,7 +24,7 @@ async function holdLookups(admission:ReturnType<typeof createVisualAdmission>){
   return{release(){for(const permit of held)permit.release()}}
 }
 
-await test('Host canonical image vectors support filtered multilingual fixture queries and stable paging; derived rebuilding and reopening never re-embed',async()=>{
+await test('Host canonical image vectors support filtered multilingual fixture queries and stable paging; restoring and reopening never re-embed',async()=>{
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dam-retrieval-host-'))),library=path.join(root,'library')
   const sources=['red','blue','green'].map(v=>path.join(root,v+'.png'))
   for(const [i,file] of sources.entries())await sharp({create:{width:100,height:100,channels:3,background:['#ee1010','#1010ee','#10ee10'][i]}}).png().toFile(file)
@@ -144,7 +144,6 @@ await test('Host canonical image vectors support filtered multilingual fixture q
       await hybridQuery.catch(()=>{})
     }
     const vectorRegistry=path.join(library,'.dam/.dam-asset-retrieval.json')
-    const beforeCancelledIndex=JSON.parse(await fs.readFile(vectorRegistry,'utf8')).index
     const heldSlot=await holdLookups(admission)
     const cancelled=host.searchSemanticPage({...scope(),query:'red',mode:'semantic',tagScope:'includes-pending',limit:100,queryId:'cancelled-index-admission'})
     const settled=cancelled.then(()=>({returned:true}),()=>({returned:false}))
@@ -154,13 +153,6 @@ await test('Host canonical image vectors support filtered multilingual fixture q
       await host.cancelSemanticQuery(scope(),'cancelled-index-admission')
       assert.equal((await settled).returned,false)
     }finally{heldSlot.release()}
-    await host.rebuildRetrievalIndex()
-    assert.notEqual(JSON.parse(await fs.readFile(vectorRegistry,'utf8')).index,beforeCancelledIndex)
-    // Windows will refuse this physical rename if an obsolete SQLite reader is
-    // still pinned after cancelled admission. Never touch the current index.
-    await fs.rename(path.join(library,'.dam',beforeCancelledIndex),path.join(library,'.dam',beforeCancelledIndex+'.retired-check'))
-    const generation=first.coverage.indexGeneration
-    const rebuilt=await host.rebuildRetrievalIndex();assert.notEqual(rebuilt.indexGeneration,generation);assert.equal(imageCalls,3)
     await host.close()
     const archive=await backupClosedLibrary(library,root)
     assert.equal(archive.vectors,3)
@@ -169,15 +161,17 @@ await test('Host canonical image vectors support filtered multilingual fixture q
     assert.ok(!(await fs.readdir(path.join(separate,'.dam'))).some(f=>f.startsWith('asset-vector-index-')))
     const replica=createActiveLibraryHost(createProductionActiveLibraryHostDependencies({
       selectLibraryDirectory:async()=>({kind:'selected',directory:separate}),selectLocalFiles:async()=>({kind:'cancelled'})
-    },{admission}))
+    },{retrievalRuntime:()=>runtime,admission}))
     try{
       await replica.open()
       const s={libraryIdentity:replica.inspect().identity!,generation:replica.inspect().generation!}
       assert.equal((await replica.searchAssetPage({...s,query:'red',tagScope:'confirmed-only',limit:1})).total,1)
-      const status=await replica.rebuildRetrievalIndex()
+      await replica.startRetrievalGeneration({...s,selection:'whole-library'})
+      let status=await replica.readRetrievalCoverage()
+      for(let i=0;i<300&&status.jobs[0]?.state==='running';i++){await new Promise(r=>setTimeout(r,10));status=await replica.readRetrievalCoverage()}
       assert.equal(status.indexed,3)
       assert.equal(status.spaceId,space.spaceId)
-      assert.equal(imageCalls,3,'Restoring canonical vectors needs no model or inference')
+      assert.equal(imageCalls,3,'Restoring canonical vectors needs no inference')
     } finally {await replica.close()}
     const canonicalPath=path.join(separate,'.dam',JSON.parse(await fs.readFile(path.join(separate,'.dam','.dam-asset-retrieval.json'),'utf8')).canonical)
     const damaged=new Database(canonicalPath,{fileMustExist:true})

@@ -41,7 +41,7 @@ interface Probe {
 }
 const MiB = 1024 ** 2
 const roles = ['vision', 'retrieval'] as const
-const owner = (role: WorkerRole) => (role === 'vision' ? 'managed-vision:development-sample' : 'retrieval-runtime')
+const owner = (role: WorkerRole) => (role === 'vision' ? 'analysis:development-sample' : 'retrieval-runtime')
 export async function exerciseLoad(
   strategy: Strategy,
   probe: Probe,

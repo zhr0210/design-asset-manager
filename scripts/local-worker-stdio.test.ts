@@ -16,10 +16,6 @@ async function run(worker: string, action: string) {
   assert.equal(exit, 0, Buffer.concat(errors).toString('utf8'))
   return JSON.parse(Buffer.concat(bytes).toString('utf8'))
 }
-await test('managed protocol preserves Chinese and emoji under Windows locale and stdout redirection', async () => {
-  const value = await run('managed_vision_worker.py', `with contextlib.redirect_stdout(io.StringIO()):\n module.emit({'kind':'result','value':'中文描述 / 🖼️ / café'})`)
-  assert.deepEqual(value, { kind: 'result', value: '中文描述 / 🖼️ / café' })
-})
 await test('OCR result serializer uses UTF-8 independently of Windows console locale', async () => {
   const value = await run('local_ocr_worker.py', `module.recognize=lambda *_args,**_kwargs: {'blocks':[{'text':'中文文字 / 🖼️ / café'}]}\nraise SystemExit(module.main())`)
   assert.equal(value.ok, true)

@@ -16,8 +16,8 @@ try{
  })
  assert.equal(result.code,0,result.err);assert.equal(count,4)
  const message=JSON.parse(result.out.trim().split('\n').at(-1)),report=JSON.parse(await fs.readFile(message.artifacts+'/report.json','utf8'))
- assert.equal(report.qualityVerdict,'requires-human-review');assert.equal(report.workSetReferences,4);assert.equal(report.restored,true)
+ assert.equal(report.qualityVerdict,'requires-human-review');assert.equal(report.restored,true)
  assert.ok(report.checks.every(c=>c.hasEvidence&&c.searchFindsOwnPrompt&&c.aiFolder))
  assert.equal(report.sourceHashesPreserved,true)
- console.log('Evaluation harness: four synthetic loopback requests, evidence/search/workset/reopen passed; no real model evaluated.')
+ console.log('Evaluation harness: four synthetic loopback requests, evidence/search/reopen passed; no real model evaluated.')
 }finally{server.closeAllConnections();await new Promise(r=>server.close(r))}

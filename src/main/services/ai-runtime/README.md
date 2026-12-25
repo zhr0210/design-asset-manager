@@ -4,7 +4,7 @@
 
 ## 入口与拥有者
 
-managed-vision-runtime管理可信Python/原生GGUF执行，managed-gguf-packages校验平台运行包；OCR、retrieval、Pi使用独立拥有者，共享资源准入而非共享任意allocator。
+managed-gguf-packages校验平台运行包，python-environment-binding核对文字识别的Python依赖。看图和搜索模型由[本机推理](../../local-inference/local-inference.ts)运行；OCR、Pi、助手使用独立拥有者，共享资源准入而非共享任意allocator。
 
 ## MiniCPM 本机测量
 

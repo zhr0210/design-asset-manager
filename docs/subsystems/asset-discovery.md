@@ -23,7 +23,7 @@ Host 在[排序快照](../../src/main/asset-search/README.md)中记录命中顺�
 在受管库核对活动库和文件夹、标签、颜色等筛选，再沿 [useHostAssetSearch](../../src/renderer/components/library/canvas/useHostAssetSearch.ts) 核对共享 Client 的调用。
 
 - **找已写入的文字。** “文字与标签”经 `searchAssetsPage` 查询 Host 文字索引。用当前描述的一段原文对照，核对[文字来源和人工编辑优先级](../../src/main/asset-search/README.md)。这条路径无需模型或向量。
-- **用一句话描述想找的画面。** 画面含义、图文混合和以图搜索经 `retrieval.query`。再查[模型与索引空间](../../src/main/retrieval-workspace/README.md)和[准备范围](../../src/renderer/components/library/canvas/RetrievalSearchControls.tsx)。连接自有主机后自动为全库图片准备向量，查询本身不触发重建或切换空间。
+- **用一句话描述想找的画面。** 画面含义、图文混合和以图搜索经 `retrieval.query`。再查[模型与索引空间](../../src/main/retrieval-workspace/README.md)和[准备范围](../../src/renderer/components/library/canvas/RetrievalSearchControls.tsx)。连接自有主机后自动为全库图片准备向量，查询本身不触发准备。
 - **在当前结果里找相似的几张图。** 通过「探索相似」查看首批图片之间的关系。核对范围与门槛见[相似推荐与分组](../../src/main/retrieval-workspace/README.md#相似推荐与分组)。当前保留原排序。
 
 普通文字输入在图文模型缺失或运行中不可用时，会按原条件给出文字结果。续页维持原方式，显式重查可再试模型。纯例图与绑定空间的智能筛选单独处理。工作台等待整页结果。已开始操作时的顺序保护和受控分次显示实验见[结果交互](../../src/renderer/components/library/canvas/README.md#查找结果与操作目标)。命中依据、部分覆盖和中断条件见[图文查询](../../src/main/retrieval-workspace/README.md#图文查找中断与命中依据)。
@@ -32,7 +32,7 @@ Host 在[排序快照](../../src/main/asset-search/README.md)中记录命中顺�
 
 当前界面的结果快照只服务本次查询。[保存搜索与查询图的约定](../adr/0184-search-history-is-session-only-and-durable-searches-are-explicit.md)由「智能筛选 → 保存当前搜索」实现。显式保存后，按当前库重新计算结果。库内例图须能确认版本，临时外部例图不得写入定义。
 
-主机上的搜索模型由 [auto-index](../../src/main/inference-host/auto-index.ts) 自动准备、继续和切换，界面不再提供试算或切换操作。旧模型仍可用时，两边追平并复验后才切换。旧模型已不可用时，主机完成一轮准备即接替。详见[空间切换与回退](../../src/main/retrieval-workspace/README.md#准备切换和回退图文空间)。
+主机或本机安装的搜索模型由 [auto-index](../../src/main/inference-host/auto-index.ts) 自动准备和继续，界面不提供试算或切换操作。旧模型建立的库先按文字查找，新模型完成一轮准备即接替。详见[旧图文空间的接替](../../src/main/retrieval-workspace/README.md#旧图文空间的接替)。
 
 ## 失败、取消与兼容保护
 
@@ -42,11 +42,11 @@ Host 在[排序快照](../../src/main/asset-search/README.md)中记录命中顺�
 
 ## 技术与平台边界
 
-独立SigLIP2/Python执行与本地资源准入分别核对，不能用生成模型资格替代。Windows/macOS真实中英/混合/以图质量与规模证据独立；旧in-memory lexical-only说明不再代表当前单库链。
+搜索模型的资格与生成模型的资格分别核对。Windows/macOS真实中英/混合/以图质量与规模证据独立。
 
 ## 源码与详细机制
 
-- [src/main/retrieval-workspace/retrieval-runtime.ts](../../src/main/retrieval-workspace/retrieval-runtime.ts)
+- [src/main/retrieval-workspace/host-embedding-runtime.ts](../../src/main/retrieval-workspace/host-embedding-runtime.ts)
 - [src/shared/workflows/asset-discovery.workflow.ts](../../src/shared/workflows/asset-discovery.workflow.ts)
 - [src/shared/client/workspace-client.ts](../../src/shared/client/workspace-client.ts)
 
@@ -59,7 +59,7 @@ Host 在[排序快照](../../src/main/asset-search/README.md)中记录命中顺�
 以下是相关聚焦检查入口，按改动风险选择，不自动执行整组：
 
 - `npm run test-asset-discovery-workflow`
-- [双编码器隔离评估](../../src/main/retrieval-workspace/README.md#双编码器隔离评估)只读公开样本和明确给出的本机文件。它不更改安装、空间或启用状态。
+- [编码器隔离评估](../../src/main/retrieval-workspace/README.md#编码器隔离评估)只读公开样本和明确给出的本机文件。它不更改安装、空间或启用状态。
 - `npm run test-retrieval-comparison` 与 `npm run measure-retrieval-ranking` 检查[对照规则](../../src/main/retrieval-workspace/README.md#对照排序)及合成反例，不用于取得新模型资格。
 - `npm run test-scoped-asset-reads`
 - `npm run test-retrieval-space-migration`

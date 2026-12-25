@@ -396,7 +396,6 @@ function searchError(error:unknown,smart=false){const message=error instanceof E
     RETRIEVAL_SMART_FILTER_CONFLICT:'智能筛选已修改或删除，请重新打开。',
     RETRIEVAL_SMART_FILTER_PAUSED:'搜索条件已变化，请检查已保存的搜索。',
     RETRIEVAL_SMART_FILTER_UNAVAILABLE:'暂时无法按画面查找，已暂停筛选。',
-    RETRIEVAL_QUERY_TOO_LONG:'请缩短搜索词后再试。',
     RETRIEVAL_NOT_QUALIFIED:'模型暂不可用，请改用文字查找。',
     RETRIEVAL_QUERY_IMAGE_EXPIRED:'示例图授权已到期或资料库已切换，请重新选择一张图片。',
     RETRIEVAL_IMAGE_UNSUPPORTED:'不支持这张图片，请换一张。',

@@ -3,10 +3,10 @@ import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
-import type { ManagedVisionConfiguration } from '../../model-library/vision-model-binding'
-import type { VisionInvocation } from '../../visual-ai/openai-vision.provider'
-import { MAX_VISION_RESPONSE_BYTES } from '../../visual-ai/openai-vision.provider'
-import { analysisOutputSchema } from '../../visual-ai/analysis-output-contract'
+import type { NativeGgufRuntimeBinding } from '../../src/main/services/ai-runtime/managed-gguf-packages'
+import type { VisionInvocation } from '../../src/main/visual-ai/openai-vision.provider'
+import { MAX_VISION_RESPONSE_BYTES } from '../../src/main/visual-ai/openai-vision.provider'
+import { analysisOutputSchema } from '../../src/main/visual-ai/analysis-output-contract'
 
 async function boundedJson(response: Response, signal: AbortSignal) {
   if (!response.body) throw Error('LOCAL_RUNTIME_PROTOCOL_FAILED')
@@ -19,23 +19,10 @@ async function boundedJson(response: Response, signal: AbortSignal) {
   try { return JSON.parse(Buffer.concat(parts).toString('utf8')) } catch { throw Error('LOCAL_RUNTIME_PROTOCOL_FAILED') }
 }
 
-/** Private loopback transport; credentials remain in this closure and an owned
- * key file, never renderer state, argv, diagnostics or model metadata. */
-export async function launchManagedGguf(configuration: ManagedVisionConfiguration, signal: AbortSignal) {
-  const native = configuration.native, bundle = configuration.gguf
-  if (!native || !bundle) throw Error('LOCAL_RUNTIME_UNCONFIGURED')
-  const language = bundle.files.find(file => !file.name.split('/').at(-1)!.startsWith('mmproj-'))
-  const projector = bundle.files.find(file => file.name.split('/').at(-1)!.startsWith('mmproj-'))
-  if (!language || !projector || !configuration.model) throw Error('LOCAL_RUNTIME_UNCONFIGURED')
-  return launchGgufVisionProcess({ ...native, model:configuration.model,
-    language:path.join(configuration.root,language.name),projector:path.join(configuration.root,projector.name) },signal)
-}
-
-type Native = NonNullable<ManagedVisionConfiguration['native']>
 interface VisionProcess {
-  binding: Native['binding']
-  plan: Pick<Native['plan'], 'context' | 'batch' | 'microBatch' | 'gpuLayers' | 'kvType' | 'deviceIndex' |
-    'deviceBackend' | 'projectorOnGpu' | 'kvOnGpu'>
+  binding: NativeGgufRuntimeBinding
+  plan: { context: number; batch: number; microBatch: number; gpuLayers: number; kvType: 'f16'; deviceIndex: number | null
+    deviceBackend?: 'cuda' | 'metal'; projectorOnGpu: boolean; kvOnGpu: boolean }
   threads: number
   model: string
   language: string

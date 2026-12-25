@@ -1,3 +1,4 @@
+import { RETIRED_MANAGED_VISION_ID } from '../../../shared/constants/retired-managed-vision'
 import { INFERENCE_HOST_ID } from '../../../shared/contracts/inference-host.contract'
 import { requireWorkspaceClient } from '../../workspace-client'
 import {Link,useInRouterContext} from 'react-router-dom'
@@ -31,7 +32,7 @@ export default function PiConnectionsPanel({loginEligibility=piProviderAdmission
   const version=life.current,request=++loadSequence.current
   const operation=(async()=>{
   try{
-   const b=(await api.aiBackendList()).filter((item:AiBackendConfig)=>item.id!==INFERENCE_HOST_ID && item.id!=='dam-local-qwen-cpu' && !(item.id==='llama-local-openai' && !item.enabled && !item.defaultModel && !item.credentialRef));if(version!==life.current||request!==loadSequence.current){if(requireSuccess&&mounted.current)throw Error('CONNECTION_READ_SUPERSEDED');return}
+   const b=(await api.aiBackendList()).filter((item:AiBackendConfig)=>item.id!==INFERENCE_HOST_ID && item.id!==RETIRED_MANAGED_VISION_ID && !(item.id==='llama-local-openai' && !item.enabled && !item.defaultModel && !item.credentialRef));if(version!==life.current||request!==loadSequence.current){if(requireSuccess&&mounted.current)throw Error('CONNECTION_READ_SUPERSEDED');return}
    setBackends(b);const selected=selectedRef.current
    if(selected&&baseline.current&&!pending.current&&editableFingerprint(selected)===editableFingerprint(baseline.current)){
     const next=b.find((item:AiBackendConfig)=>item.id===selected.id)??null;baseline.current=next;setSelected(next)

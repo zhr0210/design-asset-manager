@@ -29,7 +29,7 @@ DAM 的差异化来自收录后逐步理解、找回时解释证据、检查修�
 
 源码：[Ollama layer](https://github.com/ollama/ollama/blob/8a971df3bacec93944ec894f2939fd2567afc5dd/manifest/layer.go#L26)、[能力推导](https://github.com/ollama/ollama/blob/8a971df3bacec93944ec894f2939fd2567afc5dd/server/images.go#L181)、[llama.cpp 多模态](https://github.com/ggml-org/llama.cpp/blob/8345f333951c661d166b00e6f9362e553768f292/tools/mtmd/README.md#L21)。
 
-**现有可保留底座。** 主 Agent 已核对 [model-file-transfer](../../src/main/model-library-workspace/model-file-transfer.ts)：流式 hash、文件身份/mtime 前后复核、`.part`、严格 Range、`fd.sync` 与无覆盖发布；[managed-model-library](../../src/main/model-library-workspace/managed-model-library.ts) 已有发布意图 journal、rename 与 DB 事务、固定来源绑定和撤信任。应在这些路径扩 GGUF 组合和可复用内容身份，不另造模型注册表或第二套安装真相。
+**现有可保留底座。** 主 Agent 已核对 [model-file-transfer](../../src/main/model-library-workspace/model-file-transfer.ts)：流式 hash、文件身份/mtime 前后复核、`.part`、严格 Range、`fd.sync` 与无覆盖发布；`managed-model-library`（后按 ADR 0501 删除）已有发布意图 journal、rename 与 DB 事务、固定来源绑定和撤信任。应在这些路径扩 GGUF 组合和可复用内容身份，不另造模型注册表或第二套安装真相。
 
 **缺口与收益。** 需核对组合指纹是否贯穿库存、资格、默认任务、尝试和证据，确保错投影/错模板在加载前得到解释，环境更新不偷用旧资格。内容寻址去重若采用，还要核对 Library/profile 归属、引用计数、磁盘成本与删除边界，不能用文件名相同判断相同制品。
 
@@ -43,7 +43,7 @@ DAM 的差异化来自收录后逐步理解、找回时解释证据、检查修�
 
 源码：[llama.cpp schema 限制](https://github.com/ggml-org/llama.cpp/blob/8345f333951c661d166b00e6f9362e553768f292/common/json-schema-to-grammar.cpp#L390)、[Ollama structured outputs](https://github.com/ollama/ollama/blob/8a971df3bacec93944ec894f2939fd2567afc5dd/docs/capabilities/structured-outputs.mdx#L80)、[vLLM 当前合同](https://github.com/vllm-project/vllm/blob/8bd7737a03bfcd4a1bca008f9f0e94729f8d67dc/docs/features/structured_outputs.md#L9)。
 
-**现有可保留底座。** 主 Agent 已核对标签/描述配方的完整结构、字段、长度与截断拒绝，以及总时限内一次重试。现有 [managed_vision_worker](../../ai-service/tools/managed_vision_worker.py) 使用 AutoProcessor/chat template、CPU float32/SDPA；health 与真实双色资格已经分开。保留严格解析和内容分层，不以“模型输出 JSON”推断标签事实、OCR正确或任意执行授权。
+**现有可保留底座。** 主 Agent 已核对标签/描述配方的完整结构、字段、长度与截断拒绝，以及总时限内一次重试。当时的 `managed_vision_worker`（后按 ADR 0501 删除）使用 AutoProcessor/chat template、CPU float32/SDPA；health 与真实双色资格已经分开。保留严格解析和内容分层，不以“模型输出 JSON”推断标签事实、OCR正确或任意执行授权。
 
 **缺口与收益。** 当前 provider 接口尚无后端 schema/grammar 约束。新 Adapter 可显式声明支持的 schema 子集，配方同时冻结 schema、素材修订、受控输入视图、输出上限、context/图片覆盖、总时限与调用上限；成功仍走已有 Host 校验/事务。应测格式失败与重试的变化，并单独评价内容准确性。
 

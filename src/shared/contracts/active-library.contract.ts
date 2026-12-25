@@ -7,7 +7,7 @@ import type {TagRecoveryScope,TagRecoveryStored,TagRecoveryReceipt} from './tag-
 import type {TagBatchCommit,TagBatchSaved} from './tag-batch.contract'
 import type {TagDecisionPrepare,TagDecisionCommit,TagDecisionContext} from './tag-decision.contract'
 import type {TagExecutionUpgrade,TagClaimRequest,TagAttemptClaim,TagEffectCommit,TagEffectReceipt,TagAttemptFinish,TagExecutionSnapshot,TagAttemptRef,TagExecutionRequest} from './tag-execution.contract'
-import type {WorkScope,WorkSetCatalog,WorkSetWrite,WorkLayoutWrite,WorkWindowLayout} from './work-set.contract'
+import type {WorkScope} from './work-set.contract'
 import type {CreativeRead,CreativeSave,CreativeSnapshot,CreativeApproval} from './creative-notes.contract'
 import type {UsageRead,UsageSave,UsageSnapshot} from './asset-usage.contract'
 import type {SmartFilterRead,SmartFilterWrite,SmartCatalog} from './smart-filter.contract'
@@ -28,7 +28,6 @@ export type ActiveLibraryHostState =
   | 'recovery-required'
 
 export type ActiveLibraryHostErrorCode =
-  | 'work-set-conflict'
   | 'work-set-upgrade-required'
   | 'creative-conflict'
   | 'creative-revoked'
@@ -248,15 +247,9 @@ export interface ActiveLibraryAssetContext { schemaVersion: number; assets: read
 export interface ActiveLibraryHost {
   workMediaStatus(scope:WorkScope):Promise<{schemaVersion:number;sessionToken:string}>
   enableWorkMedia(input:WorkScope&{sessionToken:string;allowUpgrade:boolean;expectedSchemaVersion:number}):Promise<void>
-  readWorkMedia(input:import('./work-media.contract').WorkMediaScope):Promise<import('./work-media.contract').WorkMediaSnapshot>
-  writeWorkMedia(input:import('./work-media.contract').WorkMediaWrite,signal?:AbortSignal):Promise<import('./work-media.contract').WorkMediaSnapshot>
-  readWorkMediaFile(input:import('./work-media.contract').WorkMediaFile):Promise<{bytes:Uint8Array;type:string;fileName:string;sourceGeneration:string}>
   readOcr(scope:import('./asset-ocr.contract').OcrScope):Promise<import('./asset-ocr.contract').OcrSnapshot>
   commitOcr(input:import('./asset-ocr.contract').OcrCommit,signal?:AbortSignal):Promise<import('./asset-ocr.contract').OcrSnapshot>
   correctOcr(input:import('./asset-ocr.contract').OcrCorrection):Promise<import('./asset-ocr.contract').OcrSnapshot>
-  readWorkSets(scope:WorkScope,deviceId:string):Promise<WorkSetCatalog>
-  writeWorkSet(input:WorkSetWrite,deviceId:string,layout?:WorkWindowLayout):Promise<WorkSetCatalog>
-  writeWorkLayout(input:WorkLayoutWrite,deviceId:string):Promise<void>
   measurePreviewColors(scope:PreviewColorRequest):Promise<MeasuredPreviewColors>
   readCreativeNote(scope:CreativeRead):Promise<CreativeSnapshot>
   saveCreativeNote(input:CreativeSave,approval?:CreativeApproval):Promise<CreativeSnapshot>
@@ -331,15 +324,12 @@ export interface ActiveLibraryHost {
   searchAssetPage(input: import('./asset-search.contract').AssetSearchRequest): Promise<import('./asset-search.contract').AssetSearchPage>
   readRetrievalCoverage():Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   startRetrievalGeneration(input:import('./retrieval-workspace.contract').RetrievalGenerationRequest):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
-  pauseRetrievalGeneration(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   resumeRetrievalGeneration(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   /** Keeps the assets' own words findable by meaning. One bounded round; true while more may remain. */
   refreshRetrievalWords(scope:import('./retrieval-workspace.contract').RetrievalScope):Promise<boolean>
   searchSemanticPage(input:import('./retrieval-workspace.contract').AssetSemanticSearchRequest,owner?:string,external?:Uint8Array,authorization?:AbortSignal):Promise<import('./retrieval-workspace.contract').AssetSemanticSearchPage>
   reviewSimilarAssets(input:import('./retrieval-workspace.contract').SimilarityReviewRequest,owner?:string,authorization?:AbortSignal):Promise<import('./retrieval-workspace.contract').SimilarityReview>
   cancelSemanticQuery(scope:import('./retrieval-workspace.contract').RetrievalScope,queryId:string,owner?:string):Promise<void>
-  rebuildRetrievalIndex():Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
-  switchRetrievalSpace(scope:import('./retrieval-workspace.contract').RetrievalScope,id:string,reviewId:string):Promise<import('./retrieval-workspace.contract').RetrievalCoverage>
   suspendRetrievalWork():void
   cancelSemanticOwner(owner:string):void
   readSearchIndex(): Promise<import('./asset-search.contract').AssetSearchIndexStatus>

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import Database from 'better-sqlite3'
+import { seedRetiredWorkSet, readRetiredWorkSet } from './fixtures/retired-work-set'
 import sharp from 'sharp'
 import {createActiveLibraryCommands, workspaceRetrievalQuery} from '../src/main/local-host/active-library-commands'
 import {ActiveLibraryHostError} from '../src/shared/contracts/active-library.contract'
@@ -105,12 +106,12 @@ try{
     limit:80,smartFilter})
   assert.equal((await run()).total,1)
   await assert.rejects(host.searchAssetPage({...scope,query:'',tagScope:'confirmed-only',limit:80,smartFilter}),/筛选/)
-  const catalog=await host.readWorkSets(scope,'device:test')
-  await host.writeWorkSet({...scope,allowUpgrade:false,sessionToken:catalog.sessionToken,command:{kind:'create',value:{name:'One',assetIds:[one.id],columns:2}}},'device:test')
+  const libraryFile=path.join(library,'.dam','library.sqlite')
+  seedRetiredWorkSet(libraryFile,{id:'work-set:one',name:'One',assetIds:[one.id],columns:2})
   await add(2)
   await host.rebuildSearchIndex()
   assert.equal((await run()).total,2)
-  assert.deepEqual((await host.readWorkSets(scope,'device:test')).sets[0].assetIds,[one.id])
+  assert.deepEqual(readRetiredWorkSet(libraryFile,'work-set:one').assetIds,[one.id])
   const update={...pending,requestId:'request:update',command:{kind:'save' as const,id,expectedRevision:1,name:'July',criteria}}
   assert.equal((await host.writeSmartFilter(update)).filters[0].revision,2)
   await assert.rejects(host.writeSmartFilter({...update,requestId:'request:stale'}),/已变化/)
@@ -170,7 +171,7 @@ try{
   assert.equal(removed.filters.length,2)
   assert.equal((await host.listAssets()).length,2)
   assert.equal((await host.readOrganization(scope)).folders.length,1)
-  assert.deepEqual((await host.readWorkSets(scope,'device:test')).sets[0].assetIds,[one.id])
+  assert.deepEqual(readRetiredWorkSet(libraryFile,'work-set:one').assetIds,[one.id])
   await host.close()
   const copy=await backupClosedLibrary(library,backups)
   const restored=await restoreLibraryArchive(path.join(backups,copy.directoryName),backups)

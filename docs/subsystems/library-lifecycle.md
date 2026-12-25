@@ -56,7 +56,7 @@ Main持有受检session、独占lease与事务；Original、Preview、Variant、
 <a id="media"></a>
 ### 媒体记录与存储角色
 
-Host 管理视频原件、首帧预览和旧版本参考帧。移除集合界面不删除已有媒体。
+Host 管理视频原件和首帧预览。旧版本保存的参考帧只留在库里，应用不再读取或修改，也不删除。
 
 解码/媒体权限读取、跨应用交付和清理终态按[Host系统交接](local-host.md#handoff)，不是GUI拖动结束就删除副本。
 
@@ -106,7 +106,7 @@ App profile 拥有恢复草稿，Library 拥有明确提交的业务内容。收
 - `npm run test-capture-intake-workflow`
 - [src/main/library-lifecycle/library-organization.ts](../../src/main/library-lifecycle/library-organization.ts)
 - [src/main/library-lifecycle/asset-notebook.ts](../../src/main/library-lifecycle/asset-notebook.ts)
-- [src/main/library-lifecycle/work-sets.ts](../../src/main/library-lifecycle/work-sets.ts)
+- [src/main/library-lifecycle/work-set-retirement.schema.ts](../../src/main/library-lifecycle/work-set-retirement.schema.ts)
 - [src/main/library-lifecycle/active-library-tag-metadata.ts](../../src/main/library-lifecycle/active-library-tag-metadata.ts)
 - [src/main/independent-tags/README.md](../../src/main/independent-tags/README.md)
 - [src/shared/client/workspace-client.ts](../../src/shared/client/workspace-client.ts)
@@ -115,7 +115,7 @@ App profile 拥有恢复草稿，Library 拥有明确提交的业务内容。收
 - `npm run test-native-open-dialog`
 - `npm run test-asset-store-loading`
 
-媒体源码：[work-media-storage](../../src/main/work-mode/work-media-storage.ts)。
+视频表格式与升级：[work-media.schema](../../src/main/work-mode/work-media.schema.ts)。
 
 ## 验证与维护
 

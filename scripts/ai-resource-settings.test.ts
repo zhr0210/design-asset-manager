@@ -11,16 +11,16 @@ await test('resource settings expose release evidence without acquiring models',
   const prior = admission.reserveResident('retrieval-runtime', 4 * GiB, signal)
   prior.observe(GiB, 2 * GiB)
   prior.release()
-  const vision = admission.reserveResident('managed-vision:fixture', 4 * GiB, signal)
-  vision.observe(GiB)
-  vision.setPhase('releasing')
-  vision.markUnconfirmed()
+  const stuck = admission.reserveResident('retrieval-runtime', 4 * GiB, signal)
+  stuck.observe(GiB)
+  stuck.setPhase('releasing')
+  stuck.markUnconfirmed()
   const cancel = new AbortController()
   const waiting = admission.reserveLocalWork('retrieval', GiB, cancel.signal).catch(error => error)
   const status = admission.resourceStatus()
   cancel.abort()
   assert.match((await waiting).message, /CANCELLED/)
-  vision.release()
+  stuck.release()
 
   const bundle = await build({ write: false, bundle: true, platform: 'browser', jsx: 'automatic',
     stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
@@ -49,7 +49,7 @@ await test('resource settings expose release evidence without acquiring models',
     assert.deepEqual(await actions(), [], 'offline settings do not initiate refresh, acquisition or inference')
     const panel = page.getByRole('region', { name: 'AI 资源预算' })
     assert.match(await panel.innerText(), /图文检索.*已释放.*2.0 GiB/)
-    assert.match(await panel.innerText(), /视觉分析.*退出未确认/)
+    assert.match(await panel.innerText(), /图文检索.*退出未确认/)
     assert.match(await panel.innerText(), /前台.*图文检索.*等待进程退出/)
     assert.deepEqual(messages, [])
   } finally { await browser.close() }

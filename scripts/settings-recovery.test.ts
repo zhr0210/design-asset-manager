@@ -10,7 +10,7 @@ const mount = (exercise:(page:Page)=>Promise<void>)=>withLibraryRoute(async page
     const w=window as any
     const s=w.fixture63={
       resources:0, dropAfterSave:false, writes:[] as any[], policy:{mode:'quiet',reserveFraction:0.4}, unavailable:true,
-      opened:false,closed:0,listFails:true,inspectFails:false,diagnosticsFails:true,modelsFail:true,modelActions:[] as unknown[]
+      opened:false,closed:0,listFails:true,inspectFails:false,diagnosticsFails:true
     }
     const counts={assets:1,tags:2,relations:2}
     const projection=()=>({identity:s.opened?'old':null,generation:s.opened?'old-g1':null,counts,
@@ -21,16 +21,6 @@ const mount = (exercise:(page:Page)=>Promise<void>)=>withLibraryRoute(async page
       localInference:{read:async()=>({supported:true,state:'absent',inUse:false,connected:false,phase:null,doneBytes:0,totalBytes:3e9,error:null}),onChanged:()=>()=>{}},
       inferenceHost:{read:async()=>({configured:false,address:null,state:'unconfigured',models:[],checkedAt:null}),onChanged:()=>()=>{}},
       assistant:undefined,
-      managedVision:{status:async()=>{
-        if(s.modelsFail)throw Error('private vision path')
-        return {enabled:false,state:'unconfigured',configured:false,measurementModel:'旧模型的测量',measurementFingerprint:'old',
-          measurement:{threads:6,peakRamBytes:4294967296},library:{catalog:[],models:[],tasks:[],discovery:[]}}
-      }},
-      managedModels:{action:async(input:unknown)=>{s.modelActions.push(input)}},
-      retrievalModels:{read:async()=>{
-        if(s.modelsFail)throw Error('private retrieval error')
-        return {models:[],tasks:[],runtime:{state:'unconfigured',pythonSelected:false}}
-      },action:async(input:unknown)=>{s.modelActions.push(input)}},
       assetOcr:{status:async()=>({ok:true,value:{configured:false,label:'未选择本机环境'}})},
       aiBackendList:async()=>[],aiConnections:{},onLegacyLibraryChanged:(fn:()=>void)=>{w.legacyChanged=fn;return()=>{delete w.legacyChanged}},
       aiResources:{
@@ -44,7 +34,7 @@ const mount = (exercise:(page:Page)=>Promise<void>)=>withLibraryRoute(async page
         },
         diagnostics:async()=>{
           if(s.diagnosticsFails)throw Error('private error details')
-          return {stages:[],recoveries:[]}
+          return {stages:[]}
         }
       },
       legacyReadonly:{
@@ -142,11 +132,10 @@ await test('diagnostics show unknown on failure and confirmed empty only after a
   await page.getByText('运行诊断',{exact:true}).click()
   const section=page.getByRole('region',{name:'实际任务阶段诊断'})
   await section.getByRole('alert').waitFor()
-  assert.doesNotMatch(await section.innerText(),/尚无本次|暂无本地|private/)
+  assert.doesNotMatch(await section.innerText(),/尚无本次|private/)
   await change({diagnosticsFails:false})
   await button('刷新诊断').click()
   await section.getByText(/尚无本次/).waitFor()
-  assert.match(await section.innerText(),/暂无本地/)
   assert.equal(await section.getByRole('alert').count(),0)
 }))
 
@@ -183,13 +172,12 @@ for(const failure of ['list','inspect']){
 }
 
 await test('retired model controls stay absent and OCR settings remain available offline',()=>mount(async page=>{
-  const {button,state}=controls(page)
+  const {button}=controls(page)
   await button('AI').click()
   await page.getByText('高级',{exact:true}).click()
   assert.doesNotMatch(await page.locator('body').innerText(),/签名目录|本地视觉模型管理|本地图文检索模型/)
   await page.getByText('本机文字识别',{exact:true}).click()
   await page.getByRole('region',{name:'本地 OCR 环境'}).getByText(/尚未就绪/).waitFor()
-  assert.deepEqual((await state()).modelActions,[])
 }))
 
 type OpenSettingsDraft = { page:Page; plan: ReturnType<Page['getByRole']> }

@@ -1,9 +1,9 @@
 import type { ActiveLibraryHost } from '../../shared/contracts/active-library.contract'
 import type { HostEmbeddingRuntime } from '../retrieval-workspace/host-embedding-runtime'
 
-/** Keeps the open library searchable by meaning while the owner's host is online. It needs no upkeep from the owner, including the move away from a retired model. */
+/** Keeps the open library searchable by meaning while the owner's host is online. It needs no upkeep from the owner. A library indexed by a retired model moves over when its first job here finishes. */
 export function createAutoIndex(d: {
-  host: Pick<ActiveLibraryHost, 'inspect' | 'readRetrievalCoverage' | 'startRetrievalGeneration' | 'switchRetrievalSpace' | 'resumeRetrievalGeneration' | 'refreshRetrievalWords'>
+  host: Pick<ActiveLibraryHost, 'inspect' | 'readRetrievalCoverage' | 'startRetrievalGeneration' | 'resumeRetrievalGeneration' | 'refreshRetrievalWords'>
   encoder: Pick<HostEmbeddingRuntime, 'qualification' | 'qualify' | 'readiness'>
   intervalMs?: number
   now?: () => number
@@ -16,22 +16,17 @@ export function createAutoIndex(d: {
     const space = d.encoder.qualification()?.spaceId, library = d.host.inspect()
     if (stopped || !space || library.state !== 'ready' || !library.identity || !library.generation) return
     const coverage = await d.host.readRetrievalCoverage()
-    if (!coverage || coverage.selectedSpaceId !== space ||
-        ['building', 'recovering'].includes(coverage.state)) return
+    if (!coverage || coverage.selectedSpaceId !== space || coverage.state === 'building') return
     const scope = { libraryIdentity: library.identity, generation: library.generation }
     const last = coverage.jobs.find(job => job.spaceId === space)
     if (last?.state === 'paused' || last?.state === 'interrupted') {
       await d.host.resumeRetrievalGeneration(scope, last.id)
       return
     }
-    const review = coverage.spaces?.find(row => row.spaceId === space), indexed = review?.indexed ?? 0
+    const indexed = coverage.spaces?.find(row => row.spaceId === space)?.indexed ?? 0
     // Items that could not be read are tried again only when the library changes.
     const situation = JSON.stringify([library.identity, coverage.total, indexed])
     const unreadable = last?.state === 'failed' && failed === situation && last.error === 'RETRIEVAL_ITEMS_FAILED'
-    if (coverage.spaceId && coverage.spaceId !== space && review?.readyToSwitch) {
-      await d.host.switchRetrievalSpace(scope, space, review.reviewId)
-      return
-    }
     // With the earlier model gone, finishing a job on the host puts its pictures in use.
     const stranded = coverage.spaceId && coverage.spaceId !== space && failed !== situation &&
       !coverage.spaces?.find(row => row.spaceId === coverage.spaceId)?.runnerAvailable

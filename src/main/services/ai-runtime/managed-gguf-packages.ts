@@ -4,16 +4,18 @@ import { createHash, randomUUID } from 'node:crypto'
 import extractZip from 'extract-zip'
 import * as tar from 'tar'
 import type Database from 'better-sqlite3'
-import { transferModelFile, verifyTransferredFile } from '../../model-library-workspace/model-file-transfer'
-import type { PublicModelFetch } from '../../model-library-workspace/huggingface-model-source'
-import type { VisionModelFile } from '../../model-library/vision-model-artifact'
-import type { ModelEngineOption } from '../../../shared/contracts/managed-model-library.contract'
+import { transferModelFile, verifyTransferredFile, type ModelFile } from '../../model-library-workspace/model-file-transfer'
+import type { PublicModelFetch } from '../../model-library-workspace/china-model-mirror'
 import { LLAMA_MIT_NOTICE } from './llama-mit-notice'
 
 type Variant = 'cpu' | 'cuda-13.4' | 'macos-arm64' | 'macos-x64'
+export interface ModelEngineOption {
+  variant: string; release: string; license: string; installed: boolean
+  files: ModelFile[]; downloadBytes: number; requiredBytes: number
+}
 export interface NativeGgufRuntimeBinding {
   executable: string; root: string; variant: Variant; release: string; fingerprint: string;
-  files: VisionModelFile[];
+  files: ModelFile[];
 }
 const standard = {release:'b11429',commit:'d81235049384534c167caea52b85a694f6103d14'}
 const mini = {
@@ -64,7 +66,7 @@ export function assertNativeRuntimeUrl(value: string) {
 }
 interface PackageRecord {
   variant: Variant; stage: string; state: 'preparing' | 'interrupted' | 'failed' | 'ready';
-  error: string | null; completedBytes: number; intent?: boolean; files?: VisionModelFile[]; fingerprint?: string;
+  error: string | null; completedBytes: number; intent?: boolean; files?: ModelFile[]; fingerprint?: string;
 }
 
 /** Shipped public release digests, owned staging, bounded ZIP extraction and
@@ -192,7 +194,7 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
       if (!Number.isSafeInteger(disk.bavail * disk.bsize) || disk.bavail * disk.bsize < diskRequirement(variant, d.table ? 0 : undefined)) throw Error('MODEL_DISK_SPACE_INSUFFICIENT')
       let prior = 0
       for (const file of SOURCES[variant]) {
-        await transferModelFile({ file, stage: directory, fetch: d.fetch, signal,
+        await transferModelFile({ file, stage: directory, signal,
           open: (offset, signal) => open(file.name, offset, signal), progress: bytes => {
             ownedRecord.completedBytes = prior + bytes; d.changed()
           } })
@@ -311,7 +313,7 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
       }
       await fs.writeFile(path.join(native, 'DAM-RUNTIME-NOTICE.txt'), `llama.cpp ${RELEASE} (${COMMIT}), MIT. https://github.com/ggml-org/llama.cpp/blob/${COMMIT}/LICENSE\n${variant !== 'cuda-13.4' ? '' : 'NVIDIA CUDA redistributable DLLs have separate NVIDIA EULA terms: https://docs.nvidia.com/cuda/eula/index.html\n'}Public release digests are not a DAM publisher signature.\n`, { flag: 'wx', mode: 0o600 })
       await fs.writeFile(path.join(native, 'LLAMA-LICENSE.txt'), LLAMA_MIT_NOTICE, { flag: 'wx', mode: 0o600 })
-      const files: VisionModelFile[] = []
+      const files: ModelFile[] = []
       for (const name of (await fs.readdir(native)).sort()) {
         const source = path.join(native, name), stat = await fs.lstat(source)
         if (!stat.isFile() || stat.isSymbolicLink()) throw Error('NATIVE_RUNTIME_ARCHIVE_UNSAFE')

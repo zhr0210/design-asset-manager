@@ -30,8 +30,7 @@ Desktop/Browser共享同一个产品Client和Host，Browser是正式本机客户
 | 范围 | 共享部分 | macOS | Windows |
 | --- | --- | --- | --- |
 | 主工作台/设置/独立大预览 | React、TypeScript、Router、Zustand；DESIGN/token/motion | Electron Desktop或同机Browser | Electron Desktop或同机Browser |
-| 默认工作集窗 | Host控制器、成员/修订/布局契约 | Electron BrowserWindow + React | Electron BrowserWindow + React |
-| 视频参考帧 | 媒体记录、受控文件/range、资源账本 | AVFoundation Swift helper | Media Foundation C++ helper |
+| 视频收录与首帧预览 | 媒体记录、受控文件/range、资源账本 | AVFoundation Swift helper | Media Foundation C++ helper |
 | 本地推理/资源 | Pi协议、可信Python、GGUF与共享准入 | Metal/共享RAM、libproc观测 | CPU/CUDA、平台进程/原生约束 |
 | 数据/构建 | SQLite/better-sqlite3、Sharp/libvips、electron-vite/Vite、Electron Builder | 对应ABI/资源、DMG/签名公证 | 对应ABI/资源、安装器/签名 |
 

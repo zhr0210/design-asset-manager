@@ -15,9 +15,9 @@ type Item = { type: 'query' | 'document' | 'image'; value: string }
 export function createHostEmbeddingRuntime(d: {
   database: Database.Database
   host: Pick<InferenceHost, 'call' | 'model' | 'readiness'>
-  runner: string
+  /** Holds the public pictures the check below sends first. */
+  probeDirectory: string
   prepare(image: Uint8Array, signal: AbortSignal): Promise<Uint8Array>
-  changed(): void
 }) {
   d.database.exec('CREATE TABLE IF NOT EXISTS host_embedding_space(singleton INTEGER PRIMARY KEY CHECK(singleton=1),record TEXT NOT NULL)')
   let suspended = false, checking: Promise<void> | undefined
@@ -61,14 +61,13 @@ export function createHostEmbeddingRuntime(d: {
       const model = d.host.model('embeddings')
       if (!model || suspended || qualification()) return
       const signal = AbortSignal.timeout(240000)
-      const { languages, imageChecks } = await checkRetrievalSubjects(await images(await readSubjectImages(d.runner), signal), v => texts(v, signal))
+      const { languages, imageChecks } = await checkRetrievalSubjects(await images(await readSubjectImages(d.probeDirectory), signal), v => texts(v, signal))
       if (languages.some(l => l.correct !== l.total) || imageChecks.correct !== imageChecks.total) throw Error('RETRIEVAL_CAPABILITY_FAILED')
       const fingerprint = identity(model)
       const record: RetrievalQualification = { fingerprint, spaceId: sha([fingerprint, 'embeddinggemma2-768-l2-cosine-v1']), dimension: 768,
         encoding: 'float32-le', normalization: 'l2', distance: 'cosine', imageRecipe, textRecipe, languages, imageChecks,
         validationRecipe: 'public-subjects-v1', testedAt: new Date().toISOString(), peakRamBytes: 0 }
       d.database.prepare('INSERT INTO host_embedding_space VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET record=excluded.record').run(JSON.stringify(record))
-      d.changed()
     })().finally(() => { checking = undefined })
   }
   function required(spaceId?: string) {
@@ -78,7 +77,6 @@ export function createHostEmbeddingRuntime(d: {
   }
   return {
     qualification, qualify, readiness: () => d.host.readiness('embeddings'),
-    subjectImages: () => readSubjectImages(d.runner),
     currentSpace: qualification,
     qualificationForSpace(spaceId: string) {
       const space = qualification()
@@ -105,25 +103,3 @@ export function createHostEmbeddingRuntime(d: {
   } satisfies RetrievalRuntimePort & Record<string, unknown>
 }
 export type HostEmbeddingRuntime = ReturnType<typeof createHostEmbeddingRuntime>
-
-/** Sends each space to the encoder that made it. The owner's host is preferred for new spaces. */
-export function routeRetrieval(host: HostEmbeddingRuntime, local: () => RetrievalRuntimePort | undefined): RetrievalRuntimePort {
-  const owner = (spaceId?: string): RetrievalRuntimePort => {
-    if (spaceId ? host.qualificationForSpace(spaceId) : host.currentSpace()) return host
-    const runtime = local()
-    if (!runtime) throw Error('RETRIEVAL_NOT_QUALIFIED')
-    return runtime
-  }
-  return {
-    subjectImages: host.subjectImages,
-    currentSpace: () => host.currentSpace() ?? local()?.currentSpace() ?? null,
-    qualificationForSpace: id => host.qualificationForSpace(id) ?? local()?.qualificationForSpace?.(id) ?? null,
-    embedImages: async (values, signal, priority, id) => owner(id).embedImages(values, signal, priority, id),
-    embedTexts: async (values, signal, priority, id) => owner(id).embedTexts(values, signal, priority, id),
-    embedDocuments: async (values, signal, id) => {
-      const runtime = owner(id)
-      if (!runtime.embedDocuments) throw Error('RETRIEVAL_NOT_QUALIFIED')
-      return runtime.embedDocuments(values, signal, id)
-    },
-  }
-}

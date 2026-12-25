@@ -239,10 +239,7 @@ return Object.freeze({
     }
   },
 
-  managedVision:{status:()=>transport.invoke('managed-vision:status'),configure:()=>transport.invoke('managed-vision:configure'),activate:()=>transport.invoke('managed-vision:activate'),deactivate:()=>transport.invoke('managed-vision:deactivate')},
-  managedModels:{read:()=>transport.invoke('managed-models:read'),action:(input:import('../contracts/managed-model-library.contract').ManagedModelAction)=>transport.invoke('managed-models:action',input)},
-  retrievalModels:{read:()=>transport.invoke('retrieval-models:read'),action:(input:import('../contracts/retrieval-workspace.contract').RetrievalModelAction)=>transport.invoke('retrieval-models:action',input)},
-  aiResources:{read:()=>transport.invoke('ai-resources:read'),diagnostics:():Promise<{stages:import('../contracts/ai-diagnostics.contract').AiStageRecord[];recoveries:Array<Record<string,unknown>>}>=>transport.invoke('ai-resources:diagnostics'),releaseIdle:()=>transport.invoke('ai-resources:release-idle'),configure:(policy:AiResourcePolicy,expected:AiResourcePolicy)=>transport.invoke('ai-resources:configure',policy,expected)},
+  aiResources:{read:()=>transport.invoke('ai-resources:read'),diagnostics:():Promise<{stages:import('../contracts/ai-diagnostics.contract').AiStageRecord[]}>=>transport.invoke('ai-resources:diagnostics'),releaseIdle:()=>transport.invoke('ai-resources:release-idle'),configure:(policy:AiResourcePolicy,expected:AiResourcePolicy)=>transport.invoke('ai-resources:configure',policy,expected)},
 
   ...legacyClient,
   videoImport:{
@@ -301,11 +298,6 @@ return Object.freeze({
   },
   retrieval:{
     coverage:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope)=>transport.invoke('asset-retrieval:coverage',scope) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
-    start:(input:import('../contracts/retrieval-workspace.contract').RetrievalGenerationRequest)=>transport.invoke('asset-retrieval:start',input) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
-    pause:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string)=>transport.invoke('asset-retrieval:pause',{...scope,id}) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
-    resume:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string)=>transport.invoke('asset-retrieval:resume',{...scope,id}) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
-    rebuild:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope)=>transport.invoke('asset-retrieval:rebuild-index',scope) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
-    switchSpace:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string,reviewId:string)=>transport.invoke('asset-retrieval:switch-space',{...scope,id,reviewId}) as Promise<import('../contracts/retrieval-workspace.contract').RetrievalCoverage>,
     reviewSimilarity:(input:import('../contracts/retrieval-workspace.contract').SimilarityReviewRequest)=>transport.invoke('asset-retrieval:review-similarity',input) as Promise<import('../contracts/retrieval-workspace.contract').SimilarityReview>,
     query:(input:import('../contracts/retrieval-workspace.contract').AssetSemanticSearchRequest)=>transport.invoke('asset-retrieval:query',input) as Promise<import('../contracts/retrieval-workspace.contract').AssetSemanticSearchPage>,
     cancel:(scope:import('../contracts/retrieval-workspace.contract').RetrievalScope,id:string)=>transport.invoke('asset-retrieval:cancel-query',{libraryIdentity:scope.libraryIdentity,generation:scope.generation,id}),

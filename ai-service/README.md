@@ -1,16 +1,15 @@
 # AI Service
 
-This folder holds the Python workers that the packaged application starts itself.
-There is no HTTP service: each worker reads requests from standard input and
+This folder holds the Python worker that the packaged application starts itself.
+There is no HTTP service: the worker reads requests from standard input and
 answers on standard output.
 
 - `tools/local_ocr_worker.py`: local text recognition (RapidOCR).
-- `tools/managed_vision_worker.py` and `tools/retrieval_worker.py`: workers of the
-  older managed vision and retrieval runtimes.
-- `tools/retrieval_probe/`: public images that check a retrieval model before use.
+- `tools/retrieval_probe/`: public images that check the search model before
+  library pictures are sent to it.
 - `tests/`: unit tests that need only the Python standard library.
 
-`electron.vite.config.ts` copies these workers into the build, and
+`electron.vite.config.ts` copies these files into the build, and
 `scripts/build-identity.mjs` includes them in the build identity.
 
 ## Rules
