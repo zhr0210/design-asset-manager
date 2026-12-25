@@ -32,14 +32,14 @@ export function useInferenceHost() {
   return [status, setStatus, failed] as const
 }
 
-export default function InferenceHostPanel({ status, setStatus, failed }: { failed?: boolean; status: InferenceHostStatus | null; setStatus(next: InferenceHostStatus): void }) {
+export default function InferenceHostPanel({ status, setStatus, failed, suggested = '' }: { suggested?: string; failed?: boolean; status: InferenceHostStatus | null; setStatus(next: InferenceHostStatus): void }) {
   const [editing, setEditing] = useState(false)
-  const [address, setAddress] = useState('')
+  const [address, setAddress] = useState(suggested)
   const [key, setKey] = useState('')
   const [leaving, setLeaving] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  useTransientWorkspaceEdit(Boolean(key || busy || address && address !== status?.address))
+  useTransientWorkspaceEdit(Boolean(key || busy || address && address !== suggested && address !== status?.address))
   const api = requireWorkspaceClient().inferenceHost
   const act = async (label: string, work: () => Promise<void>) => {
     setBusy(label); setError('')

@@ -143,6 +143,8 @@ Web模糊不等于系统Liquid Glass；现有原生材质接线不证明已达�
 <a id="reference-windows"></a>
 ### 参考窗口与原生呈现
 
+**首次启动引导。** [WelcomeGuide](../../src/renderer/components/onboarding/WelcomeGuide.tsx) 在素材路由内代替画布，沿用同一份素材库操作和 AI 设置面板。进度存入应用设置的 `welcomeGuide`。Main 启动时若已有上次素材库，将其记为 `done`。
+
 **逐张看。** 画布通过主窗口中的 LargeView 展示当前序列里的原图，视频直接播放。检查图片笔记时，按素材身份和当前会话加载笔记，取消和关闭不切换到其他图片。
 
 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md) 移除工作集和专注模式。无集合路由、独立预览或设备布局恢复。主应用不认领工作集和视频参考草稿，历史数据按[资料库兼容规则](library-lifecycle.md#legacy)保留。

@@ -288,7 +288,9 @@ await test('one connection action, immediate owner-only automation, and explicit
   await page.evaluate(()=>{
     const w=window as any,s=w.fixture63
     Object.assign(s,{events:[],own:true})
-    const view:any={policy:{revision:0,enabled:false},execution:{policy:{enabled:false,revision:0,rules:[]}},counts:[],sessionToken:'t',canConfigure:true}
+    const view:any={policy:{revision:0,enabled:false},execution:{policy:{enabled:false,revision:0,
+      // What a new library really returns: every rule present and off.
+      rules:['tags','caption','ocr'].map(capability=>({capability,enabled:false}))}},counts:[],sessionToken:'t',canConfigure:true}
     let changes:any
     const settings=w.damClient.settingsLoad
     Object.assign(w.damClient,{

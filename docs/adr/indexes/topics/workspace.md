@@ -39,3 +39,4 @@
 | [0037 · Search Is Unified but Contextual](../../0037-search-is-unified-but-contextual.md) | Core | 原文未显式标状态 |
 | [0038 · Global Search Results Are Grouped By Library Object Type](../../0038-cross-library-search-results-are-grouped.md) | Spec-candidate | 原文未显式标状态 |
 | [0039 · Global Search Uses a Search Palette](../../0039-cross-library-search-uses-search-palette.md) | Supporting | 原文未显式标状态 |
+| [0499 · 首次启动有引导，日常操作点一次就执行](../../0499-first-start-guides-and-everyday-actions-run-directly.md) | Core | accepted |

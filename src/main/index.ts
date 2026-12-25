@@ -549,6 +549,10 @@ app.whenReady().then(async () => {
 
   legacyRuntime?.registerProtocols(protocol)
 
+  // Someone who already has a library is not new here.
+  if (lastLibrary?.directory() && !SettingsService.getInstance().getSettings().welcomeGuide) {
+    try { SettingsService.getInstance().saveSettings({ welcomeGuide: 'done' }) } catch { /* The guide can still be skipped by hand. */ }
+  }
   // The window shows progress meanwhile; a missing or busy folder leaves the choice to the owner.
   if (lastLibrary?.opensAtStart()) void libraryCommands?.invoke(CHANNEL_LIBRARY_REOPEN)
   // A reported client presentation failure must retain the ready Host's recovery entries.

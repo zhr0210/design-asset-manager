@@ -65,6 +65,7 @@ description: "在 macOS 上验收 DAM 的 Electron 桌面与本机网页。复�
 ./.codex/skills/verify-dam/verify.mjs search
 ./.codex/skills/verify-dam/verify.mjs notes
 ./.codex/skills/verify-dam/verify.mjs motion
+./.codex/skills/verify-dam/verify.mjs welcome
 ./.codex/skills/verify-dam/verify.mjs vector
 ./.codex/skills/verify-dam/verify.mjs organization
 ./.codex/skills/verify-dam/verify.mjs background

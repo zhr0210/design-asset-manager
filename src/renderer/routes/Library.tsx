@@ -1,3 +1,4 @@
+import WelcomeGuide, { useWelcomeGuide } from '../components/onboarding/WelcomeGuide'
 import BasicAnalysisPanel from '../components/asset/BasicAnalysisPanel'
 import BackgroundAnalysisPanel from '../components/asset/BackgroundAnalysisPanel'
 import TagBatchPanel from '../components/asset/TagBatchPanel'
@@ -256,6 +257,7 @@ export default function Library() {
   const [exportIds,setExportIds]=useState<string[]|null>(null)
   useEffect(()=>{setOrganizationIntent(null);setBulkActionType(null);setExportIds(null)},[scope])
   const library = useLibraryControls(libraryProjection, refreshReadyLibrary)
+  const guide = useWelcomeGuide()
   const trash = useTrash(scope, refreshReadyLibrary)
   const aiScope = libraryProjection.identity && libraryProjection.generation ? { libraryIdentity: libraryProjection.identity, generation: libraryProjection.generation } : null
   const refreshAi = () => { void Promise.all([loadAssets(), loadTags()]) }
@@ -296,6 +298,7 @@ export default function Library() {
     hostedSearch.error&&<p key="error" role="alert">{hostedSearch.error}</p>,
     retrievalFeedback.error&&<p key="feedback" role="alert">{retrievalFeedback.error}</p>,
   ].filter(Boolean)
+  if (guide.step) return <WelcomeGuide step={guide.step} go={guide.go} ready={libraryProjection.state==='ready'} library={library}/>
   return <>
     <LibraryCanvas exportAssets={setExportIds} assistantInspect={(asset,intent)=>{
       setReferencedAssets(old=>[...old.filter(a=>a.id!==asset.id),asset])

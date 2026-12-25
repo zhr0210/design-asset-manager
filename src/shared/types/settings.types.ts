@@ -44,7 +44,11 @@ export interface AppDoctorSettings {
   dismissedCheckIds?: string[]
 }
 
+/** Where the first-start guide stands. Absent on a new profile. */
+export type WelcomeStep = 'library' | 'ai' | 'start' | 'done'
+
 export interface AppSettings {
+  welcomeGuide?: WelcomeStep
   schemaVersion?: number
   platformProfile?: PlatformProfile
   managedPaths?: Partial<ManagedPaths>

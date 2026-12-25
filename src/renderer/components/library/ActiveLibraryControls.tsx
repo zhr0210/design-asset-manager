@@ -189,7 +189,7 @@ export function useLibraryControls(projection: ActiveLibraryHostProjection, refr
       </details> : visible.message}
       {busy !== 'add' && <button className="icon" aria-label="关闭提示" onClick={() => setFeedback(undefined)}><X /></button>}
     </div>
-  return { controls, notice, dragging, addFiles: () => void addFiles() }
+  return { controls, notice, dragging, manage, disabled, addFiles: () => void addFiles() }
 }
 function unwrap<T>(value: unknown): T {
   if (value && typeof value === 'object' && 'error' in value) {

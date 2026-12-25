@@ -57,7 +57,8 @@ export default function AutomationPanel({ host }: { host: InferenceHostStatus | 
 
   const policy = view.execution?.policy
   const saved: Choices = { tags: true, caption: true, ocr: true }
-  if (policy?.rules.length) for (const rule of policy.rules) saved[rule.capability] = rule.enabled
+  // A new library has every rule off. That is no choice yet, so the single switch starts all of them.
+  if (policy?.rules.some(rule => rule.enabled)) for (const rule of policy.rules) saved[rule.capability] = rule.enabled
   const enabled = Boolean(policy?.enabled && view.policy.enabled)
   const wanted = choices ?? saved
   const own = model?.backendId === INFERENCE_HOST_ID

@@ -29,8 +29,8 @@ const packaged = flags[0] === '--installed'
 const [, application, expectedDigest] = flags
 const tidal = mode === 'tidal' || mode === 'tidal-web'
 if ((idle && !tidal) || (packaged ? flags.length !== 3 || !/^\/.*\.app$/.test(application) ||
-    !/^[a-f0-9]{64}$/.test(expectedDigest) : flags.length > 0) || !['doctor', 'navigation', 'reconnect', 'intake', 'search', 'notes', 'caption', 'all', 'tidal', 'tidal-web', 'assistant', 'motion', 'vector', 'organization', 'transcription', 'background'].includes(mode)) {
-  console.error('Usage: verify.mjs doctor|navigation|reconnect|intake|search|notes|caption|all|tidal|tidal-web|assistant|motion|vector|organization|transcription|background [--installed /absolute/DAM.app ASAR_SHA256] [--idle-20m]')
+    !/^[a-f0-9]{64}$/.test(expectedDigest) : flags.length > 0) || !['doctor', 'navigation', 'reconnect', 'intake', 'search', 'notes', 'caption', 'all', 'tidal', 'tidal-web', 'assistant', 'motion', 'vector', 'organization', 'transcription', 'background', 'welcome'].includes(mode)) {
+  console.error('Usage: verify.mjs doctor|navigation|reconnect|intake|search|notes|caption|all|tidal|tidal-web|assistant|motion|vector|organization|transcription|background|welcome [--installed /absolute/DAM.app ASAR_SHA256] [--idle-20m]')
   process.exit(2)
 }
 if (process.platform !== 'darwin' || process.env.PWDEBUG || process.env.DEBUG) {
@@ -113,7 +113,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopped =
 
 async function proof(page, label) {
   const snapshot = await page.locator('body').ariaSnapshot()
-  requireThat(snapshot.length && !/本机浏览器启动地址|目录路径|https?:\/\/|\/Users\/|\/private\/|\/tmp\//i.test(snapshot),
+  requireThat(snapshot.length && !/本机浏览器启动地址|目录路径|https?:\/\/|\/Users\/|\/private\/|\/tmp\//i.test(snapshot.replaceAll('https://github.com/zhr0210/design-asset-manager/', '')),
     'Private or empty view, evidence withheld')
   const name = String(report.evidence.length + 1).padStart(2, '0') + '-' + surface(page) + '-' + label
   const png = await page.screenshot({ timeout: 5000 })
@@ -269,6 +269,13 @@ async function launch(restart=false) {
   report.electron = await app.evaluate(() => process.versions.electron)
   receipt = await inspectHost()
   observe(desktop)
+  if (!restart) {
+    begin('desktop · the first start opens the guide, and it can be skipped')
+    await visible(role(desktop, 'heading', '图片放在哪里？'))
+    if (mode === 'welcome') await proof(desktop, 'guide-library')
+    await button(desktop, '跳过引导').click()
+  }
+  requireThat(await button(desktop, '跳过引导').count() === 0, 'The guide came back')
   await about(desktop)
   begin('connect a fresh local browser through Settings')
   const installed = await fs.access(chromium.executablePath()).then(() => true, () => false)
@@ -491,6 +498,49 @@ async function intake() {
   } else await button(desktop, '关闭资料库管理').click()
 }
 
+async function verifyWelcome() {
+  await seed()
+  begin('desktop · reopen the guide from help and create a library in it')
+  await link(desktop, '打开设置').click()
+  await button(desktop, '关于与帮助').click()
+  await button(desktop, '重新打开').click()
+  await button(desktop, '创建素材库').click()
+  await pick('openDirectory', sources)
+  await visible(exact(desktop, '这个文件夹不为空，请选择空文件夹。'))
+  await button(desktop, '创建素材库').click()
+  await pick('openDirectory', library)
+  await visible(role(desktop, 'heading', 'AI 在哪里运行？'))
+  await visible(region(web, '素材库为空'))
+  requireThat(await button(web, '跳过引导').count() === 0, 'The browser repeated the guide')
+  begin('desktop · choose where AI runs, and continue without it')
+  requireThat(await button(desktop, '继续').isDisabled(), 'Continued without a choice')
+  await role(desktop, 'radio', '这台电脑').click()
+  requireThat(await textbox(desktop, '主机地址').inputValue() === '127.0.0.1:18080', 'Expected the local address')
+  for (const model of ['MiniCPM-V', 'EmbeddingGemma 2', 'Qwen4-35B-A3B']) await visible(exact(desktop, model))
+  await proof(desktop, 'guide-this-computer')
+  await role(desktop, 'radio', '云端服务').click()
+  await visible(button(desktop, '添加云服务'))
+  await proof(desktop, 'guide-cloud')
+  begin('desktop · an interrupted guide continues at the same step')
+  await desktop.reload()
+  await visible(role(desktop, 'heading', 'AI 在哪里运行？'))
+  await role(desktop, 'radio', '以后再说').click()
+  await button(desktop, '继续').click()
+  await visible(role(desktop, 'heading', '添加第一批图片'))
+  await button(desktop, '返回').click()
+  await visible(role(desktop, 'heading', 'AI 在哪里运行？'))
+  await role(desktop, 'radio', '以后再说').click()
+  await button(desktop, '继续').click()
+  await proof(desktop, 'guide-start')
+  begin('desktop · pick the first pictures and land in the library')
+  await button(desktop, '选择图片').click()
+  await choose(desktop)
+  for (const page of [desktop, web]) await cards(page, titles)
+  await proof(desktop, 'guide-done')
+  await restartWorkspace()
+  for (const page of [desktop, web]) await cards(page, titles)
+}
+
 async function expectNoMatch(page, query, label) {
   const input = textbox(page, '搜索素材')
   await input.fill(query)
@@ -618,7 +668,7 @@ async function notebookProof(page, dialog, label, file) {
 async function notes() {
   for (const page of [desktop, web]) {
     await link(page,'打开设置').click()
-    await button(page,'外观与操作').click()
+    await button(page,'通用').click()
     await button(page,page===desktop?'浅色外观':'深色外观').click()
     await link(page,'返回素材工作区').click()
     const dialog = role(page, 'dialog', '图片笔记')
@@ -634,7 +684,7 @@ async function notes() {
         await visible(viewer.getByRole('img',{name,exact:true}))
         await proof(page,route+'-large')
         const next=button(viewer,'下一张')
-        const key=await next.isEnabled()?'ArrowRight':'ArrowLeft'
+        const key=await next.count()?'ArrowRight':'ArrowLeft'
         await page.keyboard.press(key)
         await hidden(viewer.getByRole('img',{name,exact:true}))
         await visible(viewer.locator('img'))
@@ -1004,6 +1054,9 @@ try {
   } else if (mode === 'organization'||mode === 'transcription'||mode === 'background') {
     await verifyOrganization({ pick, background:mode==='background', transcription:mode==='transcription', desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
       link, textbox, role, exact, digest, requireThat })
+  } else if (mode === 'welcome') {
+    await verifyWelcome()
+    await copies(names)
   } else if (mode === 'vector') {
     await verifyVectorPath({ pick, desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
       link, textbox, role, exact, digest, requireThat })
