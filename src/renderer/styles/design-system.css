@@ -29,7 +29,8 @@
   --glass-blur: blur(32px) saturate(150%);
 }
 
-.dark {
+/* The page's own root only: surfaces that repeat the class inherit the page's tokens. */
+.dark:where(:not(.gallery-design)) {
   --ui-canvas: #171e2b;
   --ui-surface: #222c3d;
   --ui-surface-muted: #2b374b;

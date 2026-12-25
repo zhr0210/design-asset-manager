@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom'
 import { getWorkspaceClient } from '../../workspace-client'
 import { rememberRecoveredDraft, workspaceDraftStatus, flushWorkspaceDrafts, isWorkspaceDraftLoaded, archivedWorkspaceDrafts, forgetArchivedWorkspaceDraft, forgetDiscardedWorkspaceDraft, nextWorkspaceDraftOrder, prepareWorkspaceDraftWriter } from '../../workspace-drafts'
 import type { WorkspaceDraftRecord, WorkspaceDraftInput } from '../../../shared/contracts/workspace-draft.contract'
-import { useUIStore } from '../../stores/ui.store'
 import { useAssetStore } from '../../stores/asset.store'
 import { useLibraryViewStore } from '../../stores/library-view.store'
 import { Button, Notice, ReviewSheet } from '../ui/WorkspacePrimitives'
@@ -20,7 +19,7 @@ export default function WorkspaceRecovery() {
   const scopeKey = useLibraryViewStore(state => state.scope)
   const scope = scopeKey ? JSON.parse(scopeKey) as [string, string] : null
   const failed = draftStatus === 'failed'
-  const api = getWorkspaceClient(), theme = useUIStore(state => state.theme), assets = useAssetStore(state => state.assets)
+  const api = getWorkspaceClient(), assets = useAssetStore(state => state.assets)
   const navigate = useNavigate()
   useEffect(() => {
     setRecords([])
@@ -60,7 +59,7 @@ export default function WorkspaceRecovery() {
       {(recoverable.length > 0 || localDrafts.length > 0) && <Button onClick={() => setOpen(true)}>查看本机草稿</Button>}
       {failed && <Button onClick={() => { void flushWorkspaceDrafts().catch(() => setError('暂存失败，请检查连接。')) }}>重试暂存</Button>}
     </div>}
-    {discard && <ReviewSheet label="放弃这项草稿" busy={busy} onCancel={() => setDiscard(undefined)} surfaceClassName={`gallery-design minimal-prototype gallery-review-surface ${theme === 'dark' ? 'dark' : ''}`}>
+    {discard && <ReviewSheet label="放弃这项草稿" busy={busy} onCancel={() => setDiscard(undefined)} surfaceClassName="gallery-design minimal-prototype gallery-review-surface">
       <div className="file-picker"><h2>放弃这项草稿</h2><p>{labels[discard.kind==='local'?discard.draft.kind:discard.record.kind]}</p><p>只放弃这项{discard.kind==='local'?'尚未送达的输入':'本机暂存草稿'}。素材库中已保存的内容保持原样。</p>
         {error && <Notice tone="danger">{error}</Notice>}
         <footer><Button disabled={busy} onClick={()=>setDiscard(undefined)}>保留草稿</Button><Button disabled={busy} variant="primary" onClick={()=>{
@@ -70,7 +69,7 @@ export default function WorkspaceRecovery() {
         }}>确认放弃草稿</Button></footer>
       </div>
     </ReviewSheet>}
-    {open && !discard && <ReviewSheet label="本机恢复草稿" busy={busy} onCancel={() => setOpen(false)} surfaceClassName={`gallery-design minimal-prototype gallery-review-surface ${theme === 'dark' ? 'dark' : ''}`}>
+    {open && !discard && <ReviewSheet label="本机恢复草稿" busy={busy} onCancel={() => setOpen(false)} surfaceClassName="gallery-design minimal-prototype gallery-review-surface">
       <div className="file-picker"><h2>本机恢复草稿</h2><p>暂存内容与素材库分开。恢复后仍需检查冲突，并点击保存。</p>
         {records.length === 0 && localDrafts.length === 0 && <p>当前素材库没有暂存草稿。</p>}
         {localDrafts.map(draft => <section key={JSON.stringify(draft)} className="ui-card p-3"><h3>{labels[draft.kind]} · 此界面未送达的输入</h3>

@@ -53,5 +53,25 @@ try {
   await page.getByRole('button',{name:'Confirm exit'}).click()
   assert.equal(await page.locator('output').textContent(),'true')
   assert.deepEqual(errors,[])
+  // The product's own styles: a sheet is centered below the top edge and its colors resolve in both themes.
+  const styles=(await Promise.all(['src/renderer/styles/design-system.css','src/renderer/components/gallery/tokens.css','src/renderer/components/gallery/gallery.css',
+    'src/renderer/components/library/canvas/library-canvas.css','src/renderer/styles/app-design.css'].map(file=>fs.readFile(file,'utf8')))).join('\n')
+  const styled=await browser.newPage({viewport:{width:1280,height:820}})
+  for(const dark of ['','dark']){
+    // The dialog repeats the page's dark class, as the organization dialogs do.
+    await styled.setContent(`<!doctype html><html class="app-design ${dark}"><style>${styles}</style><body>
+      <dialog class="ui-sheet-backdrop gallery-design minimal-prototype gallery-review-surface ${dark}" style="margin:0;border:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none">
+      <div class="ui-sheet" style="animation:none"><p>text</p><button class="ui-button ui-button-primary" style="transition:none">ok</button></div></dialog></body></html>`)
+    const seen=await styled.evaluate(()=>{
+      const dialog=document.querySelector('dialog');dialog.showModal()
+      const sheet=document.querySelector('.ui-sheet').getBoundingClientRect(),button=getComputedStyle(document.querySelector('.ui-button-primary'))
+      const token=(element,name)=>getComputedStyle(element).getPropertyValue(name).trim()
+      return {left:sheet.left,right:innerWidth-sheet.right,top:sheet.top,button:button.backgroundColor,
+        same:['--ink','--surface','--accent'].map(name=>[token(dialog,name),token(document.documentElement,name)])}
+    })
+    assert.ok(Math.abs(seen.left-seen.right)<=1&&seen.top>0,JSON.stringify(seen))
+    assert.equal(seen.button,'rgb(0, 113, 227)')
+    for(const [inside,page] of seen.same){assert.ok(inside);assert.equal(inside,page)}
+  }
   console.log('Production transition ReviewSheet overtakes an existing modal editor; click/confirm and Escape cancellation preserve retained editor/input. Chromium regression only.')
 } finally { await browser.close();await fs.rm(root,{recursive:true,force:true}) }

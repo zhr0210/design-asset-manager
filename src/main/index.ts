@@ -82,7 +82,7 @@ import { createProductionActiveLibraryHost, createSyntheticActiveLibraryHost, is
 import { registerMainIpcComposition } from './ipc/main-ipc-composition'
 import { ShutdownCoordinator } from './app-shutdown/shutdown-coordinator'
 import { createLibraryQuiescence } from './library-quiescence'
-import { configureNativeOpenDialog, configureProductOpenDialog, showNativeOpenDialog } from './platform/native-open-dialog'
+import { cancelNativeOpenDialogs, configureNativeOpenDialog, configureProductOpenDialog, showNativeOpenDialog } from './platform/native-open-dialog'
 import { createModelLibraryWorkspace } from './model-library-workspace/model-library-workspace'
 import type { AppSettings } from '../shared/types/settings.types'
 import { createAssetCardController } from './asset-card/asset-card-controller'
@@ -242,9 +242,10 @@ const nativeCardChannels = new Set([
   'tag-recovery:list', 'tag-recovery:prepare', 'tag-recovery:receipt', 'background-analysis:read', 'background-analysis:change'
 ])
 const receiptAuthority = createCommandReceiptAuthority({ generation: () => { const state = activeLibraryHost?.inspect(); return `${state?.identity}:${state?.generation}` } })
+function selectionGeneration(): string { const scope = activeLibraryHost?.inspect(); return `${scope?.identity}:${scope?.generation}` }
 const fileSelection = createFileSelection({
   syntheticRoot: syntheticE2e?.rootDirectory,
-  generation: () => { const scope = activeLibraryHost?.inspect(); return `${scope?.identity}:${scope?.generation}` },
+  generation: selectionGeneration,
   notify: owner => {
     if (owner === 'main') { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('files:requested') }
     else localServer?.publishToClient(owner, 'files:requested', null)
@@ -252,9 +253,15 @@ const fileSelection = createFileSelection({
 })
 function selectionOwner(context: MainInvokeContext): string { return isBrowserContext(context) ? context.id : 'main' }
 
-configureProductOpenDialog(options => {
+// The desktop uses the system dialog. A page cannot show one, and controlled runs must stay inside their test folder.
+configureProductOpenDialog(async (options, native) => {
   const context = clientRequestScope.getStore()
   if (context && !isTrustedWorkspace(context)) throw Error('UNTRUSTED_SELECTION')
+  if (!syntheticE2e && !(context && isBrowserContext(context))) {
+    const generation = selectionGeneration()
+    const result = await native(options)
+    return generation === selectionGeneration() ? result : { canceled: true, filePaths: [] }
+  }
   return fileSelection.select(context ? selectionOwner(context) : 'main', options)
 })
 
@@ -337,8 +344,14 @@ app.on('second-instance', (_event, argv) => {
 
 configureNativeOpenDialog({
   getOwner: () => mainWindow,
-  present: (owner, options) => dialog.showOpenDialog(owner, options)
+  // macOS shows no title on these dialogs, only the message.
+  present: (owner, options) => dialog.showOpenDialog(owner, { message: options.title, ...options })
 })
+/** An unanswered selection holds its command open; nothing has been chosen, so it never has to hold up quitting. */
+function cancelSelections(): boolean {
+  const native = cancelNativeOpenDialogs()
+  return fileSelection.cancelAll() || native
+}
 
 function createWindow() {
   const preloadPath = join(__dirname, '../preload/index.cjs')
@@ -592,7 +605,7 @@ const libraryQuiescence = createLibraryQuiescence({
 
 const shutdownCoordinator = new ShutdownCoordinator({
   drain: async () => {
-    fileSelection.cancelAll()
+    cancelSelections()
     await workspaceDrafts?.flush()
     inferenceHost?.close()
     await externalTools?.close()
@@ -622,7 +635,8 @@ app.on('before-quit', event => {
     const owner = (mainOwner && workspaceClients.has(mainOwner) ? mainOwner : [...workspaceClients.keys()].find(key => key.startsWith('client:')))
     if (owner) {
       mainWindow?.show()
-      void workspaceTransitions.request(owner, 'quit', async () => { approvedExit = true; setTimeout(() => app.quit(), 200); return { success: true } }).catch(explainRefusedQuit)
+      const ready = cancelSelections() ? workspaceTransitions.settled() : Promise.resolve()
+      void ready.then(() => workspaceTransitions.request(owner, 'quit', async () => { approvedExit = true; setTimeout(() => app.quit(), 200); return { success: true } })).catch(explainRefusedQuit)
     } else createWindow()
     return
   }
@@ -719,7 +733,7 @@ function setupIpcHandlers() {
   const savedResourcePolicy=appStorage.database.prepare('SELECT policy FROM ai_resource_policy WHERE singleton=1').get() as {policy:string}|undefined
   if(savedResourcePolicy)visualAdmission.configureResources(JSON.parse(savedResourcePolicy.policy))
   const selectRuntimePath=async(title:string,directory:boolean)=>{
-    const selected=await showNativeOpenDialog({title,properties:directory?['openDirectory']:['openFile'],...(!directory?{filters:[{name:'Python',extensions:process.platform==='win32'?['exe']:['*']}]}:{})})
+    const selected=await showNativeOpenDialog({title,properties:[directory?'openDirectory':'openFile','showHiddenFiles'],...(!directory?{filters:[{name:'Python',extensions:process.platform==='win32'?['exe']:['*']}]}:{})})
     return selected.canceled?null:selected.filePaths[0]??null
   }
   if(!syntheticE2e){
@@ -884,7 +898,7 @@ function setupIpcHandlers() {
       worker:join(__dirname,'vector-worker.mjs'),
       onRetired:identity=>workspaceDrafts!.retireWorkSetFields(identity),
       chooseFolder:async()=>{
-        const result=await showNativeOpenDialog({title:'选择 SVG 导出文件夹',properties:['openDirectory']})
+        const result=await showNativeOpenDialog({title:'选择 SVG 导出文件夹',properties:['openDirectory','createDirectory']})
         return result.canceled ? undefined : result.filePaths[0]
       }
     },
@@ -954,7 +968,7 @@ function setupIpcHandlers() {
     publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED, scope)
   } })
   const selectOcrRoot=async()=>{
-    const picked=await showNativeOpenDialog({title:'选择可信的本地 OCR 环境（识别时将运行其中的 Python）',buttonLabel:'选择 OCR 环境',properties:['openDirectory']})
+    const picked=await showNativeOpenDialog({title:'选择可信的本地 OCR 环境（识别时将运行其中的 Python）',buttonLabel:'选择 OCR 环境',properties:['openDirectory','showHiddenFiles']})
     return picked.canceled?null:picked.filePaths[0]||null
   }
   const ocrRuntime = syntheticE2e

@@ -3,11 +3,13 @@
 .file-picker-path { display: flex; align-items: center; gap: 8px; margin: 16px 0; }
 .file-picker-path input { min-width: 0; flex: 1; border-radius: 10px; background: var(--ui-surface-soft); color: var(--ui-ink); padding: 10px 12px; font-size: 13px; }
 .file-picker-browser { display: grid; grid-template-columns: minmax(100px, 160px) minmax(0, 1fr); min-height: 240px; height: min(42vh, 380px); border-top: 1px solid var(--ui-border); border-bottom: 1px solid var(--ui-border); margin-bottom: 12px; }
+.file-picker-browser nav .ui-button { justify-content: flex-start; }
 .file-picker-browser nav { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 8px 12px 0; overflow: auto; }
 .file-picker-list { overflow: auto; padding: 8px; border-left: 1px solid var(--ui-border); }
 .file-picker-row { display: flex; align-items: center; min-width: 0; margin-bottom: 4px; }
-.file-picker-row > button:first-child { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left; padding: 10px; border-radius: 10px; font-size: 13px; }
-.file-picker-row > button[aria-pressed=true] { background: var(--ui-surface-soft); }
+.file-picker-row > button:first-child { display: flex; align-items: center; justify-content: flex-start; gap: 10px; flex: 1; min-width: 0; text-align: left; padding: 10px; border-radius: 10px; font-size: 13px; }
+.file-picker .file-picker-row > button:first-child:not([aria-pressed=true], :hover) { background: transparent; }
+.file-picker .file-picker-row > button[aria-pressed=true] { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); }
 .file-picker-row > button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
 .file-picker-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-picker svg { width: 16px; height: 16px; flex-shrink: 0; }
