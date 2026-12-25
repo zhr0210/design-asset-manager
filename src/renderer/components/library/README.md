@@ -11,15 +11,14 @@ are available. `AssetWaterfallGrid`, `LibrarySidebar`, `LibraryToolbar` and
 `WorkspaceModes` preserve older callers/tests; they are not the current Library layout.
 
 The existing native card and Main-synchronized description/prompt session drafts remain.
-Copy/bulk reviews still use trusted focus-contained sheets; original bytes and library
+Bulk tag reviews still use focus-contained sheets. Original bytes and library
 lock ownership stay with Main. The current formal focus pane is read-only and links
 back to side editing rather than using the prototype's localStorage notes.
 
-`ActiveLibraryControls.tsx` owns the path-free create/open/close/reopen, reviewed
-Copy and recoverable Trash/Restore controls. Authority changes call the Asset
+`ActiveLibraryControls.tsx` owns the path-free create/open/close/reopen, picker and desktop drop imports. `useTrash.tsx` keeps revision-bound undo for single and bulk moves. Authority changes call the Asset
 Store reset boundary before Main changes or releases Library authority, so stale list, selection,
 relation and preview state cannot survive a close or switch. Unsupported Copy
-items remain visible in review and a plan with no eligible image cannot confirm.
+items appear in expandable results. A plan without eligible items never dispatches.
 
 The Active Library Inspector exposes its controlled preview, manual Tags and
 manual description. Local paths, source mutation, AI actions, Tag aliases,

@@ -15,12 +15,12 @@ export default function SelectionReview({ ids, assets, shown, remove, close }: {
     surface.showModal()
     return ()=>surface.close()
   },[])
-  return <dialog ref={dialog} className="organization-modal glass" aria-label="核对已选素材" onCancel={e=>{e.preventDefault();close()}}>
+  return <dialog ref={dialog} className="organization-modal glass" aria-label="查看已选" onCancel={e=>{e.preventDefault();close()}}>
     <section className="selection-review">
-      <header><h2>核对已选素材 · {ids.length} 份</h2><button ref={done} onClick={close}>完成</button></header>
+      <header><h2>查看已选 · {ids.length} 份</h2><button ref={done} onClick={close}>完成</button></header>
       <p>按选择顺序排列。批量操作会包含当前未显示的素材。</p>
       <ol>{ids.map((id,i)=>{
-        const asset=assets.get(id), title=asset?.title||'正在核对素材'
+        const asset=assets.get(id), title=asset?.title||'正在读取素材'
         return <li key={id}>
           <span>{i+1}</span>
           <div><strong>{title}</strong>

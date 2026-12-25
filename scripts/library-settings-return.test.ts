@@ -32,17 +32,24 @@ await test('return from settings keeps smart filter identity, page depth, inspec
     })
     await field('搜索素材').fill('海报')
     await field('搜索素材').press('Enter')
-    await button('加载更多搜索结果').waitFor()
-    await button('智能筛选').click()
+    await page.waitForFunction(()=>document.querySelectorAll('article').length===10)
+    await button('筛选').click(); await button('已保存的搜索').click()
     await button('保存当前搜索').click()
     await field('筛选名称').fill('整组海报')
     await button('保存智能筛选').click()
     await button('打开筛选 整组海报').click()
     await button('退出智能筛选').waitFor()
     const target=button('查看 海报 27')
-    await button('加载更多搜索结果').click()
+    await button('查看 海报 9').waitFor()
+    await page.locator('.lc-gallery-scroll').evaluate(el=>{
+      if(el.scrollHeight===el.clientHeight)el.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true}))
+      else el.scrollTop=el.scrollHeight
+    })
     await button('查看 海报 18').waitFor()
-    await button('加载更多搜索结果').click()
+    await page.locator('.lc-gallery-scroll').evaluate(el=>{
+      if(el.scrollHeight===el.clientHeight)el.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true}))
+      else el.scrollTop=el.scrollHeight
+    })
     await target.waitFor()
     const check=page.getByRole('checkbox',{name:'选择 海报 27',exact:true})
     await check.check()
@@ -86,10 +93,10 @@ await test('return from settings keeps smart filter identity, page depth, inspec
 await test('external images expire on exit and cannot silently become an all-library query',async()=>{
   await withLibraryRoute(async page=>{
     const {button,settings,back}=controls(page)
-    await button('查找方式与检索筛选').click()
+    await button('筛选').click()
     await button('选择一张图找相似').click()
     await page.getByText(/external-ref\.png/).waitFor()
-    await button('收起检索设置').click()
+    await button('收起筛选').click()
     await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1)?.mode==='image')
     await settings()
     const held=await page.evaluate(()=>{
@@ -102,9 +109,9 @@ await test('external images expire on exit and cannot silently become an all-lib
     await page.getByRole('alert').filter({hasText:/外部.*重新选择/}).waitFor()
     assert.equal(await page.getByRole('article').count(),0)
     assert.equal(await page.evaluate(()=>(window as any).__libraryQA.qa.searches.length),held.count)
-    await button('查找方式与检索筛选').click()
+    await button('筛选').click()
     await button('清除示例图').click()
-    await button('收起检索设置').click()
+    await button('收起筛选').click()
     await button('查看 Blue poster').waitFor()
   },route)
 })
@@ -147,10 +154,13 @@ await test('return to trash requests a fresh list before displaying empty state'
   await withLibraryRoute(async page=>{
     const {button,settings,back}=controls(page)
     await button('回收站').click()
-    await page.locator('[data-trash-asset-id="discarded-1"]').waitFor()
+    const item=page.locator('[data-trash-asset-id]')
+    await item.waitFor()
+    const first=await item.getAttribute('data-trash-asset-id')
     await settings()
     await back()
-    await page.locator('[data-trash-asset-id="discarded-2"]').waitFor()
+    await item.waitFor()
+    assert.notEqual(await item.getAttribute('data-trash-asset-id'),first)
     assert.equal(await button('恢复素材').count(),1)
   },{...route,media:async request=>request.fulfill({
     contentType:'image/svg+xml',body:'<svg width="100" height="150" xmlns="http://www.w3.org/2000/svg"/>'

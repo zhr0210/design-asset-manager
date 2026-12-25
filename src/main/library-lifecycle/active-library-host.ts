@@ -198,7 +198,7 @@ export function createActiveLibraryHost(
         state = { state: 'recovery-required', identity: binding.identity, generation: binding.generation }
       }
     }
-    return { ...state }
+    return binding && state.state === 'ready' ? { ...state, name: path.basename(binding.root) } : { ...state }
   }
 
   const businessSuspensions=new Set<symbol>()
