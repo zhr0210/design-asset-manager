@@ -191,17 +191,18 @@ export function createBackgroundAnalysisController(deps: {
             resting.set(rule.backendId, { until: now() + Math.min(300_000, 5_000 * 2 ** times), times: times + 1 });
           }
           const finish = (state: "failed" | "cancelled" | "unknown" | "deferred") => deps.host.finishBackgroundExecution(claim, state);
+          const outcome = e instanceof Error && /UNKNOWN|UNCONFIRMED/.test(e.message)
+            ? "unknown"
+            : abort.signal.aborted
+              ? "cancelled"
+              : refused || e instanceof Error &&
+                  /BUSY|ADMISSION|MEMORY_WAIT|COOLDOWN/.test(e.message)
+                ? "deferred"
+                : "failed";
           try {
-            await finish(
-              e instanceof Error && /UNKNOWN|UNCONFIRMED/.test(e.message)
-                ? "unknown"
-                : abort.signal.aborted
-                  ? "cancelled"
-                  : refused || e instanceof Error &&
-                      /BUSY|ADMISSION|MEMORY_WAIT|COOLDOWN/.test(e.message)
-                    ? "deferred"
-                    : "failed",
-            );
+            // Quitting, pausing or changing the plan puts the work back. The library refuses that once a paid service was asked.
+            if (abort.signal.aborted) await finish("deferred").catch(() => finish(outcome));
+            else await finish(outcome);
           } catch {
             // An attempt left open would block every later one.
             await finish("failed").catch(() => {});
@@ -502,9 +503,11 @@ export function createBackgroundAnalysisController(deps: {
         abort = new AbortController();
       active.set(receipt, { owner, abort });
       plans.delete(receipt);
+      workAbort?.abort();
       let release: (() => void) | undefined,
         ocrRelease: (() => void) | undefined;
       try {
+        await work;
         if (p.input.expectedSchemaVersion < 12) {
           ocrRelease = deps.holdOcr();
           release = deps.admission.hold();
@@ -569,6 +572,10 @@ export function createBackgroundAnalysisController(deps: {
       plans.clear();
       executionPlans.clear();
       for (const a of active.values()) a.abort.abort();
+    },
+    /** Stops the running item without suspending the queue. Free work starts over once its service is ready again. */
+    interrupt() {
+      workAbort?.abort();
     },
     async suspendAndDrain() {
       suspended = true;

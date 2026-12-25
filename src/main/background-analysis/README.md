@@ -8,7 +8,7 @@ basic-analysis-controller、background-analysis-controller、独立标签与OCR�
 
 ## 状态、提交与失败
 
-v14持久请求/attempt、各能力证据/current、outbox、持续规则和每日调用预留。人工描述/确认拒绝/OCR修正优先，迟到结果留历史。资源不足等待不增attempt；跨会话未发送可新准入，已发送未确认保持unknown。暂停/关库/退出先撤新准入再收敛，通知重放不推理。
+v14持久请求/attempt、各能力证据/current、outbox、持续规则和每日调用预留。人工描述/确认拒绝/OCR修正优先，迟到结果留历史。资源不足等待不增attempt；跨会话未发送可新准入。已发送未确认的任务，不计费的（本机与自己的推理主机）放回队列重做，计费的保持unknown。因崩溃中断满三次的也保持unknown，等用户处置；每次中断都在历史里记为unknown。暂停/关库/退出先撤新准入再收敛，通知重放不推理。
 
 ### 计划、持续授权与中断处置
 

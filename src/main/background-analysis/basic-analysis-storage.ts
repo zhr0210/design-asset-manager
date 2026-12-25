@@ -442,15 +442,22 @@ export function recoverBasic(a: BasicBinding, r: BasicRecovery): BasicAttempts {
   }
   return readBasicAttempts(a, r);
 }
-/** New Host lease only; no old session is revived and no sent request is replayed. */
+/** New Host lease only; no old session is revived and no paid request is sent again. */
 export function reconcileBasicAnalysis(db: Database.Database) {
   if (Number(db.pragma("user_version", { simple: true })) < 14) return;
   db.transaction(() => {
     db.prepare(
       "UPDATE basic_analysis_attempts SET state=CASE WHEN state='claimed' THEN 'paused' ELSE 'unknown' END,error_code='INTERRUPTED',updated_at=? WHERE state IN ('claimed','sent')",
     ).run(new Date().toISOString());
+    // Work that cost nothing runs again after a crash. Its unknown outcome stays on record, and a picture
+    // that was cut off three times waits for the owner, because it may be what stops the app.
     db.prepare(
-      "UPDATE background_analysis_executions SET state=CASE WHEN state='claimed' THEN 'deferred' ELSE 'unknown' END,updated_at=? WHERE state IN ('claimed','sent')",
+      "INSERT INTO background_analysis_execution_history SELECT attempt_id,intent_id,attempt_epoch,'unknown',request_id,effect_id,updated_at FROM background_analysis_executions WHERE state='sent' ON CONFLICT(attempt_id) DO NOTHING",
+    ).run();
+    db.prepare(
+      `UPDATE background_analysis_executions SET state=CASE WHEN state='claimed' OR call_units=0 AND
+ (SELECT COUNT(*) FROM background_analysis_execution_history h WHERE h.intent_id=background_analysis_executions.intent_id AND h.state='unknown')<3
+ THEN 'deferred' ELSE 'unknown' END,updated_at=? WHERE state IN ('claimed','sent')`,
     ).run(new Date().toISOString());
   })();
 }

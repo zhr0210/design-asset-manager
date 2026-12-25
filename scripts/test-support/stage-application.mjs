@@ -26,6 +26,7 @@ export async function stageApplication(repo, candidate) {
     'scripts/windows-backup-build-closure.mjs',
     'scripts/build-macos-runtime.mjs',
     'scripts/build-identity.mjs',
+    'scripts/build-inputs.mjs',
     'scripts/launch-local-dam.mjs',
     'scripts/local-dam-launch-command.mjs',
     'scripts/run-electron-builder.mjs',

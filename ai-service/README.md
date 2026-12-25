@@ -10,7 +10,7 @@ answers on standard output.
 - `tests/`: unit tests that need only the Python standard library.
 
 `electron.vite.config.ts` copies these files into the build, and
-`scripts/build-identity.mjs` includes them in the build identity.
+`scripts/build-inputs.mjs` includes them in the build identity.
 
 ## Rules
 

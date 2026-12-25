@@ -8,6 +8,7 @@ import Database from "better-sqlite3";
 import { createActiveLibraryHost } from "../src/main/library-lifecycle";
 import { createProductionActiveLibraryHostDependencies } from "../src/main/library-lifecycle/production-active-library-dependencies";
 import type { BasicRequest } from "../src/shared/contracts/basic-analysis.contract";
+import { INFERENCE_HOST_ID } from "../src/shared/contracts/inference-host.contract";
 import type { OcrObservation } from "../src/shared/contracts/asset-ocr.contract";
 import { BASIC_CAPABILITIES } from "../src/shared/contracts/background-analysis.contract";
 import { assertLibraryDataSchema } from "../src/main/library-lifecycle/library-materialization.internal";
@@ -101,9 +102,9 @@ async function fixture(upgrade = true) {
 
 // Simulated inference only; dispatch, input validation, transactions and recovery
 // below are the actual production controllers and SQLite Host.
-async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provider: VisionProvider, options: { admission?: ReturnType<typeof createVisualAdmission>; resourceReadiness?: (rule: any) => {ready:boolean;reason:string} | undefined; now?: () => number } = {}) {
+async function productionDispatch(f: Awaited<ReturnType<typeof fixture>>, provider: VisionProvider, options: { admission?: ReturnType<typeof createVisualAdmission>; resourceReadiness?: (rule: any) => {ready:boolean;reason:string} | undefined; now?: () => number; external?: boolean } = {}) {
   const settings = createNewInstallAppSettingsDefaults();
-  settings.aiBackends = [{ id: "generated-test", name: "Generated test service", type: "openai-compatible", enabled: true, processingLocation: 'local-service', baseUrl: "http://127.0.0.1:1/v1", defaultModel: "test-model", timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: false, modelManagement: false } }];
+  settings.aiBackends = [{ id: "generated-test", name: "Generated test service", type: "openai-compatible", enabled: true, processingLocation: options.external ? 'external-service' : 'local-service', baseUrl: "http://127.0.0.1:1/v1", defaultModel: "test-model", timeoutMs: 5000, priority: 1, capabilities: { chat: true, vision: true, embeddings: false, jsonOutput: true, modelList: false, modelManagement: false } }];
   settings.aiTaskModels = { tags: { backendId: "generated-test", model: "test-model" }, analyze: { backendId: "generated-test", model: "test-model" } };
   const admission = options.admission ?? createVisualAdmission({ memory: () => ({ free: 16 * 1024 ** 3, total: 32 * 1024 ** 3 }) });
   const legacy = { suspendAndDrain: async () => {}, resume() {} };
@@ -263,11 +264,11 @@ await test("production dispatch honors pause, preserves other capabilities on fa
   } finally { await c.close(); await f.close(); }
 });
 
-await test("production suspension of a sent request preserves uncertainty across reopening and never automatically resends it", async () => {
+await test("production suspension of a sent paid request preserves uncertainty across reopening and never automatically resends it", async () => {
   const f = await fixture();
   let calls = 0, entered!: () => void;
   const sent = new Promise<void>(resolve => { entered = resolve; });
-  const c = await productionDispatch(f, { invokeOnce: async input => { calls++; entered(); return new Promise((_, reject) => { const abort = () => reject(input.signal.reason ?? Error("cancelled")); input.signal.addEventListener("abort", abort, { once: true }); if (input.signal.aborted) abort(); }); } });
+  const c = await productionDispatch(f, { invokeOnce: async input => { calls++; entered(); return new Promise((_, reject) => { const abort = () => reject(input.signal.reason ?? Error("cancelled")); input.signal.addEventListener("abort", abort, { once: true }); if (input.signal.aborted) abort(); }); } }, { external: true });
   try {
     await f.add();
     const running = c.background.tick(); await sent;
@@ -285,6 +286,107 @@ await test("production suspension of a sent request preserves uncertainty across
     const kept = (await f.host.readBackgroundExecution(f.scope)).items.find(i => i.intentId === interrupted.intentId)!;
     assert.equal(kept.state, "unknown"); assert.equal(kept.attemptId, interrupted.attemptId);
   } finally { await c.close(); await f.close(); }
+});
+await test("free work cut off by quitting returns to the queue and finishes after reopening", async () => {
+  const f = await fixture();
+  let hang = true, calls = 0, entered!: () => void;
+  const sent = new Promise<void>(resolve => { entered = resolve; });
+  const c = await productionDispatch(f, { invokeOnce: async input => {
+    calls++;
+    if (!hang) return response(input.outputContract === "caption-v1" ? { caption: "重开后完成" } : { tags: ["重开后完成"] });
+    entered();
+    return new Promise((_, reject) => { const abort = () => reject(input.signal.reason ?? Error("cancelled")); input.signal.addEventListener("abort", abort, { once: true }); if (input.signal.aborted) abort(); });
+  } });
+  try {
+    await f.add();
+    const running = c.background.tick(); await sent;
+    await c.background.suspendAndDrain(); await running;
+    const interrupted = (await f.host.readBackgroundExecution(f.scope)).items[0];
+    assert.equal(interrupted.state, "deferred");
+    await f.host.close(); await f.host.reopen();
+    hang = false;
+    c.background.resume();
+    for (let n = 0; n < 4; n++) await c.background.tick();
+    const items = (await f.host.readBackgroundExecution(f.scope)).items;
+    assert.deepEqual(items.map(i => i.state), ["succeeded", "succeeded", "succeeded"], JSON.stringify(c.errors));
+    assert.equal(items.find(i => i.intentId === interrupted.intentId)!.attemptEpoch, 2);
+    assert.equal(calls, 3, "one call was cut off, and each of the two model jobs then ran once");
+  } finally { await c.close(); await f.close(); }
+});
+for (const cause of ["changing the services", "pausing the plan"] as const) await test(`free work cut off by ${cause} goes back to the queue`, async () => {
+  const f = await fixture();
+  let hang = true, entered!: () => void;
+  const sent = new Promise<void>(resolve => { entered = resolve; }), connection = new AbortController();
+  const c = await productionDispatch(f, { invokeOnce: async input => {
+    if (!hang) return response(input.outputContract === "caption-v1" ? { caption: "继续后完成" } : { tags: ["继续后完成"] });
+    entered();
+    return new Promise((_, reject) => { for (const signal of [input.signal, connection.signal]) signal.addEventListener("abort", () => reject(Error("cancelled")), { once: true }); });
+  } });
+  const plan = async (enabled: boolean) => {
+    const s = await f.host.readBackgroundAnalysis(f.scope);
+    const review = await c.background.prepare("main", { ...f.scope, sessionToken: s.sessionToken, expectedRevision: s.policy.revision, enabled, capabilities: s.policy.capabilities });
+    await c.background.confirm("main", review.receipt);
+  };
+  try {
+    await f.add();
+    const running = c.background.tick(); await sent;
+    // The connection service cancels its calls first and then reports the change.
+    if (cause === "changing the services") { connection.abort(); c.background.interrupt(); } else await plan(false);
+    await running;
+    assert.deepEqual((await f.host.readBackgroundExecution(f.scope)).items.map(i => i.state), ["deferred"], JSON.stringify(c.errors));
+    hang = false;
+    if (cause === "pausing the plan") await plan(true);
+    for (let n = 0; n < 4; n++) await c.background.tick();
+    assert.deepEqual((await f.host.readBackgroundExecution(f.scope)).items.map(i => i.state), ["succeeded", "succeeded", "succeeded"], JSON.stringify(c.errors));
+  } finally { await c.close(); await f.close(); }
+});
+await test("a picture moved to the trash while it is analysed does not stop the others", async () => {
+  const f = await fixture();
+  let answer!: () => void, entered!: () => void;
+  const sent = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { answer = resolve; });
+  const c = await productionDispatch(f, { invokeOnce: async input => {
+    entered(); await held;
+    return response(input.outputContract === "caption-v1" ? { caption: "描述" } : { tags: ["标签"] });
+  } });
+  try {
+    const trashed = await f.add(), running = c.background.tick(); await sent;
+    const plan = await f.host.prepareTrash({ designAssetIdentity: trashed, expectedRevision: (await f.host.inspectTrash(trashed)).revision });
+    await f.host.dispatchTrash({ kind: "confirm-plan", planReceipt: plan.plan.receipt });
+    answer(); await running;
+    const next = await f.add();
+    for (let n = 0; n < 4; n++) await c.background.tick();
+    const items = (await f.host.readBackgroundExecution(f.scope)).items;
+    assert.deepEqual(items.filter(i => i.assetId === next).map(i => i.state), ["succeeded", "succeeded", "succeeded"], JSON.stringify(c.errors));
+    assert.deepEqual(items.filter(i => i.assetId === trashed).map(i => i.state), ["failed"]);
+  } finally { answer(); await c.close(); await f.close(); }
+});
+for (const [place, location, backendId] of [["local", "local", "generated-test"], ["own-host", "external", INFERENCE_HOST_ID], ["paid", "external", "generated-test"]] as const) await test(`after a crash ${place} work ${place === "paid" ? "waits for the owner" : "runs again, but not without end"}`, async () => {
+  const f = await fixture();
+  const file = path.join(f.library, ".dam/library.sqlite");
+  try {
+    const before = await f.host.readBackgroundAnalysis(f.scope);
+    await f.host.configureBackgroundExecution({ ...f.scope, sessionToken: before.sessionToken, expectedRevision: 0, expectedPlanRevision: before.policy.revision, allowUpgrade: false,
+      policy: { enabled: true, dailyCallLimit: 24, rules: BASIC_CAPABILITIES.map(capability => ({ capability, enabled: capability === "caption", backendId, model: "test-model", bindingSha256: "a".repeat(64), recipe: "caption-v1", location })) } });
+    const id = await f.add(), asset = (await f.host.readAssetContext([id])).assets[0];
+    const states: string[] = [];
+    for (let n = 1; n <= 3; n++) {
+      const { sessionToken } = await f.host.readVisualSession(f.scope);
+      const claim = await f.host.claimBackgroundExecution({ ...f.scope, sessionToken, capability: "caption" });
+      if (!claim) break;
+      const request = { ...f.request("crash-" + n), sessionToken, assetId: id, assetRevision: asset.revision, previewGeneration: asset.thumbnailRef, location, backendId };
+      await f.host.beginBasicRequest(request);
+      await f.host.attachBackgroundRequest(claim, request.requestId);
+      await f.host.markBasicAnalysisSent(await f.host.claimBasicAnalysis({ ...request, inputSha256: "b".repeat(64) }), claim);
+      // Nothing records an outcome here, as when the process dies.
+      await f.host.close(); await f.host.reopen();
+      const read = await f.host.readBackgroundExecution(f.scope);
+      states.push(read.items[0].state);
+      assert.equal(read.history!.find(i => i.attemptId === claim.attemptId)?.state, "unknown");
+    }
+    assert.deepEqual(states, place !== "paid" ? ["deferred", "deferred", "unknown"] : ["unknown"]);
+    const db = new Database(file, { readonly: true });
+    try { assert.equal(db.prepare("SELECT COUNT(*) FROM basic_analysis_attempts WHERE state='unknown'").pluck().get(), states.length); } finally { db.close(); }
+  } finally { await f.close(); }
 });
 for (const cut of ['afterDdl', 'beforeCommit', 'afterCommit'] as const) await test(`v14 ${cut} interruption never reports a partial upgrade`, async () => {
   const f = await fixture(false);

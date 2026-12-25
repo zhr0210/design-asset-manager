@@ -70,7 +70,7 @@ export function registerMainIpcComposition(dependencies: MainIpcCompositionDepen
   registerModelLibraryWorkspaceIpc(dependencies.modelLibraryWorkspace, dependencies.handle)
   registerActiveLibraryIpc(dependencies.activeLibrary, dependencies.handle)
   registerImageToolsIpc({ controller: dependencies.imageTools, isMain: event => dependencies.activeLibrary.isTrustedSender?.(event) === true, handle: dependencies.handle })
-  registerAssetOcrIpc({controller:dependencies.ocr,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true})
+  registerAssetOcrIpc({controller:dependencies.ocr,beforeDeactivate:()=>dependencies.backgroundAnalysis?.interrupt(),handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true})
   registerVisualAiIpc({ controller: dependencies.visualAi, isMain: event => dependencies.activeLibrary.isTrustedSender?.(event) === true, handle: dependencies.handle })
   registerBasicAnalysisIpc({controller:dependencies.basicAnalysis,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
   registerBackgroundOcrIpc({controller:dependencies.backgroundOcr,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true})
