@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { access, copyFile, mkdir, readdir, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,7 +33,10 @@ async function digest(files, ...facts) {
 }
 
 await mkdir(out, { recursive: true, mode: 0o700 })
-for (const name of ['gateway.mjs', 'serve.mjs', 'embedding_worker.py']) await copyFile(join(here, name), join(out, name))
+await copyFile(join(here, 'embedding_worker.py'), join(out, 'embedding_worker.py'))
+await copyFile(join(here, 'gateway.mjs'), join(out, 'gateway-core.mjs'))
+// The entry keeps the name that login items installed by an earlier setup already start.
+await writeFile(join(out, 'gateway.mjs'), (await readFile(join(here, 'serve.mjs'), 'utf8')).replace('./gateway.mjs', './gateway-core.mjs'))
 
 const llama = join(engines, 'llama-b13360')
 try { await access(join(llama, 'llama-server')) }
@@ -91,7 +94,7 @@ await writeFile(join(out, 'com.dam.inference-host.plist'), `<?xml version="1.0" 
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>com.dam.inference-host</string>
-<key>ProgramArguments</key><array>${[process.execPath, join(out, 'serve.mjs'), join(out, 'config.json')].map(a => `<string>${text(a)}</string>`).join('')}</array>
+<key>ProgramArguments</key><array>${[process.execPath, join(out, 'gateway.mjs'), join(out, 'config.json')].map(a => `<string>${text(a)}</string>`).join('')}</array>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>
 <key>StandardOutPath</key><string>${text(join(out, 'host.log'))}</string>
 <key>StandardErrorPath</key><string>${text(join(out, 'host.log'))}</string>

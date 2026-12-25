@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
+import os, { tmpdir } from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import Database from 'better-sqlite3'
 import { createLocalInference } from '../src/main/local-inference/local-inference'
 import { halfTable } from '../src/main/local-inference/half-floats'
@@ -264,6 +265,21 @@ test('writes the picture encoder in the other number format when the graphics ca
     await local.remove()
     assert.deepEqual(await fs.readdir(path.join(t.root, 'models')), [])
   } finally { await t.end(local) }
+})
+
+test('another number of cores is still the same model', () => {
+  const models = (processor: boolean) => localModels({ executable: 'x', engine: 'e', folder: 'f', processor })
+  for (const model of Object.values(models(true))) {
+    const { command, fingerprint } = model, at = command.indexOf('--threads')
+    assert.ok(Number(command[at + 1]) >= 1)
+    assert.ok(!Object.values(models(false)).some(other => other.fingerprint === fingerprint || other.command.includes('--threads')))
+  }
+  const before = Object.values(models(true)).map(model => model.fingerprint)
+  mock.method(os, 'availableParallelism', () => 64)
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(Object.values(models(true)).map(model => [model.command.at(-1), model.fingerprint]), before.map(value => ['32', value]))
+  } finally { mock.restoreAll(); syncBuiltinESMExports() }
 })
 
 test('keeps every value the other number format can hold', () => {

@@ -101,7 +101,9 @@ export default function AutomationPanel({ host }: { host: InferenceHostStatus | 
   // Work pauses for a moment between pictures. Name a reason only once nothing has moved for a while.
   if (moved.current.done !== done) moved.current = { done, at: Date.now() }
   const stalled = Date.now() - moved.current.at > 15000
-  const progress = !enabled ? '已关闭' : !model ? (left ? `等待可用的 AI，还剩 ${left} 项` : '等待可用的 AI') : outdated ? '已暂停：模型已更换，请确认后继续。' : waiting && left && stalled ? waiting : left ? `正在整理，已完成 ${done} 项，还剩 ${left} 项` : done ? `已完成 ${done} 项` : '等待新素材'
+  // Rules keep their own service, so work on another one goes on without a default model or a host.
+  const gone = !model && !host?.configured && Boolean(policy?.rules.filter(rule => rule.enabled).every(rule => rule.backendId === INFERENCE_HOST_ID))
+  const progress = !enabled ? '已关闭' : gone ? (left ? `等待可用的 AI，还剩 ${left} 项` : '等待可用的 AI') : outdated ? '已暂停：模型已更换，请确认后继续。' : waiting && left && stalled ? waiting : left ? `正在整理，已完成 ${done} 项，还剩 ${left} 项` : done ? `已完成 ${done} 项` : '等待新素材'
   return <Group title="自动整理" aria-label="自动整理" footer="开启后整理已有和新收录的图片，不会覆盖你确认的标签和写的描述。">
     <Row label="自动整理素材" detail={<span role="status">{progress}{stuck > 0 && <> · <Link to={appPath('ai-background')}>{stuck} 项没有完成</Link></>}</span>}>
       <Switch label="自动整理素材" checked={enabled || Boolean(review)} disabled={busy || (!enabled && !model) || !view.canConfigure} onChange={on => review ? cancel() : void prepare(on)} />

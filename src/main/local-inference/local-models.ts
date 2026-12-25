@@ -33,11 +33,12 @@ export const HALF_FLOATS_FILE = 'mmproj-model-f16.half.gguf'
  */
 export function localModels(d: { executable: string; engine: string; folder: string; processor: boolean }): GatewayConfig['models'] {
   // Both models may work at once. With a thread for every core each, they wait for one another and take ten times as long.
+  // Not part of the fingerprint: another number of cores is still the same model, and its search index stays valid.
   const threads = String(Math.max(1, availableParallelism() >> 1))
   const model = (options: string[], weights: LocalModelFile, projector: LocalModelFile, copy?: string) => {
-    const args = d.processor ? [...options, '--device', 'none', '--no-mmproj-offload', '--threads', threads] : options
+    const args = d.processor ? [...options, '--device', 'none', '--no-mmproj-offload'] : options
     return {
-      command: [d.executable, '--model', join(d.folder, weights.name), '--mmproj', join(d.folder, copy ?? projector.name), '--host', '{socket}', ...args],
+      command: [d.executable, '--model', join(d.folder, weights.name), '--mmproj', join(d.folder, copy ?? projector.name), '--host', '{socket}', ...args, ...(d.processor ? ['--threads', threads] : [])],
       fingerprint: createHash('sha256').update(JSON.stringify([d.engine, weights.sha256, projector.sha256, args, ...(copy ? [copy] : [])])).digest('hex'),
       parallel: 1, startSeconds: 180, maxImages: 1,
     }
