@@ -24,7 +24,8 @@ function id(v:unknown):string{if(typeof v!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._
 function parent(v:unknown){return v===null?null:id(v)}
 function name(v:unknown){if(typeof v!=='string'||!v.trim()||v.trim().length>80||/[\x00-\x1f]/.test(v))return fail();return v.trim()}
 function hex(v:unknown){if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))return fail();return v.toUpperCase()}
-function ids(v:unknown){if(!Array.isArray(v)||!v.length||v.length>500)return fail();return [...new Set(v.map(id))]}
+export const ORGANIZATION_ASSET_LIMIT=500
+function ids(v:unknown){if(!Array.isArray(v)||!v.length||v.length>ORGANIZATION_ASSET_LIMIT)return fail();return [...new Set(v.map(id))]}
 export function validateOrganizationCommand(v:unknown):OrganizationCommand {
  const r=object(v,['kind','folderId','name','folderKind','parentId','assetIds','color','hex','sourceAssetId','previousHex'])
  switch(r.kind){
