@@ -1,4 +1,6 @@
+import path from 'node:path'
 import {CREATIVE_READ,CREATIVE_SAVE,validateCreativeRead,validateCreativeSave,type CreativeApproval,type CreativeSave} from '../../shared/contracts/creative-notes.contract'
+import { LIBRARY_FORMAT_READ, LIBRARY_FORMAT_UPGRADE } from '../../shared/contracts/library-format.contract'
 import {ASSET_USAGE_READ,ASSET_USAGE_SAVE,validateUsageRead,validateUsageSave} from '../../shared/contracts/asset-usage.contract'
 import {SMART_FILTER_READ,SMART_FILTER_WRITE,validateSmartRead,validateSmartWrite} from '../../shared/contracts/smart-filter.contract'
 import {AI_FOLDERS_READ,ORGANIZATION_COLORS,validateColorRequest,ORGANIZATION_READ,ORGANIZATION_WRITE,validateOrganizationScope,validateOrganizationWrite} from '../../shared/contracts/library-organization.contract'
@@ -8,6 +10,8 @@ import { validateAssetSearchRequest } from '../../shared/contracts/asset-search.
 import {
   CHANNEL_LIBRARY_ADD_DISPATCH,
   CHANNEL_LIBRARY_ADD_INSPECT,
+  CHANNEL_LIBRARY_DROP_PREPARE,
+  CHANNEL_LIBRARY_DROP_DISPATCH,
   CHANNEL_LIBRARY_ADD_PREPARE,
   CHANNEL_LIBRARY_CLOSE,
   CHANNEL_LIBRARY_CREATE_CONFIRM,
@@ -44,6 +48,7 @@ export async function workspaceRetrievalQuery<T>(query: () => Promise<T>): Promi
 
 export interface ActiveLibraryCommandDependencies {
   host: ActiveLibraryHost
+  dragDirectory?: string
   onAuthorityWillChange?(): void | Promise<void>
   onAuthorityDidChange?(): void | Promise<void>
   onAssetsChanged?(): void
@@ -70,7 +75,7 @@ export function createActiveLibraryCommands(
     handlers.set(channel, handler)
   }
   const changedChannels = new Set([
-    CHANNEL_LIBRARY_ADD_DISPATCH, ORGANIZATION_WRITE, SMART_FILTER_WRITE, CREATIVE_SAVE, ASSET_USAGE_SAVE, NOTEBOOK_SAVE,
+    CHANNEL_LIBRARY_ADD_DISPATCH, CHANNEL_LIBRARY_DROP_DISPATCH, ORGANIZATION_WRITE, SMART_FILTER_WRITE, CREATIVE_SAVE, ASSET_USAGE_SAVE, NOTEBOOK_SAVE, LIBRARY_FORMAT_UPGRADE,
     'library-recovery:run', CHANNEL_LIBRARY_TRASH_DISPATCH, 'tag:create', 'tag:update', 'asset-tag:add',
     'asset-tag:remove', 'asset-tag:batch-add', 'asset-tag:batch-remove', 'asset-tag:replace',
     'assets:update-caption', 'assets:reset-caption-edited',
@@ -129,6 +134,12 @@ export function createActiveLibraryCommands(
     if(request.allowUpgrade)await dependencies.onWorkSetFieldsRetired?.(request.libraryIdentity)
     return result
   }))
+  handle(LIBRARY_FORMAT_READ,()=>invoke(()=>dependencies.host.readLibraryFormat()))
+  handle(LIBRARY_FORMAT_UPGRADE,input=>invoke(async()=>{
+    const result=await dependencies.host.upgradeLibrary(validateOrganizationScope(input))
+    await dependencies.onWorkSetFieldsRetired?.(result.libraryIdentity)
+    return result
+  }))
   handle(SMART_FILTER_READ,input=>invoke(async()=>{
     const scope=validateSmartRead(input)
     const catalog=await dependencies.host.readSmartFilters(scope)
@@ -157,7 +168,11 @@ export function createActiveLibraryCommands(
   handle(CHANNEL_LIBRARY_INSPECT, () => invoke(async () => dependencies.host.inspect()))
   handle(CHANNEL_LIBRARY_CREATE_CONFIRM, (request: unknown) => invoke(() => { const receipt = requireReceipt(request); return changingAuthority(() => dependencies.host.confirmCreate(receipt)) }))
   handle(CHANNEL_LIBRARY_OPEN, () => invoke(() => changingAuthority(() => dependencies.host.open())))
-  handle(CHANNEL_LIBRARY_CLOSE, () => invoke(async () => { await changingAuthority(() => dependencies.host.close()); dependencies.onClosedByOwner?.() }))
+  handle(CHANNEL_LIBRARY_CLOSE, (request: unknown) => invoke(async () => {
+    await changingAuthority(() => dependencies.host.close())
+    // Closing to pick or archive a library is not the owner closing it for the next start.
+    if ((request as { temporary?: unknown } | undefined)?.temporary !== true) dependencies.onClosedByOwner?.()
+  }))
   for (const [channel,kind] of [[CHANNEL_LIBRARY_BACKUP,'backup'],[CHANNEL_LIBRARY_RESTORE,'restore']] as const) {
     handle(channel,(...args)=>invoke(()=>{
       if (args.length) throw Error('ARCHIVE_REQUEST_INVALID')
@@ -165,6 +180,30 @@ export function createActiveLibraryCommands(
     }))
   }
   handle(CHANNEL_LIBRARY_REOPEN, () => invoke(() => changingAuthority(() => dependencies.host.reopen())))
+  handle(CHANNEL_LIBRARY_DROP_PREPARE, (...args) => invoke(async () => {
+    const [files, identity, generation] = args
+    const { host, dragDirectory } = dependencies
+    if (args.length !== 3 || !Array.isArray(files) || !files.length || files.length > 200 ||
+        files.some(file => typeof file !== 'string' || !path.isAbsolute(file) || file.includes('\0')) ||
+        !host.prepareDroppedAssets || !host.resolveDroppedAssetReferences) throw Error('INVALID_DROP')
+    const checkScope = () => {
+      const active = host.inspect()
+      if (active.state !== 'ready' || active.identity !== identity || active.generation !== generation)
+        throw new ActiveLibraryHostError('library-generation-conflict', 'The Active Library generation changed.')
+    }
+    checkScope()
+    const outside = files.filter(file => !dragDirectory || !path.resolve(file).startsWith(path.resolve(dragDirectory) + path.sep))
+    const external = outside.length ? (await host.resolveDroppedAssetReferences(outside)).externalPaths : []
+    checkScope()
+    const remaining = new Set(external)
+    const skipped = files.filter(file => !remaining.has(file)).map(file => path.basename(file))
+    const result = external.length ? await host.prepareDroppedAssets(external) : { kind: 'cancelled' as const }
+    return { ...result, skipped }
+  }))
+  handle(CHANNEL_LIBRARY_DROP_DISPATCH, (...args) => invoke(() => {
+    if (args.length !== 1 || !dependencies.host.dispatchDroppedAssets) throw Error('INVALID_DROP')
+    return dependencies.host.dispatchDroppedAssets(requireReceipt(args[0]))
+  }))
   handle(CHANNEL_LIBRARY_ADD_PREPARE, () => invoke(() => dependencies.host.prepareAddAssets()))
   handle(CHANNEL_LIBRARY_ADD_DISPATCH, (request: unknown) => invoke(() => dependencies.host.dispatchAddAssets(requireReceipt(request))))
   handle(CHANNEL_LIBRARY_ADD_INSPECT, (request: unknown) => invoke(() => dependencies.host.inspectCapture(requireSingleId(request, 'batchIdentity'))))

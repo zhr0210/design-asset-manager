@@ -33,7 +33,7 @@ const axis = (i: number) => Array.from({ length: 768 }, (_, n) => (n === i ? 1 :
 const runner = 'ai-service/tools/retrieval_worker.py'
 
 async function setup({ real = false } = {}) {
-  const names = { analysis: 'small', assistant: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', embeddings: 'vectors' }
+  const names = { analysis: 'minicpm-v-4.7-1b', assistant: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', embeddings: 'embeddinggemma-2' }
   const seen: Array<{ path: string; body: any; model: string | undefined }> = []
   const state = { running: {} as Record<string, string>, fingerprint: 'one', answer: '{}', stream: [] as string[], refuse: 0, hold: undefined as Promise<void> | undefined }
   const server = createServer(async (req, res) => {
@@ -74,7 +74,7 @@ async function setup({ real = false } = {}) {
   const database = new Database(':memory:')
   let changes = 0
   const host = createInferenceHost({ database, settings: port, connections, changed: () => { changes++ } })
-  return { address, database, host, connections, seen, state, server, secrets, protection, settings: () => settings, changes: () => changes,
+  return { names, address, database, host, connections, seen, state, server, secrets, protection, settings: () => settings, changes: () => changes,
     async close() { host.close(); server.closeAllConnections(); await new Promise(r => server.close(r)); if (root) await fs.rm(root, { recursive: true }) } }
 }
 type Setup = Awaited<ReturnType<typeof setup>>
@@ -122,13 +122,13 @@ await test('a host can be connected again after disconnecting, and a key that ca
   const t = await setup({ real: true })
   try {
     await connect(t)
-    const own = () => t.settings().aiBackends!.find(b => b.id === INFERENCE_HOST_ID)!, agreed = backendExecutionBinding(own(), 'small'), revision = own().credentialRevision
+    const own = () => t.settings().aiBackends!.find(b => b.id === INFERENCE_HOST_ID)!, agreed = backendExecutionBinding(own(), 'minicpm-v-4.7-1b'), revision = own().credentialRevision
     await t.host.disconnect()
     assert.equal((await connect(t)).state, 'online')
     assert.notEqual(own().credentialRevision, revision)
-    assert.equal(backendExecutionBinding(own(), 'small'), agreed, 'automatic work continues on the same host with the same model')
-    assert.notEqual(backendExecutionBinding({ ...own(), runtimeFingerprint: '0'.repeat(64) }, 'small'), agreed)
-    assert.notEqual(backendExecutionBinding({ ...own(), baseUrl: 'http://192.168.9.9:1/v1' }, 'small'), agreed)
+    assert.equal(backendExecutionBinding(own(), 'minicpm-v-4.7-1b'), agreed, 'automatic work continues on the same host with the same model')
+    assert.notEqual(backendExecutionBinding({ ...own(), runtimeFingerprint: '0'.repeat(64) }, 'minicpm-v-4.7-1b'), agreed)
+    assert.notEqual(backendExecutionBinding({ ...own(), baseUrl: 'http://192.168.9.9:1/v1' }, 'minicpm-v-4.7-1b'), agreed)
     assert.equal((await connect(t)).state, 'online', 'replacing without disconnecting')
     const saved = JSON.stringify(t.settings().aiBackends)
     t.protection.on = false
@@ -191,7 +191,7 @@ await test('tags use fixed fields and become a normal tag result', async () => {
   try {
     await connect(t)
     t.state.answer = JSON.stringify({ object: ['宇航员', '背景', '头盔'], type: '照片', style: ['写实'], color: ['橙色', '橙色'] })
-    const input = { backendId: INFERENCE_HOST_ID, endpoint: '', model: 'small', systemPrompt: 's', userPrompt: 'u', imageDataUrl: 'data:image/jpeg;base64,AA==',
+    const input = { backendId: INFERENCE_HOST_ID, endpoint: '', model: 'minicpm-v-4.7-1b', systemPrompt: 's', userPrompt: 'u', imageDataUrl: 'data:image/jpeg;base64,AA==',
       temperature: 0.2, maxTokens: 10, signal: AbortSignal.timeout(2000), outputContract: 'tags-nfkc-lower-v1' as const }
     assert.deepEqual(parseIndependentTags(await invokeHostVision(t.host, input)), ['宇航员', '头盔', '照片', '写实', '橙色'])
     const sent = t.seen.at(-1)!
@@ -332,13 +332,14 @@ await test('the host encoder is checked first, has its own space, and local spac
   } finally { await t.close() }
 })
 
-await test('automatic preparation starts once, respects a pause and does not retry failures in a loop', async () => {
+await test('automatic preparation starts once, needs no upkeep and does not retry failures in a loop', async () => {
   const started: string[] = []
   const coverage: any = { selectedSpaceId: 'host', spaceId: null, state: 'unprepared', total: 3, jobs: [], spaces: [] }
   let time = 0, rounds = 0
   const auto = createAutoIndex({ intervalMs: 1e6, now: () => time,
     host: { inspect: () => ({ state: 'ready', identity: 'l', generation: 'g' }), readRetrievalCoverage: async () => coverage,
       startRetrievalGeneration: async (r: any) => { started.push(r.selection) }, resumeRetrievalGeneration: async (_: any, id: string) => { started.push(id) },
+      switchRetrievalSpace: async (_: any, id: string, review: string) => { started.push(id + ':' + review) },
       refreshRetrievalWords: async () => ++rounds % 3 !== 0 } as any,
     encoder: { readiness: () => ({ ready: true, reason: '' }), qualify: async () => {}, qualification: () => ({ spaceId: 'host' }) as any } })
   await auto.check()
@@ -361,13 +362,19 @@ await test('automatic preparation starts once, respects a pause and does not ret
   coverage.jobs[0].state = 'paused'
   coverage.total = 5
   await auto.check()
-  assert.equal(started.length, 2)
+  assert.equal(started.pop(), 'job', 'a job an older version paused continues, because nothing else resumes it')
   coverage.jobs[0].state = 'interrupted'
   await auto.check()
   assert.equal(started.at(-1), 'job')
   coverage.spaceId = 'another-space'
+  coverage.jobs[0].state = 'complete'
+  coverage.spaces = [{ spaceId: 'host', indexed: 5, readyToSwitch: true, reviewId: 'r' }, { spaceId: 'another-space', runnerAvailable: true }]
   await auto.check()
-  assert.equal(started.length, 3)
+  assert.equal(started.at(-1), 'host:r', 'a complete host index replaces the one of a retired model')
+  coverage.spaces = [{ spaceId: 'host', indexed: 5, readyToSwitch: false }, { spaceId: 'another-space', runnerAvailable: false }]
+  await auto.check()
+  await auto.check()
+  assert.deepEqual(started.slice(4), ['whole-library'], 'without the earlier model one more pass puts the host index in use')
   await auto.close()
 })
 
@@ -382,7 +389,7 @@ await test('host text reading keeps useful lines and an owner-installed engine g
     const read = (text: object) => { t.state.answer = JSON.stringify({ text }); return ocr.current()!.run(image, AbortSignal.timeout(5000)) }
     const result = await read({ state: 'read', text: ' 年终盛典 \r\n\n' + '五折\n'.repeat(40) + 'DAM 2026' })
     assert.deepEqual(result.blocks.map(b => b.text), ['年终盛典', '五折', '五折', '五折', 'DAM 2026'])
-    assert.deepEqual([result.width, result.height, result.version], [1600, 800, 'small'])
+    assert.deepEqual([result.width, result.height, result.version], [1600, 800, 'minicpm-v-4.7-1b'])
     const sent = t.seen.at(-1)!.body
     assert.deepEqual(sent.response_format.schema.required, ['text'])
     const { width, height } = await sharp(Buffer.from(sent.messages[0].content[0].image_url.url.split(',')[1], 'base64')).metadata()
@@ -395,6 +402,21 @@ await test('host text reading keeps useful lines and an owner-installed engine g
     const routed = routeOcr({ current: async () => installed } as any, ocr)
     assert.equal(await routed.current(), local)
     installed = null
-    assert.equal((await routed.current())!.label, 'small')
+    assert.equal((await routed.current())!.label, 'minicpm-v-4.7-1b')
+  } finally { await t.close() }
+})
+
+await test('the host refuses a model assigned to the wrong role before saving or sending a picture', async () => {
+  const t = await setup()
+  try {
+    const original = { ...t.names }
+    for (const overrides of [{ analysis: original.assistant }, { assistant: original.analysis },
+      { embeddings: original.analysis }, { embeddings: 'siglip2' }, { analysis: 'Qwen3-VL' }]) {
+      Object.assign(t.names, original, overrides)
+      await assert.rejects(connect(t), /HOST_UNSUPPORTED/)
+      assert.equal(t.host.status().configured, false)
+      assert.equal(t.secrets.size, 0)
+      assert.deepEqual(t.seen, [])
+    }
   } finally { await t.close() }
 })

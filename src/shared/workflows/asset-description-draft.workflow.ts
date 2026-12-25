@@ -1,4 +1,4 @@
-import type { AssetDescriptionDraft } from '../contracts/asset-card.contract'
+export interface AssetDescriptionDraft { value: string; baseCaption: string }
 
 /** Clean drafts follow committed metadata; a dirty draft keeps its original comparison base. */
 export function normalizeDescriptionDraft(draft: AssetDescriptionDraft | undefined, caption: string): AssetDescriptionDraft {

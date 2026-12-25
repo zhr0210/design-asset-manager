@@ -76,17 +76,29 @@ export function createCaptureGateway(
       })
       if (acceptance.kind === 'replayed' && (!dependencies.resumeAccepted || acceptance.snapshot.state === 'complete')) return acceptance.snapshot
 
+      let failure: unknown
       for (const [index, item] of plan.items.entries()) {
         if(signal?.aborted){const held=await dependencies.persistence.inspect(identities.batchIdentity);if(!held)throw new CaptureIntakeError('capture-persistence-unavailable','取消后的入库记录尚未确认。');return held}
         const previous = acceptance.kind === 'replayed' ? acceptance.snapshot.items[index] : undefined
         if (previous?.state === 'promoted') continue
-        await captureAndPromoteItem(
-          plan,
-          item,
-          identities.items[index],
-          dependencies,
-          previous?.state
-        )
+        try {
+          await captureAndPromoteItem(
+            plan,
+            item,
+            identities.items[index],
+            dependencies,
+            previous?.state
+          )
+        } catch (error) {
+          failure ??= error
+          // One damaged or changed file does not hold back the rest. A storage failure would repeat for every file.
+          if (!(error instanceof CaptureIntakeError) || !['preview-generation-failed', 'source-changed'].includes(error.code)) break
+        }
+      }
+      if (failure) {
+        const held = await dependencies.persistence.inspect(identities.batchIdentity)
+        if (held?.items.some(item => item.state === 'promoted')) return held
+        throw failure
       }
 
       return dependencies.persistence.completeBatch(identities.batchIdentity)

@@ -1,22 +1,20 @@
+import {canStartOnClick} from '../../../shared/contracts/inference-host.contract'
 import { getWorkspaceClient } from '../../workspace-client'
-import TagDecisionControls from './TagDecisionControls'
 import React,{useEffect,useRef,useState} from 'react'
-import type {TagIntentApi,TagIntentReview,TagIntentSummary} from '../../../shared/contracts/independent-tag-intent.contract'
+import type {TagIntentApi,TagIntentSummary} from '../../../shared/contracts/independent-tag-intent.contract'
 import type {TagExecutionApi,TagRunReview,TagRunJob,TagExecutionSnapshot} from '../../../shared/contracts/tag-execution.contract'
 import type {VisualAiScope} from '../../../shared/contracts/visual-ai.contract'
 
-/** Shared Main/card surface. Persistence confirmation and network execution confirmation are distinct. */
-export default function IndependentTagIntentPanel({scope,assetId,backendId,model,onActivityChange,onCurrentTagSource,onPendingTags}:{
- scope:VisualAiScope;assetId:string;backendId:string;model:string
+export default function IndependentTagIntentPanel({scope,assetId,onActivityChange,onCurrentTagSource,onPendingTags}:{
+ scope:VisualAiScope;assetId:string
  onPendingTags?(tags:string[]|undefined):void;onActivityChange?(active:boolean):void;onCurrentTagSource?(source:string|null|undefined):void
 }){
- const bridge=window as unknown as {independentTagsAPI?:TagIntentApi;tagExecutionAPI?:TagExecutionApi;damClient?:{independentTags?:TagIntentApi;tagExecution?:TagExecutionApi}}
- const api=bridge.independentTagsAPI??getWorkspaceClient()?.independentTags,execution=bridge.tagExecutionAPI??getWorkspaceClient()?.tagExecution
- const identity=JSON.stringify([scope,assetId,backendId,model]),current=useRef(identity);current.current=identity
+ const api=getWorkspaceClient()?.independentTags as TagIntentApi | undefined,execution=getWorkspaceClient()?.tagExecution as TagExecutionApi | undefined
+ const identity=JSON.stringify([scope,assetId]),current=useRef(identity);current.current=identity
  const executionReceipt=useRef<string|null>(null)
- const requestId=useRef(''),pending=useRef(false),alive=useRef(true),lifecycle=useRef(0)
+ const pending=useRef(false),alive=useRef(true),lifecycle=useRef(0)
  const isCurrent=(version:number)=>alive.current&&current.current===identity&&lifecycle.current===version
- const [review,setReview]=useState<TagIntentReview|null>(null),[requests,setRequests]=useState<TagIntentSummary[]>([])
+ const [requests,setRequests]=useState<TagIntentSummary[]>([])
  const [runReview,setRunReview]=useState<TagRunReview|null>(null),[job,setJob]=useState<TagRunJob|null>(null),[snapshot,setSnapshot]=useState<TagExecutionSnapshot|null>(null)
  const [busy,setBusy]=useState(false),[error,setError]=useState('')
  const running=job?.state==='queued'||job?.state==='running'
@@ -31,7 +29,7 @@ export default function IndependentTagIntentPanel({scope,assetId,backendId,model
  }
  useEffect(()=>{
   lifecycle.current++;const version=lifecycle.current,valid=()=>isCurrent(version)
-  alive.current=true;pending.current=false;requestId.current=crypto.randomUUID();setReview(null);setRunReview(null);setJob(null);setSnapshot(null);setRequests([]);setBusy(false);setError('');onCurrentTagSource?.(undefined);onPendingTags?.(undefined)
+  alive.current=true;pending.current=false;setRunReview(null);setJob(null);setSnapshot(null);setRequests([]);setBusy(false);setError('');onCurrentTagSource?.(undefined);onPendingTags?.(undefined)
   void refresh(valid).catch(()=>{if(valid())setError('标签任务读取失败，请重试。')})
   return()=>{lifecycle.current++;alive.current=false;if(executionReceipt.current){void execution?.discardReview(executionReceipt.current).catch(()=>{});executionReceipt.current=null}}
  },[api,execution,identity])
@@ -54,35 +52,32 @@ export default function IndependentTagIntentPanel({scope,assetId,backendId,model
   if(pending.current)return
   const version=lifecycle.current,valid=()=>isCurrent(version)
   pending.current=true;setBusy(true);setError('')
-  try{await action(valid)}catch{if(valid())setError('标签任务操作未完成，请重新读取后核对。')}
+  try{await action(valid)}catch{if(valid())setError('标签任务操作未完成，请重试。')}
   finally{if(valid()){pending.current=false;setBusy(false)}}
+ }
+ const start=async(plan:TagRunReview,valid:()=>boolean)=>{
+  executionReceipt.current=null;setRunReview(null)
+  const r=await execution!.run(plan.receipt)
+  if(!valid())return
+  if(r.ok){setJob(r.value);if(r.value.state==='succeeded')await refresh(valid)}else setError(r.error)
  }
  if(!api)return null
  const states=new Map(snapshot?.jobs.map(j=>[j.requestId,j.state])??[])
  const labels:Record<string,string>={'waiting-execution':'任务已保存，待运行',queued:'等待资源',running:'标签分析中',succeeded:'标签已保存',failed:'未完成，保留原结果',cancelled:'已取消','outcome-unknown':'执行结果不确定，不会自动重发',paused:'已暂停',superseded:'已被较新请求取代'}
  return <div className="visual-ai-intents" aria-label="独立标签任务">
-  <div className="visual-ai-actions"><button type="button" disabled={busy||running||!backendId||!model.trim()} onClick={()=>void operate(async valid=>{
-   const r=await api.prepare({...scope,assetId,backendId,model,requestId:requestId.current});if(!valid())return
-   if(r.ok)setReview(r.value);else setError(r.error)
-  })}>保存独立标签任务</button><button type="button" disabled={busy} onClick={()=>void operate(refresh)}>重新读取任务</button></div>
-  {review&&<div className="visual-ai-review" role="region" aria-label="确认保存标签任务"><strong>确认保存标签任务</strong><p>{review.backendName} · {review.model}</p><p>{review.storageNotice}</p>
-   <div className="visual-ai-actions"><button type="button" disabled={busy} onClick={()=>setReview(null)}>取消保存</button><button type="button" disabled={busy} onClick={()=>void operate(async valid=>{
-    const r=await api.confirm(review.receipt);if(!valid())return
-    if(r.ok){setReview(null);await refresh(valid)}else setError(r.error)
-   })}>确认保存任务</button></div></div>}
-  {runReview&&<div className="visual-ai-review" role="region" aria-label="确认标签执行范围"><strong>{runReview.alreadySucceeded?'结果已保存':runReview.location==='external'?`确认发送到${runReview.backendName==='推理主机'?'推理主机':'外部服务'}`:'确认独立标签分析'}</strong><p>{runReview.backendName} · {runReview.providerOrigin}</p><p>{runReview.model}</p><p>{runReview.inputDescription}</p><p>{runReview.storageNotice}</p>
+  {runReview&&<div className="visual-ai-review" role="region" aria-label="确认标签分析">
+   {runReview.destination==='external'&&<p>将把图片预览发送给 {runReview.backendName}，可能产生费用。</p>}
+   {runReview.requiresUpgrade&&<p>需要备份并升级素材库，旧版应用将无法打开。</p>}
    <div className="visual-ai-actions"><button type="button" disabled={busy} onClick={()=>{const receipt=runReview.receipt;executionReceipt.current=null;setRunReview(null);void execution?.discardReview(receipt).catch(()=>{})}}>取消运行</button><button type="button" disabled={busy} onClick={()=>void operate(async valid=>{
-    const r=await execution!.run(runReview.receipt);if(!valid())return
-    if(r.ok){executionReceipt.current=null;setJob(r.value);setRunReview(null);if(r.value.state==='succeeded')await refresh(valid)}else setError(r.error)
-   })}>{runReview.alreadySucceeded?'读取已保存结果':runReview.location==='external'?'同意发送并运行标签':'确认运行标签'}</button></div></div>}
+    await start(runReview,valid)
+   })}>{runReview.destination==='external'?'同意发送':'继续'}</button></div></div>}
   {busy&&<p role="status">正在处理标签任务…</p>}{error&&<p role="alert">{error}</p>}
   {job&&<div className="visual-ai-job" role="status"><span>{labels[job.state]}</span>{running&&<button type="button" disabled={busy} onClick={()=>void operate(async valid=>{const r=await execution!.cancel(job.id);if(valid()){if(r.ok)setJob(r.value);else setError(r.error)}})}>取消标签分析</button>}{job.error&&<p>{job.error}</p>}</div>}
-  {requests.map(r=>{const state=job?.requestId===r.requestId?job.state:states.get(r.requestId)??r.state;return <div className="visual-ai-job" role="status" key={r.requestId}><span>{r.sourceMatches?labels[state]:'素材已变化，请重新确认'} · {r.model}</span>
+  {requests.filter(r=>!["succeeded","superseded","running","queued"].includes(states.get(r.requestId)??r.state)).map(r=>{const state=job?.requestId===r.requestId?job.state:states.get(r.requestId)??r.state;return <div className="visual-ai-job" role="status" key={r.requestId}><span>{r.sourceMatches?labels[state]:'素材已变化，请重新确认'}</span>
    {execution&&r.sourceMatches&&!['running','queued','outcome-unknown','superseded','succeeded'].includes(state)&&<button type="button" disabled={busy||running} onClick={()=>void operate(async valid=>{
     const result=await execution.prepare({...scope,assetId,requestId:r.requestId});if(!valid()){if(result.ok)void execution.discardReview(result.value.receipt).catch(()=>{});return}
-    if(result.ok){executionReceipt.current=result.value.receipt;setRunReview(result.value)}else setError(result.error)
-   })}>分析标签</button>}
+    if(result.ok){executionReceipt.current=result.value.receipt;if(canStartOnClick(result.value)||result.value.alreadySucceeded)await start(result.value,valid);else setRunReview(result.value)}else setError(result.error)
+   })}>继续分析标签</button>}
   </div>})}
-  {snapshot?.current&&<article className="visual-ai-result" aria-label="当前标签建议"><small>{snapshot.current.model} · 标签建议 · 受控预览</small><TagDecisionControls scope={{...scope,assetId}} summary={snapshot.current} onUpdated={applySnapshot}/>{snapshot.current.tags.length===0&&<p>{snapshot.current.observedTagCount===0?'本次返回有效空标签':'本次建议已隐藏。'}</p>}</article>}
  </div>
 }

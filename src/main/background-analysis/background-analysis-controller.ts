@@ -31,11 +31,12 @@ import {
 const capabilityNames = { tags: "标签", caption: "短描述", ocr: "OCR" };
 
 /** One line per place and model, so three jobs on the same machine read as one decision. */
-function describeRules(rules: BackgroundExecutionRule[]) {
+function describeRules(rules: BackgroundExecutionRule[], serviceName?: (id: string) => string | undefined) {
   const lines = new Map<string, string[]>();
   for (const rule of rules) {
-    const own = rule.backendId === INFERENCE_HOST_ID;
-    const where = `${processingPlace(rule.location, rule.backendId)} · ${own ? "" : rule.backendId + " / "}${rule.model}`;
+    const name = rule.backendId === INFERENCE_HOST_ID || rule.capability === "ocr"
+      ? "" : serviceName?.(rule.backendId) || rule.backendId;
+    const where = `${processingPlace(rule.location, rule.backendId)} · ${name ? name + " / " : ""}${rule.model}`;
     lines.set(where, [...(lines.get(where) ?? []), capabilityNames[rule.capability]]);
   }
   return [...lines].map(([where, names]) => `${names.join("、")} · ${where}`).join("\n");
@@ -101,9 +102,9 @@ export function createBackgroundAnalysisController(deps: {
       );
       let status: { ready: boolean; reason: string; needsReview?: boolean };
       if (!rule?.enabled || !deps.basic)
-        status = { ready: false, reason: "尚未建立该能力的持续执行规则。" };
+        status = { ready: false, reason: "尚未开启。" };
       else if (!execution.policy.enabled || !s.policy.enabled || !s.policy.capabilities[capability])
-        status = { ready: false, reason: "当前计划或执行规则已暂停。" };
+        status = { ready: false, reason: "自动整理已暂停。" };
       else if (!withinDailyBudget(rule, execution))
         status = { ready: false, reason: "每项需预留 2 次外部调用，今日剩余额度不足。" };
       else {
@@ -325,22 +326,23 @@ export function createBackgroundAnalysisController(deps: {
       });
       return {
         receipt,
+        ownerHostOnly: rules.every(r => !r.enabled || r.backendId === INFERENCE_HOST_ID || (r.capability === "ocr" && r.location === "local")),
         requiresUpgrade: s.schemaVersion < 14,
         notice:
-          (s.schemaVersion < 14 ? "将先备份素材库，再升级到 v14；旧版应用不能打开升级后的库。\n" : "") +
+          (s.schemaVersion < 14 ? "将先备份素材库，再升级资料库；旧版应用不能打开升级后的库。\n" : "") +
           (input.enabled
             ? (input.includeExisting
                 ? "会处理库中已有的图片，之后新收录的也会自动处理。"
                 : "只处理之后新收录的图片，以及此前保存的计划。") +
               "重新打开素材库后继续生效。结果只作为建议，不覆盖你确认的标签和写的描述。\n" +
-              describeRules(rules.filter(r => r.enabled)) +
+              describeRules(rules.filter(r => r.enabled), deps.basic?.serviceName) +
               (rules.some(r => r.enabled && r.location === "external" && r.backendId === INFERENCE_HOST_ID)
                 ? "\n会把图片预览发送到你的推理主机，不产生服务费用。"
                 : "") +
               (rules.some(r => r.enabled && reservedCalls(r) > 0)
-                ? `\n将发送受控预览到外部服务。每天最多预留 ${dailyCallLimit} 次调用，每项预留 2 次。可能计费，取消后远端仍可能完成计算。`
+                ? `\n将发送图片预览到云服务。每天最多预留 ${dailyCallLimit} 次调用，每项预留 2 次。可能计费，取消后远端仍可能完成计算。`
                 : rules.every(r => !r.enabled || r.location === "local") ? "\n所选能力只在本机处理。" : "")
-            : "暂停收集新计划与派发任务，并取消本次正在执行的后台任务。保留原有服务、模型、调用上限、结果和待核对记录。"),
+            : "暂停自动整理，并取消正在进行的后台任务。已选服务、模型、调用上限和历史记录都会保留。"),
       };
     },
     async confirmExecution(owner: string, receipt: string) {
@@ -480,14 +482,14 @@ export function createBackgroundAnalysisController(deps: {
         requiresUpgrade: s.schemaVersion < 12,
         notice:
           (s.schemaVersion < 12
-            ? "将备份数据库、暂停当前视觉任务并启用 v12；旧版本不能打开。OCR 忙时需先完成该任务。 "
+            ? "将先备份资料库，暂停看图任务后升级。旧版应用不能打开升级后的资料库。请等待文字识别完成。 "
             : "") +
           (input.enabled ? "只为新入库的素材收集计划，不补扫历史库。" : "停止为新入库的素材收集计划。") +
           (applicable.length
             ? "已授权的持续规则可继续处理相应计划，包括此前暂停的计划。" +
-              describeRules(applicable).replaceAll("\n", "、") +
+              describeRules(applicable, deps.basic?.serviceName).replaceAll("\n", "、") +
               (applicable.some(r => reservedCalls(r) > 0)
-                ? `。会发送受控预览到外部服务，可能计费。每日调用上限 ${execution.policy.dailyCallLimit} 次。`
+                ? `。会发送图片预览到外部服务，可能计费。每日调用上限 ${execution.policy.dailyCallLimit} 次。`
                 : "。")
             : "此设置不授予模型执行权限。"),
       };
@@ -586,7 +588,7 @@ export function backgroundMessage(error: unknown) {
   if (code === "OCR_BUSY")
     return "OCR 正在准备或运行，请完成后再启用计划存储。";
   if (code === "BACKGROUND_SCOPE_EXPIRED")
-    return "会话或核对已失效，请重新读取计划后操作。";
+    return "设置已过期，请重新读取计划。";
   if (code === "BACKGROUND_CONFLICT")
     return "计划状态已变化，请重新读取后操作。";
   if (code === "TAG_INTENT_BACKUP_UNSUPPORTED")
@@ -594,6 +596,6 @@ export function backgroundMessage(error: unknown) {
   if (code === "TAG_INTENT_SETTINGS_RESTORE_FAILED")
     return "资料库需要恢复检查，已停止写入。";
   if (code === "TAG_INTENT_ACK_UNCERTAIN")
-    return "配置可能已保存，请重新读取核对。";
+    return "设置可能已保存，请重新读取。";
   return basicMessage(error);
 }

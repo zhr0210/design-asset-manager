@@ -46,6 +46,7 @@ export function registerSettingsIpc(
           if (!Object.hasOwn(expected, key) || !isDeepStrictEqual(current[key] ?? null, expected[key] ?? null)) throw Error('SETTINGS_CONFLICT: 设置已在另一界面变化，输入仍保留。请重新核对后保存。')
         }
       }
+      if (newSettings.welcomeGuide !== undefined && !['library', 'ai', 'start', 'done'].includes(newSettings.welcomeGuide)) throw Error('INVALID_SETTINGS')
       if(newSettings.aiTaskModels){for(const[task,choice]of Object.entries(newSettings.aiTaskModels)){if(!['analyze','reverse','tags'].includes(task)||!choice||typeof choice.backendId!=='string'||typeof choice.model!=='string'||choice.model.length>256)throw Error('INVALID_MODEL_ASSIGNMENT')}}
       if(newSettings.aiBackends){newSettings={...newSettings,aiBackends:mergePublicBackends(service.getSettings().aiBackends??[],newSettings.aiBackends)}}
       const saved=service.saveSettings(newSettings);if(newSettings.aiBackends||newSettings.aiTaskModels)onAiChanged?.();return publicSettings(saved)

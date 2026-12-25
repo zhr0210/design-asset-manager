@@ -43,7 +43,7 @@ export function createSyntheticSettingsService(configuration: Configuration, fix
     for (const backend of patch.aiBackends ?? []) if (backend.enabled) { if (!fixtures) throw Error('SYNTHETIC_ENDPOINT_DENIED'); fixtures.assertBackend(backend) }
   }
   let settings: AppSettings = {
-    libraryPath: configuration.libraryDirectory, concurrency: 1, delayInterval: 0,
+    welcomeGuide: 'done', libraryPath: configuration.libraryDirectory, concurrency: 1, delayInterval: 0,
     saveOriginalUrl: false, autoThumbnail: true, enableTextColorPalette: false,
     textDetectionProvider: 'none', textDetectionTimeoutMs: 1000, maxTextBoxes: 0,
     minTextBoxConfidence: 1, enableTextColorAnalysis: false, textBoxProvider: 'none',

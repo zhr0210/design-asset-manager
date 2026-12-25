@@ -56,10 +56,19 @@ try {
   const current = host.inspect(); const scope = { libraryIdentity: current.identity!, generation: current.generation! }
   const input = { ...scope, assetIds: [asset.id], backendId: 'synthetic-vision', purpose: 'reverse' as const }
   await assert.rejects(ai.prepare('main', { ...input, assetIds: Array.from({ length: 9 }, (_, i) => `asset-${i}`) }))
-  const revokedPlan = await ai.prepare('card:closed', input)
-  ai.cancelOwner('card:closed')
-  await assert.rejects(ai.run('card:closed', revokedPlan.receipt))
+  const revokedPlan = await ai.prepare('client:closed', input)
+  ai.cancelOwner('client:closed')
+  await assert.rejects(ai.run('client:closed', revokedPlan.receipt))
+  const local = settings.aiBackends![0]
+  const external = {...local, processingLocation:'external-service' as const}
+  settings = {...settings,aiBackends:[external]}
+  const cloudPlan = await ai.prepare('main', input)
+  assert.equal(cloudPlan.destination,'external')
+  assert.equal(cloudPlan.backendName,external.name)
+  ai.discardReview('main',cloudPlan.receipt)
+  settings = {...settings,aiBackends:[local]}
   const changedPlan = await ai.prepare('main', input)
+  assert.equal(changedPlan.destination,'local')
   settings = { ...settings, aiBackends: settings.aiBackends!.map(backend => ({ ...backend, defaultModel: 'changed-model' })) }
   await assert.rejects(ai.run('main', changedPlan.receipt))
   const review = await ai.prepare('main', input)
@@ -109,7 +118,7 @@ try {
   const invalidJob = await ai.run('main', invalidPlan.receipt)
   assert.equal((await eventually(() => ai.inspect('main', invalidJob.id), job => job.state === 'failed')).state, 'failed')
   assert.equal((await host.listVisualAiEvidence(asset.id)).length, 1, 'Invalid output is not committed as empty success.')
-  for (const [failure, message] of [['unauthorized', /密钥/], ['context-limit', /上下文容量/]] as const) {
+  for (const [failure, message] of [['unauthorized', /密钥/], ['context-limit', /模型是否支持这张图片/]] as const) {
     mode = failure
     const previousCalls = aiCalls
     const plan = await ai.prepare('main', input)

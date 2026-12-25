@@ -6,10 +6,11 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
   visible,hidden,button,region,link,textbox,role,exact,digest,requireThat,model,images,count,inspectService}){
   const settings=async page=>{
     await link(page,'打开设置').click()
-    await button(page,'AI 与模型').click()
-    await link(page,'后台分析与资源').click()
+    await button(page,'AI').click()
+    await exact(page,'高级').click()
+    await exact(page,'后台记录与规则').click()
     const panel=region(page,'后台基础分析计划')
-    await visible(button(panel,'核对持续执行规则'))
+    await visible(button(panel,'查看执行范围'))
     return panel
   }
   const checkbox=(panel,name)=>role(panel,'checkbox',name)
@@ -18,7 +19,7 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
   const name=panel=>textbox(panel,'后台模型名称')
   const leave=async page=>link(page,'返回素材工作区').click()
   const review=async panel=>{
-    await button(panel,'核对持续执行规则').click()
+    await button(panel,'查看执行范围').click()
     const confirmation=region(panel,'确认后台持续执行')
     await visible(confirmation)
     requireThat(await confirmation.evaluate(async el=>{
@@ -51,9 +52,7 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
     files.push([file,await digest(file)])
     await button(desktop,'添加素材').first().click()
     await pick('openFile',file)
-    await button(desktop,'确认复制并收录').click()
-    await visible(exact(desktop,'已收录 1 个素材，来源文件已保留。'))
-    await button(desktop,'关闭资料库管理').click()
+    await visible(exact(desktop,'已添加 1 张'))
     await count(desktop,total)
   }
   begin('#48 · explicitly choose only automatic tag suggestions')
@@ -66,7 +65,7 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
   await name(panel).fill(model)
   const confirm=await review(panel)
   const text=await confirm.innerText()
-  requireThat(text.includes(model)&&text.includes('本机')&&!text.includes('外部服务')&&!text.includes('短描述')&&!text.includes('OCR'),'Review does not describe a single local task')
+  requireThat(text.includes(model)&&text.includes('合成标签服务')&&text.includes('本机')&&!text.includes('外部服务')&&!text.includes('短描述')&&!text.includes('OCR'),'Review does not describe a single local task')
   await proof(desktop,'background-confirm')
   await button(confirm,'取消').click()
   await hidden(confirm)
@@ -107,7 +106,6 @@ export async function verifyBackground({pick,desktop,web,home,library,restartWor
   await button(desktop,'打开已有素材库').click()
   await pick('openDirectory',library)
   for(const page of [desktop,web]){
-    await button(page,'重新查询').click()
     await count(page,3)
     for(const title of ['Lagoon','Lagoon-two','Lagoon-three']){
       await button(page,'查看 '+title).click()

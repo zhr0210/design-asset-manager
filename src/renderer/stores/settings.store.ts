@@ -40,7 +40,6 @@ const defaultPromptReverseSettings: AiPromptReverseSettings = {
 interface SettingsState {
   settings: AppSettings
   readState?: 'loading' | 'ready' | 'failed'
-  pathDraft?: { value: string; base: string }
   updateSettings: (settings: Partial<AppSettings>, expected?: SettingsExpected) => Promise<void>
   loadSettings: (requireSuccess?: boolean) => Promise<void>
   clearCache: () => Promise<void>

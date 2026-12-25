@@ -12,7 +12,7 @@ import {closeElectronApp} from './electron-e2e-close.mjs'
 
 async function openAi(page){
  await page.getByRole('link',{name:'打开设置',exact:true}).click()
- await page.getByRole('button',{name:'AI 与模型',exact:true}).click()
+ await page.getByRole('button',{name:'AI',exact:true}).click()
  await page.getByRole('region',{name:'连接与账号',exact:true}).waitFor()
 }
 async function fixture(t,invalid=false){

@@ -1,3 +1,4 @@
+import {canStartOnClick} from '../../../../shared/contracts/inference-host.contract'
 import React, {useEffect, useRef, useState} from 'react'
 import {
   effectiveTranscription, transcriptionId, type OcrApi, type OcrRegion, type OcrReview,
@@ -63,16 +64,17 @@ export function OcrRegionPanel({api,scope,snapshot,preview,title,disabled,onOpen
       if(request.current!==token||!plan.region||describe(plan.region)!==describe(area)||
         plan.count!==1||plan.requiresUpgrade||plan.assetRevision!==snapshot.assetRevision){
         void api.cancel(plan.receipt).catch(()=>{})
-        throw Error('补读范围或素材版本已变化，请重新核对。')
+        throw Error('补读范围或图片已变化，请重新检查。')
       }
       receipt.current=plan.receipt
-      setReview(plan)
+      if(canStartOnClick(plan))await read(plan)
+      else setReview(plan)
     } catch(e) {
       if(request.current===token)setError(e instanceof Error?e.message:failed)
     } finally {if(request.current===token)setBusy(false)}
   }
-  const read=async()=>{
-    if(!review||busy||!area)return
+  const read=async(review:OcrReview)=>{
+    if(!area)return
     const token=++request.current
     setBusy(true);setError('')
     try {
@@ -83,7 +85,7 @@ export function OcrRegionPanel({api,scope,snapshot,preview,title,disabled,onOpen
       if(job.state!=='completed'||!s)throw Error(job.items[0]?.error??failed)
       if(job.items[0]?.assetId!==scope.assetId||s.revision!==snapshot.revision||s.assetRevision!==snapshot.assetRevision||
         s.evidenceId!==transcriptionId(snapshot)||describe(s.region)!==describe(area))
-        throw Error('原文或补读对象已变化，请重新核对。')
+        throw Error('原文或补读对象已变化，请重新检查。')
       setProposal(s)
     } catch(e) {
       if(request.current===token)setError(e instanceof Error?e.message:failed)
@@ -97,7 +99,7 @@ export function OcrRegionPanel({api,scope,snapshot,preview,title,disabled,onOpen
   const value=[effectiveTranscription(snapshot),proposal?.text].filter(Boolean).join('\n')
   return <section className="ocr-review ocr-region" aria-label={review?'确认局部补读':proposal?'局部补读结果':'选取补读范围'}>
     <strong>仅补读当前素材 · {title}</strong>
-    <p>按预览方向选取受管原件的一部分。仅在本机识别，最长边 1600 像素，不改写全文或原文字框。</p>
+    <p>框选要识别的区域，不改写原有文字。</p>
     {preview&&<div className="ocr-region-preview">
       <img src={preview} alt="补读范围预览"/>
       <span aria-hidden="true" style={{left:area.left+'%',top:area.top+'%',width:area.width+'%',height:area.height+'%'}}/>
@@ -114,17 +116,16 @@ export function OcrRegionPanel({api,scope,snapshot,preview,title,disabled,onOpen
         <span>{area[key]}%</span>
       </label>)}
       {area.width*area.height===10000&&<p>整张图片请使用「识别文字」。</p>}
-      <button disabled={disabled||busy||area.width*area.height===10000} onClick={()=>void prepare()}>核对补读范围</button>
+      <button disabled={disabled||busy||area.width*area.height===10000} onClick={()=>void prepare()}>开始补读</button>
     </>}
     {review&&<>
-      <p>{review.runtimeLabel} · 不包含其他勾选项。结果仅供核对，未保存的建议将在关闭后丢弃。</p>
-      <button disabled={disabled||busy} onClick={()=>void read()}>确认补读</button>
+      <p>将把所选区域发送给 {review.serviceName}，可能产生费用。</p>
+      <button disabled={disabled||busy} onClick={()=>void read(review)}>确认补读</button>
     </>}
-    {busy&&<p role="status">{review?'正在补读局部…':'正在核对范围…'}</p>}
+    {busy&&<p role="status">正在补读局部…</p>}
     {proposal&&<>
-      <p>RapidOCR · 局部输入 {proposal.width} × {proposal.height}</p>
       {proposal.text?<><p className="ocr-content">{proposal.text}</p>
-        <p>请核对漏行、重复和顺序。追加后仍需手动保存修订。</p>
+        <p>请检查漏行、重复和顺序。追加后仍需手动保存修订。</p>
         {value.length<=16000?<button disabled={disabled} onClick={()=>onAppend(value)}>追加到修订草稿</button>
           :<p role="alert">追加后超过 16000 字。请选取所需内容并手动修订。</p>}
       </>:<p role="status">该区域未检出文字。不能据此判断整张图片无字，全文保持不变。</p>}

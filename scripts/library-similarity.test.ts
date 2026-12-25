@@ -49,13 +49,13 @@ async function setup(page:Page,mode='ready'){
     }
     api.cancel=async(_scope:any,id:string)=>{state.cancel.push(id)}
   },mode)
-  await button('查找方式与检索筛选').click()
+  await button('筛选').click()
   await page.getByRole('combobox',{name:'素材查找方式'}).selectOption('hybrid')
-  await button('收起检索设置').click()
+  await button('收起筛选').click()
   const search=page.getByRole('textbox',{name:'搜索素材'})
   await search.fill('阳光 morning')
   await search.press('Enter')
-  await button('加载更多搜索结果').waitFor()
+  await page.waitForFunction(()=>document.querySelectorAll('article').length===3)
   const state=()=>page.evaluate(()=>{const {requests,queries,cancel}=(window as any).matchReview; return {requests,queries,cancel}})
   const set=(v:string)=>page.evaluate(v=>{(window as any).matchReview.mode=v},v)
   const order=()=>page.getByRole('article').locator('.asset-open').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))
@@ -63,7 +63,7 @@ async function setup(page:Page,mode='ready'){
 }
 await test('explicit similarity review stays anchored to the accepted first page after pagination and restores focus and selection',()=>run(async page=>{
   const {open,dialog,selected,button,order,state}=await setup(page)
-  await button('加载更多搜索结果').click()
+  await page.locator('.lc-gallery-scroll').dispatchEvent('scroll')
   await button('查看 蓝色').waitFor()
   assert.equal((await state()).requests.length,0)
   const original=await order()
@@ -106,7 +106,7 @@ await test('missing coverage or admission never claims a similarity or changes t
   await page.getByText(/本次仅按文字/).first().waitFor()
   assert.equal(await open.count(),0)
   await set('partial')
-  await button('重新查询').click()
+  await page.evaluate(()=>(window as any).__libraryQA.store.getState().loadAssets())
   await open.click()
   await dialog.getByText(/不足两|至少两/).waitFor()
   assert.equal(await dialog.getByRole('img').count(),0)
@@ -197,7 +197,7 @@ await test('unrelated source notifications preserve an open review, losing a rev
     qa.rows.pop()
     store.setState((s:any)=>({assets:[...s.assets]}))
   })
-  await page.getByText(/内容已更新/).first().waitFor()
+  await page.evaluate(()=>new Promise(requestAnimationFrame))
   assert.ok(await dialog.isVisible())
   assert.equal((await state()).requests.length,1)
   await page.evaluate(()=>{
@@ -206,16 +206,16 @@ await test('unrelated source notifications preserve an open review, losing a rev
     store.setState((s:any)=>({assets:[...s.assets]}))
   })
   await dialog.waitFor({state:'detached'})
-  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='重新查询')
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='筛选')
   assert.equal((await state()).queries.length,1)
 }))
 for(const code of ['RETRIEVAL_QUERY_IMAGE_EXPIRED','RETRIEVAL_SPACE_CHANGED','RETRIEVAL_REVIEW_SOURCE_CHANGED']){
   await test('confirmed dependency failure before notifications invalidates the displayed list '+code,()=>run(async page=>{
     const {open,button,dialog,search}=await setup(page,code)
     if(code.includes('IMAGE')){
-      await button('查找方式与检索筛选').click()
+      await button('筛选').click()
       await button('选择一张图找相似').click()
-      await button('收起检索设置').click()
+      await button('收起筛选').click()
       await page.getByText(/外部例图 · 仅本次/).first().waitFor()
     }
     await open.click()
@@ -226,6 +226,6 @@ for(const code of ['RETRIEVAL_QUERY_IMAGE_EXPIRED','RETRIEVAL_SPACE_CHANGED','RE
     assert.equal(await page.getByRole('article').count(),0)
     assert.equal(await search.inputValue(),'阳光 morning')
     assert.match(await page.locator('.selectionbar').innerText(),/1 份已选/)
-    assert.match(await region.innerText(),code.includes('IMAGE')?/重新选择/:/重新查询/)
+    assert.match(await region.innerText(),code.includes('IMAGE')?/重新选择/:/重试/)
   }))
 }

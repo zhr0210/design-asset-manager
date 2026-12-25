@@ -1085,10 +1085,10 @@ await test("changing the automatic jobs names the model the host runs now, and k
   const f = await fixture();
   const c = await productionDispatch(f, { invokeOnce: async () => { throw Error("unused"); } });
   try {
-    const notice = async () => {
+    const notice = async (keepServices = true) => {
       const plan = await f.host.readBackgroundAnalysis(f.scope), execution = await f.host.readBackgroundExecution(f.scope);
       return (await c.background.prepareExecution("main", { ...f.scope, sessionToken: plan.sessionToken, enabled: true, capabilities: { tags: true, caption: true, ocr: false }, backendId: "dam-inference-host", model: "large",
-        dailyCallLimit: 24, expectedPlanRevision: plan.policy.revision, expectedRevision: execution.policy.revision, keepServices: true }));
+        dailyCallLimit: 24, expectedPlanRevision: plan.policy.revision, expectedRevision: execution.policy.revision, keepServices }));
     };
     c.settings.aiBackends!.push({ ...c.settings.aiBackends![0], id: "dam-inference-host", defaultModel: "small" });
     c.settings.aiTaskModels = { ...c.settings.aiTaskModels, analyze: { backendId: "dam-inference-host", model: "small" } };
@@ -1099,9 +1099,12 @@ await test("changing the automatic jobs names the model the host runs now, and k
     c.settings.aiTaskModels = { ...c.settings.aiTaskModels, analyze: { backendId: "dam-inference-host", model: "large" } };
     const stale = (await c.background.read("main", f.scope)).capabilityReadiness!;
     assert.deepEqual(stale.filter(row => row.needsReview).map(row => row.capability), ["caption"]);
-    const text = (await notice()).notice;
+    const mixed = await notice();
+    assert.equal(mixed.ownerHostOnly, false, "a retained service requires explicit approval");
+    assert.equal((await notice(false)).ownerHostOnly, true, "only the owner's host runs both jobs");
+    const text = mixed.notice;
     assert.match(text, /短描述 · .*large/);
     assert.doesNotMatch(text, /small/);
-    assert.match(text, /标签 · .*generated-test \/ test-model/);
+    assert.match(text, /标签 · .*Generated test service \/ test-model/);
   } finally { await c.close(); await f.close(); }
 });

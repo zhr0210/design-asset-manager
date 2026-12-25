@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { assistantModel, type AssistantSuggestion } from '../../../shared/contracts/assistant.contract'
+import { type AssistantSuggestion } from '../../../shared/contracts/assistant.contract'
 import {
   creativeLimit,
   type CreativeField,
@@ -12,22 +12,12 @@ import { creativeScope, useCreativeNote } from './useCreativeNote'
 import './assistant.css'
 
 const fieldLabels: Record<CreativeField, string> = {
-  prompt: '推演提示词',
+  prompt: '助手建议的提示词',
   idea: '修改建议',
 }
 
 function formatOrigin(origin: CreativeOrigin) {
-  return (
-    '发送时的图 ' +
-    origin.index +
-    ' · ' +
-    assistantModel +
-    ' · Unsloth ' +
-    origin.quant +
-    ' · ' +
-    origin.engine +
-    (origin.controlled ? ' · 受控演练' : '')
-  )
+  return '本机助手 · 图 ' + origin.index
 }
 
 interface FieldProps {
@@ -71,7 +61,7 @@ function CreativeNoteField({ target, suggestion, onSuggestionHandled, readOnly =
             {view.entry ? (
               <>
                 <h4>
-                  当前已保存 · 第 {view.revision} 版 · {view.entry.edited ? '人工修订' : '采用建议'}
+                  已保存
                 </h4>
                 <p className="creative-text">{view.entry.text}</p>
                 <p className="subtle">
@@ -80,22 +70,23 @@ function CreativeNoteField({ target, suggestion, onSuggestionHandled, readOnly =
                 </p>
               </>
             ) : (
-              <p className="subtle">当前已保存：未保存</p>
+              <p className="subtle">还没有建议</p>
             )}
             {view.problem && <p role="alert">{view.problem}</p>}
           </div>
         )}
-        {working && <p role="status">正在核对…</p>}
+        {working && <p role="status">正在查看…</p>}
         {state.error && <p role="alert">{state.error}</p>}
         {state.status && <p role="status">{state.status}</p>}
         {draft === null && <p role="alert">此版本无法载入草稿。请保留草稿并检查恢复记录。</p>}
         {draft === undefined && !waiting && (
           <div className="creative-actions">
             {view?.entry && !view.problem && !readOnly && !incoming && (
-              <button type="button" disabled={working} onClick={state.revise}>
+              <button type="button" disabled={working} onClick={()=>state.revise()}>
                 修订{label}
               </button>
             )}
+            {state.previous&&<button type="button" disabled={working} onClick={()=>state.revise(state.previous)}>恢复上次文字</button>}
             <button type="button" disabled={working} onClick={state.refresh}>
               重新读取{label}
             </button>
@@ -104,7 +95,7 @@ function CreativeNoteField({ target, suggestion, onSuggestionHandled, readOnly =
         {incoming && draft && (
           <div className="creative-incoming" role="status">
             <h4>收到新的助手建议</h4>
-            <p className="subtle">{incoming.origin}</p>
+            <p className="subtle">来自本机助手</p>
             <p className="creative-text">{incoming.text}</p>
             <p className="subtle">本端草稿已保留，未覆盖当前编辑。</p>
             <div className="creative-actions">
@@ -113,7 +104,7 @@ function CreativeNoteField({ target, suggestion, onSuggestionHandled, readOnly =
                 disabled={working || waiting || changed || Boolean(view?.problem)}
                 onClick={state.bind}
               >
-                沿用本端草稿核对新建议
+                沿用本端草稿查看新建议
               </button>
             </div>
           </div>
@@ -127,7 +118,7 @@ function CreativeNoteField({ target, suggestion, onSuggestionHandled, readOnly =
           >
             {draft.mode === 'review' && (
               <div className="creative-proposal">
-                <p className="subtle">推演来源 · {draft.proposal.origin}</p>
+                <p className="subtle">来自本机助手</p>
                 {draft.text !== draft.proposal.text && (
                   <div className="creative-diff">
                     <span className="subtle">助手原建议</span>
@@ -138,7 +129,7 @@ function CreativeNoteField({ target, suggestion, onSuggestionHandled, readOnly =
             )}
             {draft.base !== null && (conflict || draft.base !== draft.text) && (
               <div className="creative-diff">
-                <span className="subtle">编辑基准</span>
+                <span className="subtle">修改前</span>
                 <p className="creative-text">{draft.base}</p>
               </div>
             )}
@@ -151,6 +142,16 @@ function CreativeNoteField({ target, suggestion, onSuggestionHandled, readOnly =
                 disabled={working || waiting || changed || Boolean(view?.problem)}
                 value={draft.text}
                 onChange={event => state.change(event.target.value)}
+                onBlur={e=>{
+                  if(e.relatedTarget instanceof HTMLElement&&e.relatedTarget.closest('form')===e.currentTarget.form)return
+                  if(state.canSave&&draft.mode==='revise'&&draft.base!==draft.text)void state.save()
+                }}
+                onKeyDown={e=>{
+                  if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!e.nativeEvent.isComposing&&state.canSave){
+                    e.preventDefault()
+                    void state.save()
+                  }
+                }}
               />
             </label>
             {needsConsent && (
@@ -161,15 +162,15 @@ function CreativeNoteField({ target, suggestion, onSuggestionHandled, readOnly =
                   checked={state.upgrade}
                   onChange={event => state.setUpgrade(event.target.checked)}
                 />
-                备份数据库并升级到 v21，旧版应用将无法打开此库。
+                备份并升级素材库，旧版应用将无法打开此库。
               </label>
             )}
-            {changed && <p role="alert">图片或原件版本已变化，请核对后重新送审。</p>}
+            {changed && <p role="alert">图片或原件已变化，请查看后重新送审。</p>}
             {conflict && !changed && !waiting && !view?.problem && (
               <div className="creative-conflict">
-                <p role="alert">库中内容已更新，请对照上方当前已保存内容与编辑基准。</p>
+                <p role="alert">库中内容已更新，请对照上方当前已保存内容与修改前。</p>
                 <button type="button" disabled={working} onClick={state.rebase}>
-                  核对后采用当前版本为基准
+                  保留输入，继续编辑
                 </button>
               </div>
             )}
@@ -179,7 +180,7 @@ function CreativeNoteField({ target, suggestion, onSuggestionHandled, readOnly =
             {waiting ? (
               <div className="creative-actions">
                 <button type="button" disabled={working} onClick={state.refresh}>
-                  核对推演保存结果
+                  查看推演保存结果
                 </button>
                 {missing && (
                   <>
@@ -229,8 +230,6 @@ export function CreativeNotes({
   const fields: CreativeField[] = ['prompt', 'idea']
   return (
     <section className="detail-section creative-notes" aria-label="助手笔记">
-      <h3>助手笔记</h3>
-      <p className="subtle">助手写的提示词和修改建议，经你核对后存在这里。</p>
       {fields.map(field => (
         <CreativeNoteField
           key={JSON.stringify([scope.libraryIdentity, scope.generation, assetId, revision, field, readOnly])}

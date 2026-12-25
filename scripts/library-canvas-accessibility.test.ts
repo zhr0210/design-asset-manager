@@ -21,7 +21,7 @@ await withLibraryRoute(async page=>{
   assert.match(await dock.evaluate(el=>getComputedStyle(el).backdropFilter),/blur/)
   for(const [name,value] of [['forced-colors','active'],['prefers-reduced-transparency','reduce'],['prefers-contrast','more']]){
     await session.send('Emulation.setEmulatedMedia',{features:[{name,value}]})
-    await page.evaluate(()=>Promise.allSettled(document.getAnimations().map(a=>a.finished)))
+    await page.waitForFunction(()=>!document.getAnimations().some(a=>a.playState==='running'))
     const surfaces=await page.locator('.dock-surface,.floating-history,.floating-add,.layout-slider').evaluateAll(elements=>
       elements.map(el=>({name:el.className,filter:getComputedStyle(el).backdropFilter,bg:getComputedStyle(el).backgroundColor})))
     for(const item of surfaces)check(item.filter==='none' && !item.bg.startsWith('rgba('),name+' '+JSON.stringify(item))
@@ -44,7 +44,7 @@ await withLibraryRoute(async page=>{
   check(before.equals(after),'keyboard outline painted over artwork')
   await card.first().press('Enter')
   await page.getByRole('button',{name:'关闭素材详情'}).waitFor()
-  await page.evaluate(()=>Promise.allSettled(document.getAnimations().map(a=>a.finished)))
+  await page.waitForFunction(()=>!document.getAnimations().some(a=>a.playState==='running'))
   // Pictures run underneath the floating input, but the last row can always be scrolled clear of it.
   const clearance=await page.evaluate(()=>parseFloat(getComputedStyle(document.querySelector('.lc-gallery-scroll')!).paddingBottom)-document.querySelector('.bottom-dock')!.getBoundingClientRect().height)
   check(clearance>16,'the last row stays under the floating input '+clearance)

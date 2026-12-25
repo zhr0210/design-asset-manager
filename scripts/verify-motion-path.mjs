@@ -29,7 +29,7 @@ export async function verifyMotion({ pick,
   }
   const openInspector = async page => {
     await page.bringToFront()
-    await card(page).press('Space')
+    await card(page).press('Enter')
     await visible(inspector(page))
     await ensureDecoded(page,inspector(page))
   }
@@ -48,20 +48,13 @@ export async function verifyMotion({ pick,
   const source = await digest(clip)
   await button(desktop,'创建素材库').click()
   await pick('openDirectory',library)
-  await button(desktop,'确认创建并打开').click()
   for (const page of pages) await visible(region(page,'素材库为空'))
-  begin('T24 · review and confirm movie intake on desktop')
+  begin('T24 · pick and add movie on desktop')
   await button(desktop,'添加素材').first().click()
   await pick('openFile',clip)
-  await visible(exact(desktop,'MP4'))
-  await proof(desktop,'review-movie')
-  await button(desktop,'确认复制并收录').click()
-  // The first video decode of a session starts the system video service, which can take half a minute in a virtual machine.
-  await exact(desktop,'已收录 1 个素材，来源文件已保留。').waitFor({timeout:90000})
-  await button(desktop,'关闭资料库管理').click()
+  await card(desktop).waitFor({timeout:90000})
+  await proof(desktop,'movie-added')
   await verifyOriginals(source)
-  await visible(web.getByText(/内容已更新/))
-  await button(web,'重新查询').click()
   for(const page of pages)await visible(card(page))
   const playback=async (page,label)=>{
     await openInspector(page)
@@ -74,6 +67,12 @@ export async function verifyMotion({ pick,
     await proof(page,label)
     await button(page,'关闭素材详情').click()
     await hidden(video)
+    await card(page).press('Space')
+    const large=page.getByRole('dialog',{name:'快速查看',exact:true})
+    await page.waitForFunction(()=>document.querySelector('[role=dialog] video')?.currentTime>0.1)
+    await proof(page,'large-playback')
+    await button(large,'关闭快速查看').click()
+    await hidden(large)
   }
   for (const page of pages) await playback(page,'inspector-playback')
   await verifyOriginals(source)

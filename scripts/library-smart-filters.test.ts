@@ -13,11 +13,11 @@ await withLibraryRoute(async page=>{
   const search=input('搜索素材')
 
   // 1. External example image cannot be saved or persisted as a smart filter or draft.
-  await button('查找方式与检索筛选').click()
+  await button('筛选').click()
   await button('选择一张图找相似').click()
   await page.getByText(/external-ref\.png/).waitFor()
-  await button('收起检索设置').click()
-  await button('智能筛选').click()
+  await button('收起筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await button('保存当前搜索').click()
   await dialog.getByRole('alert').filter({hasText:'外部例图'}).waitFor()
   assert.deepEqual(await writes(),[])
@@ -26,9 +26,9 @@ await withLibraryRoute(async page=>{
   assert.equal(draftsAfterExternal.includes('query-file:'),false)
   assert.equal(draftsAfterExternal.includes('external-ref.png'),false)
   await button('关闭智能筛选').click()
-  await button('查找方式与检索筛选').click()
+  await button('筛选').click()
   await button('清除示例图').click()
-  await button('收起检索设置').click()
+  await button('收起筛选').click()
 
   await searchByTextOnly(page)
 
@@ -37,7 +37,7 @@ await withLibraryRoute(async page=>{
   await search.press('Enter')
   await page.getByRole('article').getByText('Blue poster',{exact:true}).waitFor()
   assert.deepEqual(await writes(),[])
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await button('保存当前搜索').click()
   await input('筛选名称').fill('冷色')
   assert.equal(await input('保存的查询').inputValue(),'Blue')
@@ -46,13 +46,13 @@ await withLibraryRoute(async page=>{
   await dialog.getByText('相关程度').waitFor()
   await dialog.getByText(/已确认|建议/).waitFor()
   await button('保存智能筛选').click()
-  await button('核对保存结果').waitFor()
+  await button('查看保存结果').waitFor()
   assert.equal((await writes()).length,1)
   assert.equal(await button('打开筛选 冷色').count(),0)
   assert.equal(await input('筛选名称').inputValue(),'冷色')
   const firstWrite=(await writes())[0]
   assert.deepEqual(firstWrite.command.criteria,{mode:'lexical',query:'Blue',tagScope:'includes-pending',sort:'relevance'})
-  await button('核对保存结果').click()
+  await button('查看保存结果').click()
   await button('打开筛选 冷色').waitFor()
   assert.equal((await writes()).length,1)
   assert.ok((await reads()).some((r:any)=>r.requestId===firstWrite.requestId))
@@ -106,7 +106,7 @@ await withLibraryRoute(async page=>{
     const rows=(window as any).__libraryQA.qa.rows
     rows.push({...rows[1],id:'fixture-red-july',title:'Red July poster',file_name:'red-july.png',ai_caption:'Red July fixture caption'})
   })
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await button('打开筛选 冷色 · 本机').click()
   await dialog.waitFor({state:'hidden'})
   await page.getByRole('article').getByText('Red cover',{exact:true}).waitFor()
@@ -125,7 +125,7 @@ await withLibraryRoute(async page=>{
       id:'filter:future',name:'高版本筛选',revision:1,criteria:null,problem:'当前版本无法解释此筛选，请使用兼容版本。'
     })
   })
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await dialog.getByText('高版本筛选').waitFor()
   await dialog.getByText(/无法解释/).waitFor()
   const openFuture=button('打开筛选 高版本筛选')
@@ -157,16 +157,16 @@ await withLibraryRoute(async page=>{
   const discardButton=()=>dialog.getByRole('button',{name:/放弃|取消|丢弃|撤销/}).filter({hasNotText:/编辑|返回|继续|重填|解锁/})
   const returnToEditButton=()=>dialog.getByRole('button',{name:/编辑|解锁|解除|重填|返回修改|继续修改|回到表单/}).filter({hasNotText:/关闭|核对|保存|另存/})
 
-  await button('智能筛选').waitFor()
+  await button('筛选').waitFor()
   await page.evaluate(()=>{ (window as any).__libraryQA.smart.lose=false })
 
   // 6a. Disconnect before Host -> close/reopen recovers -> reconcile finds no receipt -> discard clears draft.
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await button('保存当前搜索').click()
   await input('筛选名称').fill('未达丢弃')
   await page.evaluate(()=>{ (window as any).__libraryQA.smart.nextWrite='drop-before-host' })
   await button('保存智能筛选').click()
-  await button('核对保存结果').waitFor()
+  await button('查看保存结果').waitFor()
   await dialog.getByRole('alert').waitFor()
   assert.equal((await writes()).length,1)
   const firstDropped=(await writes())[0]
@@ -178,14 +178,14 @@ await withLibraryRoute(async page=>{
 
   await button('关闭智能筛选').click()
   await dialog.waitFor({state:'hidden'})
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await dialog.waitFor()
   await input('筛选名称').waitFor()
   assert.equal(await input('筛选名称').inputValue(),'未达丢弃')
   assert.equal(await input('筛选名称').isDisabled(),true)
   assert.equal((await writes()).length,1)
 
-  if(await button('核对保存结果').isVisible()) await button('核对保存结果').click()
+  if(await button('查看保存结果').isVisible()) await button('查看保存结果').click()
   await page.waitForFunction((id:string)=>(window as any).__libraryQA.smart.reads.some((r:any)=>r.requestId===id),firstDropped.requestId)
   assert.equal((await writes()).length,1)
   await discardButton().first().waitFor()
@@ -199,7 +199,7 @@ await withLibraryRoute(async page=>{
   assert.equal((await savedFilters()).some((f:any)=>f.name==='未达丢弃'),false)
   await button('关闭智能筛选').click()
   await dialog.waitFor({state:'hidden'})
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await button('保存当前搜索').waitFor()
 
   // 6b. Disconnect before Host -> reconcile finds no receipt -> explicitly return to edit without resending -> recover & save explicitly.
@@ -207,10 +207,10 @@ await withLibraryRoute(async page=>{
   await input('筛选名称').fill('未达重编')
   await page.evaluate(()=>{ (window as any).__libraryQA.smart.nextWrite='drop-before-host' })
   await button('保存智能筛选').click()
-  await button('核对保存结果').waitFor()
+  await button('查看保存结果').waitFor()
   assert.equal((await writes()).length,2)
   const secondDropped=(await writes())[1]
-  await button('核对保存结果').click()
+  await button('查看保存结果').click()
   await page.waitForFunction((id:string)=>(window as any).__libraryQA.smart.reads.some((r:any)=>r.requestId===id),secondDropped.requestId)
   assert.equal((await writes()).length,2)
   await returnToEditButton().first().waitFor()
@@ -225,7 +225,7 @@ await withLibraryRoute(async page=>{
 
   await button('关闭智能筛选').click()
   await dialog.waitFor({state:'hidden'})
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await input('筛选名称').waitFor()
   assert.equal(await input('筛选名称').inputValue(),'未达重编')
   assert.equal(await input('筛选名称').isDisabled(),false)
@@ -250,14 +250,14 @@ await withLibraryRoute(async page=>{
   const writes=()=>page.evaluate(()=>(window as any).__libraryQA.smart.writes)
   const savedFilters=()=>page.evaluate(()=>(window as any).__libraryQA.smart.filters.filters)
 
-  await button('智能筛选').waitFor()
+  await button('筛选').waitFor()
   await page.evaluate(()=>{ (window as any).__libraryQA.smart.lose=false })
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await button('保存当前搜索').click()
   await input('筛选名称').fill('已提交误报失败')
   await page.evaluate(()=>{ (window as any).__libraryQA.smart.nextWrite='fail-after-commit' })
   await button('保存智能筛选').click()
-  await button('核对保存结果').waitFor()
+  await button('查看保存结果').waitFor()
   assert.equal((await writes()).length,1)
   const ambiguous=(await writes())[0]
   assert.equal((await savedFilters()).filter((f:any)=>f.name==='已提交误报失败').length,1)
@@ -265,7 +265,7 @@ await withLibraryRoute(async page=>{
   assert.equal(await input('筛选名称').isDisabled(),true)
   assert.ok((await button('保存智能筛选').count())===0 || await button('保存智能筛选').isDisabled())
 
-  await button('核对保存结果').click()
+  await button('查看保存结果').click()
   await button('打开筛选 已提交误报失败').waitFor()
   assert.equal((await writes()).length,1)
   assert.ok((await reads()).some((r:any)=>r.requestId===ambiguous.requestId))
@@ -285,7 +285,7 @@ await withLibraryRoute(async page=>{
   const search=input('搜索素材')
   const latest=()=>page.evaluate(()=>(window as any).__libraryQA.qa.searches.at(-1))
 
-  await button('智能筛选').waitFor()
+  await button('筛选').waitFor()
   await page.evaluate(()=>{
     const qa=(window as any).__libraryQA.qa
     const smart=(window as any).__libraryQA.smart
@@ -302,7 +302,7 @@ await withLibraryRoute(async page=>{
     await search.fill('Red')
     await search.press('Enter')
     await page.getByRole('article').getByText('Red cover',{exact:true}).waitFor()
-    await button('智能筛选').click()
+    await button('筛选').click(); await button('已保存的搜索').click()
     await button('保存当前搜索').click()
     await input('筛选名称').fill(name)
     await button('保存智能筛选').click()
@@ -313,18 +313,18 @@ await withLibraryRoute(async page=>{
 
   const openPagedSmartFilter=async(name:string,expectedRevision:number)=>{
     await page.evaluate(()=>{ (window as any).__libraryQA.smart.pageSize=1 })
-    await button('智能筛选').click()
+    await button('筛选').click(); await button('已保存的搜索').click()
     await button('打开筛选 '+name).click()
     await dialog.waitFor({state:'hidden'})
     await page.waitForFunction((rev:number)=>(window as any).__libraryQA.qa.searches.at(-1)?.smartFilter?.revision===rev,expectedRevision)
     await page.getByRole('article').getByText('Red cover',{exact:true}).waitFor()
     assert.equal(await page.getByRole('article').count(),1)
-    await button('加载更多搜索结果').waitFor()
+    await page.getByText('2 份',{exact:true}).waitFor()
   }
 
   const assertInvalidatedAndReturnToOrdinary=async(fallbackMode:'button'|'search')=>{
     await searchStatus.getByRole('alert').waitFor()
-    await page.waitForFunction(()=>!(document.querySelector('[aria-label="检索状态"]')?.textContent??'').includes('正在查询'))
+    await page.waitForFunction(()=>!(document.querySelector('[aria-label="检索状态"]')?.textContent??'').includes('正在查找'))
     assert.equal(await page.getByRole('article').count(),0)
     assert.equal(await button('加载更多搜索结果').count(),0)
     assert.equal((await searchStatus.innerText()).includes('1/2'),false)
@@ -352,7 +352,7 @@ await withLibraryRoute(async page=>{
     const remote=(window as any).__libraryQA.smart.filters.filters.find((f:any)=>f.name==='红色分页')
     remote.revision++
   })
-  await button('重新查询').click()
+  await page.evaluate(()=>(window as any).__libraryQA.store.getState().loadAssets())
   await assertInvalidatedAndReturnToOrdinary('button')
 
   // 8b. Remotely paused -> reload clears stale cards & cursor -> return to ordinary search.
@@ -361,7 +361,7 @@ await withLibraryRoute(async page=>{
     const remote=(window as any).__libraryQA.smart.filters.filters.find((f:any)=>f.name==='红色分页')
     remote.problem='原文件夹已不存在，请核对条件。'
   })
-  await button('重新查询').click()
+  await page.evaluate(()=>(window as any).__libraryQA.store.getState().loadAssets())
   await assertInvalidatedAndReturnToOrdinary('button')
   await page.evaluate(()=>{
     const remote=(window as any).__libraryQA.smart.filters.filters.find((f:any)=>f.name==='红色分页')
@@ -374,7 +374,7 @@ await withLibraryRoute(async page=>{
     const smart=(window as any).__libraryQA.smart
     smart.filters.filters=smart.filters.filters.filter((f:any)=>f.name!=='红色分页')
   })
-  await button('重新查询').click()
+  await page.evaluate(()=>(window as any).__libraryQA.store.getState().loadAssets())
   await assertInvalidatedAndReturnToOrdinary('search')
 
   // 8d. Smart filter pagination failure clears stale page-1 card & cursor -> return to ordinary search.
@@ -384,12 +384,12 @@ await withLibraryRoute(async page=>{
     const remote=(window as any).__libraryQA.smart.filters.filters.find((f:any)=>f.name==='翻页校验')
     remote.revision++
   })
-  await button('加载更多搜索结果').click()
+  await page.locator('.lc-gallery-scroll').dispatchEvent('scroll')
   await assertInvalidatedAndReturnToOrdinary('button')
 
   // 8e. Clicking a tag in the asset inspector detaches from active smart filter mode.
   await page.evaluate(()=>{ (window as any).__libraryQA.smart.pageSize=0 })
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await button('打开筛选 翻页校验').click()
   await dialog.waitFor({state:'hidden'})
   await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1)?.smartFilter?.revision===2)
@@ -403,7 +403,7 @@ await withLibraryRoute(async page=>{
   const searchCountBefore=await page.evaluate(()=>(window as any).__libraryQA.qa.searches.length)
   await inspectorTag.press('Enter')
   await page.waitForFunction((before:number)=>(window as any).__libraryQA.qa.searches.length>before,searchCountBefore)
-  await page.waitForFunction(()=>!(document.querySelector('[aria-label="检索状态"]')?.textContent??'').includes('正在查询'))
+  await page.waitForFunction(()=>!(document.querySelector('[aria-label="检索状态"]')?.textContent??'').includes('正在查找'))
 
   const afterInspectorTag=await latest()
   assert.ok(Array.isArray(afterInspectorTag.tagQueries) && afterInspectorTag.tagQueries.includes('tag:海报'))
@@ -425,7 +425,7 @@ for(const refusal of [
     w.__libraryQA.smart.filters.schemaVersion=1
     w.damClient.library.saveSmartFilter=async()=>({success:false,...refusal})
   },refusal)
-  await button('智能筛选').click()
+  await button('筛选').click(); await button('已保存的搜索').click()
   await button('保存当前搜索').click()
   const dialog=page.getByRole('dialog',{name:'智能筛选'})
   const name=dialog.getByRole('textbox',{name:'筛选名称'})
@@ -436,5 +436,5 @@ for(const refusal of [
   assert.equal(await dialog.getByRole('alert').innerText(),refusal.error)
   assert.equal(await name.inputValue(),'纸张')
   assert.ok(await name.isEditable())
-  assert.equal(await button('核对保存结果').count(),0)
+  assert.equal(await button('查看保存结果').count(),0)
 },{withSmartFilters:true})

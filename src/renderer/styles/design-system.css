@@ -251,12 +251,9 @@
 .ui-sheet { width: min(540px,100%); max-height: 78vh; overflow: auto; outline: none; color: var(--ui-text); border-radius: 25px; border: 1px solid var(--glass-edge); background: var(--glass-dense); box-shadow: var(--glass-shadow), 0 35px 100px -25px rgba(16,34,65,.4); animation: sheet-arrive 200ms ease-out; }
 .ui-sheet > .ui-card { padding: 27px; background: transparent; border: none; box-shadow: none; }
 .ui-sheet .ui-actions { justify-content: flex-end; margin-top: 24px; }
-.ui-quick-look { position: fixed; inset: 18px; z-index: 180; display: flex; flex-direction: column; overflow: hidden; border-radius: 25px; outline: none; color: #eef4ff; background: rgba(17,27,44,.96); border: 1px solid rgba(219,233,255,.22); box-shadow: 0 0 0 30px rgba(16,27,43,.3), 0 30px 100px rgba(0,0,0,.5); backdrop-filter: blur(32px); -webkit-backdrop-filter: blur(32px); animation: sheet-arrive 180ms ease-out; }
-.ui-quick-look-toolbar { min-height: 76px; padding: 12px 26px; display: flex; align-items: center; justify-content: space-between; gap: 16px; background: linear-gradient(150deg,rgba(186,211,255,.12),rgba(93,121,164,.07)); border-bottom: 1px solid rgba(225,236,255,.12); }
-.ui-quick-look button:focus-visible { outline: 2px solid #8ec3ff; outline-offset: 3px; }
 @keyframes sheet-arrive { from { opacity: 0; transform: translateY(-8px) scale(.985); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .ui-sheet, .ui-quick-look { animation: none; } }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .ui-sheet { background: var(--ui-surface); } .ui-sheet-backdrop, .ui-quick-look { backdrop-filter: none; -webkit-backdrop-filter: none; } .ui-quick-look { background: #111b2c; } }
+@media (prefers-reduced-motion: reduce) { .ui-sheet { animation: none; } }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .ui-sheet { background: var(--ui-surface); } .ui-sheet-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; } }
 
 .library-toolbar-sticky { border-radius: 28px; background: linear-gradient(var(--ui-surface) 65%,color-mix(in srgb,var(--ui-surface) 94%,transparent)); padding-bottom: 5px; }
 .library-searchbar { box-shadow: inset 0 1px 0 var(--glass-highlight),0 6px 20px -12px rgba(35,58,95,.24); }

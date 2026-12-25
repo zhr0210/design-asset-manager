@@ -25,6 +25,13 @@ export function backendLocation(backend: AiBackendConfig): 'local' | 'external' 
   return 'external'
 }
 
+// Keep stored execution bindings compatible. The UI needs a separate, explicit
+// destination because both remote transports have historically been 'external'.
+export function reviewDestination(backend: AiBackendConfig) {
+  const location = backendLocation(backend)
+  return backend.processingLocation === 'own-host' && backend.id === INFERENCE_HOST_ID ? 'own-host' : location
+}
+
 export function executionCostNotice(backend: AiBackendConfig, count: number): string {
   if (backendLocation(backend) === 'local') return ''
   if (backend.id === INFERENCE_HOST_ID) return '图片预览只发送到你自己的主机，不产生服务费用。 '

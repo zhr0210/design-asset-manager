@@ -74,8 +74,9 @@ function Results({result,assets}:{result:SimilarityReview;assets:Asset[]}){
   </>
 }
 
-export default function SimilarityButton({source,invalidate,fallback}:{
+export default function SimilarityButton({source,invalidate,fallback,hold}:{
   source:Source
+  hold:(open:boolean)=>void
   invalidate:(error:unknown)=>void
   fallback:React.RefObject<HTMLButtonElement>
 }){
@@ -96,7 +97,9 @@ export default function SimilarityButton({source,invalidate,fallback}:{
     if(!visible)return
     const surface=dialog.current!, prior=trigger.current
     surface.showModal()
+    hold(true)
     return ()=>{
+      hold(false)
       surface.close()
       prior?.focus({preventScroll:true})
       queueMicrotask(()=>{

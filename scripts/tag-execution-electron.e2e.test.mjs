@@ -61,20 +61,19 @@ try{
  // Two real windows exercise coexistence through the actual Main singleton.
  mode='cross'
  await panel.getByRole('button',{name:'分析 1 个素材',exact:true}).click();await panel.getByRole('button',{name:'确认执行',exact:true}).click();await until(()=>oldResponses.length,n=>n===1)
- const opening=app.waitForEvent('window');assert.equal((await page.evaluate(s=>window.damClient.assetCard.open(s),scope)).ok,true);const card=await opening;await card.waitForFunction(()=>Boolean(window.tagExecutionAPI))
- const secondOld=await card.evaluate(async s=>{const r=await window.visualAiAPI.prepare({libraryIdentity:s.libraryIdentity,generation:s.generation,assetIds:[s.assetId],backendId:'synthetic',purpose:'reverse'});if(!r.ok)throw Error(r.error);return window.visualAiAPI.run(r.value.receipt)},scope)
+ const secondOld=await page.evaluate(async s=>{const r=await window.damClient.visualAi.prepare({libraryIdentity:s.libraryIdentity,generation:s.generation,assetIds:[s.assetId],backendId:'synthetic',purpose:'reverse'});if(!r.ok)throw Error(r.error);return window.damClient.visualAi.run(r.value.receipt)},scope)
  assert.equal(secondOld.ok,true);await until(()=>oldResponses.length,n=>n===2)
- const saved=await card.evaluate(async s=>{const r=await window.independentTagsAPI.prepare({...s,requestId:'card-new-request',backendId:'synthetic',model:'synthetic-model'});if(!r.ok)throw Error(r.error);return window.independentTagsAPI.confirm(r.value.receipt)},scope);assert.equal(saved.ok,true)
- const job=await card.evaluate(async s=>{const r=await window.tagExecutionAPI.prepare({...s,requestId:'card-new-request'});if(!r.ok)throw Error(r.error);return window.tagExecutionAPI.run(r.value.receipt)},scope);assert.equal(job.ok,true)
- await new Promise(r=>setTimeout(r,100));assert.equal(calls,3,'Third physical request waits for the shared two-slot budget');assert.equal((await card.evaluate(id=>window.tagExecutionAPI.inspect(id),job.value.id)).value.state,'queued');oldResponses[0]()
- const finished=await until(()=>card.evaluate(id=>window.tagExecutionAPI.inspect(id),job.value.id),r=>r.ok&&!['queued','running'].includes(r.value.state));assert.equal(finished.value.state,'succeeded')
- assert.equal(peak,2);oldResponses[1]();await until(()=>card.evaluate(id=>window.visualAiAPI.inspect(id),secondOld.value.id),r=>r.ok&&!['running','queued'].includes(r.value.state));await panel.getByText('分析完成 · 1/1',{exact:true}).waitFor()
+ const saved=await page.evaluate(async s=>{const r=await window.damClient.independentTags.prepare({...s,requestId:'next-request',backendId:'synthetic',model:'synthetic-model'});if(!r.ok)throw Error(r.error);return window.damClient.independentTags.confirm(r.value.receipt)},scope);assert.equal(saved.ok,true)
+ const job=await page.evaluate(async s=>{const r=await window.damClient.tagExecution.prepare({...s,requestId:'next-request'});if(!r.ok)throw Error(r.error);return window.damClient.tagExecution.run(r.value.receipt)},scope);assert.equal(job.ok,true)
+ await new Promise(r=>setTimeout(r,100));assert.equal(calls,3,'Third physical request waits for the shared two-slot budget');assert.equal((await page.evaluate(id=>window.damClient.tagExecution.inspect(id),job.value.id)).value.state,'queued');oldResponses[0]()
+ const finished=await until(()=>page.evaluate(id=>window.damClient.tagExecution.inspect(id),job.value.id),r=>r.ok&&!['queued','running'].includes(r.value.state));assert.equal(finished.value.state,'succeeded')
+ assert.equal(peak,2);oldResponses[1]();await until(()=>page.evaluate(id=>window.damClient.visualAi.inspect(id),secondOld.value.id),r=>r.ok&&!['running','queued'].includes(r.value.state));await panel.getByText('分析完成 · 1/1',{exact:true}).waitFor()
  assert.deepEqual((await read()).value.current.tags,['最新标签'])
  const asset=await page.evaluate(id=>window.damClient.listAssets().then(rows=>rows.find(a=>a.id===id)),scope.assetId)
  assert.equal(asset.ai_caption,'人工说明保留');assert.deepEqual(asset.tagAnalysis.tags,['最新标签']);assert.deepEqual(asset.visualAi.tags,['迟到旧标签'])
- const denied=await card.evaluate(s=>window.tagExecutionAPI.read({...s,assetId:'not-current-card'}),scope);assert.equal(denied.ok,false)
- await card.evaluate(async()=>{const r=await window.assetCardAPI.inspect();await window.assetCardAPI.act({token:r.state.token,kind:'close'})}).catch(()=>{})
- milestones.push('main-combined-card-tags-shared-two-slots-late-history-no-current-takeover')
+
+
+ milestones.push('combined-tags-shared-two-slots-late-history-no-current-takeover')
  mode='cancel'
  const cancelled=await page.evaluate(async s=>{const saved=await window.damClient.independentTags.prepare({...s,requestId:'cancel-request',backendId:'synthetic',model:'synthetic-model'});if(!saved.ok)throw Error(saved.error);await window.damClient.independentTags.confirm(saved.value.receipt);const r=await window.damClient.tagExecution.prepare({...s,requestId:'cancel-request'});if(!r.ok)throw Error(r.error);return window.damClient.tagExecution.run(r.value.receipt)},scope)
  assert.equal(cancelled.ok,true);await until(()=>tagResponse,Boolean);await page.evaluate(id=>window.damClient.tagExecution.cancel(id),cancelled.value.id)

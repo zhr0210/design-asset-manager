@@ -185,7 +185,7 @@ html.app-design .gallery-design :is(.dock-popover, .color-menu) { background: va
 
 .selectionbar { align-self: center; display: flex; align-items: center; gap: 2px; max-width: 100%; padding: 5px 6px 5px 16px; border-radius: 999px; overflow-x: auto; scrollbar-width: none; font-size: 12px; }
 .selectionbar > span { flex: none; margin-right: 8px; white-space: nowrap; }
-.gallery-design .selectionbar button { flex: none; min-height: 30px; padding: 3px 11px; font-size: 12px; background: transparent; }
+.gallery-design .selectionbar button { flex: none; min-height: 30px; padding: 3px 10px; font-size: 12px; background: transparent; }
 .gallery-design .selectionbar button:hover:not(:disabled) { background: var(--accent-soft); }
 
 /* Inspector */
@@ -193,7 +193,7 @@ html.app-design .gallery-design :is(.dock-popover, .color-menu) { background: va
 html.app-design .lc-workspace .gallery-details { display: flex; flex-direction: column; height: 100%; min-height: 0; border-radius: 22px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 .5px var(--glass-hair), 0 10px 40px rgb(20 20 30 / .08); }
 .gallery-details > header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 8px 20px; font-size: 13px; font-weight: 600; }
 .gallery-details .inspector-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 20px 28px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 18%, transparent) transparent; overflow-wrap: anywhere; }
-.gallery-details .inspector-preview { display: grid; grid-template-rows: minmax(0, 1fr); height: clamp(170px, 30vh, 300px); border-radius: 14px; overflow: hidden; background: var(--surface-soft); }
+.gallery-details .inspector-preview { display: grid; grid-template-rows: minmax(0, 1fr); height: clamp(170px, 24vh, 260px); border-radius: 14px; overflow: hidden; background: var(--surface-soft); }
 .gallery-details .inspector-preview img { width: 100%; height: 100%; object-fit: contain; }
 .inspector-heading { margin-top: 14px; }
 .gallery-design .inspector-heading h2 { font-size: 17px; letter-spacing: -.01em; }
@@ -265,11 +265,6 @@ html.dark .gallery-design button.danger { color: #1d1d1f; }
 .gallery-design .inspector-more :is(input:not([type=checkbox]), select, textarea) { background: var(--surface); }
 html.app-design .inspector-more .visual-ai-panel { padding: 8px 0; border: 0; background: transparent; }
 
-.lc-workspace .single-card { height: 100%; border-radius: 22px; overflow: hidden; box-shadow: 0 0 0 .5px var(--glass-hair), 0 10px 40px rgb(20 20 30 / .08); }
-html.app-design .lc-workspace .single-card .asset-floating-panel { border: 0; border-radius: 0; background: var(--surface); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-html.app-design .lc-workspace .single-card :is(.asset-floating-panel button, .asset-card-tools button) { border: 0; border-radius: 999px; background: var(--accent-soft); }
-.lc-workspace .single-card :is(.visual-ai-panel, .image-tools-panel) { margin: 0; padding-inline: 16px; }
-.lc-workspace .single-card .visual-ai-panel .visual-ai-panel { padding-inline: 0; }
 
 /* Library management and messages */
 html.app-design .gallery-design .library-manager { --ui-accent: var(--accent); --ui-text: var(--ink); --ui-muted: var(--muted); --ui-surface: var(--surface); --ui-surface-muted: var(--surface-soft); --ui-border: var(--border);

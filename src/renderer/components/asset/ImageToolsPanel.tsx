@@ -8,7 +8,7 @@ import ImageCropEditor from './ImageCropEditor'
 
 const defaults: ImageToolOptions = { rotation: 0, mirror: false, crop: 'original', maxEdge: 1600 }
 export default function ImageToolsPanel({scope,revision,fileType}:{scope:ImageToolScope;revision?:string;fileType?:string|null}) {
-  const api = (window as Window & { imageToolsAPI?: ImageToolsApi; damClient?: { imageTools?: ImageToolsApi } }).imageToolsAPI ?? getWorkspaceClient()?.imageTools as ImageToolsApi | undefined
+  const api = getWorkspaceClient()?.imageTools as ImageToolsApi | undefined
   const [options, setOptions] = useState<ImageToolOptions>(defaults)
   const [review, setReview] = useState<ImageToolReview | null>(null)
   const [cropBasis, setCropBasis] = useState<ImageToolReview | null>(null)
@@ -59,9 +59,9 @@ export default function ImageToolsPanel({scope,revision,fileType}:{scope:ImageTo
     return <StoredVectorPanel key={identity+revision} api={vectors} input={{...scope,revision}}/>
   }
   return <><details className="image-tools-panel"><summary><SlidersHorizontal aria-hidden="true" size={15} />图片工具 <span>裁剪 · 旋转 · 缩放</span></summary>
-    <section aria-label="图片副本工具"><p>{original ? '从库内受管原件生成 PNG 派生副本，最长边可至 8192 像素，不放大输入。' : '使用受控预览制作 PNG 副本，最长边不超过 1600 像素。'}不会修改来源素材。</p>
+    <section aria-label="图片副本工具"><p>{original ? '从库内原图生成 PNG 派生副本，最长边可至 8192 像素，不放大输入。' : '使用预览图制作 PNG 副本，最长边不超过 1600 像素。'}不会修改来源素材。</p>
       <fieldset disabled={busy || !api}><div className="image-tools-fields">
-        <label>输入来源<select aria-label="副本输入来源" value={options.source ?? 'preview'} onChange={event => { const source = event.target.value as 'preview' | 'original'; patch({ source, maxEdge: source === 'original' ? 8192 : 1600 }, true) }}><option value="preview">受控预览 · 快速</option><option value="original">受管原件 · 原分辨率</option></select></label>
+        <label>输入来源<select aria-label="副本输入来源" value={options.source ?? 'preview'} onChange={event => { const source = event.target.value as 'preview' | 'original'; patch({ source, maxEdge: source === 'original' ? 8192 : 1600 }, true) }}><option value="preview">预览图 · 快速</option><option value="original">原图 · 原分辨率</option></select></label>
         <label>旋转<select aria-label="副本旋转角度" value={options.rotation} onChange={event => patch({ rotation: Number(event.target.value) as ImageToolOptions['rotation'] }, true)}>{[0, 90, 180, 270].map(value => <option key={value} value={value}>{value}°</option>)}</select></label>
         <label>裁剪<select aria-label="副本裁剪比例" value={options.cropRect ? 'free' : options.crop} onChange={event => patch(event.target.value === 'free' ? { crop: 'original', cropRect: { left: 0.1, top: 0.1, width: 0.8, height: 0.8 } } : { crop: event.target.value as ImageToolOptions['crop'], cropRect: undefined }, true)}><option value="original">保持比例</option><option value="square">1 : 1 居中</option><option value="portrait">4 : 5 居中</option><option value="wide">16 : 9 居中</option><option value="free">自由框选</option></select></label>
         <label>最长边<select aria-label="副本最长边" value={options.maxEdge} onChange={event => patch({ maxEdge: Number(event.target.value) })}>{[320, 640, 960, 1280, 1600, ...(original ? [2400, 4096, 8192] : [])].map(value => <option key={value} value={value}>{value} px</option>)}</select></label>

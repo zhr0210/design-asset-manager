@@ -398,3 +398,14 @@ await test('closing the library interrupts preparation, only asking for a pause 
   await f.host().resumeRetrievalGeneration(f.scope(),(await f.review()).jobs[0].id)
   assert.equal((await f.wait()).jobs[0].state,'complete')
 }))
+
+await test('once the earlier model is gone, finishing on the current one puts its pictures in use',()=>check(async f=>{
+  f.models.delete(old.spaceId)
+  assert.equal((await f.query()).mode,'lexical-only')
+  f.state.current=next.spaceId
+  await f.start()
+  const ready=await f.wait()
+  assert.equal(ready.spaceId,next.spaceId)
+  assert.equal(ready.indexed,2)
+  assert.equal((await f.query()).mode,'semantic')
+}))

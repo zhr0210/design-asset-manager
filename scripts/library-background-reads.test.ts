@@ -20,12 +20,10 @@ for(const reason of ['freeze','offline','expired'] as const){
         return read()
       }
     })
-    await button('查找方式与检索筛选').click()
-    await page.locator('.retrieval-search-controls summary').click()
+    await button('筛选').click()
     const read=()=>page.evaluate(()=>({...((window as any).reads)}))
     if(reason==='expired'){
       await page.evaluate(()=>{(window as any).reads.expired=true})
-      await button('刷新图文覆盖').click()
       await page.locator('.retrieval-search-controls [role="alert"]').waitFor()
     }else{
       await page.evaluate(async reason=>{
@@ -40,7 +38,7 @@ for(const reason of ['freeze','offline','expired'] as const){
     if(reason==='expired'){
       assert.equal((await read()).coverage,before.coverage)
       await page.evaluate(()=>{(window as any).reads.expired=false})
-      await button('刷新图文覆盖').click()
+      await button('重试').click()
       await page.locator('.retrieval-search-controls [role="alert"]').waitFor({state:'hidden'})
       assert.equal((await read()).coverage,before.coverage+1)
     }else{

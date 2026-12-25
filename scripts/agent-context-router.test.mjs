@@ -634,7 +634,6 @@ assert.equal(explicitRuntime.routes[0].id, 'ai-runtime')
 const realModelPath = jsonRoute(['--task', '确认 macOS OCR 当前是否有 Real Model Path，而不只是一条 Runtime Probe'])
 assert.ok(realModelPath.firstRead.some((item) => item.path === 'scripts/ai-runtime-panel-contract.test.ts'))
 assert.ok(realModelPath.firstRead.find((item) => item.path === 'scripts/ai-runtime-panel-contract.test.ts').required)
-assert.ok(realModelPath.deferred.context.some((item) => item.path === 'src/renderer/components/settings/AiRuntimePanel.tsx'))
 
 const asyncAnalysis = jsonRoute([
   '--task',

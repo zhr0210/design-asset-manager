@@ -1,17 +1,13 @@
 # Tag Components
 
-Reusable UI for tag display, editing, filtering, merging, and AI suggestions.
-
-Tag suggestion panels should consume shared Asset Tagging Workflow projections for category pipelines, category/model options, scan-state display, task submission inputs, review items, and pending suggestion lists instead of owning duplicate routing, lifecycle copy, dedupe, or confidence/action display rules. Tag picker, input, merge, edit, and chip components should use shared projections/options for search, grouping, usage badges, type labels, color classes, and option labels.
+Tag display, input and selection share search, labels and colors from the [asset tagging workflow](../../../shared/workflows/asset-tagging.workflow.ts).
 
 ## Entry Files
 
 - `TagChip.tsx`: tag display chip.
 - `TagInput.tsx`: tag input.
 - `TagSelector.tsx`: tag selection.
-- `TagSuggestionPanel.tsx`: AI suggestion review.
-- `TagFilterBar.tsx`: filtering controls.
-- `TagEditDialog.tsx` and `TagMergeDialog.tsx`: tag maintenance dialogs.
+- [TagManagerPage](../../routes/TagManagerPage.tsx) manages labels, aliases and parent tags.
 
 ## Tests
 

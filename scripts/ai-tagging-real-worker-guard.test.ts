@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 
 const storeSource = await fs.readFile('src/renderer/stores/asset.store.ts', 'utf8')
-const panelSource = await fs.readFile('src/renderer/components/tag/TagSuggestionPanel.tsx', 'utf8')
 const workflowSource = await fs.readFile('src/shared/workflows/asset-tagging.workflow.ts', 'utf8')
 const ipcSource = await fs.readFile('src/main/ipc/asset-tag.ipc.ts', 'utf8')
 const preloadSource = await fs.readFile('src/preload/index.ts', 'utf8')
@@ -28,12 +27,8 @@ await assert.rejects(
   fs.access('src/main/services/mock-ai-tag.service.ts'),
   'product mock tag service should not exist'
 )
-
-assert.doesNotMatch(panelSource, /emulate VisualRouter|模型生成标签建议/)
-assert.match(panelSource, /projectAssetTaggingPanelDisplay/)
 assert.match(workflowSource, /正在提交真实 AI Worker 打标任务/)
 assert.match(workflowSource, /正在等待真实模型返回/)
-assert.doesNotMatch(panelSource, /generateMockAiSuggestions/)
 assert.doesNotMatch(aiConsoleSource, /<option value="mock">/)
 assert.match(settingsServiceSource, /shared\/workflows\/text-box-provider\.workflow/)
 assert.match(aiConsoleSource,/AiWorkspace/)

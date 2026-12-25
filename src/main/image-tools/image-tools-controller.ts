@@ -63,7 +63,7 @@ export function createImageToolsController(deps: {
         const receipt = randomUUID()
         const stem = asset.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 100) || 'image'
         const review: ImageToolReview = {
-          storageNotice: storageVersion < 4 ? '保存副本会将素材库升级到 v4，旧版应用无法打开。处理参数与恢复意图保留在当前库；取消预览不升级。' : '副本处理参数和恢复意图保留在当前库，入库中断后可到资料库的入库恢复继续。',
+          storageNotice: storageVersion < 4 ? '保存副本将升级素材库，旧版应用将无法打开。取消预览不会升级。' : '若保存中断，可在资料库管理中继续。',
           receipt, sourceTitle: asset.title, source, sourceWidth: output.sourceWidth, sourceHeight: output.sourceHeight,
           fileName: `${stem}-${source === 'original' ? '原件派生副本' : '预览副本'}.png`,
           width: output.info.width, height: output.info.height, previewBytes: new Uint8Array(output.data),

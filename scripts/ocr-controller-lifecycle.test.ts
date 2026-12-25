@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import sharp from 'sharp'
+import {INFERENCE_HOST_ID} from '../src/shared/contracts/inference-host.contract'
+import type {OcrRuntimeHandle} from '../src/main/ocr/ocr-runtime'
 import {createOcrController} from '../src/main/ocr/ocr-controller'
 import {OcrProcessUnconfirmedError} from '../src/main/ocr/local-ocr-process'
 import {ShutdownCoordinator} from '../src/main/app-shutdown/shutdown-coordinator'
@@ -18,16 +20,33 @@ test('automatic runtime qualification stays readable and shutdown waits for its 
  assert.equal(suspended,1); // No permit is released by the controller's timeout.
  exit.resolve();await c.suspendAndDrain();c.resume();assert.equal(resumed,2);
 });
-async function fixture(options:{runtimeChanged?():void}={}){
+async function fixture(options:{runtimeChanged?():void;remote?:OcrRuntimeHandle['remote']}={}){
  const png=await sharp({create:{width:10,height:10,channels:3,background:'#fff'}}).png().toBuffer(),started=deferred(),result=deferred<OcrObservation>()
  let generation='generation',commits=0,runs=0,configures=0,runtimeFingerprint:string|null='same',configureEffect:()=>void|Promise<void>=()=>{},currentGate:Promise<void>|undefined,configureGate:Promise<void>|undefined,readGate:Promise<void>|undefined,commitGate:Promise<void>|undefined
  let run=async()=>{runs++;started.resolve();return result.promise}
  const snapshot={sessionToken:'session',revision:7,requiresUpgrade:false,evidence:null,editedText:'user correction'}
  const host={inspect:()=>({state:'ready',identity:'synthetic',generation}),readAssetContext:async()=>({assets:[{id:'asset',revision:'rev',thumbnailRef:'preview'}]}),readPreview:async()=>png,readOcr:async()=>{await readGate;return snapshot},commitOcr:async(_:unknown,signal:AbortSignal)=>{await commitGate;if(signal.aborted)throw Error('OCR_SCOPE_EXPIRED');commits++;return snapshot},correctOcr:async()=>snapshot}
- const runtime={configure:async()=>{configures++;await configureGate;await configureEffect()},current:async()=>{await currentGate;return runtimeFingerprint===null?null:{label:'synthetic',fingerprint:runtimeFingerprint,run:()=>run()}}}
+ const runtime={configure:async()=>{configures++;await configureGate;await configureEffect()},current:async()=>{await currentGate;return runtimeFingerprint===null?null:{remote:options.remote,label:'synthetic',fingerprint:runtimeFingerprint,run:()=>run()}}}
  const c=createOcrController({host:host as any,runtime,changed:()=>{},runtimeChanged:options.runtimeChanged,drainTimeoutMs:40})
  return{c,started,result,snapshot,get commits(){return commits},get runs(){return runs},get configures(){return configures},get runtimeFingerprint(){return runtimeFingerprint},set runtimeFingerprint(v:string|null){runtimeFingerprint=v},set configureEffect(v:()=>void|Promise<void>){configureEffect=v},set generation(v:string){generation=v},set currentGate(v:Promise<void>|undefined){currentGate=v},set configureGate(v:Promise<void>|undefined){configureGate=v},set readGate(v:Promise<void>|undefined){readGate=v},set commitGate(v:Promise<void>|undefined){commitGate=v},set run(v:typeof run){run=v}}
 }
+test('OCR distinguishes a local tool, the owned host and a named third party before starting',async()=>{
+ const options:{remote?:OcrRuntimeHandle['remote']}={}
+ const f=await fixture(options)
+ assert.equal((await f.c.prepare(request)).destination,'local')
+ options.remote={backendId:INFERENCE_HOST_ID,recipe:'fixture',reserveBytes:1}
+ const own=await f.c.prepare(request)
+ assert.equal(own.destination,'own-host')
+ options.remote={...options.remote,backendId:'cloud'}
+ await assert.rejects(f.c.run(own.receipt),/OCR_MODEL_CHANGED/)
+ await assert.rejects(f.c.prepare(request),/OCR_RUNTIME_UNAVAILABLE/)
+ options.remote={...options.remote,serviceName:'测试服务'}
+ const cloud=await f.c.prepare(request)
+ assert.equal(cloud.destination,'external')
+ assert.equal(cloud.serviceName,'测试服务')
+ assert.equal(f.runs,0)
+ await f.c.cancel(cloud.receipt)
+})
 async function start(f:Awaited<ReturnType<typeof fixture>>){const p=await f.c.prepare(request);await f.c.run(p.receipt);await f.started.promise}
 
 test('configuration notifies exactly once after a changed fingerprint is committed and observed',async()=>{

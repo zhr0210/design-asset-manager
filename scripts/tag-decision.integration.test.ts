@@ -107,24 +107,43 @@ await test('decision receipts bind owner, expiry and authority; upgrade drain is
  const c=createTagDecisionController({host:f.host,admission,visuals:{suspendAndDrain:async()=>{drains++},resume:()=>{resumes++}},changed:()=>{changes++;throw Error('lost notification')},now:()=>time})
  const input={...f.scope,evidenceId:f.current.evidenceId,tag:'几何',decision:'reject' as const}
  try{
-  const r=await c.prepare('card:one',input);await assert.rejects(c.confirm('main',r.receipt));c.cancelOwner('card:one');await assert.rejects(c.confirm('card:one',r.receipt))
+  const r=await c.prepare('client:one',input);await assert.rejects(c.confirm('main',r.receipt));c.cancelOwner('client:one');await assert.rejects(c.confirm('client:one',r.receipt))
   const expired=await c.prepare('main',input);time=300001;await assert.rejects(c.confirm('main',expired.receipt))
   const invalidated=await c.prepare('main',input);c.invalidate();await assert.rejects(c.confirm('main',invalidated.receipt))
   const valid=await c.prepare('main',input),hold=admission.hold();assert.equal(valid.requiresUpgrade,true);await c.confirm('main',valid.receipt);assert.equal(drains,1);assert.equal(resumes,1);assert.equal(changes,1);assert.equal(admission.inspect().accepting,false);hold()
-  const ordinary=await c.prepare('main',input);assert.equal(ordinary.requiresUpgrade,false);await c.confirm('main',ordinary.receipt);assert.equal(drains,1);assert.equal(changes,2)
+  const stale=await c.prepare('main',input)
+  await assert.rejects(c.confirm('main',stale.receipt),/SOURCE_CHANGED/)
+  await assert.rejects(c.undo('main',stale.receipt),/SOURCE_CHANGED/)
+  assert.deepEqual((await f.host.readTagExecution(f.scope)).current?.tags,['蓝色'])
+  const ordinary=await c.prepare('main',{...input,tag:'蓝色'});assert.equal(ordinary.requiresUpgrade,false);await c.confirm('main',ordinary.receipt);assert.equal(drains,1);assert.equal(changes,2)
   await assert.rejects(c.confirm('main',ordinary.receipt))
  }finally{c.invalidate();admission.invalidate();await f.close()}
 })
-await test('formal decision IPC rejects foreign card members, old owners and untrusted renderers',async()=>{
+await test('formal decision IPC rejects untrusted renderers and stale undo',async()=>{
  const f=await fixture(),admission=createVisualAdmission(),c=createTagDecisionController({host:f.host,admission,visuals:{suspendAndDrain:async()=>{},resume:()=>{}},changed:()=>{}}),handlers=new Map<string,any>()
- let token='one';const main={} as any,card={} as any
- registerTagDecisionIpc({controller:c,handle:(channel,handler)=>{handlers.set(channel,handler)},isMain:e=>e===main,card:{isTrusted:(e:any)=>e===card,inspect:()=>({token,context:f.scope})} as any})
+ const main={} as any,other={} as any
+ registerTagDecisionIpc({controller:c,handle:(channel,handler)=>{handlers.set(channel,handler)},isMain:e=>e===main})
  const input={...f.scope,evidenceId:f.current.evidenceId,tag:'几何',decision:'confirm' as const},call=(name:string,event:any,value:any)=>handlers.get(`tag-decision:${name}`)(event,value)
  try{
-  assert.equal((await call('prepare',{},input)).ok,false);assert.equal((await call('prepare',card,{...input,assetId:'foreign'})).ok,false)
-  const r=await call('prepare',card,input);assert.equal(r.ok,true);assert.equal((await call('confirm',main,r.value.receipt)).ok,false)
-  c.cancelOwner('card:one');token='two';assert.equal((await call('confirm',card,r.value.receipt)).ok,false);assert.deepEqual((await f.host.listAssets())[0].tags,[])
-  const valid=await call('prepare',card,input);assert.equal((await call('confirm',card,valid.value.receipt)).ok,true);assert.deepEqual((await f.host.listAssets())[0].tags,['几何'])
+  assert.equal((await call('prepare',other,input)).ok,false)
+  const choose=async(decision:string,extra={})=>{
+   const r=await call('prepare',main,{...input,decision,...extra})
+   assert.equal(r.ok,true)
+   assert.equal((await call('confirm',main,r.value.receipt)).ok,true)
+   return r.value.receipt
+  }
+  for (const action of ['confirm','reject','correct']){
+   const receipt=await choose(action,action==='correct'?{replacement:'圆形'}:{})
+   assert.equal((await call('undo',other,receipt)).ok,false)
+   assert.equal((await call('undo',main,receipt)).ok,true)
+   assert.equal((await call('undo',main,receipt)).ok,false)
+   assert.deepEqual((await f.host.listAssets())[0].tags,[])
+   assert.deepEqual((await f.host.readTagExecution(f.scope)).current?.pendingTags,['蓝色','几何'])
+  }
+  const last=await choose('confirm')
+  await f.publish('newer',['几何'])
+  assert.equal((await call('undo',main,last)).ok,false)
+  assert.deepEqual((await f.host.listAssets())[0].tags,['几何'])
  }finally{c.invalidate();admission.invalidate();await f.close()}
 })
 await test('canonical confirmation preserves NFKC-equivalent manual metadata and rejects the old sessionless route',async()=>{

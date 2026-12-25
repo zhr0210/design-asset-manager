@@ -66,7 +66,7 @@ export function useAssetUsage(target:Target,readOnly:boolean) {
         finish(latest.receipt.revision===latest.revision?'使用说明已保存。':'原请求已保存，现显示其他位置更新后的说明。')
       } else {
         setMissing(true)
-        setError('尚无匹配的保存回执。请核对已记录内容，再决定是否继续编辑。')
+        setError('未找到这次保存记录。请检查已记录内容，再决定是否继续编辑。')
       }
     }
   }
@@ -107,7 +107,7 @@ export function useAssetUsage(target:Target,readOnly:boolean) {
   const save=()=>run(async()=>{
     if (!draft || !view || readOnly || waiting || conflict || changed || view.problem || (permitUpgrade && !upgrade)) return
     const entry=validateUsageEntry(draft.entry)
-    if (entry.checked && !view.evidence?.checked) throw Error('请重新读取并核对原件。')
+    if (entry.checked && !view.evidence?.checked) throw Error('请重新读取并检查原件。')
     const requestId='usage:'+crypto.randomUUID()
     const next={...draft,entry,requestId}
     edit(next)
@@ -133,7 +133,7 @@ export function useAssetUsage(target:Target,readOnly:boolean) {
       await read()
       return
     }
-    setError('使用说明保存结果未确认，已保留输入。请先核对记录。')
+    setError('使用说明保存结果未确认，已保留输入。请先检查记录。')
   })
 
   const merge=view && draft?mergeUsageDraft(draft,view):undefined

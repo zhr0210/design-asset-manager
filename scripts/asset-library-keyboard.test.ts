@@ -3,117 +3,9 @@ import { withLibraryRoute } from './test-support/library-route'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { WorkspaceEntrance } from '../src/renderer/components/ui/WorkspaceMotion'
-import AssetWaterfallGrid from '../src/renderer/components/library/AssetWaterfallGrid'
-import type { Asset } from '../src/renderer/stores/asset.store'
-import type { AssetDiscoveryMatch } from '../src/shared/workflows/asset-discovery.workflow'
 
 const home=renderToStaticMarkup(React.createElement(WorkspaceEntrance,{route:'/library',children:React.createElement('button',null,'打开已有素材库')}))
 assert.doesNotMatch(home,/opacity:\s*0|translate[XY]\(/,'the first open button must start visible at its final position')
-
-function createSyntheticAsset(id: string, overrides: Partial<Asset> = {}): Asset {
-  return {
-    id,
-    title: `Asset Title ${id}`,
-    fileName: `${id}.png`,
-    filePath: `/data/${id}.png`,
-    thumbnailPath: `local-file:///data/thumb_${id}.png`,
-    fileUrl: `local-file:///data/${id}.png`,
-    sourceSiteId: 'dribbble',
-    sourceSiteName: 'Dribbble',
-    sourcePageUrl: 'https://dribbble.com/shots/1234',
-    originalUrl: 'https://dribbble.com/original.png',
-    width: 1920,
-    height: 1080,
-    fileSize: 204800,
-    fileType: 'PNG',
-    dominantColor: '#336699',
-    aiTagStatus: 'not_started',
-    aiTaggedAt: '',
-    aiPromptStatus: 'not_started',
-    aiPrompt: '',
-    aiCaption: 'Detailed descriptive caption of the asset artwork.',
-    aiAnalysisStatus: 'not_started',
-    aiAnalysisJson: '',
-    lastTagUpdatedAt: '',
-    tags: ['design', 'ui'],
-    createdAt: '2026-09-09T00:00:00.000Z',
-    ...overrides
-  }
-}
-
-function createMockMatch(id: string, title?: string): AssetDiscoveryMatch<Asset> {
-  const asset = createSyntheticAsset(id, title ? { title } : {})
-  return {
-    asset,
-    explanation: {
-      lane: 'lexical',
-      evidence: [{ kind: 'title', match: 'exact', label: `标题：${asset.title}` }]
-    }
-  }
-}
-
-async function runRenderContractTests() {
-  console.log('[Contract Layer] Running render-only contract assertions...')
-
-  const html = renderToStaticMarkup(
-    React.createElement(AssetWaterfallGrid, {
-      matches: [createMockMatch('ast-c1', 'Card Alpha')],
-      selectedAsset: null,
-      bulkSelectedAssetIds: [],
-      setSelectedAsset: () => {},
-      toggleBulkSelectedAssetId: () => {},
-      assetLoadStatus: 'ready',
-      hasLoadedAssets: true,
-      isFiltered: false
-    })
-  )
-  assert.ok(html.includes('id="asset-card-open-ast-c1"'))
-  assert.ok(html.includes('aria-label="查看素材详情：Card Alpha"'))
-  assert.ok(html.includes('id="asset-card-select-ast-c1"'))
-  assert.ok(html.includes('role="checkbox"'))
-  assert.ok(html.includes('aria-checked="false"'))
-  assert.ok(html.includes('aria-label="选择素材：Card Alpha"'))
-  assert.ok(!/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*?<button\b/i.test(html))
-
-  const loading = renderToStaticMarkup(
-    React.createElement(AssetWaterfallGrid, {
-      matches: [], selectedAsset: null, bulkSelectedAssetIds: [],
-      setSelectedAsset: () => {}, toggleBulkSelectedAssetId: () => {},
-      assetLoadStatus: 'loading', hasLoadedAssets: false
-    })
-  )
-  assert.ok(loading.includes('正在读取素材列表...'))
-  assert.ok(loading.includes('role="status"'))
-
-  const error = renderToStaticMarkup(
-    React.createElement(AssetWaterfallGrid, {
-      matches: [], selectedAsset: null, bulkSelectedAssetIds: [],
-      setSelectedAsset: () => {}, toggleBulkSelectedAssetId: () => {},
-      assetLoadStatus: 'error', assetLoadError: '服务异常，请检查并重试',
-      hasLoadedAssets: false, onRetry: () => {}
-    })
-  )
-  assert.ok(error.includes('素材库加载失败'))
-  assert.ok(error.includes('重试加载'))
-
-  const noMatch = renderToStaticMarkup(
-    React.createElement(AssetWaterfallGrid, {
-      matches: [], selectedAsset: null, bulkSelectedAssetIds: [],
-      setSelectedAsset: () => {}, toggleBulkSelectedAssetId: () => {},
-      assetLoadStatus: 'ready', hasLoadedAssets: true, isFiltered: true,
-      onClearFilters: () => {}
-    })
-  )
-  assert.ok(noMatch.includes('没有找到符合筛选条件的素材资产'))
-  assert.ok(noMatch.includes('清除所有筛选'))
-  console.log('[Contract Layer] All contract assertions PASSED.')
-}
-
-type LibraryQaWindow = Window & {
-  __libraryQA?: {
-    store?: { getState: () => any }
-  }
-}
 
 async function runRealLibraryBrowserTests() {
   await withLibraryRoute(async page => {
@@ -143,14 +35,18 @@ async function runRealLibraryBrowserTests() {
     await inspector.waitFor({ state: 'detached' })
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'asset-card-open-fixture-blue')
 
+    const viewer=page.getByRole('dialog',{name:'快速查看'})
     await page.keyboard.press('Space')
-    await inspector.waitFor()
-    await dismiss.click()
-    await inspector.waitFor({state:'detached'})
+    await viewer.waitFor()
+    await page.keyboard.press('Escape')
+    await viewer.waitFor({state:'detached'})
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'asset-card-open-fixture-blue')
     await page.keyboard.press('Control+f')
     assert.equal(await search.evaluate(el => el === document.activeElement), true)
     await cardOpen.dblclick()
+    await viewer.waitFor()
+    await page.keyboard.press('Escape')
+    await viewer.waitFor({state:'detached'})
     await inspector.waitFor({ state: 'visible' })
     await page.clock.install()
     await page.clock.pauseAt(new Date(Date.now() + 1000))
@@ -230,7 +126,7 @@ async function runRealLibraryBrowserTests() {
 
     const searches=()=>page.evaluate(()=> (window as any).__libraryQA.qa.searches)
     assert.equal((await searches()).at(-1).tagScope,'includes-pending')
-    await page.getByRole('button',{name:'标签筛选',exact:true}).click()
+    await page.getByRole('button',{name:'筛选',exact:true}).click()
     await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000))
     await page.getByRole('button',{name:'未标签',exact:true}).click()
     await page.getByRole('button',{name:'未标签',exact:true,pressed:true}).waitFor()
@@ -272,12 +168,12 @@ async function runRealLibraryBrowserTests() {
     assert.ok(requests.at(-1).time-submittedAt<180,'Explicit submit should flush only the pending search')
     assert.equal(await cardOpen.isVisible(),true,'Late completion must not replace the submitted result')
     await search.clear()
-    await page.getByRole('button',{name:'查找方式与检索筛选'}).click()
+    await page.getByRole('button',{name:'筛选'}).click()
     const include=page.getByRole('checkbox',{name:'包含待确认的 AI 建议标签'})
     await include.check()
     await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).tagScope==='includes-pending')
     await include.uncheck()
-    await page.getByRole('button',{name:'收起检索设置'}).click()
+    await page.getByRole('button',{name:'收起筛选'}).click()
     await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).tagScope==='confirmed-only')
     page.setDefaultTimeout(4000)
     const byButton=(name:string)=>page.getByRole('button',{name,exact:true})
@@ -288,17 +184,17 @@ async function runRealLibraryBrowserTests() {
     await search.press('Enter')
     await byCheckbox('选择 Red cover').waitFor({state:'detached'})
     await page.getByText('当前未显示 1 份',{exact:true}).waitFor({timeout:2500})
-    await byButton('核对已选素材').click()
-    const review=page.getByRole('dialog',{name:'核对已选素材'})
+    await byButton('查看已选').click()
+    const review=page.getByRole('dialog',{name:'查看已选'})
     assert.deepEqual(await review.getByRole('listitem').locator('strong').allTextContents(),['Red cover','Blue poster'])
     await review.getByRole('button',{name:'移除 Red cover'}).click()
     assert.equal(await review.getByRole('listitem').count(),1)
     await page.keyboard.press('Escape')
     await review.waitFor({state:'detached'})
-    await byButton('查找方式与检索筛选').click()
+    await byButton('筛选').click()
     const sort=page.getByRole('combobox',{name:'结果排序'})
     await sort.selectOption('oldest')
-    await byButton('收起检索设置').click()
+    await byButton('收起筛选').click()
     await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1).sort==='oldest')
     await cardOpen.press('Enter')
     await inspector.waitFor()
@@ -316,8 +212,9 @@ async function runRealLibraryBrowserTests() {
     await byCheckbox('选择 Red cover').waitFor()
     await search.fill('expire')
     await search.press('Enter')
-    await byButton('加载更多搜索结果').click()
-    await page.getByText('上次结果已到期，已重新查询并从第一页显示。').waitFor()
+    await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1)?.query==='expire')
+    await cardOpen.waitFor()
+    await page.locator('.lc-gallery-scroll').dispatchEvent('scroll')
     await byButton('查看 Red cover').waitFor()
     assert.equal(await cardOpen.count(),0,'Expired snapshot may not extend a new page')
     assert.equal((await searches()).filter((r:any)=>r.query==='expire').length,3)
@@ -366,17 +263,13 @@ async function runRealLibraryBrowserTests() {
       await fixture.qa.listeners.tools(scope)
       await new Promise(resolve => setTimeout(resolve, 0))
       if (fixture.qa.calls.length !== before + 1) throw Error('Current Shell event did not refresh assets')
-      let first = true
-      fixture.qa.inspect = () => first ? (first=false,new Promise(resolve => { fixture.resolveReturn=resolve })) : Promise.resolve(fixture.qa.projection)
-      fixture.pendingReturn = fixture.qa.listeners.return({...scope,assetId:'fixture-blue',configureAi:false,promptDraft:'stale',descriptionDraft:{value:'stale',baseCaption:''}})
+      fixture.view.getState().acceptDrafts('fixture-blue',{promptDraft:'before close'})
     })
     await page.getByRole('link', { name: '资料库管理', exact: true }).click()
     await page.getByTestId('library-close').click()
     await page.getByTestId('library-reopen').waitFor({state:'visible'})
     await page.evaluate(async () => {
       const fixture = (window as any).__libraryQA
-      fixture.resolveReturn({state:'ready',identity:'qa-library',generation:'qa-generation'})
-      await fixture.pendingReturn
       if (fixture.view.getState().scope !== null || Object.keys(fixture.view.getState().prompts).length || fixture.store.getState().selectedAsset) throw Error('Old native return restored revoked presentation')
     })
     assert.equal(await page.locator('.lc-card-open').count(), 0)
@@ -387,9 +280,8 @@ async function main() {
   console.log('=================================================================')
   console.log('=== Task B: Asset Library Keyboard & Focus Restoration Tests ===')
   console.log('=================================================================')
-  await runRenderContractTests()
   await runRealLibraryBrowserTests()
-  console.log('TEST SUMMARY: Contract Layer AND real Library route Browser Behavior PASSED.')
+  console.log('TEST SUMMARY: Real Library route Browser Behavior PASSED.')
   console.log('=================================================================')
 }
 

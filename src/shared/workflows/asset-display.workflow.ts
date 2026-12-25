@@ -47,17 +47,6 @@ export interface AssetDashboardPreviewDisplay extends AssetLibraryCardDisplay {
   createdDateLabel: string
 }
 
-export interface AssetOriginalViewerDisplay {
-  id: string
-  titleLabel: string
-  previewSrc: string
-  metadataLabel: string
-  zoomLabel: string
-  fitToggleTitle: string
-  fitToggleLabel: string
-  fitToggleIconKey: 'maximize' | 'minimize'
-}
-
 export interface AssetCaptionDisplay {
   id: string
   captionText: string
@@ -112,31 +101,6 @@ export function projectDashboardRecentAssetDisplays(
       createdDateLabel: formatAssetDate(asset.createdAt)
     }
   })
-}
-
-export function projectAssetOriginalViewerDisplay(
-  asset: AssetDisplayLike,
-  input: {
-    realWidth?: number | null
-    realHeight?: number | null
-    scaleMode?: 'fit' | 'custom' | null
-    scale?: number | null
-  }
-): AssetOriginalViewerDisplay {
-  const scaleMode = input.scaleMode === 'custom' ? 'custom' : 'fit'
-  const width = normalizeDimension(input.realWidth ?? asset.width)
-  const height = normalizeDimension(input.realHeight ?? asset.height)
-
-  return {
-    id: asset.id,
-    titleLabel: projectAssetTitle(asset),
-    previewSrc: projectAssetPreviewSrc(asset),
-    metadataLabel: `${width} x ${height} PX • ${formatAssetFileSize(asset.fileSize, 2, true)} • ${asset.fileType || 'unknown'}`,
-    zoomLabel: scaleMode === 'fit' ? '自适应' : formatAssetZoomPercent(input.scale),
-    fitToggleTitle: scaleMode === 'fit' ? '切换到原图尺寸 (100%)' : '切换到自适应屏幕',
-    fitToggleLabel: scaleMode === 'fit' ? '100% 原图' : '适应屏幕',
-    fitToggleIconKey: scaleMode === 'fit' ? 'maximize' : 'minimize'
-  }
 }
 
 export function projectAssetCaptionDisplay(
@@ -209,11 +173,6 @@ export function formatAssetDateTime(value?: string | null): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '-'
   return date.toLocaleString()
-}
-
-export function formatAssetZoomPercent(scale?: number | null): string {
-  const safeScale = typeof scale === 'number' && Number.isFinite(scale) && scale > 0 ? scale : 1
-  return `${Math.round(safeScale * 100)}%`
 }
 
 function projectAssetTitle(asset: AssetDisplayLike): string {

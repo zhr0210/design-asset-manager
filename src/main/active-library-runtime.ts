@@ -23,7 +23,7 @@ export function createProductionActiveLibraryHost(platform: ProductionLibraryPla
       return result.canceled ? { kind: 'cancelled' as const } : { kind: 'selected' as const, files: result.filePaths.map((filePath) => ({ filePath })) }
     }
   }, platform)
-  return createActiveLibraryHost(dependencies)
+  return createActiveLibraryHost({ ...dependencies, newLibraryFormat: 'current' })
 }
 
 /** Test-only selector injection; the caller must validate every supplied path. */
@@ -48,6 +48,6 @@ export function createSyntheticActiveLibraryHost(input: {
       return { kind: 'selected' as const, files: selection.map((filePath) => ({ filePath })) }
     }
   }, platform)
-  return createActiveLibraryHost(dependencies)
+  return createActiveLibraryHost({ ...dependencies, newLibraryFormat: 'current' })
   function ownedPath(value:string){const root=input.rootDirectory&&fs.realpathSync(input.rootDirectory),selected=fs.realpathSync(value);if(!root||selected===root||!selected.startsWith(root+path.sep)||fs.lstatSync(value).isSymbolicLink())throw Error('SYNTHETIC_SELECTION_OUTSIDE_ROOT');return selected}
 }

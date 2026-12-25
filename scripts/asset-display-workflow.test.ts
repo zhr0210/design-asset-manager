@@ -4,11 +4,9 @@ import {
   formatAssetDate,
   formatAssetDateTime,
   formatAssetFileSize,
-  formatAssetZoomPercent,
   projectAssetCaptionDisplay,
   projectAssetDetailDisplay,
   projectAssetLibraryCardDisplay,
-  projectAssetOriginalViewerDisplay,
   projectAssetTagPreview,
   projectDashboardRecentAssetDisplays
 } from '../src/shared/workflows/asset-display.workflow'
@@ -79,35 +77,6 @@ assert.deepEqual(projectAssetDetailDisplay({ id: 'missing' }), {
   fileTypeLabel: 'unknown'
 })
 
-assert.deepEqual(projectAssetOriginalViewerDisplay(asset, {
-  realWidth: 1200,
-  realHeight: 800,
-  scaleMode: 'custom',
-  scale: 1.25
-}), {
-  id: 'asset-1',
-  titleLabel: 'Bookshop Website',
-  previewSrc: 'file.jpg',
-  metadataLabel: '1200 x 800 PX • 3.35 MB • JPG',
-  zoomLabel: '125%',
-  fitToggleTitle: '切换到自适应屏幕',
-  fitToggleLabel: '适应屏幕',
-  fitToggleIconKey: 'minimize'
-})
-
-assert.deepEqual(projectAssetOriginalViewerDisplay({ id: 'viewer-missing', thumbnailPath: 'fallback.png' }, {
-  scaleMode: 'fit'
-}), {
-  id: 'viewer-missing',
-  titleLabel: '未命名素材',
-  previewSrc: 'fallback.png',
-  metadataLabel: '- x - PX • 0.00 MB • unknown',
-  zoomLabel: '自适应',
-  fitToggleTitle: '切换到原图尺寸 (100%)',
-  fitToggleLabel: '100% 原图',
-  fitToggleIconKey: 'maximize'
-})
-
 assert.deepEqual(projectAssetCaptionDisplay(asset), {
   id: 'asset-1',
   captionText: 'A soft bookshop web design with pastel layout.',
@@ -151,8 +120,6 @@ assert.equal(formatAssetFileSize(512, 2, true), '512 B')
 assert.equal(formatAssetFileSize(2048, 1, false), '2.0KB')
 assert.equal(formatAssetDate('not-a-date'), '-')
 assert.equal(formatAssetDateTime('not-a-date'), '-')
-assert.equal(formatAssetZoomPercent(0.333), '33%')
-assert.equal(formatAssetZoomPercent(Number.NaN), '100%')
 
 assert.deepEqual(projectDashboardRecentAssetDisplays([
   asset,
@@ -182,43 +149,19 @@ assert.deepEqual(projectDashboardRecentAssetDisplays([
 ])
 
 const sharedIndexSource = await fs.readFile('src/shared/index.ts', 'utf8')
-const gridSource = await fs.readFile('src/renderer/components/library/AssetWaterfallGrid.tsx', 'utf8')
-const dashboardSource = await fs.readFile('src/renderer/routes/Dashboard.tsx', 'utf8')
-const inspectorSource = await fs.readFile('src/renderer/components/asset/AssetInspectorDrawer.tsx', 'utf8')
-const originalViewerSource = await fs.readFile('src/renderer/components/asset/AssetOriginalViewerModal.tsx', 'utf8')
+const inspectorSource = await fs.readFile('src/renderer/components/library/canvas/LibraryDetails.tsx', 'utf8')
 const captionPanelSource = await fs.readFile('src/renderer/components/asset/AssetCaptionPanel.tsx', 'utf8')
 
 assert.match(sharedIndexSource, /asset-display\.workflow/)
-assert.match(gridSource, /projectAssetLibraryCardDisplay/)
-assert.match(dashboardSource, /projectDashboardRecentAssetDisplays/)
 assert.match(inspectorSource, /projectAssetDetailDisplay/)
-assert.match(originalViewerSource, /projectAssetOriginalViewerDisplay/)
 assert.match(captionPanelSource, /projectAssetCaptionDisplay/)
-
-assert.doesNotMatch(gridSource, /asset\.tags\.slice\(0,\s*3\)/)
-assert.doesNotMatch(gridSource, /asset\.tags\.length\s*>\s*3/)
-assert.doesNotMatch(gridSource, /\+{asset\.tags\.length - 3}/)
-assert.doesNotMatch(dashboardSource, /assets\.slice\(0,\s*4\)/)
-assert.doesNotMatch(dashboardSource, /fileSize\s*\/\s*1024\s*\/\s*1024/)
-assert.doesNotMatch(dashboardSource, /new Date\(asset\.createdAt\)/)
 assert.doesNotMatch(inspectorSource, /selectedAsset\.width}\s*x\s*\{selectedAsset\.height/)
 assert.doesNotMatch(inspectorSource, /selectedAsset\.fileSize\s*\/\s*1024\s*\/\s*1024/)
 assert.doesNotMatch(inspectorSource, /new Date\(selectedAsset\.createdAt\)/)
-assert.doesNotMatch(originalViewerSource, /asset\.fileSize\s*\/\s*1024\s*\/\s*1024/)
-assert.doesNotMatch(originalViewerSource, /Math\.round\(scale \* 100\)/)
-assert.doesNotMatch(originalViewerSource, /asset\.fileUrl \|\| asset\.thumbnailPath/)
 assert.doesNotMatch(captionPanelSource, /new Date\(selectedAsset\.aiCaptionUpdatedAt\)/)
 assert.doesNotMatch(captionPanelSource, /selectedAsset\.aiCaptionSource\s*===/)
 assert.doesNotMatch(captionPanelSource, /selectedAsset\.aiCaptionIsUserEdited\s*===/)
-assert.match(captionPanelSource, /aiActionsEnabled\?captionDisplay\.placeholderLabel:/)
-assert.doesNotMatch(captionPanelSource, /暂无画面描述。点击“重新生成”或“编辑”添加描述。/)
-// The formal Active Library inspector suppresses the retired regeneration action;
-// its manual-only empty text must not promise a button that is unavailable there.
-assert.match(inspectorSource, /aiActionsEnabled=\{!activeLibraryMode\}/)
-assert.match(captionPanelSource, /aiActionsEnabled && <button/)
-const manualPlaceholder = captionPanelSource.match(/aiActionsEnabled\?captionDisplay\.placeholderLabel:'([^']+)'/)
-assert.ok(manualPlaceholder)
-assert.match(manualPlaceholder[1], /编辑/)
-assert.doesNotMatch(manualPlaceholder[1], /重新生成|生成/)
-
+assert.doesNotMatch(captionPanelSource, /重新生成/)
+assert.match(captionPanelSource, /captionDisplay.editActionLabel/)
+assert.match(captionPanelSource, /还没有描述/)
 console.log('asset-display-workflow passed')

@@ -1,3 +1,4 @@
+import {canStartOnClick} from '../../../../shared/contracts/inference-host.contract'
 import {OcrRegionPanel} from './OcrRegionPanel'
 import { getWorkspaceClient } from '../../../workspace-client'
 import {ocrDraftKey,getOcrDraft,holdOcrDraft,discardOcrDraft,restoreOcrDraft,updateOcrDraftMismatch,adoptOcrDraftBaseline} from './ocr-drafts'
@@ -29,7 +30,7 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
     setRecoveryMismatch(mismatch)
     setPeer(mismatch?r.value:null)
     if(mismatch)setAllowUpgrade(false)
-    if(mismatch)setMessage('识别结果已更新，修订草稿已保留。请核对后明确采用当前版本。')
+    if(mismatch)setMessage('识别结果已更新，修订草稿已保留。请检查后明确采用当前文字。')
     return
    }
    const recovered=recoveredWorkspaceDraft({...scope,kind:'ocr',entityId:scope.assetId})
@@ -38,11 +39,11 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
     restoreOcrDraft(draftKey,r.value,String(recovered.value),originalBase)
     const mismatch=getOcrDraft(draftKey)!.mismatch
     setPeer(mismatch?r.value:null);setSnapshot(r.value);setDraft(String(recovered.value));setEditing(true);setRecoveryMismatch(mismatch)
-    if(mismatch)setError('识别版本已变化，恢复文字仍保留。请核对当前文字，再明确采用新版本。')
+    if(mismatch)setError('识别版本已变化，恢复文字仍保留。请检查当前文字，再明确采用新版本。')
    }else{setSnapshot(r.value);setDraft(effectiveTranscription(r.value))}
-  }catch{if(version===life.current&&request===readSequence.current)setError('OCR 结果暂时无法读取，请重试。')}
+  }catch{if(version===life.current&&request===readSequence.current)setError('暂时无法读取识别结果，请重试。')}
  }
- const loadStatus=async()=>{if(!api)return;const version=life.current,request=++statusSequence.current;try{const r=await api.status();if(version!==life.current||request!==statusSequence.current)return;if(r.ok){setStatus(r.value);setStatusError('')}else setStatusError(r.error)}catch{if(version===life.current&&request===statusSequence.current)setStatusError('无法读取本地 OCR 状态。')}}
+ const loadStatus=async()=>{if(!api)return;const version=life.current,request=++statusSequence.current;try{const r=await api.status();if(version!==life.current||request!==statusSequence.current)return;if(r.ok){setStatus(r.value);setStatusError('')}else setStatusError(r.error)}catch{if(version===life.current&&request===statusSequence.current)setStatusError('无法读取识别工具状态。')}}
  useEffect(()=>{life.current++;void read();void loadStatus();const stop=api?.onChanged(event=>{if(event.libraryIdentity===scope.libraryIdentity&&event.generation===scope.generation&&event.assetId===scope.assetId)void read()}),stopRuntime=api?.onRuntimeChanged?.(()=>{void loadStatus()});return()=>{life.current++;statusSequence.current++;stop?.();stopRuntime?.()}},[api,scope.libraryIdentity,scope.generation,scope.assetId])
  useEffect(()=>{if(!running)return;let stopped=false;const poll=async()=>{await loadStatus();if(!stopped)timer=setTimeout(()=>void poll(),600)};let timer=setTimeout(()=>void poll(),600);return()=>{stopped=true;clearTimeout(timer)}},[running,api])
  const selected=JSON.stringify(ids)
@@ -54,7 +55,7 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
   if(receipt)void api?.cancel(receipt).catch(()=>{})
  }
  useEffect(()=>{setReview(null);return releaseReview},[api,draftKey,selected])
- const act=async(operation:()=>Promise<void>)=>{if(pending.current)return;const version=life.current;pending.current=true;++readSequence.current;setBusy(true);setError('');setMessage('');try{await operation()}catch(e){if(version===life.current)setError(e instanceof Error?e.message:'OCR 操作未完成，请重试。')}finally{if(version===life.current){pending.current=false;setBusy(false)}}}
+ const act=async(operation:()=>Promise<void>)=>{if(pending.current)return;const version=life.current;pending.current=true;++readSequence.current;setBusy(true);setError('');setMessage('');try{await operation()}catch(e){if(version===life.current)setError(e instanceof Error?e.message:'文字识别未完成，请重试。')}finally{if(version===life.current){pending.current=false;setBusy(false)}}}
  const accept=<T,>(r:{ok:true;value:T}|{ok:false;error:string})=>{if(!r.ok)throw Error(r.error);return r.value}
  const prepareFull=async()=>{
   if(!api)return
@@ -63,9 +64,10 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
   const value=accept(await api.prepare({libraryIdentity:scope.libraryIdentity,generation:scope.generation,assetIds:ids}))
   if(request!==reviewToken.current){void api.cancel(value.receipt).catch(()=>{});return}
   reviewReceipt.current=value.receipt
-  setReview(value)
+  if(canStartOnClick(value))await confirmFull(value)
+  else setReview(value)
  }
- const confirmFull=async()=>{
+ const confirmFull=async(review:OcrReview)=>{
   if(!api||!review)return
   const version=life.current
   reviewReceipt.current=undefined
@@ -86,18 +88,18 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
   const version=life.current,request=++readSequence.current
   const latest=accept(await api!.read(scope))
   if(version!==life.current)return
-  if(request!==readSequence.current)throw Error('读取期间识别结果有变化，文字仍保留。请重新核对当前版本。')
+  if(request!==readSequence.current)throw Error('读取期间识别结果有变化，文字仍保留。请重新检查当前文字。')
   if(!transcriptionId(latest))throw Error('当前没有可用识别结果，请先取消修订并重新识别。')
   if(peer&&(latest.assetRevision!==peer.assetRevision||latest.revision!==peer.revision||transcriptionId(latest)!==transcriptionId(peer))){
    setPeer(latest)
-   throw Error('当前文字再次变化，请核对最新内容。')
+   throw Error('当前文字再次变化，请检查最新内容。')
   }
   ++readSequence.current
   snapshotRef.current=latest
   setSnapshot(latest)
   resetReview()
   adoptOcrDraftBaseline(draftKey,latest,draftRef.current)
-  setMessage('已明确采用当前识别版本，请核对后保存修订。')
+  setMessage('已明确采用当前识别版本，请检查后保存修订。')
  }
  const correct=async(submitted:string|null)=>{
   if(!api||!snapshot||recoveryMismatch||!transcriptionId(snapshot)||needsUpgrade&&!allowUpgrade)return
@@ -127,16 +129,20 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
  }
  return <section className="detail-section dedicated-ocr" aria-label="专用文字识别">
   <h3>画面文字</h3>
-  {!dedicated&&currentText&&<small className="subtle">来自看图模型的推测，尚未逐字核对</small>}
+  {!dedicated&&currentText&&<small className="subtle">来自看图模型的推测，尚未逐字检查</small>}
   {recoveryMismatch&&<strong>草稿基于此前的识别结果</strong>}
-  {currentText?<p className="ocr-content">{currentText}</p>:<p className="subtle">{edited?'文字已修订为空。':dedicated?'当前预览未检出文字。':api&&!snapshot?(error?'暂时无法核对画面文字。':'正在读取画面文字…'):'尚无专用 OCR 结果。'}</p>}
+  {currentText?<p className="ocr-content">{currentText}</p>:<p className="subtle">{edited?'文字已修订为空。':dedicated?'当前预览未检出文字。':api&&!snapshot?(error?'暂时无法检查画面文字。':'正在读取画面文字…'):''}</p>}
   {api?<>
    <div className="ocr-actions"><button disabled={busy||running||!status?.configured||ids.length>8||editing||!!review||selectingRegion} onClick={()=>void act(prepareFull)}>{dedicated?'重新识别文字':`识别文字${ids.length>1?`（${ids.length} 份）`:''}`}</button></div>
-   {!status?.configured&&<small className="subtle">连接推理主机后就能识别文字，也可以选择本机已安装且可信的 OCR 环境；识别时会运行其中的 Python，不会自动下载。</small>}
+   {!status?.configured&&<small className="subtle">连接自己的推理主机，或选择本机可信的文字识别工具。</small>}
    {ids.length>8&&<p className="subtle">每批最多 8 份素材，请缩小选择范围。</p>}
-   {review&&<div className="ocr-review" role="region" aria-label={review.remote?'确认识别文字':'确认本地 OCR'}><p>{review.runtimeLabel} · {review.count} 份素材，{review.remote?'会把最长边 1600 像素的预览发送到你的推理主机，原图留在本机。':'仅处理最长边 1600 像素的受控预览，不外发图片。'}</p>{review.requiresUpgrade&&<p>首次保存将当前素材库升级到 v8，旧版应用可能无法打开；取消不会升级。</p>}<button disabled={busy} onClick={()=>{releaseReview();setReview(null)}}>取消识别</button><button disabled={busy} onClick={()=>void act(confirmFull)}>确认识别并保存</button></div>}
-   {status?.configured===false&&<div className="ocr-actions"><button disabled={busy||running||selectingRegion} onClick={()=>void act(async()=>{const version=life.current,request=++statusSequence.current;const value=accept(await api.configure());if(version===life.current&&request===statusSequence.current)setStatus(value)})}>选择本地 OCR 环境</button></div>}
-   {status?.job&&(running||status.job.items.some(i=>i.assetId===asset.id))&&<div role="status" className="ocr-job"><span>{running?'OCR 识别中':({completed:'OCR 识别完成',partial:'OCR 部分完成',failed:'OCR 识别失败',cancelled:'OCR 已取消'} as const)[status.job.state as Exclude<typeof status.job.state,'running'>]} · {status.job.items.filter(i=>i.state==='completed').length}/{status.job.items.length}</span>{running&&<button disabled={busy} onClick={()=>void act(async()=>{accept(await api.cancel());await loadStatus()})}>取消 OCR 批次</button>}{status.job.items.filter(i=>i.error).map(i=><p key={i.assetId}>{i.error}</p>)}</div>}
+   {busy&&<p role="status">正在准备识别…</p>}
+   {review&&<div className="ocr-review" role="region" aria-label="确认识别文字">
+     {review.destination==='external'&&<p>将把图片预览发送给 {review.serviceName}，可能产生费用。</p>}
+     {review.requiresUpgrade&&<p>保存前需要升级素材库，旧版应用可能无法打开。</p>}
+     <button disabled={busy} onClick={()=>{releaseReview();setReview(null)}}>取消识别</button><button disabled={busy} onClick={()=>void act(()=>confirmFull(review))}>确认识别并保存</button></div>}
+   {status?.configured===false&&<div className="ocr-actions"><button disabled={busy||running||selectingRegion} onClick={()=>void act(async()=>{const version=life.current,request=++statusSequence.current;const value=accept(await api.configure());if(version===life.current&&request===statusSequence.current)setStatus(value)})}>选择识别工具</button></div>}
+   {status?.job&&(running||status.job.items.some(i=>i.assetId===asset.id))&&<div role="status" className="ocr-job"><span>{running?'识别中':({completed:'识别完成',partial:'识别部分完成',failed:'识别失败',cancelled:'识别已取消'} as const)[status.job.state as Exclude<typeof status.job.state,'running'>]} · {status.job.items.filter(i=>i.state==='completed').length}/{status.job.items.length}</span>{running&&<button disabled={busy} onClick={()=>void act(async()=>{accept(await api.cancel());await loadStatus()})}>停止识别</button>}{status.job.items.filter(i=>i.error).map(i=><p key={i.assetId}>{i.error}</p>)}</div>}
    {snapshot&&canCorrect&&!editing&&<div className="ocr-actions">
     <button disabled={busy||running} onClick={()=>{setDraft(base);resetReview();setEditing(true)}}>修订识别文字</button>
     {currentText&&<button disabled={busy} onClick={()=>void act(async()=>{
@@ -151,7 +157,7 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
        draftRef.current=text
        dirtyRef.current=true
        holdOcrDraft(draftKey,snapshot,text)
-       setDraft(text);resetReview();setEditing(true);setMessage('已追加局部文字，请核对全文后保存。')
+       setDraft(text);resetReview();setEditing(true);setMessage('已追加局部文字，请检查全文后保存。')
       }}/>}
    {editing&&snapshot&&<div className="ocr-editor">
     <textarea aria-label="修订识别文字" maxLength={16000} value={draft} onChange={e=>{
@@ -163,13 +169,13 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
     }}/>
     {recoveryMismatch&&<div className="ocr-review">
       <strong>当前库中的文字</strong>
-      <p className="ocr-content">{peer&&transcriptionId(peer)?effectiveTranscription(peer)||'当前文字为空。':'未找到可核对的原文。'}</p>
-      <button disabled={busy} onClick={()=>void act(adopt)}>核对后采用当前识别版本</button>
+      <p className="ocr-content">{peer&&transcriptionId(peer)?effectiveTranscription(peer)||'当前文字为空。':'未找到可检查的原文。'}</p>
+      <button disabled={busy} onClick={()=>void act(adopt)}>检查后采用当前识别版本</button>
     </div>}
     {needsUpgrade&&!recoveryMismatch&&<label className="ocr-upgrade">
       <input type="checkbox" checked={allowUpgrade} disabled={busy} onChange={e=>setAllowUpgrade(e.target.checked)}/>
-      同意备份数据库并升级到 v20，以单独保存视觉文字修订。旧版应用将无法打开。
-      {(snapshot.schemaVersion??20)<16&&'旧工作集备注和用色将从当前库移除，请先另存所需内容。'}
+      同意备份并升级素材库，以保存文字修订。旧版应用将无法打开。
+      {(snapshot.schemaVersion??20)<16&&'旧集合中的备注和用色将从当前库移除，请先另存所需内容。'}
     </label>}
     <div className="ocr-actions">
       <button disabled={busy} onClick={()=>{discardOcrDraft(draftKey);dirtyRef.current=false;setEditing(false);resetReview();void read()}}>取消修订</button>
@@ -181,14 +187,11 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
     <p className="ocr-content">{transcriptionSource(snapshot)||'原识别结果为空。'}</p>
     <button disabled={busy||running} onClick={()=>void act(()=>correct(null))}>恢复原识别文字</button>
    </details>}
-  </>:<p className="subtle">当前窗口不提供专用 OCR 操作。</p>}
-  {(error||statusError)&&<p role="alert">{error||statusError}<button onClick={()=>{setError('');setStatusError('');void read();void loadStatus()}}>重试读取 OCR</button></p>}{message&&<p role="status">{message}</p>}
+  </>:<p className="subtle">当前窗口不支持文字识别。</p>}
+  {(error||statusError)&&<p role="alert">{error||statusError}<button onClick={()=>{setError('');setStatusError('');void read();void loadStatus()}}>重试</button></p>}{message&&<p role="status">{message}</p>}
   {(dedicated||snapshot?.visual||currentText)&&<details className="ocr-details"><summary>识别详情</summary>
-  {dedicated&&byModel?<small className="subtle ai-provenance">推理主机识别{edited?' · 已修订':''}</small>:dedicated?<small className="subtle ai-provenance">专用 OCR · 受控预览 · {edited?'已修订':'识别结果'} · {'observation' in dedicated?dedicated.observation.blocks.length:dedicated.blockCount} 个文字区域</small>
-    :snapshot?.visual||currentText?<small className="subtle ai-provenance">视觉模型文字推测 · 尚未经专用 OCR 核验{edited?' · 已修订':''}</small>:null}
-  {snapshot?.visual&&<small className="subtle ai-provenance">{snapshot.visual.model} · {new Date(snapshot.visual.createdAt).toLocaleString()} · 整张受控预览。没有可靠文字框，需手动选择遮挡位置。</small>}
-  {snapshot?.evidence&&<small className="subtle ai-provenance">{byModel?'':'RapidOCR '}{snapshot.evidence.observation.version} · {snapshot.evidence.observation.width} × {snapshot.evidence.observation.height} · {new Date(snapshot.evidence.createdAt).toLocaleString()} {byModel?'· 没有文字位置，遮挡需手动框选。':edited&&'· 修订没有改变原文字框。'}</small>}
-  {api&&status?.configured&&<div className="ocr-actions"><button disabled={busy||running||selectingRegion} onClick={()=>void act(async()=>{const version=life.current,request=++statusSequence.current;const value=accept(await api.configure());if(version===life.current&&request===statusSequence.current)setStatus(value)})}>选择本地 OCR 环境</button></div>}
+  <small className="subtle">{dedicated?(byModel?'推理主机识别':'本机识别'):'AI 读图'}{edited?' · 已修订':''}</small>
+  {api&&status?.configured&&<div className="ocr-actions"><button disabled={busy||running||selectingRegion} onClick={()=>void act(async()=>{const version=life.current,request=++statusSequence.current;const value=accept(await api.configure());if(version===life.current&&request===statusSequence.current)setStatus(value)})}>选择识别工具</button></div>}
   </details>}
  </section>
 }

@@ -147,8 +147,6 @@ assert.equal(projectAssetDiscovery({
 
 const sharedIndexSource = await fs.readFile('src/shared/index.ts', 'utf8')
 const librarySource = await fs.readFile('src/renderer/routes/Library.tsx', 'utf8')
-const gridSource = await fs.readFile('src/renderer/components/library/AssetWaterfallGrid.tsx', 'utf8')
-const toolbarSource = await fs.readFile('src/renderer/components/library/LibraryToolbar.tsx', 'utf8')
 const packageJson = JSON.parse(await fs.readFile('package.json', 'utf8')) as {
   scripts?: Record<string, string>
 }
@@ -158,9 +156,6 @@ assert.match(sharedIndexSource, /asset-discovery\.workflow/)
 // through the Host and is covered by asset-search-host/asset-retrieval-host.
 // The Renderer no longer imports the projection to scan the full library.
 assert.doesNotMatch(librarySource, /assets\.filter\(\(asset\)/)
-assert.match(gridSource, /AssetDiscoveryMatch/)
-assert.match(gridSource, /match\.explanation/)
-assert.match(toolbarSource, /本地关键词检索/)
 assert.equal(
   packageJson.scripts?.['test-asset-discovery-workflow'],
   'node scripts/run-ts-test.mjs scripts/asset-discovery-workflow.test.ts'

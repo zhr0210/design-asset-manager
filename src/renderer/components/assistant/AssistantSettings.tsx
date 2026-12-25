@@ -133,7 +133,7 @@ export default function AssistantSettings() {
             <>
               <div className="ui-actions">
                 <label className="ui-label">
-                  核对量化版本{' '}
+                  选择量化版本{' '}
                   <select
                     className="ui-input"
                     value={quant}
@@ -149,11 +149,11 @@ export default function AssistantSettings() {
                   </select>
                 </label>
                 <button className="ui-button ui-button-secondary" disabled={checking} onClick={verify}>
-                  核对本地文件
+                  检查本地文件
                 </button>
                 {checking && (
                   <button className="ui-button" onClick={cancel}>
-                    停止核对
+                    停止检查
                   </button>
                 )}
               </div>
@@ -161,19 +161,19 @@ export default function AssistantSettings() {
                 {!mac && (b.standard ? 'Strata 标准清单 · ' : '自定义试验，未确认支持 · ')}模型文件合计{' '}
                 {bytes(b.bytes)}。引擎、准备文件、运行峰值另计，所需完整空间待测。
               </p>
-              <p>从本机选择未改名的文件夹，只读核对。离开此页会停止核对，不下载、安装或启动模型。</p>
-              {checking && <p role="status">请在本机选择文件夹。正在核对时可停止，读取大文件可能需要几分钟。</p>}
+              <p>从本机选择未改名的文件夹，只读检查。离开此页会停止检查，不下载、安装或启动模型。</p>
+              {checking && <p role="status">请在本机选择文件夹。正在检查时可停止，读取大文件可能需要几分钟。</p>}
               {outcome === 'failed' ? (
-                <p role="alert">核对未完成。请检查文件夹权限和本机连接后重试。</p>
+                <p role="alert">检查未完成。请检查文件夹权限和本机连接后重试。</p>
               ) : outcome?.state === 'cancelled' ? (
-                <p role="status">已取消本次核对。</p>
+                <p role="status">已取消本次检查。</p>
               ) : (
                 report && (
                   <div role="status">
                     <p>
                       {report.every(v => v.state === 'verified')
                         ? '本次模型文件一致。读图待验，尚不能发送图片。'
-                        : '部分文件未通过核对。'}
+                        : '部分文件未通过检查。'}
                     </p>
                     {report
                       .filter(x => x.state !== 'verified')
@@ -188,12 +188,12 @@ export default function AssistantSettings() {
               <details>
                 <summary>文件清单与版本</summary>
                 <p>
-                  {b.repository} · {b.revision} · PLE {b.ple}
+                  {b.repository} · PLE {b.ple}
                 </p>
                 {mac ? (
-                  <p>另需 RadixArk/Qwen4-35B-A3B-Dflash2 · {catalog.draftRevision}。</p>
+                  <p>另需 RadixArk/Qwen4-35B-A3B-Dflash2。</p>
                 ) : (
-                  <p>仅核对原始分片和视觉组件，未包含加速草稿模型和转换产物。</p>
+                  <p>仅检查原始分片和视觉组件，未包含加速草稿模型和转换产物。</p>
                 )}
                 <ol>
                   {b.files.map(f => (
@@ -202,17 +202,12 @@ export default function AssistantSettings() {
                       <br />
                       {f.folder && f.folder + '/'}
                       {f.name}
-                      <br />
-                      <code>SHA-256 {f.sha256}</code>
                     </li>
                   ))}
                 </ol>
-                <p>引擎参考构建（未核对安装） · {catalog.engineRevision}</p>
                 {catalog.archives.map(a => (
                   <p key={a.name}>
                     {a.name} · {bytes(a.bytes)}
-                    <br />
-                    <code>SHA-256 {a.sha256}</code>
                   </p>
                 ))}
               </details>

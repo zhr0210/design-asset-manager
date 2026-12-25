@@ -25,7 +25,7 @@ export async function verifyAssistant({
     const card = role(page, 'region', '助手模型')
     await visible(card)
     await card.locator('summary', { hasText: '在这台设备上运行的条件' }).click()
-    const quant = role(card, 'combobox', '核对量化版本')
+    const quant = role(card, 'combobox', '选择量化版本')
     await visible(quant)
     requireThat((await quant.locator('option').count()) === 21, 'Assistant quantization list changed')
     await quant.selectOption('UD-IQ2_S')
@@ -42,7 +42,7 @@ export async function verifyAssistant({
         details.includes('unsloth/Qwen4-35B-A3B-GGUF') &&
         details.includes('mmproj-BF16.gguf') &&
         details.includes('DFlash2') &&
-        details.includes('b3564a9210e118b22a3062d741ab28a8e1038f6a94ae9b8e0ae3217cb368f8c4'),
+        !/[a-f0-9]{64}/i.test(details),
       'Wrong component identity',
     )
     requireThat(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Model details overrun the panel')

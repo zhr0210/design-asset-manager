@@ -10,7 +10,6 @@ type ResumableDrainable = Drainable & { resume(): void }
 export interface LibraryQuiescenceParticipants {
   visualAdmission?: { hold(): Release }
   activeLibraryHost?: Pick<ActiveLibraryHost, 'inspect' | 'readVisualSession' | 'holdBusinessAdmission' | 'close'> & Partial<Pick<ActiveLibraryHost,'suspendRetrievalWork'>>
-  assetCard?: { invalidate(): void }
   tagDecisions?: { invalidate(): void }
   tagBatches?: ResumableDrainable & { invalidate(): void }
   tagRecovery?: { invalidate(): void; flush(scope: LibraryScope): Completion }
@@ -103,7 +102,6 @@ export function createLibraryQuiescence(dependencies: LibraryQuiescenceDependenc
       authorityBusinessRelease = current().activeLibraryHost!.holdBusinessAdmission()
       await drainOwners(false)
       invalidateIntents()
-      current().assetCard?.invalidate()
     },
 
     async onAuthorityDidChange(): Promise<void> {
@@ -150,7 +148,6 @@ export function createLibraryQuiescence(dependencies: LibraryQuiescenceDependenc
       // Exit holds are independent of authority-cycle holds and never resumed.
       current().visualAdmission?.hold()
       suspendOwners(true)
-      current().assetCard?.invalidate()
       current().activeLibraryHost?.holdBusinessAdmission()
       await drainOwners(true)
       invalidateIntents()

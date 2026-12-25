@@ -23,7 +23,7 @@ export function StoredVectorPanel({api,input}:{api:VectorApi;input:StoredVectorS
       if (result.ok) setRecord(result.value)
       else setError(result.error)
     }).catch(()=>{
-      if (run===version.current) setError('暂时无法核对库内 SVG，请重新读取。')
+      if (run===version.current) setError('暂时无法检查库内 SVG，请重新读取。')
     })
     return ()=>{version.current++}
   },[libraryIdentity,generation,assetId,revision,api,attempt])
@@ -45,7 +45,7 @@ export function StoredVectorPanel({api,input}:{api:VectorApi;input:StoredVectorS
       else setError('下载文件与入库摘要不一致，已停止。')
     } catch {
       if (run===version.current) {
-        setError('导出结果未确认。请先核对文件夹或下载记录。')
+        setError('导出结果未确认。请先检查文件夹或下载记录。')
         setUnknown(true)
       }
     } finally {
@@ -58,19 +58,12 @@ export function StoredVectorPanel({api,input}:{api:VectorApi;input:StoredVectorS
     <strong>SVG 描摹来源</strong>
     {info&&<>
       <p>{info.sourceTitle}</p>
-      <p>{info.source==='original'?'受管原件':'受控预览'} · 最多 {info.options.colors} 色 · {detail[info.options.detail]} · {info.options.denoise?'轻度去噪':'未去噪'}</p>
-      <details>
-        <summary>核对来源版本与摘要</summary>
-        <p>来源标识 <code>{info.sourceAssetId}</code></p>
-        <p>来源版本 <code>{info.sourceRevision}</code></p>
-        <p>输入 SHA-256 <code>{info.sourceHash}</code></p>
-        <p>SVG SHA-256 <code>{info.digest}</code></p>
-      </details>
+      <p>{info.source==='original'?'原图':'预览图'} · 最多 {info.options.colors} 色 · {detail[info.options.detail]} · {info.options.denoise?'轻度去噪':'未去噪'}</p>
       <button type="button" disabled={busy||unknown} onClick={()=>void deliver()}>导出库内 SVG</button>
     </>}
     {error&&<p role="alert">{error}</p>}
     {!record&&error&&<button type="button" onClick={()=>setAttempt(n=>n+1)}>重新读取来源</button>}
-    {unknown&&<button type="button" onClick={()=>{setUnknown(false);setError('')}}>已核对文件，允许再次导出</button>}
-    {(busy||notice||(!record&&!error))&&<p role="status">{busy||!record?'正在核对库内文件…':notice}</p>}
+    {unknown&&<button type="button" onClick={()=>{setUnknown(false);setError('')}}>已检查文件，允许再次导出</button>}
+    {(busy||notice||(!record&&!error))&&<p role="status">{busy||!record?'正在检查库内文件…':notice}</p>}
   </section>
 }

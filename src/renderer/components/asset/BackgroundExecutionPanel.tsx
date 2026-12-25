@@ -1,4 +1,4 @@
-import { processingPlace } from '../../../shared/contracts/inference-host.contract'
+import { INFERENCE_HOST_ID, processingPlace } from '../../../shared/contracts/inference-host.contract'
 import { useEffect, useRef, useState } from 'react'
 import { useTransientWorkspaceEdit } from '../../workspace-edit-guards'
 import { useBackgroundReviewFocus } from './useBackgroundReviewFocus'
@@ -98,7 +98,7 @@ function SessionSettings(props: Props & { policy: BackgroundExecutionPolicy }) {
     <>
       {conflict && (
         <div role="alert" className="visual-ai-review">
-          <p>另一端已修改计划或持续规则。本页输入仍保留，核对后再决定是否使用。</p>
+          <p>另一端已修改计划或持续规则。本页输入仍保留，检查后再决定是否使用。</p>
           <p>
             库中当前规则 · {policy.enabled ? '启用' : '暂停'} · 每日上限 {policy.dailyCallLimit} 次
           </p>
@@ -119,7 +119,7 @@ function SessionSettings(props: Props & { policy: BackgroundExecutionPolicy }) {
               : '已暂停'}
           </p>
           <button onClick={() => setDraft(undefined)}>放弃本页输入并读取规则</button>
-          <button onClick={() => change({})}>核对后继续编辑本页输入</button>
+          <button onClick={() => change({})}>检查后继续编辑本页输入</button>
         </div>
       )}
       <ExecutionSettings
@@ -192,7 +192,7 @@ function ExecutionSettings({
   useEffect(() => {
     if (!currentAttempt && !busy) {
       setRecovery(null)
-      setError('这条任务已更新，请重新核对当前记录。')
+      setError('这条任务已更新，请重新检查当前记录。')
     }
   }, [currentAttempt, busy])
   const unavailable = !backends.some(b => b.id === backendId)
@@ -221,7 +221,7 @@ function ExecutionSettings({
         const result = await getWorkspaceClient()?.visualAi.backends()
         if (!alive) return
         if (result?.ok) {
-          setBackends(result.value)
+          setBackends(result.value.filter((item: VisualAiBackendChoice) => item.id !== 'dam-local-qwen-cpu'))
           setListStatus('ready')
         } else setListStatus('failed')
       } catch {
@@ -243,7 +243,7 @@ function ExecutionSettings({
     try {
       await action(valid)
     } catch {
-      if (valid()) setError('操作结果需要核对，请重新读取已保存状态。')
+      if (valid()) setError('操作结果需要检查，请重新读取已保存状态。')
     } finally {
       if (valid()) {
         pending.current = false
@@ -326,7 +326,7 @@ function ExecutionSettings({
               }}
             >
               <option value="">选择服务</option>
-              {backendId && unavailable && <option value={backendId}>{backendId} · 待核对</option>}
+              {backendId && unavailable && <option value={backendId}>{backendId} · 待检查</option>}
               {backends.map(b => (
                 <option key={b.id} value={b.id}>
                   {b.name} · {processingPlace(b.location, b.id)}
@@ -351,6 +351,7 @@ function ExecutionSettings({
             模型
             <input
               aria-label="后台模型名称"
+              readOnly={backendId === INFERENCE_HOST_ID}
               maxLength={256}
               value={model}
               disabled={locked || !enabled}
@@ -370,7 +371,7 @@ function ExecutionSettings({
             />
           </label>
           {enabled && !needsVision && !caps.ocr && <p>请选择至少一项能力。</p>}
-          {enabled && needsVision && (!backendId || !model.trim()) && <p>请选择模型服务并核对模型名称。</p>}
+          {enabled && needsVision && (!backendId || !model.trim()) && <p>请选择模型服务并检查模型名称。</p>}
           <button
             ref={ruleFocus.trigger}
             disabled={locked || !validRule}
@@ -399,7 +400,7 @@ function ExecutionSettings({
               })
             }
           >
-            核对持续执行规则
+            查看执行范围
           </button>
           {dirty && !conflict && (
             <button disabled={locked} onClick={reset}>
@@ -461,7 +462,7 @@ function ExecutionSettings({
             {view.canConfigure && ['unknown', 'failed', 'cancelled', 'deferred'].includes(item.state) && (
               <div className="visual-ai-actions">
                 <button disabled={locked} onClick={() => recover(item, 'reconcile')}>
-                  核对已保存回执
+                  检查保存结果
                 </button>
                 <button disabled={locked} onClick={() => recover(item, 'keep')}>
                   保留当前记录

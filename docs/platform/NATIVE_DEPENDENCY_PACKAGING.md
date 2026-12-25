@@ -4,7 +4,7 @@
 
 Current production Main uses `createAppStorage` under the selected Electron
 `userData/app-state`; the legacy database path below is a historical Phase 9C
-observation. Current preloads are `index`, `asset-card`, and `work-window`.
+observation. Current preloads are `index` and `assistant-window`.
 Browser uses the authenticated local Host HTTP transport and has no browser
 preload. The static tests check those actual consumers.
 

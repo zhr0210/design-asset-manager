@@ -340,15 +340,6 @@ const aiConsoleSource = await fs.readFile('src/renderer/routes/AiConsolePage.tsx
 assert.match(aiConsoleSource, /export \{default\} from '\.\/AiWorkspace'/)
 assert.doesNotMatch(aiConsoleSource, /cooperativeModel|llamaRuntime|setInterval/)
 const workspaceSource = await fs.readFile('src/renderer/routes/AiWorkspace.tsx', 'utf8')
-const modelPageSource = await fs.readFile('src/renderer/routes/ModelLibraryPage.tsx', 'utf8')
-assert.match(workspaceSource, /id==='model-library'/)
-assert.match(workspaceSource, /id==='model-library'[^\n]*<OcrEnvironmentSettings\/>/)
-assert.match(workspaceSource, /<details><summary>DAM 发布签名目录（高级）<\/summary><ModelLibraryPage\/><\/details>/)
-assert.match(modelPageSource, /createElectronModelLibraryWorkspaceModule/)
-assert.match(modelPageSource, /projectModelStorageCondition/)
-assert.match(modelPageSource, /没有通过发布签名与版本绑定验证的目录/)
-assert.match(modelPageSource, /不授予网络、模型文件或 Runtime 权限/)
-assert.doesNotMatch(workspaceSource + modelPageSource, /cooperativeModelDownload|cooperativeModelDelete|llamaRuntimeStartInstall|llamaRuntimeStartServer/)
 
 const readinessMapperSource = await fs.readFile(
   'src/main/services/ai-runtime/model-artifact-readiness.mapper.ts',
@@ -362,3 +353,5 @@ assert.match(readinessMapperSource, /function acceleratedRuntimeRoutes\(/)
 assert.doesNotMatch(readinessMapperSource, /\['llama_metal', 'llama_cuda'\]\.map/)
 
 console.log('model-artifact-readiness-display passed')
+assert.doesNotMatch(workspaceSource, /ModelLibraryPage|DAM 发布签名目录/)
+assert.match(workspaceSource, /'ocr', '本机文字识别', OcrEnvironmentSettings/)

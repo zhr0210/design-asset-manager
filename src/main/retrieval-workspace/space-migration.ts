@@ -193,5 +193,5 @@ export function createSpaceMigration(d: {
       throw Error('RETRIEVAL_SPACE_CHANGED')
     servingGeneration++
   }
-  return { reviews, verify, servingGeneration:()=>servingGeneration, servingSpace, requireSpace, assertResponse, invalidate: () => { counts = undefined } }
+  return { reviews, verify, servingGeneration:()=>servingGeneration, servingSpace, requireSpace, assertResponse, served: () => { servingGeneration++ }, invalidate: () => { counts = undefined } }
 }

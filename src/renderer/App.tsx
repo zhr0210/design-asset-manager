@@ -1,38 +1,34 @@
 import AboutPage from './routes/AboutPage'
 import React from 'react'
-import { createHashRouter, createRoutesFromElements, RouterProvider, Route, Navigate } from 'react-router-dom'
+import { useLocation, createHashRouter, createRoutesFromElements, RouterProvider, Route, Navigate } from 'react-router-dom'
 import AppShell from './components/layout/AppShell'
-import Dashboard from './routes/Dashboard'
 import Library from './routes/Library'
 import Settings from './routes/Settings'
 import TagManagerPage from './routes/TagManagerPage'
 import AiConsolePage from './routes/AiConsolePage'
 import LegacyLibraryPage from './routes/LegacyLibraryPage'
-import AssetCardWindow from './routes/AssetCardWindow'
 import {
   APP_DEFAULT_ROUTE,
   APP_NAVIGATION_ITEMS,
   APP_ROUTE_ALIASES,
-  type AppRouteId
+  type AppNavigationItem
 } from '../shared/workflows/app-navigation.workflow'
 
-const routeElements: Record<AppRouteId, React.ReactElement> = {
-  dashboard: <Dashboard />,
+const routeElements: Record<AppNavigationItem['id'], React.ReactElement> = {
   library: <Library />,
   'legacy-library': <LegacyLibraryPage />,
   'tag-manager': <TagManagerPage />,
-  'model-library': <AiConsolePage embedded />,
   'ai-console': <AiConsolePage embedded />,
   settings: <Settings />,
   about: <AboutPage embedded />,
-  'ai-task-models':<AiConsolePage embedded />,
-  'ai-background':<AiConsolePage embedded />,
-  'ai-diagnostics':<AiConsolePage embedded />
+}
+
+function Redirect({ to }: { to: string }) {
+  return <Navigate to={to} state={useLocation().state} replace />
 }
 
 const router = createHashRouter(createRoutesFromElements(
   <>
-    <Route path="/asset-card" element={<AssetCardWindow />} />
     <Route path="/" element={<AppShell />}>
       <Route index element={<Navigate to={APP_DEFAULT_ROUTE.path} replace />} />
       <Route path="library" element={<Library />} />
@@ -41,7 +37,7 @@ const router = createHashRouter(createRoutesFromElements(
           <Route key={item.id} path={item.routeSegment.slice('settings/'.length)} element={routeElements[item.id]} />
         )}
       </Route>
-      {Object.entries(APP_ROUTE_ALIASES).map(([from,to])=><Route key={from} path={from.slice(1)} element={<Navigate to={to} replace/>}/>)}
+      {Object.entries(APP_ROUTE_ALIASES).map(([from,to])=><Route key={from} path={from.slice(1)} element={<Redirect to={to} />}/>)}
       <Route path="*" element={<Navigate to={APP_DEFAULT_ROUTE.path} replace />} />
     </Route>
   </>

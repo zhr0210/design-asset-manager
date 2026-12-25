@@ -10,8 +10,8 @@ function ui(page:Page){
   const status=page.getByRole('region',{name:'检索状态'})
   const search=page.getByRole('textbox',{name:'搜索素材'})
   const select=button('选择一张图找相似')
-  const open=()=>button('查找方式与检索筛选').click()
-  const close=()=>button('收起检索设置').click()
+  const open=()=>button('筛选').click()
+  const close=()=>button('收起筛选').click()
   const releases=()=>page.evaluate(()=>(window as any).__libraryQA.smart.releasedGrants as string[])
   const requests=()=>page.evaluate(()=>(window as any).__libraryQA.qa.searches)
   const blue=async()=>{
@@ -19,7 +19,7 @@ function ui(page:Page){
     await page.evaluate(()=>{(window as any).__libraryQA.smart.worded=true})
     await search.fill('Blue')
     await search.press('Enter')
-    await status.getByText('已显示 1/1').waitFor()
+    await page.getByText('1 份',{exact:true}).first().waitFor()
     await page.locator('#asset-card-select-fixture-blue').press('Space')
   }
   return {button,select,status,search,open,close,releases,requests,blue}
@@ -32,7 +32,7 @@ await test('no qualified space leaves the text results and selection intact and 
     await open()
     assert.ok(await select.isDisabled())
     assert.ok(await button('查找当前素材的相似图').isDisabled())
-    await page.getByRole('region',{name:'图文检索与覆盖'}).getByText(/以图查找不可用/).waitFor()
+    await page.getByRole('region',{name:'以图查找与搜索方式'}).getByText(/暂时无法以图查找/).waitFor()
     assert.ok(await page.getByRole('checkbox',{name:'选择 Blue poster'}).isChecked())
     assert.equal((await requests()).some((r:any)=>r.mode==='image'),false)
   })
@@ -117,7 +117,7 @@ await test('source and scope are visible, replacement revokes the first grant an
     await close()
     await status.getByText(/库内例图.*Blue poster.*全库/).waitFor()
     await page.waitForFunction(()=>(window as any).__libraryQA.qa.searches.at(-1)?.imageAssetId==='fixture-blue')
-    await status.getByText('已显示 1/1').waitFor()
+    await page.getByText('1 份',{exact:true}).first().waitFor()
     const latest=(await requests()).at(-1)
     assert.equal(latest.imageRevision,'rev:1')
     assert.equal(latest.externalGrant,undefined)
@@ -125,7 +125,7 @@ await test('source and scope are visible, replacement revokes the first grant an
     await page.evaluate(()=>(window as any).lateImage())
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
     assert.equal(await page.getByRole('article').count(),1)
-    await button('智能筛选').click()
+    await button('筛选').click(); await button('已保存的搜索').click()
     await button('保存当前搜索').click()
     await page.getByRole('textbox',{name:'筛选名称'}).fill('以图查找')
     await page.evaluate(()=>{(window as any).__libraryQA.smart.lose=false})
@@ -192,7 +192,8 @@ await test('a missing image source after a successful first page closes paginati
     })
     await select.click()
     await close()
-    await button('加载更多搜索结果').click()
+    await status.getByText(/外部例图/).waitFor()
+    await page.locator('.lc-gallery-scroll').dispatchEvent('scroll')
     await status.getByRole('alert').filter({hasText:/重新选择/}).waitFor()
     assert.equal(await page.getByRole('article').count(),0)
     assert.equal(await button('加载更多搜索结果').count(),0)
@@ -200,12 +201,12 @@ await test('a missing image source after a successful first page closes paginati
   },route)
 })
 
-await test('asset changes refresh coverage immediately and a slower previous read cannot replace the new count',async()=>{
+await test('asset changes refresh coverage immediately and a slower previous read cannot re-enable unavailable image search',async()=>{
   await withLibraryRoute(async page=>{
     const {open}=ui(page)
     await open()
-    const count=page.locator('summary').filter({hasText:'图文覆盖与恢复'})
-    await page.waitForFunction(()=>[...document.querySelectorAll('summary')].some(s=>s.textContent?.match(/图文覆盖与恢复 · \d+\/\d+/)))
+    const select=ui(page).select
+    await select.click({trial:true})
     await page.evaluate(()=>{
       const {store,qa}=(window as any).__libraryQA
       const api=(window as any).damClient.retrieval,read=api.coverage
@@ -215,7 +216,7 @@ await test('asset changes refresh coverage immediately and a slower previous rea
         first=false
         const snapshot=await read()
         if(pause)await new Promise<void>(finish=>{qa.finishOldRead=finish})
-        return snapshot
+        return pause ? snapshot : {...snapshot,indexed:0}
       }
       qa.add=()=>{
         const id='added:'+qa.rows.length
@@ -231,14 +232,14 @@ await test('asset changes refresh coverage immediately and a slower previous rea
       qa.add()
       return qa.rows.length
     })
-    const expected='图文覆盖与恢复 · '+total+'/'+total
-    await count.filter({hasText:expected}).waitFor({timeout:1200})
+    assert.ok(total>2)
+    await page.waitForFunction(()=>document.querySelector<HTMLButtonElement>('.retrieval-search-row button:nth-of-type(2)')?.disabled,null,{timeout:1200})
     await page.evaluate(async()=>{
       ;(window as any).__libraryQA.qa.finishOldRead()
       await new Promise(requestAnimationFrame)
       await new Promise(requestAnimationFrame)
     })
-    assert.equal(await count.textContent(),expected)
+    assert.ok(await select.isDisabled())
   },route)
 })
 
@@ -258,7 +259,7 @@ for(const change of ['gone','revision']){
       await open()
       await button('查找当前素材的相似图').click()
       await close()
-      await button('加载更多搜索结果').waitFor()
+      await status.getByText(/库内例图/).waitFor()
       await button('查看 Red cover').waitFor()
       await page.evaluate(change=>{
         const {qa,store}=(window as any).__libraryQA
@@ -287,7 +288,7 @@ await test('with the inspector open, example and close actions remain reachable 
     for(const width of [800,900,1160]){
       await page.setViewportSize({width,height:720})
       await open()
-      const panel=page.getByRole('dialog',{name:'检索与索引维护'})
+      const panel=page.getByRole('dialog',{name:'筛选'})
       const bounds=await panel.evaluate(el=>{
         const rect=el.getBoundingClientRect(),main=el.closest('.main-view')!.getBoundingClientRect()
         return {width:rect.width,right:rect.right,limit:main.right,left:rect.left,scroll:el.scrollWidth,inner:el.clientWidth}

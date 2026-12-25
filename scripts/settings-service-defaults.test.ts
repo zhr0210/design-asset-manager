@@ -64,8 +64,7 @@ assert.match(settingsServiceSource, /shared\/workflows\/text-box-provider\.workf
 // The old text-box provider editor is retired. Normalization remains Main-owned;
 // the formal local OCR environment uses the dedicated, explicitly selected API.
 assert.match(aiConsoleSource, /export \{default\} from ['"]\.\/AiWorkspace['"]/)
-assert.match(aiWorkspaceSource, /id==='model-library'/)
-assert.match(aiWorkspaceSource, /<OcrEnvironmentSettings\/>/)
+assert.match(aiWorkspaceSource, /'本机文字识别', OcrEnvironmentSettings/)
 assert.match(ocrEnvironmentSource, /requireWorkspaceClient\(\)\.assetOcr\.status\(\)/)
 assert.match(ocrEnvironmentSource, /requireWorkspaceClient\(\)\.assetOcr\.configure\(\)/)
 assert.doesNotMatch(ocrEnvironmentSource, /textBoxProvider|mock|normalizeProductTextBoxProvider|installEasyocr|settingsSave/)

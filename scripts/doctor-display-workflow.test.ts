@@ -109,34 +109,13 @@ assert.deepEqual(pathSummary.details, [
   '报告中包含 1 条路径提醒或阻塞项。',
   '报告中包含 1 条权限探测提醒。'
 ])
-
-const doctorPanelSource = await fs.readFile('src/renderer/components/settings/DoctorPanel.tsx', 'utf8')
-const pathSummarySource = await fs.readFile('src/renderer/components/settings/PathGovernanceSummary.tsx', 'utf8')
 const sharedIndexSource = await fs.readFile('src/shared/index.ts', 'utf8')
 const workflowSource = await fs.readFile('src/shared/workflows/doctor-display.workflow.ts', 'utf8')
-
-assert.match(doctorPanelSource, /projectDoctorStatusDisplay/)
-assert.match(doctorPanelSource, /projectDoctorCheckList/)
-assert.match(doctorPanelSource, /projectDoctorReportSummaryDisplay/)
-assert.match(pathSummarySource, /projectDoctorPathSummaryDisplay/)
 assert.match(sharedIndexSource, /doctor-display\.workflow/)
 assert.match(workflowSource, /const DOCTOR_PLATFORM_LABELS: Partial<Record<PlatformName, string>>/)
 assert.match(workflowSource, /darwin: 'macOS'/)
 assert.match(workflowSource, /function projectDoctorPlatformLabel/)
 assert.doesNotMatch(workflowSource, /platform === 'darwin' \? 'macOS'/)
-assert.doesNotMatch(doctorPanelSource, /const\s+INFO_LABELS/)
-assert.doesNotMatch(doctorPanelSource, /const\s+CHECK_LABELS/)
-assert.doesNotMatch(doctorPanelSource, /const\s+STATUS_LABELS/)
-assert.doesNotMatch(doctorPanelSource, /const\s+STATUS_STYLES/)
-assert.doesNotMatch(doctorPanelSource, /function formatDate/)
-assert.doesNotMatch(doctorPanelSource, /function stringifyDetails/)
-assert.doesNotMatch(pathSummarySource, /const\s+STATUS_STYLE/)
-assert.doesNotMatch(pathSummarySource, /MANAGED_PATH_KEYS/)
-assert.doesNotMatch(pathSummarySource, /function buildSummary/)
-assert.doesNotMatch(pathSummarySource, /function collectPaths/)
-assert.doesNotMatch(pathSummarySource, /function maskPath/)
-assert.doesNotMatch(pathSummarySource, /Path governance/)
-assert.doesNotMatch(pathSummarySource, /No Doctor report has been loaded yet/)
 
 console.log('doctor-display-workflow passed')
 

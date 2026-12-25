@@ -96,7 +96,7 @@ GOVERNANCE范围内的本地问题/分组经验已由context路由消费，规�
 - 历史验证只适用于删减前的候选。
 - 兼容边界为保留历史表、备份、设备布局和草稿文件。
 - 证据：[AF-MACOS-20261010.md](../history/task-consolidation-20261011/handoff/AF-MACOS-20261010.md)；[adf175-final-t23-readback-protection.json](../checkpoints/af-macos-20261010/adf175-final-t23-readback-protection.json)。
-- 单素材卡片继续由主应用提供。历史工作集入口不再复验。
+- 单素材卡片已移除（ADR 0499）。历史工作集入口不再复验。
 
 <a id="native"></a>
 ### NATIVE · 原生窗口、跨应用、外屏与平台联合

@@ -1,3 +1,4 @@
+import {reviewDestination} from '../ai-gateway/backend-binding'
 import {isKnownLibrarySchemaVersion} from '../library-lifecycle/library-schema-version'
 import {backendExecutionBinding,backendLocation,executionCostNotice,localComputeBytes} from '../ai-gateway/backend-binding'
 import {requireReasoningConfiguration,reasoningNotice} from '../../shared/workflows/ai-reasoning.workflow'
@@ -93,7 +94,7 @@ export function createTagExecutionController(deps:{
      await material.prepare(input.assetId,()=>deps.host.readVisualPreview({...input,sessionToken:session.sessionToken,assetRevision:request.assetRevision,previewGeneration:request.previewGeneration}),{assetRevision:request.assetRevision,previewGeneration:request.previewGeneration})
     }
     requireScope(input);if(version!==epoch||ownerVersion!==(ownerEpoch.get(owner)??0))throw Error('TAG_INTENT_SESSION_EXPIRED')
-    const origin=new URL(backend.baseUrl),review:TagRunReview={receipt:randomUUID(),requestId:request.requestId,assetId:input.assetId,backendName:backend.name,providerOrigin:origin.origin,model:request.model,location:backendLocation(backend),inputDescription:executionCostNotice(backend,1)+reasoningNotice(backend.reasoning)+'仅发送本次素材的受控预览：白底 JPEG，最长边1024；不发送原件、路径或其他素材。只生成标签，截断时同输入最多重试一次。',storageNotice:context.schemaVersion<10?'确认后停止在途旧视觉任务，备份并升级至 v10；旧版应用将无法打开，新旧入口统一管理当前标签。':'标签建议保存到当前资料库，不覆盖人工描述、OCR修订或已确认标签。',expiresAt:new Date(material?.expiresAt??clock.now()+300000).toISOString(),alreadySucceeded:request.state==='succeeded'}
+    const origin=new URL(backend.baseUrl),review:TagRunReview={receipt:randomUUID(),requestId:request.requestId,assetId:input.assetId,backendName:backend.name,providerOrigin:origin.origin,model:request.model,destination:reviewDestination(backend),requiresUpgrade:context.schemaVersion<10,location:backendLocation(backend),inputDescription:executionCostNotice(backend,1)+reasoningNotice(backend.reasoning)+'仅发送本次素材的受控预览：白底 JPEG，最长边1024；不发送原件、路径或其他素材。只生成标签，截断时同输入最多重试一次。',storageNotice:context.schemaVersion<10?'确认后停止在途旧视觉任务，备份并升级至 v10；旧版应用将无法打开，新旧入口统一管理当前标签。':'标签建议保存到当前资料库，不覆盖人工描述、OCR修订或已确认标签。',expiresAt:new Date(material?.expiresAt??clock.now()+300000).toISOString(),alreadySucceeded:request.state==='succeeded'}
     plans.set(review.receipt,{owner,input:structuredClone(input),request,backend,fingerprint:fingerprint(backend),review,material,sessionToken:session.sessionToken,background});return review
    }catch(error){release(material);throw error}finally{preparationAbort.signal.removeEventListener('abort',revokeMaterial);preparationSignals.delete(owner);preparing.delete(owner);notifyDrain()}
   },

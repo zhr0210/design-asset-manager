@@ -1,5 +1,4 @@
 export type AppRouteId =
-  | 'dashboard'
   | 'library'
   | 'legacy-library'
   | 'tag-manager'
@@ -14,7 +13,7 @@ export type AppRouteId =
 export type AppShellKind = 'desktop'
 
 export interface AppNavigationItem {
-  id: AppRouteId
+  id: Exclude<AppRouteId, 'model-library' | 'ai-task-models' | 'ai-background' | 'ai-diagnostics'>
   path: `/${string}`
   routeSegment: string
   sidebarLabel: string
@@ -27,15 +26,6 @@ export const APP_DEFAULT_ROUTE_ID: AppRouteId = 'library'
 export const APP_FALLBACK_TITLE = '设计素材管理器'
 
 export const APP_NAVIGATION_ITEMS: readonly AppNavigationItem[] = [
-  {
-    id: 'dashboard',
-    path: '/settings/overview',
-    routeSegment: 'settings/overview',
-    sidebarLabel: '仪表盘',
-    topbarTitle: '仪表盘',
-    shell: 'desktop',
-    showTopbar: false
-  },
   {
     id: 'library',
     path: '/library',
@@ -58,33 +48,21 @@ export const APP_NAVIGATION_ITEMS: readonly AppNavigationItem[] = [
     id: 'tag-manager',
     path: '/settings/tags',
     routeSegment: 'settings/tags',
-    sidebarLabel: '标签管理',
-    topbarTitle: '标签管理中心',
-    shell: 'desktop',
-    showTopbar: false
-  },
-  {
-    id: 'model-library',
-    path: '/settings/ai/local-models',
-    routeSegment: 'settings/ai/local-models',
-    sidebarLabel: '模型库',
-    topbarTitle: '模型库',
+    sidebarLabel: '标签',
+    topbarTitle: '标签',
     shell: 'desktop',
     showTopbar: false
   },
   {
     id: 'ai-console',
-    path: '/settings/ai/connections',
-    routeSegment: 'settings/ai/connections',
-    sidebarLabel: 'AI 与模型',
-    topbarTitle: 'AI 与模型',
+    path: '/settings/ai',
+    routeSegment: 'settings/ai',
+    sidebarLabel: 'AI',
+    topbarTitle: 'AI',
     shell: 'desktop',
     showTopbar: false
   },
-  {id:'ai-task-models',path:'/settings/ai/task-models',routeSegment:'settings/ai/task-models',sidebarLabel:'任务用哪个模型',topbarTitle:'AI 与模型',shell:'desktop',showTopbar:false},
-  {id:'ai-background',path:'/settings/ai/background',routeSegment:'settings/ai/background',sidebarLabel:'后台分析与资源',topbarTitle:'AI 与模型',shell:'desktop',showTopbar:false},
-  {id:'ai-diagnostics',path:'/settings/ai/diagnostics',routeSegment:'settings/ai/diagnostics',sidebarLabel:'高级诊断',topbarTitle:'AI 与模型',shell:'desktop',showTopbar:false},
-  {id:'about',path:'/settings/about',routeSegment:'settings/about',sidebarLabel:'帮助与关于',topbarTitle:'帮助与关于',shell:'desktop',showTopbar:false},
+  {id:'about',path:'/settings/about',routeSegment:'settings/about',sidebarLabel:'关于与帮助',topbarTitle:'关于与帮助',shell:'desktop',showTopbar:false},
   {
     id: 'settings',
     path: '/settings',
@@ -99,21 +77,16 @@ export const APP_NAVIGATION_ITEMS: readonly AppNavigationItem[] = [
 export const APP_DEFAULT_ROUTE = APP_NAVIGATION_ITEMS.find((item) => item.id === APP_DEFAULT_ROUTE_ID)!
 export const APP_HOME_ROUTE = APP_DEFAULT_ROUTE
 export const APP_LIBRARY_DOCK_ROUTE = APP_NAVIGATION_ITEMS.find((item) => item.id === 'library')!
-export const APP_MODEL_LIBRARY_ROUTE = APP_NAVIGATION_ITEMS.find(
-  (item) => item.id === 'model-library'
-)!
 export const APP_OVERLAY_ROUTE_IDS: readonly AppRouteId[] = [
-  'dashboard',
   'library',
   'legacy-library',
   'tag-manager',
-  'model-library',
   'ai-console',
   'settings',
   'about'
 ] as const
 export function getAppNavigationItem(pathname: string): AppNavigationItem | undefined {
-  return APP_NAVIGATION_ITEMS.find((item) => item.path === resolveAppPath(pathname))
+  return APP_NAVIGATION_ITEMS.find((item) => item.path === resolveAppPath(pathname).split('?')[0])
 }
 
 export function getAppTopbarTitle(pathname: string): string {
@@ -131,8 +104,32 @@ export function shouldShowAppTopbar(pathname: string): boolean {
 }
 
 /** Display/navigation metadata only; Main remains the authority. */
-export const APP_ROUTE_ALIASES: Readonly<Record<string,string>> = {"/dashboard":"/settings/overview","/legacy-library":"/settings/legacy","/tag-manager":"/settings/tags","/ai/local-models":"/settings/ai/local-models","/ai/connections":"/settings/ai/connections","/ai/task-models":"/settings/ai/task-models","/ai/background":"/settings/ai/background","/ai/diagnostics":"/settings/ai/diagnostics","/about":"/settings/about","/ai-console":"/settings/ai/connections","/model-library":"/settings/ai/local-models"}
-export function resolveAppPath(pathname:string,search=''):string {return pathname==='/settings'&&new URLSearchParams(search).get('section')==='ai'?'/settings/ai/connections':APP_ROUTE_ALIASES[pathname]??pathname}
-export function appPath(id:AppRouteId):string {return APP_NAVIGATION_ITEMS.find(item=>item.id===id)!.path}
+const aiDestinations = {
+  connections: '/settings/ai',
+  'local-models': '/settings/ai?section=local',
+  'task-models': '/settings/ai?section=tasks',
+  background: '/settings/ai?section=background',
+  diagnostics: '/settings/ai?section=diagnostics'
+}
+export const APP_ROUTE_ALIASES: Readonly<Record<string,string>> = {
+  '/dashboard': '/library', '/settings/overview': '/library',
+  '/legacy-library': '/settings/legacy', '/tag-manager': '/settings/tags', '/about': '/settings/about',
+  '/ai-console': aiDestinations.connections, '/model-library': aiDestinations['local-models'],
+  ...Object.fromEntries(Object.entries(aiDestinations).flatMap(([part, to]) =>
+    [[`/ai/${part}`, to], [`/settings/ai/${part}`, to]]))
+}
+export function resolveAppPath(pathname:string,search=''):string {
+  return pathname === '/settings' && new URLSearchParams(search).get('section') === 'ai'
+    ? aiDestinations.connections : APP_ROUTE_ALIASES[pathname] ?? pathname
+}
+export function appPath(id:AppRouteId):string {
+  switch (id) {
+    case 'model-library': return aiDestinations['local-models']
+    case 'ai-task-models': return aiDestinations['task-models']
+    case 'ai-background': return aiDestinations.background
+    case 'ai-diagnostics': return aiDestinations.diagnostics
+    default: return APP_NAVIGATION_ITEMS.find(item => item.id === id)!.path
+  }
+}
 export const AI_SECTION_ROUTES:readonly AppRouteId[]=['ai-console','ai-task-models','model-library','ai-background','ai-diagnostics']
 export function appScope(id:AppRouteId):'app'|'library'{return ['library','tag-manager'].includes(id)?'library':'app'}

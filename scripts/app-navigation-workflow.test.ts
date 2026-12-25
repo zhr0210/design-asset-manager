@@ -16,14 +16,18 @@ assert.doesNotMatch(shell, /BrowserPage|nativeVisibility|AppInteractionKernel/)
 console.log('Navigation passed: retained global features belong to settings; retired task routes are absent.')
 
 await test('global AI canonical paths, old aliases and ownership resolve without duplicate destinations',()=>{
-assert.equal(resolveAppPath('/ai-console'),'/settings/ai/connections')
-assert.equal(resolveAppPath('/settings','?section=ai'),'/settings/ai/connections')
-assert.equal(resolveAppPath('/model-library'),'/settings/ai/local-models')
-assert.equal(resolveAppPath('/ai/task-models'),'/settings/ai/task-models')
+assert.equal(resolveAppPath('/ai-console'),'/settings/ai')
+assert.equal(resolveAppPath('/settings','?section=ai'),'/settings/ai')
+assert.equal(resolveAppPath('/model-library'),'/settings/ai?section=local')
+assert.equal(resolveAppPath('/ai/task-models'),'/settings/ai?section=tasks')
 assert.equal(getAppNavigationItem('/downloads'),undefined)
 assert.equal(new Set(APP_NAVIGATION_ITEMS.map(item=>item.path)).size,APP_NAVIGATION_ITEMS.length)
-for(const id of AI_SECTION_ROUTES){assert.equal(appScope(id),'app');assert.ok(appPath(id).startsWith('/settings/ai/'))}
+for(const id of AI_SECTION_ROUTES){assert.equal(appScope(id),'app');assert.ok(appPath(id).startsWith('/settings/ai'))}
 assert.equal(appScope('library'),'library')
 })
 
 for (const item of APP_NAVIGATION_ITEMS.filter(item => item.id !== 'library')) assert.ok(item.path.startsWith('/settings'))
+for (const path of ['/dashboard', '/settings/overview']) assert.equal(resolveAppPath(path), '/library')
+for (const section of ['background', 'diagnostics']) {
+  for (const prefix of ['/ai/', '/settings/ai/']) assert.equal(resolveAppPath(prefix + section), '/settings/ai?section=' + section)
+}

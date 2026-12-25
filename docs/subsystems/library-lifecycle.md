@@ -51,7 +51,7 @@ Main持有受检session、独占lease与事务；Original、Preview、Variant、
 
 **失败、取消与兼容保护。** 人工编辑优先，确认/拒绝与执行结果各有身份。冲突保留输入并显式恢复，A→B→A不能复活旧review；删除集合/成员不删除原素材。没有当前标签结果时不得用历史合并标签冒充，空内容与未执行分开。
 
-**技术与平台边界。** 产品Client两端共享，原生卡片只可编辑当前获授素材。未来Custom Field长尾、批量迁移/undo等目标独立规范，不从现有标签/笔记推出已交付。
+**技术与平台边界。** 产品Client两端共享。未来Custom Field长尾、批量迁移/undo等目标独立规范，不从现有标签/笔记推出已交付。
 
 <a id="media"></a>
 ### 媒体记录与存储角色
@@ -110,7 +110,6 @@ App profile 拥有恢复草稿，Library 拥有明确提交的业务内容。收
 - [src/main/library-lifecycle/active-library-tag-metadata.ts](../../src/main/library-lifecycle/active-library-tag-metadata.ts)
 - [src/main/independent-tags/README.md](../../src/main/independent-tags/README.md)
 - [src/shared/client/workspace-client.ts](../../src/shared/client/workspace-client.ts)
-- `npm run test-asset-card`
 - `npm run test-asset-description-draft`
 - `npm run test-app-navigation-workflow`
 - `npm run test-native-open-dialog`

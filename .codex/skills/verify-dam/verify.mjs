@@ -29,8 +29,8 @@ const packaged = flags[0] === '--installed'
 const [, application, expectedDigest] = flags
 const tidal = mode === 'tidal' || mode === 'tidal-web'
 if ((idle && !tidal) || (packaged ? flags.length !== 3 || !/^\/.*\.app$/.test(application) ||
-    !/^[a-f0-9]{64}$/.test(expectedDigest) : flags.length > 0) || !['doctor', 'navigation', 'reconnect', 'intake', 'search', 'notes', 'caption', 'all', 'tidal', 'tidal-web', 'assistant', 'motion', 'vector', 'organization', 'transcription', 'background'].includes(mode)) {
-  console.error('Usage: verify.mjs doctor|navigation|reconnect|intake|search|notes|caption|all|tidal|tidal-web|assistant|motion|vector|organization|transcription|background [--installed /absolute/DAM.app ASAR_SHA256] [--idle-20m]')
+    !/^[a-f0-9]{64}$/.test(expectedDigest) : flags.length > 0) || !['doctor', 'navigation', 'reconnect', 'intake', 'search', 'notes', 'caption', 'all', 'tidal', 'tidal-web', 'assistant', 'motion', 'vector', 'organization', 'transcription', 'background', 'welcome'].includes(mode)) {
+  console.error('Usage: verify.mjs doctor|navigation|reconnect|intake|search|notes|caption|all|tidal|tidal-web|assistant|motion|vector|organization|transcription|background|welcome [--installed /absolute/DAM.app ASAR_SHA256] [--idle-20m]')
   process.exit(2)
 }
 if (process.platform !== 'darwin' || process.env.PWDEBUG || process.env.DEBUG) {
@@ -113,7 +113,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopped =
 
 async function proof(page, label) {
   const snapshot = await page.locator('body').ariaSnapshot()
-  requireThat(snapshot.length && !/本机浏览器启动地址|目录路径|https?:\/\/|\/Users\/|\/private\/|\/tmp\//i.test(snapshot),
+  requireThat(snapshot.length && !/本机浏览器启动地址|目录路径|https?:\/\/|\/Users\/|\/private\/|\/tmp\//i.test(snapshot.replaceAll('https://github.com/zhr0210/design-asset-manager/', '')),
     'Private or empty view, evidence withheld')
   const name = String(report.evidence.length + 1).padStart(2, '0') + '-' + surface(page) + '-' + label
   const png = await page.screenshot({ timeout: 5000 })
@@ -208,11 +208,33 @@ function observe(page) {
 
 async function about(page) {
   await link(page, '打开设置').click()
-  await button(page, '帮助与关于').click()
-  const panel = region(page, '当前构建')
-  await visible(exact(panel, report.build))
-  await visible(panel.getByText(/普通运行/))
+  await button(page, '关于与帮助').click()
+  const panel = region(page, 'DAM')
+  const version = panel.locator('[data-build]')
+  await visible(version)
+  requireThat(await version.getAttribute('data-build') === report.build, 'Unexpected build')
+  requireThat(await version.getAttribute('data-profile') === 'normal', 'Expected ordinary profile')
+  requireThat(/^\d+\.\d+\.\d+/.test(await version.innerText()), 'Expected application version')
   await proof(page, 'build')
+  if (mode === 'doctor') {
+    const initial = page.viewportSize()
+    if (page === web) await page.setViewportSize({ width: 640, height: 800 })
+    await button(page, '通用').click()
+    await button(page, page === web ? '深色外观' : '浅色外观').click()
+    await proof(page, 'general')
+    await button(page, '资料库').click()
+    await visible(button(page, '选择文件夹'))
+    await visible(button(page, '查看草稿'))
+    await visible(link(page, '找回旧素材'))
+    await proof(page, 'library-settings')
+    await button(page, 'AI').click()
+    await visible(button(page, '连接'))
+    for (const model of ['MiniCPM-V', 'EmbeddingGemma 2', 'Qwen4-35B-A3B']) await visible(exact(page, model))
+    await proof(page, 'ai-settings')
+    await button(page, '通用').click()
+    await button(page, '跟随系统外观').click()
+    if (page === web) await page.setViewportSize(initial)
+  }
 }
 
 async function launch(restart=false) {
@@ -247,6 +269,13 @@ async function launch(restart=false) {
   report.electron = await app.evaluate(() => process.versions.electron)
   receipt = await inspectHost()
   observe(desktop)
+  if (!restart) {
+    begin('desktop · the first start opens the guide, and it can be skipped')
+    await visible(role(desktop, 'heading', '图片放在哪里？'))
+    if (mode === 'welcome') await proof(desktop, 'guide-library')
+    await button(desktop, '跳过引导').click()
+  }
+  requireThat(await button(desktop, '跳过引导').count() === 0, 'The guide came back')
   await about(desktop)
   begin('connect a fresh local browser through Settings')
   const installed = await fs.access(chromium.executablePath()).then(() => true, () => false)
@@ -265,7 +294,7 @@ async function launch(restart=false) {
     else report.browserResources.other404++
   })
   await log.send('Log.enable')
-  await button(desktop, '高级维护').click()
+  await button(desktop, '连接其他软件').click()
   await button(desktop, '准备浏览器入口').click()
   const entry = await textbox(desktop, '本机浏览器启动地址').inputValue()
   requireThat(entry === receipt.origin + '/launch', 'Unexpected browser entry')
@@ -363,7 +392,7 @@ async function picture(scope, name) {
 
 async function cards(page, expected) {
   const count = expected.length
-  await visible(exact(region(page, '检索状态'), '已显示 ' + count + '/' + count))
+  await page.waitForFunction(n => document.querySelectorAll('article[data-asset-id]').length === n, count)
   for (const title of expected) await picture(button(page, '查看 ' + title), title)
   requireThat(await page.getByRole('article').count() === count, 'Unexpected card count')
   record('visible cards and decoded thumbnails', { surface: surface(page), expected })
@@ -389,8 +418,6 @@ async function pick(kind, ...paths) {
 async function choose(page, file) {
   if (page === desktop) {
     await pick('openFile', ...(file ? [file] : names).map(name => join(sources, name)))
-    await visible(button(page, '确认复制并收录'))
-    for (const name of file ? [file] : names) await visible(exact(page, name))
     return
   }
   await button(page, '打开文件夹 sources').click()
@@ -404,8 +431,6 @@ async function choose(page, file) {
   if (file) await button(listing, file).click()
   else await button(page, '选择当前列表全部文件').click()
   await button(page, '选择文件').click()
-  await visible(button(page, '确认复制并收录'))
-  for (const name of file ? [file] : names) await visible(exact(page, name))
 }
 
 async function intake() {
@@ -413,49 +438,107 @@ async function intake() {
   begin('desktop · create library via empty folder')
   requireThat((await fs.readdir(library)).length === 0, 'Destination is not empty')
   await button(desktop, '创建素材库').click()
+  await pick('openDirectory', sources)
+  await visible(exact(desktop,'这个文件夹不为空，请选择空文件夹。'))
+  await proof(desktop,'not-empty')
+  await button(desktop, '创建素材库').click()
   await pick('openDirectory', library)
-  await button(desktop, '确认创建并打开').click()
   for (const page of [desktop, web]) {
     await visible(region(page, '素材库为空'))
     await cards(page, [])
     await proof(page, 'empty')
   }
-  const manager = page => role(page, 'dialog', '资料库管理')
-  begin('desktop · empty state, bulk selection, cancel before writing')
+  begin('desktop · cancel the system picker without writing')
   await button(region(desktop, '素材库为空'), '添加素材').click()
-  await button(manager(desktop), '添加素材').click()
-  await choose(desktop)
-  await proof(desktop, 'bulk-review')
-  await button(desktop, '取消').click()
-  await hidden(button(desktop, '确认复制并收录'))
+  await pick('openFile')
   await cards(desktop, [])
   await copies([])
   await proof(desktop, 'cancelled')
-  const routes = ['empty', 'toolbar', 'library', 'menu']
+  const routes = ['empty', 'drop', 'toolbar', 'picker']
   for (const [i, route] of routes.entries()) {
     const page = i < 2 ? desktop : web
     const other = page === desktop ? web : desktop
     begin(surface(page) + ' · ' + route + ' → copy ' + names[i])
-    if (route === 'library') await link(page, '资料库管理').click()
-    if (route === 'menu') {
-      await button(page, '更多功能菜单').click()
-      await role(page, 'menuitem', '打开资料库与导入').click()
+    if (route === 'drop') {
+      const session = await desktop.context().newCDPSession(desktop)
+      const bad = join(home, 'skip.txt')
+      await fs.writeFile(bad, 'not a picture')
+      const data = {items:[], files:[join(sources,names[i]),bad], dragOperationsMask:1}
+      const send = type => session.send('Input.dispatchDragEvent', {type,x:300,y:200,data})
+      await send('dragEnter')
+      await send('dragOver')
+      await visible(exact(page,'松开即可添加到素材库'))
+      await proof(page,'drag-over')
+      await send('drop')
+      await session.detach()
+      await exact(page,'已添加 1 张，跳过 1 个').click()
+      await visible(exact(page,'skip.txt · 格式不支持'))
+    } else {
+      await button(route === 'empty' ? region(page, '素材库为空') : page, '添加素材').click()
+      await choose(page, names[i])
+      await visible(exact(page,'已添加 1 张'))
     }
-    await button(route === 'toolbar' ? page : manager(page), '添加素材').click()
-    await choose(page, names[i])
-    await proof(page, route + '-review')
-    await button(page, '确认复制并收录').click()
-    await visible(exact(manager(page), '已收录 1 个素材，来源文件已保留。'))
-    await button(page, '关闭资料库管理').click()
+    await hidden(role(page,'dialog','资料库管理'))
     const expected = titles.slice(0, i + 1)
     await cards(page, expected)
     await copies(names.slice(0, i + 1))
     await proof(page, route + '-copied')
-    record('other view before explicit requery', { surface: surface(other), cards: await other.getByRole('article').count() })
-    await button(other, '重新查询').click()
     await cards(other, expected)
-    await proof(other, route + '-requeried')
+    await proof(other, route + '-synced')
+    if (route === 'drop') await button(page,'关闭提示').click()
   }
+  await link(desktop, '资料库管理').click()
+  await visible(button(desktop, '打开其他素材库'))
+  await proof(desktop, 'manager')
+  if (mode === 'intake') {
+    await button(desktop, '打开其他素材库').click()
+    await pick('openDirectory')
+    for (const page of [desktop,web]) await cards(page,titles)
+    await proof(desktop,'switch-cancelled')
+  } else await button(desktop, '关闭资料库管理').click()
+}
+
+async function verifyWelcome() {
+  await seed()
+  begin('desktop · reopen the guide from help and create a library in it')
+  await link(desktop, '打开设置').click()
+  await button(desktop, '关于与帮助').click()
+  await button(desktop, '重新打开').click()
+  await button(desktop, '创建素材库').click()
+  await pick('openDirectory', sources)
+  await visible(exact(desktop, '这个文件夹不为空，请选择空文件夹。'))
+  await button(desktop, '创建素材库').click()
+  await pick('openDirectory', library)
+  await visible(role(desktop, 'heading', 'AI 在哪里运行？'))
+  await visible(region(web, '素材库为空'))
+  requireThat(await button(web, '跳过引导').count() === 0, 'The browser repeated the guide')
+  begin('desktop · choose where AI runs, and continue without it')
+  requireThat(await button(desktop, '继续').isDisabled(), 'Continued without a choice')
+  await role(desktop, 'radio', '这台电脑').click()
+  requireThat(await textbox(desktop, '主机地址').inputValue() === '127.0.0.1:18080', 'Expected the local address')
+  for (const model of ['MiniCPM-V', 'EmbeddingGemma 2', 'Qwen4-35B-A3B']) await visible(exact(desktop, model))
+  await proof(desktop, 'guide-this-computer')
+  await role(desktop, 'radio', '云端服务').click()
+  await visible(button(desktop, '添加云服务'))
+  await proof(desktop, 'guide-cloud')
+  begin('desktop · an interrupted guide continues at the same step')
+  await desktop.reload()
+  await visible(role(desktop, 'heading', 'AI 在哪里运行？'))
+  await role(desktop, 'radio', '以后再说').click()
+  await button(desktop, '继续').click()
+  await visible(role(desktop, 'heading', '添加第一批图片'))
+  await button(desktop, '返回').click()
+  await visible(role(desktop, 'heading', 'AI 在哪里运行？'))
+  await role(desktop, 'radio', '以后再说').click()
+  await button(desktop, '继续').click()
+  await proof(desktop, 'guide-start')
+  begin('desktop · pick the first pictures and land in the library')
+  await button(desktop, '选择图片').click()
+  await choose(desktop)
+  for (const page of [desktop, web]) await cards(page, titles)
+  await proof(desktop, 'guide-done')
+  await restartWorkspace()
+  for (const page of [desktop, web]) await cards(page, titles)
 }
 
 async function expectNoMatch(page, query, label) {
@@ -465,7 +548,7 @@ async function expectNoMatch(page, query, label) {
   await cards(page, [])
   const status = region(page, '检索状态')
   requireThat(await input.inputValue() === query &&
-    await button(page, '查找方式与检索筛选').innerText() === '自动' &&
+    await button(page, '筛选').isVisible() &&
     !await exact(status, '文字索引仍在准备').isVisible() && !await status.getByRole('alert').count(),
   'Unconfirmed text search result')
   await proof(page, label)
@@ -490,18 +573,28 @@ async function search() {
     const source=role(page,'checkbox','选择 '+titles[0])
     await source.press('Space')
     requireThat(await source.isChecked(),'Query example was not selected')
-    await button(page,'查找方式与检索筛选').click()
-    const controls=role(page,'region','图文检索与覆盖')
+    await button(page,'筛选').click()
+    const controls=role(page,'region','以图查找与搜索方式')
     await visible(controls.getByText(/以图查找不可用/))
     for(const name of ['查找当前素材的相似图','选择一张图找相似'])
       requireThat(await button(controls,name).isDisabled(),'Unavailable image retrieval offered '+name)
-    await visible(controls.getByText('图文覆盖与恢复 · 0/4',{exact:true}))
+    if (page === web) {
+      const size = page.viewportSize()
+      await page.setViewportSize({width:1024,height:720})
+      await button(page,'切换明暗外观').click()
+      await button(page,'筛选').click()
+      await page.getByRole('dialog',{name:'筛选',exact:true}).evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)))
+      await proof(page,'narrow-dark-filter')
+      await button(page,'切换明暗外观').click()
+      if (size) await page.setViewportSize(size)
+      await button(page,'筛选').click()
+    }
     await proof(page,'example-unavailable')
     begin(surface(page) + ' · keep lexical evidence and selection when hybrid retrieval is unavailable')
     const mode=role(controls,'combobox','素材查找方式')
     const status=region(page,'检索状态')
     await mode.selectOption('hybrid')
-    await button(page,'收起检索设置').click()
+    await button(page,'收起筛选').click()
     const fallback=status.getByText(/仅按文字和筛选查找/)
     await visible(fallback)
     await cards(page,titles.slice(0,2))
@@ -513,17 +606,17 @@ async function search() {
       requireThat(!await card.getByText(/cosine|以图相似/).count(),'Fallback invented a vector match')
     }
     await proof(page,'hybrid-without-model')
-    await button(page,'查找方式与检索筛选').click()
+    await button(page,'筛选').click()
     await mode.selectOption('lexical')
-    await button(page,'收起检索设置').click()
+    await button(page,'收起筛选').click()
     await fallback.waitFor({state:'hidden'})
     requireThat(await input.inputValue()==='tidal'&&await source.isChecked(),'No-model search lost the original condition or selection')
     await cards(page,titles.slice(0,2))
     await source.press('Space')
     requireThat(!await source.isChecked(),'Query example was not cleared')
-    await button(page,'查找方式与检索筛选').click()
+    await button(page,'筛选').click()
     await mode.selectOption('auto')
-    await button(page,'收起检索设置').click()
+    await button(page,'收起筛选').click()
     begin(surface(page) + ' · clear query, search zzmissingzz, clear filters')
     await button(page, '清除搜索').click()
     await cards(page, titles)
@@ -541,8 +634,8 @@ async function search() {
       await cards(page, titles.slice(0, 2))
       requireThat(await input.inputValue() === 'tidal', 'Wrong replacement query')
       await proof(page, key.toLowerCase() + '-hits')
-      await button(page, '更多功能菜单').click()
-      await role(page, 'menuitem', '清除所有筛选').click()
+      await button(page, '筛选').click()
+      await button(page, '清除所有筛选').click()
       await cards(page, titles)
       requireThat(await input.inputValue() === '', 'Menu did not clear the query')
     }
@@ -574,6 +667,10 @@ async function notebookProof(page, dialog, label, file) {
 
 async function notes() {
   for (const page of [desktop, web]) {
+    await link(page,'打开设置').click()
+    await button(page,'通用').click()
+    await button(page,page===desktop?'浅色外观':'深色外观').click()
+    await link(page,'返回素材工作区').click()
     const dialog = role(page, 'dialog', '图片笔记')
     for (const [route, name, file] of [['click','tidal-june','tidal-june.png'], ['double-click','tidal-july','tidal-july.jpg'], ['space','tidal-june','tidal-june.png']]) {
       begin(surface(page) + ' · open inspector via ' + route)
@@ -581,12 +678,48 @@ async function notes() {
       if (route === 'click') await card.click()
       else if (route === 'double-click') await card.dblclick()
       else await card.press('Space')
+      if(route!=='click'){
+        const viewer=role(page,'dialog','快速查看')
+        await visible(viewer)
+        await visible(viewer.getByRole('img',{name,exact:true}))
+        await proof(page,route+'-large')
+        const next=button(viewer,'下一张')
+        const key=await next.count()?'ArrowRight':'ArrowLeft'
+        await page.keyboard.press(key)
+        await hidden(viewer.getByRole('img',{name,exact:true}))
+        await visible(viewer.locator('img'))
+        await viewer.locator('img').evaluate(img=>img.decode())
+        await page.keyboard.press('Escape')
+        await hidden(viewer)
+        if(!await region(page,'素材详细分析').isVisible())await card.click()
+      }
       await visible(region(page, '素材详细分析'))
       requireThat(await page.getByRole('button', {name:/工作模式|工作集|专注/}).count() === 0, 'Retired action')
+      await proof(page,route+'-inspector')
+      if(route==='click'&&page===web){
+        const size=web.viewportSize()
+        await web.setViewportSize({width:710,height:680})
+        await proof(web,'narrow-inspector')
+        await web.setViewportSize(size)
+      }
       await button(page, '图片笔记').click()
       await visible(dialog)
       await notebookProof(page, dialog, route + '-notebook', file)
       requireThat(await dialog.getByRole('button',{name:/上一张|下一张/}).count() === 0,'Notebook switched assets')
+      if(route==='space'&&page===web){
+        await button(dialog,'添加笔记').click()
+        const name= textbox(dialog,'笔记名称')
+        await name.fill('六月笔记')
+        await name.press('Meta+Enter')
+        await visible(exact(dialog,'已保存'))
+        await name.fill('六月改名')
+        await name.press('Tab')
+        await visible(exact(dialog,'已保存'))
+        await button(dialog,'撤销改名').click()
+        await visible(exact(dialog,'已保存'))
+        requireThat(await name.inputValue()==='六月笔记','Notebook title undo failed')
+        await proof(page,'note-rename-undo')
+      }
       if (route === 'double-click') await button(dialog, '关闭图片笔记').click()
       else await page.keyboard.press('Escape')
       await hidden(dialog)
@@ -602,7 +735,7 @@ async function edit() {
   await checkBlank(web, 'tidal-july', 'july-before')
   begin('browser · cancel a draft on June')
   const editor = region(web, '画面描述')
-  const empty = exact(editor, '还没有描述，AI 会在后台补上，也可以自己写。')
+  const empty = exact(editor, '还没有描述。')
   async function startEditing(label) {
     await button(web, '查看 tidal-june').click()
     await empty.hover()
@@ -634,7 +767,14 @@ async function edit() {
   await startEditing('edit-again')
   await textbox(editor, '素材描述').fill(caption)
   await proof(web, 'caption-draft')
-  await button(editor, '保存').click()
+  await textbox(editor,'素材描述').press('Meta+Enter')
+  await visible(exact(editor,'已保存'))
+  await button(editor,'撤销').click()
+  await visible(empty)
+  await button(editor,'编辑描述').click()
+  await textbox(editor,'素材描述').fill(caption)
+  await textbox(editor,'素材描述').press('Tab')
+  await visible(exact(editor,'已保存'))
   await visible(exact(editor, caption))
   await hidden(textbox(editor, '素材描述'))
   await proof(web, 'caption-saved')
@@ -659,7 +799,7 @@ async function findCaption(page) {
 
 async function checkBlank(page, title, label) {
   await button(page, '查看 ' + title).click()
-  await visible(exact(region(page, '画面描述'), '还没有描述，AI 会在后台补上，也可以自己写。'))
+  await visible(exact(region(page, '画面描述'), '还没有描述。'))
   await proof(page, label)
   await button(page, '关闭素材详情').click()
 }
@@ -681,6 +821,11 @@ async function reopen() {
   }
   await button(desktop, '重新打开上次素材库').click()
   for (const page of [desktop, web]) {
+    await visible(button(page,'查看 tidal-june'))
+    if(await region(page,'检索状态').getByText(/当前显示.*上次查询/).isVisible()){
+      record('explicit refresh after library reopened',{surface:surface(page)})
+      await button(page,'重新查询').click()
+    }
     await cards(page, titles)
     await proof(page, 'reopened')
   }
@@ -689,9 +834,9 @@ async function reopen() {
 async function verifyRail(page, ready) {
   begin(surface(page) + ' · check mode hints and follow them ' + (ready ? 'with a library' : 'before opening'))
   await link(page, '打开设置').click()
-  await button(page, '外观与操作').click()
-  await visible(page.getByText(/^立即生效。系统打开“减少透明度”/))
-  await button(page, '快捷键').click()
+  await button(page, '通用').click()
+  for(const label of ['浅色外观','深色外观','跟随系统外观'])await visible(button(page,label))
+  await visible(role(page,'heading','快捷键'))
   await visible(exact(page, 'Tab 移动，回车打开'))
   await visible(page.getByText(/点击图片，或在圆圈上按空格$/))
   await visible(exact(page, '⇧ 点击首尾两张'))
@@ -735,33 +880,36 @@ async function verifyRail(page, ready) {
 }
 
 async function verifyCounts() {
-  begin('recycle the only match and verify the other client retains a labelled snapshot')
+  begin('recycle and restore the only match, then undo a multi-selection move')
   for (const page of [desktop, web]) {
     await textbox(page, '搜索素材').fill('meadow')
     await cards(page, ['meadow'])
   }
   await button(desktop, '查看 meadow').click()
   await button(desktop, '移到回收站').click()
-  await button(desktop, '确认移到回收站').click()
-  await hidden(button(desktop, '确认移到回收站'))
-  const status = region(web, '检索状态')
-  await visible(exact(status, '当前显示 0 份，上次查询共 1 份'))
-  await visible(exact(web, '当前列表已无可显示的素材，请重新查询以核对最新结果。'))
-  requireThat(!await web.getByRole('article').count() && !await exact(web, '没有找到匹配素材').isVisible(),
-    'Stale inventory was reported as a completed query')
-  await proof(web, 'recycled-snapshot')
-  await button(web, '重新查询').click()
+  await visible(button(desktop,'撤销'))
+  await visible(exact(web,'没有找到匹配素材'))
   await cards(web, [])
-  await visible(exact(web, '没有找到匹配素材'))
+  await proof(desktop, 'undo-trash')
+  await button(desktop,'撤销').click()
+  for (const page of [desktop,web]) await cards(page,['meadow'])
+  await button(desktop, '查看 meadow').click()
+  await button(desktop, '移到回收站').click()
+  await visible(exact(web,'没有找到匹配素材'))
   await button(desktop, '回收站').click()
   await button(desktop, '恢复素材').click()
   await hidden(button(desktop, '恢复素材'))
-  await visible(exact(status, '当前显示 0 份，上次查询共 0 份'))
-  await hidden(exact(web, '没有找到匹配素材'))
-  await proof(web, 'restored-snapshot')
-  await button(web, '重新查询').click()
   await cards(web, ['meadow'])
   await proof(web, 'restored-hit')
+  await button(desktop,'全部').click()
+  await button(web,'清除搜索').click()
+  for (const page of [desktop,web]) await cards(page,titles)
+  for (const title of titles.slice(0,2)) await role(desktop,'checkbox','选择 '+title).press('Space')
+  await button(role(desktop,'group','已选素材操作'),'移到回收站').click()
+  await cards(web,titles.slice(2))
+  await proof(desktop,'bulk-trash')
+  await button(desktop,'撤销').click()
+  for (const page of [desktop,web]) await cards(page,titles)
 }
 
 async function verifyReconnect() {
@@ -773,11 +921,11 @@ async function verifyReconnect() {
   const saved = page => button(dialog(page), '打开筛选 ' + name)
   await textbox(tab, '搜索素材').fill('tidal-june')
   await cards(tab, ['tidal-june'])
-  await button(tab, '智能筛选').click()
+  await button(tab, '筛选').click(); await button(tab, '已保存的搜索').click()
   await button(dialog(tab), '保存当前搜索').click()
   const input = textbox(dialog(tab), '筛选名称')
   await input.fill(name)
-  const approval = dialog(tab).getByRole('checkbox', { name: /升级.*v17/ })
+  const approval = dialog(tab).getByRole('checkbox', { name: /升级素材库/ })
   if (await approval.count()) await approval.check()
   const submit = button(dialog(tab), '保存智能筛选')
   await submit.click({trial:true})
@@ -793,7 +941,7 @@ async function verifyReconnect() {
   await hidden(offline)
   await hidden(tab.getByText(/正在重新读取本机状态/))
   requireThat(await input.inputValue() === name, 'Unconfirmed filter lost on reconnect')
-  await button(desktop, '智能筛选').click()
+  await button(desktop, '筛选').click(); await button(desktop, '已保存的搜索').click()
   await visible(button(dialog(desktop), '保存当前搜索'))
   requireThat(await saved(desktop).count() === 0, 'Unconfirmed filter was published')
   await button(dialog(desktop), '关闭智能筛选').click()
@@ -801,7 +949,7 @@ async function verifyReconnect() {
   await visible(saved(tab))
   await proof(tab, 'reconnected')
   await button(dialog(tab), '关闭智能筛选').click()
-  await button(desktop, '智能筛选').click()
+  await button(desktop, '筛选').click(); await button(desktop, '已保存的搜索').click()
   await visible(saved(desktop))
   await button(dialog(desktop), '关闭智能筛选').click()
   const first = host.pid
@@ -814,7 +962,7 @@ async function verifyReconnect() {
   begin('browser · open the same library in a fresh client with the previous tab still open')
   for (const page of [desktop, web]) {
     await cards(page, titles)
-    await button(page, '智能筛选').click()
+    await button(page, '筛选').click(); await button(page, '已保存的搜索').click()
     await saved(page).click()
     await cards(page, ['tidal-june'])
     await proof(page, 'confirmed-after-restart')
@@ -827,11 +975,12 @@ async function verifyReconnect() {
 
 async function quit() {
   begin('quit via Settings with the browser connected')
-  await link(desktop, '打开设置').click()
-  await button(desktop, '退出整个 DAM').click()
-  const confirm = button(desktop, '保留草稿并退出 DAM')
+  await link(web, '打开设置').click()
+  await button(web, '关于与帮助').click()
+  await button(web, '退出整个 DAM').click()
+  const confirm = button(web, '保留草稿并退出 DAM')
   await visible(confirm)
-  await proof(desktop, 'quit-review')
+  await proof(web, 'quit-review')
   await confirm.click()
   await waitForExit(15000)
   requireThat(host.exitCode === 0, 'Host did not exit normally')
@@ -905,6 +1054,9 @@ try {
   } else if (mode === 'organization'||mode === 'transcription'||mode === 'background') {
     await verifyOrganization({ pick, background:mode==='background', transcription:mode==='transcription', desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
       link, textbox, role, exact, digest, requireThat })
+  } else if (mode === 'welcome') {
+    await verifyWelcome()
+    await copies(names)
   } else if (mode === 'vector') {
     await verifyVectorPath({ pick, desktop, web, home, library, restartWorkspace, begin, proof, record, visible, hidden, button, region,
       link, textbox, role, exact, digest, requireThat })

@@ -14,7 +14,7 @@ description: "在 macOS 上验收 DAM 的 Electron 桌面与本机网页。复�
 - 使用包含原生源码的完整 Git 检出、macOS 图形会话、Xcode 命令行工具、Node.js 和 npm。需要本机已按锁文件准备好的 Electron、Playwright、sharp 和原生依赖。可用 `npm ci` 准备干净检出，注意它会重建 `node_modules` 并运行安装脚本，已有可用依赖时不要重装。浏览器优先用已安装的 Playwright Chromium，否则用 `/Applications/Google Chrome.app`。缺依赖时报告缺口，助手不负责安装或下载。
 - 在本次验收命令中清除调试及 Node 模式变量。先执行 `env -u DEBUG -u PWDEBUG -u ELECTRON_RUN_AS_NODE ./.codex/skills/verify-dam/verify.mjs doctor`。出现 `READY dam-… desktop + browser` 才代表可操作。自检随后自动退出，等待 `PASS` 和退出码 0。每个功能命令都会在自己的实例上再次执行检查。
 - 助手把本次工作区的构建输入复制到私有临时目录，复用仓库依赖，在副本内运行 `npm run build`。构建号来自该次产物。源码目录、已有 `out` 和工作树内生成的身份文件无需改写。不要在同一轮中改动输入、脚本或依赖。
-- Playwright 启动普通 Electron 入口 `.`，传入本轮绝对 `--dam-profile`。设置中的“帮助与关于”必须显示本次构建号和“普通运行”。通过“高级维护 → 准备浏览器入口”把本机一次性地址直接交给新建的无头浏览器，在同一 Host 上建立独立会话。不要复制地址到日志或复用上次连接。
+- Playwright 启动普通 Electron 入口 `.`，传入本轮绝对 `--dam-profile`。设置中的“关于与帮助”必须显示本次版本号，版本元素的 data-profile 必须是 normal。通过“连接其他软件 → 准备浏览器入口”把本机一次性地址直接交给新建的无头浏览器，在同一 Host 上建立独立会话。不要复制地址到日志或复用上次连接。
 - 两次运行分别拥有构建副本、HOME、配置、动态回环端口、浏览器上下文、素材和证据目录。一次运行里的两端共用同一 Host 和同一临时库。不要让另一个 Host 打开这个库。
 
 ### 核对已安装的 macOS 副本
@@ -37,7 +37,7 @@ description: "在 macOS 上验收 DAM 的 Electron 桌面与本机网页。复�
 
 按[功能索引](features/README.md)执行下面的命令。`all` 共用一座新库，单项命令按需重建前置条件。常规四条路径都通过可见控件操作，最后关闭并重新打开素材库。
 
-- 用 `getByRole` 和准确名称定位。在“素材库为空”区域点“添加素材”会先打开“资料库管理”，在这个对话框内再点“添加素材”。工具栏的同名按钮直接进入选择。等“已显示 4/4”和实际图像解码成功后再检索。
+- 用 `getByRole` 和准确名称定位。空库和工具栏的「添加素材」直接进入选择，桌面也可拖入。等四张卡片出现且图像解码成功后再检索。
 - 数据准备只生成来源图片、合成视频与空目录。禁止用隐藏测试入口、注入状态、改路由、直调业务 IPC 或写库替代操作。只读检查文件、进程和图片解码应与用户动作分开。
 - 缺种子、错误构建、预期元素或结果缺失均须失败。定位首个分歧，按原入口复跑。在[相应功能](features/README.md)的 Gotchas 记录新发现。未跑的入口保持未验。
 
@@ -45,13 +45,13 @@ description: "在 macOS 上验收 DAM 的 Electron 桌面与本机网页。复�
 
 终端第一行给出 `.scratch/verify-dam/` 下的独立目录。`result.json` 记录运行版本、输入与助手摘要、操作顺序、实际观察、原件核对、失败阶段及清理结果。按 `evidence` 中的同名编号对照 `.png` 和 `.aria.txt`，从动作前、确认或编辑、动作后一直核对到第二端和重开结果。截图看用户实际见到的内容，结构快照核对可访问名称。不把一次截图或请求成功当作保存证据。
 
-- 收录后比较全部源文件和库内 Originals 的 SHA-256 集合。描述写入后以另一端搜索、双端关库重开和相邻素材未改为准。自动同步与点“重新查询”分开陈述。
+- 收录后比较全部源文件和库内 Originals 的 SHA-256 集合。描述写入后以另一端搜索、双端关库重开和相邻素材未改为准。记录另一端是否自动同步。
 - 分享前只选必要的非敏感证据。选择目录及一次性地址界面不截图。禁止附带浏览器会话、完整跟踪、库、凭据或私人路径。页面错误和非预期 HTTP 请求只记计数，覆盖限于已观察的页面，不据此承诺整个进程离线。
 - 结论限于本地源码构建、普通临时配置、合成素材和实际操作的路径。安装包、Windows、真实用户资料、AI、系统跨应用交付、视觉品质和性能另验，遵循[项目验收规范](../../../docs/agents/ui-ux-acceptance.md)。
 
 ## Cleanup
 
-正常结束保持浏览器连接，桌面进入“打开设置 → 退出整个 DAM → 保留草稿并退出 DAM”。等待自有 Host 以 0 退出，再关闭浏览器，移除临时构建、配置与库，重新计算证据文件摘要。`result.json` 中 `passed`、`cleanup.normalExit`、`hostStopped`、`browserStopped`、`tempRemoved` 应为真，`evidenceVerified` 等于证据组数。
+正常结束保持浏览器连接，浏览器进入“打开设置 → 关于与帮助 → 退出整个 DAM → 保留草稿并退出 DAM”。等待自有 Host 以 0 退出，再关闭浏览器，移除临时构建、配置与库，重新计算证据文件摘要。`result.json` 中 `passed`、`cleanup.normalExit`、`hostStopped`、`browserStopped`、`tempRemoved` 应为真，`evidenceVerified` 等于证据组数。
 
 需要中断时给当前助手一次 Ctrl+C，等它收尾。失败时只回收本次持有的进程，保留失败记录，强制退出不算正常通过。若清理失败，核实报告及终端中本次临时目录的归属和占用，未确认前保留目录，不按名称批量结束进程或删除通配目录。不要清除证据目录。
 
@@ -65,6 +65,7 @@ description: "在 macOS 上验收 DAM 的 Electron 桌面与本机网页。复�
 ./.codex/skills/verify-dam/verify.mjs search
 ./.codex/skills/verify-dam/verify.mjs notes
 ./.codex/skills/verify-dam/verify.mjs motion
+./.codex/skills/verify-dam/verify.mjs welcome
 ./.codex/skills/verify-dam/verify.mjs vector
 ./.codex/skills/verify-dam/verify.mjs organization
 ./.codex/skills/verify-dam/verify.mjs background
