@@ -37,7 +37,8 @@ import { listIntakeRecovery as listRecovery, prepareIntakeRecovery as prepareRec
 import { MAX_VIDEO_BYTES } from '../work-mode/windows-video-runtime'
 import { readFocusOriginal, readManagedOriginal as readOwnedOriginal, readOriginalFile as readOwnedFile } from './managed-original-read'
 import { createActiveLibraryTagMetadata } from './active-library-tag-metadata'
-import { materializeLibrary, rollbackMaterializedLibrary, assertLibraryDataSchema, type MaterializedLibrary } from './library-materialization.internal'
+import { readLibraryFormat as readFormat } from './library-schema-version'
+import { materializeLibrary, rollbackMaterializedLibrary, assertLibraryDataSchema, type MaterializedLibrary, type NewLibraryFormat } from './library-materialization.internal'
 import fs from 'node:fs/promises'
 import { constants as fsConstants } from 'node:fs'
 import path from 'node:path'
@@ -128,6 +129,8 @@ export interface ActiveLibraryHostDependencies extends LibraryDirectorySelection
   targetPlatform: LibraryCreationTargetPlatformAdapter
   creationQualification: LibraryCreationQualificationAdapter
   openQualification: LibraryOpenQualificationAdapter
+  /** Format of a library made here. Without it the oldest one is made, which upgrade tests start from. */
+  newLibraryFormat?: NewLibraryFormat
   /** Test-only fault boundary; Main may observe the exclusive creation claim. */
   onCreationClaimed?: (rootDirectory: string) => void | Promise<void>
   /** Test-only fault boundary immediately after bootstrap lock acquisition. */
@@ -274,7 +277,7 @@ export function createActiveLibraryHost(
     }
     let materialized: MaterializedLibrary | undefined
     try {
-      materialized = await materializeLibrary(plan.targetDirectory, check.review, receipt, dependencies.onCreationClaimed, dependencies.onBootstrapLocked)
+      materialized = await materializeLibrary(plan.targetDirectory, check.review, receipt, dependencies.onCreationClaimed, dependencies.onBootstrapLocked, dependencies.newLibraryFormat)
       const result = await openDirectory(materialized.root)
       creationPlan = undefined
       return result
@@ -832,6 +835,8 @@ export function createActiveLibraryHost(
   const readAssetUsage:ActiveLibraryHost['readAssetUsage']=input=>run(active=>
     inspectUsage(active,validateUsageRead(input),dependencies.resourceAdmission))
   const saveAssetUsage=schemaMaintenance.saveAssetUsage
+  const readLibraryFormat=()=>run(active=>readFormat(active))
+  const upgradeLibrary=schemaMaintenance.upgradeLibrary
   const writeSmartFilter=schemaMaintenance.writeSmartFilter
   const readAiFolders:ActiveLibraryHost['readAiFolders']=scope=>run(active=>{
     assertLibraryScope(active,scope)
@@ -846,7 +851,7 @@ export function createActiveLibraryHost(
     readBackgroundOcr,configureBackgroundOcr,revokeBackgroundOcr,claimBackgroundOcr,markBackgroundOcrSent:markOcrSent,commitBackgroundOcr,finishBackgroundOcr,
     enableBasicAnalysis,beginBasicRequest:beginBasic,claimBasicAnalysis,markBasicAnalysisSent,commitCaption,finishBasicAnalysis,readCaptions,readBasicAttempts,recoverBasicAnalysis,
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
-    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readCreativeNote,saveCreativeNote,readAssetUsage,saveAssetUsage,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
+    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readCreativeNote,saveCreativeNote,readAssetUsage,saveAssetUsage,readLibraryFormat,upgradeLibrary,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
     readVectorStatus,readStoredVector,saveVector,
     workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,readOriginalFile,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,

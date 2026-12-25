@@ -9,6 +9,7 @@ import AuthActivity from './AuthActivity'
 import FileSelectionOverlay from './FileSelectionOverlay'
 import WorkspaceRecovery from './WorkspaceRecovery'
 import WorkspaceConnection from './WorkspaceConnection'
+import LibraryUpgrade from './LibraryUpgrade'
 import WorkspaceTransitions from './WorkspaceTransitions'
 import { connectTransitionParticipant } from '../../workspace-transition-participant'
 import { hasTransientLibraryNotes } from '../library/canvas/notebook-session'
@@ -39,6 +40,7 @@ function AppShellContent() {
       <WorkspaceRecovery />
       <WorkspaceConnection />
       <WorkspaceTransitions />
+      <LibraryUpgrade />
       <main className="workspace-content">
         <section data-overlay-workspace="true" className={library ? 'workspace-page-library' : 'workspace-page'}><WorkspaceEntrance route={settings ? '/settings' : location.pathname}><Outlet /></WorkspaceEntrance></section>
       </main>

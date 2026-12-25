@@ -138,10 +138,8 @@ export async function verifyTidal({ pick, desktop, web, home, library, idle, sta
       const fields={'记录作者':'海港工作室','记录来源':'合成样稿','记录版本':'七月内场','使用范围':'限内部校对','核对依据':'内部核对单 HD-07'}
       for(const [name,text] of Object.entries(fields))await textbox(inspector,name).fill(text)
       const upgrade=inspector.getByRole('checkbox',{name:/升级到 v18/})
-      await visible(upgrade)
-      requireThat(!await upgrade.isChecked()&&await button(inspector,'保存使用说明').isDisabled(),'Unconfirmed usage migration')
+      requireThat(await upgrade.count()===0,'A new library asked for an upgrade')
       await inspector.getByRole('checkbox',{name:/已按依据核对/}).check()
-      await upgrade.check()
       await button(inspector,'保存使用说明').click()
       await visible(exact(inspector,'使用说明已保存。'))
       await visible(inspector.getByText(/人工记录与文件信息存在差异/))

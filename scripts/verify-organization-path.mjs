@@ -202,7 +202,7 @@ export async function verifyOrganization({pick,transcription=false,background=fa
     await textbox(web,'修正后的标签').fill('叶片')
     await web.keyboard.press('Enter')
     const review=region(web,'确认保存标签选择')
-    await visible(review.getByText(/v11/))
+    requireThat(await review.getByText(/升级|v11/).count()===0,'A new library asked for an upgrade')
     const active=async locator=>{
       requireThat(await locator.evaluate(el=>{
         const r=el.getBoundingClientRect()

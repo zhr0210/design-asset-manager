@@ -1,6 +1,6 @@
 import {checkCorrection,correctOcr as persistCorrection} from '../ocr/ocr-storage'
 import {applyTranscriptionSchema} from '../ocr/transcription.schema'
-import {isKnownLibrarySchemaVersion} from './library-schema-version'
+import {isKnownLibrarySchemaVersion,readLibraryFormat} from './library-schema-version'
 import {applyVectorLibrarySchema} from './vector-library.schema'
 import {applyCreativeSchema} from './creative-notes.schema'
 import {checkCreativeSave,persistCreativeNote,revokedReview} from './creative-notes'
@@ -297,6 +297,25 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
     })
   }
 
+  const upgradeLibrary: ActiveLibraryHost['upgradeLibrary'] = input => maintain(null, async (active, prepareBackup) => {
+    const check = () => {
+      if (!isCurrent(active) || active.identity !== input.libraryIdentity || active.generation !== input.generation) throw access.hostError('library-generation-conflict')
+    }
+    check()
+    if (!readLibraryFormat(active).outdated) return readLibraryFormat(active)
+    const backup = await prepareBackup(check)
+    await commit(active, backup, () => {
+      check()
+      const version = Number(active.database.pragma('user_version', { simple: true }))
+      applyCreativeSchema(active.database)
+      if (version < 10) seedTagCurrent(access.executionBinding(active))
+      access.hooks?.afterDdl?.()
+      assertLibraryDataSchema(active.database)
+      access.hooks?.beforeCommit?.()
+    })
+    return readLibraryFormat(active)
+  })
+
   const saveAssetUsage:ActiveLibraryHost['saveAssetUsage']=async input=>{
     const request=validateUsageSave(input)
     const verify=async(active:B)=>{
@@ -475,5 +494,5 @@ export function createHostSchemaMaintenance<B extends MaintenanceBinding>(
   const saveTagIntent: ActiveLibraryHost['saveTagIntent'] = (input, signal) => persistTagIntents([input], active => existingTagIntent(active, input), active => insertTagIntent(active, input), signal)
   const saveTagBatch: ActiveLibraryHost['saveTagBatch'] = (input, signal) => persistTagIntents(tagBatchInputs(input), active => existingTagBatch(active, input), active => insertTagBatch(active, input), signal)
 
-  return { correctOcr,enableVectorIntake,saveCreativeNote,saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
+  return { upgradeLibrary,correctOcr,enableVectorIntake,saveCreativeNote,saveAssetUsage,writeSmartFilter,writeWorkSet, enableWorkMedia,enableTagExecution, enableBasicAnalysis, configureBackgroundExecution, configureBackgroundAnalysis, configureBackgroundOcr, decideTag, saveTagIntent, saveTagBatch, revokeBackgroundOcr, isAdmissionClosed: () => admissionClosed }
 }

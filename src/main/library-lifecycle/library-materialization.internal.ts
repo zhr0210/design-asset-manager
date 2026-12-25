@@ -45,13 +45,16 @@ interface OwnedEntry {
   node: { dev: bigint; ino: bigint; mode: bigint; birthtimeNs: bigint }
 }
 
+/** 'current' has every table from the start, so the owner is never asked to upgrade a library they just made. */
+export type NewLibraryFormat = 'initial' | 'current'
+
 export interface MaterializedLibrary {
   root: string
   targetState: 'missing' | 'empty'
   ownedEntries: OwnedEntry[]
 }
 
-export async function materializeLibrary(targetDirectory: string, review: LibraryCreationReview, receipt: string, onCreationClaimed?: (rootDirectory: string) => void | Promise<void>, onBootstrapLocked?: (controlDirectory: string) => void | Promise<void>): Promise<MaterializedLibrary> {
+export async function materializeLibrary(targetDirectory: string, review: LibraryCreationReview, receipt: string, onCreationClaimed?: (rootDirectory: string) => void | Promise<void>, onBootstrapLocked?: (controlDirectory: string) => void | Promise<void>, format: NewLibraryFormat = 'initial'): Promise<MaterializedLibrary> {
   const target = path.resolve(targetDirectory)
   const rootState = review.targetState
   const root = target
@@ -109,7 +112,10 @@ export async function materializeLibrary(targetDirectory: string, review: Librar
       const result = await acquired.lock.lease.runWhileHeld(async () => {
         if (!await ownsEntry(ownedEntries.find((entry) => entry.path === databasePath)!)) throw new ActiveLibraryHostError('library-recovery-required', 'The new Library database claim changed.')
         const dataDatabase = new Database(databasePath, { fileMustExist: true, timeout: 0 })
-        try { initializeLibraryDataSchema(dataDatabase) } finally { dataDatabase.close() }
+        try {
+          initializeLibraryDataSchema(dataDatabase)
+          if (format === 'current') dataDatabase.transaction(() => applyCreativeSchema(dataDatabase))()
+        } finally { dataDatabase.close() }
         return true
       })
       if (result.kind !== 'completed') throw new ActiveLibraryHostError('library-lock-invalid', 'The new Library write authority could not be acquired.')
@@ -218,7 +224,7 @@ export function initializeLibraryDataSchema(database: Database.Database): void {
     CREATE_TAG_GROUP_ITEMS_TABLE, CREATE_TAG_SUGGESTIONS_TABLE
   ].join('\n'))
   initializeSqliteAssetTrashSchema(database)
-  // Keep the first Active Library closed to AI: no worker/task tables or queue is initialized.
+  // The oldest supported format. Later formats are applied on top of it.
   database.pragma('user_version = 1')
 }
 

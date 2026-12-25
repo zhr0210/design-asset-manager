@@ -23,3 +23,4 @@
 | [0289 · Managed Original Extensions Follow Verified Real Format Evidence](../../0289-managed-original-extensions-follow-verified-real-format-evidence.md) | Spec-candidate | 原文未显式标状态 |
 | [0290 · Managed Original Path Overflow Shrinks Only The Readable Stem](../../0290-managed-original-path-overflow-shrinks-only-the-readable-stem.md) | Spec-candidate | 原文未显式标状态 |
 | [0291 · Managed Original Paths Use Conservative Portable And Windows Budgets](../../0291-managed-original-paths-use-conservative-portable-and-windows-budgets.md) | Spec-candidate | 原文未显式标状态 |
+| [0498 · 新素材库直接用最新格式，旧库打开时只问一次升级](../../0498-new-libraries-use-the-current-format-and-old-ones-upgrade-once.md) | Core | accepted |

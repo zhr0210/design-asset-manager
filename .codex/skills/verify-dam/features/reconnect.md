@@ -19,7 +19,7 @@ Preconditions: [四图收录](intake.md)完成，使用本次新建的浏览器�
 
 `./.codex/skills/verify-dam/verify.mjs reconnect`
 
-- **断线**　名称填「六月核对」，出现升级提示时明确确认。在点击「保存智能筛选」前将该测试浏览器设为离线。检查 `offline-draft` 明示草稿暂存失败且尚未发送。
+- **断线**　名称填「六月核对」。在点击「保存智能筛选」前将该测试浏览器设为离线。检查 `offline-draft` 明示草稿暂存失败且尚未发送。
 - **恢复**　恢复网络并等状态校准结束。确认同一页输入保留，桌面没有该筛选。网页手动保存一次，核对 `reconnected` 与桌面列表。
 - **重启**　保留旧标签退出 Host。对照 `host-stopped`、两端 `confirmed-after-restart` 和 `previous-host-disconnected`。新会话打开筛选仅命中六月版，旧标签仍断开。
 

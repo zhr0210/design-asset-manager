@@ -1,3 +1,4 @@
+import type { LibraryFormat } from './library-format.contract'
 import type {BackgroundOcrScope,BackgroundOcrSession,BackgroundOcrSnapshot,BackgroundOcrPermission,BackgroundOcrClaim,BackgroundOcrCommit,BackgroundOcrReceipt} from './background-ocr.contract'
 import type {BasicRequest,BasicClaim,BasicScope,CaptionEvidence,CaptionOutput,BasicAttempts,BasicRecovery} from './basic-analysis.contract'
 import type {BackgroundExecutionConfiguration,BackgroundExecutionClaim,BackgroundExecutionSnapshot,BackgroundRecoveryDecision} from './background-analysis.contract'
@@ -260,6 +261,9 @@ export interface ActiveLibraryHost {
   saveCreativeNote(input:CreativeSave,approval?:CreativeApproval):Promise<CreativeSnapshot>
   readAssetUsage(scope: UsageRead): Promise<UsageSnapshot>
   saveAssetUsage(input: UsageSave): Promise<UsageSnapshot>
+  readLibraryFormat(): Promise<LibraryFormat>
+  /** Backs the database up, then brings it to the current format in one transaction. */
+  upgradeLibrary(scope: OrganizationScope): Promise<LibraryFormat>
   readSmartFilters(scope:SmartFilterRead):Promise<SmartCatalog>
   writeSmartFilter(input:SmartFilterWrite):Promise<SmartCatalog>
   readAiFolders(scope:OrganizationScope):Promise<AiFolderSummary[]>

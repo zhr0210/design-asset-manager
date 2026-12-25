@@ -401,6 +401,7 @@
     "test-notebook-session": "node scripts/run-ts-test.mjs scripts/notebook-session.test.ts",
     "test-asset-usage-review": "node scripts/run-ts-test.mjs scripts/asset-usage-review.test.ts",
     "test-asset-usage-host": "node scripts/run-electron-node-test.mjs scripts/asset-usage-host.test.ts",
+    "test-library-format": "node scripts/run-electron-node-test.mjs scripts/library-format.test.ts",
     "test-library-asset-usage": "node scripts/run-ts-test.mjs scripts/library-asset-usage.test.ts",
     "test-library-examples": "node scripts/run-ts-test.mjs scripts/library-example-search.test.ts",
     "test-query-file-grants": "node scripts/run-ts-test.mjs scripts/query-file-grants.test.ts",

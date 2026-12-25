@@ -7,6 +7,7 @@ import {OCR_RUNTIME_CHANGED} from '../contracts/asset-ocr.contract'
 import type { WorkspaceDraftApi, WorkspaceDraftInput, WorkspaceDraftScope } from '../contracts/workspace-draft.contract'
 import type { TransitionReview } from '../contracts/workspace-transition.contract'
 import {CREATIVE_READ,CREATIVE_SAVE,type CreativeRead,type CreativeSave,type CreativeSnapshot} from '../contracts/creative-notes.contract'
+import { LIBRARY_FORMAT_READ, LIBRARY_FORMAT_UPGRADE, type LibraryFormat } from '../contracts/library-format.contract'
 import {ASSET_USAGE_READ,ASSET_USAGE_SAVE,type UsageRead,type UsageSave,type UsageSnapshot} from '../contracts/asset-usage.contract'
 import {SMART_FILTER_READ,SMART_FILTER_WRITE,type SmartFilterRead,type SmartFilterWrite,type SmartCatalog} from '../contracts/smart-filter.contract'
 import {AI_FOLDERS_READ,type AiFolderSummary,type PreviewColorRequest,ORGANIZATION_COLORS,ORGANIZATION_READ,ORGANIZATION_WRITE,type OrganizationScope,type OrganizationWrite} from '../contracts/library-organization.contract'
@@ -351,6 +352,8 @@ return Object.freeze({
     saveCreativeNote:(input:CreativeSave):Promise<WorkResult<CreativeSnapshot>>=>transport.invoke(CREATIVE_SAVE,input),
     assetUsage:(scope:UsageRead):Promise<WorkResult<UsageSnapshot>>=>transport.invoke(ASSET_USAGE_READ,scope),
     saveAssetUsage:(input:UsageSave):Promise<WorkResult<UsageSnapshot>>=>transport.invoke(ASSET_USAGE_SAVE,input),
+    format:():Promise<WorkResult<LibraryFormat>>=>transport.invoke(LIBRARY_FORMAT_READ),
+    upgradeFormat:(scope:OrganizationScope):Promise<WorkResult<LibraryFormat>>=>transport.invoke(LIBRARY_FORMAT_UPGRADE,scope),
     smartFilters:(scope:SmartFilterRead):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_READ,scope),
     saveSmartFilter:(input:SmartFilterWrite):Promise<SmartFilterResult>=>transport.invoke(SMART_FILTER_WRITE,input),
     aiFolders:(scope:OrganizationScope):Promise<{success:true;value:AiFolderSummary[]}|{success:false;error:string}> =>
