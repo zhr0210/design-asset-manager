@@ -52,9 +52,9 @@ async function snapshot(a: Binding): Promise<Snapshot> {
     (db.prepare('SELECT sqlite_version() AS version').get() as { version: string }).version !== VERIFIED_SQLITE_VERSION ||
     (db.prepare('SELECT sqlite_source_id() AS source').get() as { source: string }).source !== VERIFIED_SQLITE_SOURCE) return tagIntentFail('TAG_INTENT_BACKUP_UNSUPPORTED')
   const nativeFile=localRequire.resolve('better-sqlite3/build/Release/better_sqlite3.node')
-  if (await digestFile(nativeFile)!==VERIFIED_NATIVE_SHA256 ||
-    (await fs.statfs(a.control,{bigint:true})).type!==26n ||
-    (await qualifyMacLocalVolume(a.control,a.identity)).kind!=='qualified') return tagIntentFail('TAG_INTENT_BACKUP_UNSUPPORTED')
+  if (await digestFile(nativeFile)!==VERIFIED_NATIVE_SHA256) return tagIntentFail('TAG_INTENT_BACKUP_UNSUPPORTED')
+  const volume=await qualifyMacLocalVolume(a.control,a.identity)
+  if (volume.kind!=='qualified' || volume.fileSystem!=='apfs') return tagIntentFail('TAG_INTENT_BACKUP_UNSUPPORTED')
   const attached = db.pragma('database_list') as Array<{ name: string }>
   if (attached.some(d => d.name !== 'main' && d.name !== 'temp')) return tagIntentFail('TAG_INTENT_BACKUP_UNSUPPORTED')
   await assertExistingDirectoryInsideManagedRoot(a.root,a.control)
