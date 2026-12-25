@@ -515,9 +515,21 @@ async function verifyWelcome() {
   begin('desktop · choose where AI runs, and continue without it')
   requireThat(await button(desktop, '继续').isDisabled(), 'Continued without a choice')
   await role(desktop, 'radio', '这台电脑').click()
-  requireThat(await textbox(desktop, '主机地址').inputValue() === '127.0.0.1:18080', 'Expected the local address')
-  for (const model of ['MiniCPM-V', 'EmbeddingGemma 2', 'Qwen4-35B-A3B']) await visible(exact(desktop, model))
   await proof(desktop, 'guide-this-computer')
+  if (process.arch === 'arm64') {
+    // Downloads are cut off here, so one click ends with a reason and a way to try again instead of fetching 3 GB.
+    await app.evaluate(({ session }) => session.fromPartition('dam-public-model-download', { cache: false }).setProxy({ proxyRules: 'http://127.0.0.1:9' }))
+    await button(desktop, '一键安装').click()
+    await visible(button(desktop, '暂停'))
+    await visible(desktop.getByText('连不上 GitHub', { exact: false }))
+    await visible(button(desktop, '重试'))
+    await proof(desktop, 'guide-install-stopped')
+    await button(desktop, '移除…').click()
+    await button(desktop, '移除模型').click()
+    await visible(button(desktop, '一键安装'))
+  }
+  await role(desktop, 'radio', '我的另一台电脑').click()
+  for (const model of ['MiniCPM-V', 'EmbeddingGemma 2', 'Qwen4-35B-A3B']) await visible(exact(desktop, model))
   await role(desktop, 'radio', '云端服务').click()
   await visible(button(desktop, '添加云服务'))
   await proof(desktop, 'guide-cloud')

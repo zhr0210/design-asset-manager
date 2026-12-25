@@ -1,0 +1,9 @@
+.local-progress { display: grid; gap: 8px; padding: 14px 16px; font-size: 12px; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+.local-progress progress { appearance: none; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--ui-surface-muted); }
+.local-progress progress::-webkit-progress-bar { background: var(--ui-surface-muted); }
+.local-progress progress::-webkit-progress-value { border-radius: 3px; background: var(--ui-accent); transition: inline-size .4s; }
+.local-progress progress:indeterminate { background: linear-gradient(90deg, var(--ui-surface-muted) 30%, var(--ui-accent) 50%, var(--ui-surface-muted) 70%) 0 / 200% 100%; }
+@media (prefers-reduced-motion: no-preference) { .local-progress progress:indeterminate { animation: local-progress 1.6s linear infinite; } }
+@media (prefers-reduced-motion: reduce) { .local-progress progress::-webkit-progress-value { transition: none; } }
+@media (forced-colors: active) { .local-progress progress { appearance: auto; } }
+@keyframes local-progress { from { background-position: 200% 0; } to { background-position: 0 0; } }

@@ -127,15 +127,18 @@ export function createInferenceHost(d: {
   function model(role: HostRole): HostModel | null {
     return record()?.models.find(m => m.role === role && supportsHostRole(role, m.name)) ?? null
   }
+  /** The connection may lead back to this computer, and then no other machine is involved. */
+  const here = () => /^http:\/\/127\./.test(record()?.origin ?? '')
   function readiness(role: HostRole): { ready: boolean; reason: string } {
+    const service = here() ? '本机的 AI 服务' : '推理主机'
     if (checkedAt === null || now() - checkedAt > FRESH_MS) void refresh()
     const wanted = model(role)
-    if (!wanted) return { ready: false, reason: '推理主机没有提供这项能力。' }
-    if (state === 'rejected') return { ready: false, reason: '推理主机拒绝了访问密钥，请在设置中重新连接。' }
-    if (state === 'offline') return { ready: false, reason: '推理主机离线，恢复连接后自动继续。' }
-    if (state === 'checking') return { ready: false, reason: '正在检查推理主机。' }
-    if (!matches(wanted)) return { ready: false, reason: '主机上的模型已更换，请在设置中重新确认。' }
-    return { ready: true, reason: '在你的推理主机上运行。' }
+    if (!wanted) return { ready: false, reason: service + '没有提供这项能力。' }
+    if (state === 'rejected') return { ready: false, reason: service + '拒绝了访问密钥，请在设置中重新连接。' }
+    if (state === 'offline') return { ready: false, reason: here() ? '本机的 AI 服务还没有启动，启动后自动继续。' : '推理主机离线，恢复连接后自动继续。' }
+    if (state === 'checking') return { ready: false, reason: '正在检查' + service + '。' }
+    if (!matches(wanted)) return { ready: false, reason: '模型已更换，请在设置中重新确认。' }
+    return { ready: true, reason: here() ? '在这台电脑上运行。' : '在你的推理主机上运行。' }
   }
   const poll = setInterval(() => void refresh(), 30000)
   poll.unref?.()
@@ -165,7 +168,7 @@ export function createInferenceHost(d: {
       const settings = d.settings.getSettings()
       const previous = settings.aiBackends?.find(b => b.id === INFERENCE_HOST_ID)
       const backend: AiBackendConfig = {
-        id: INFERENCE_HOST_ID, name: '推理主机', type: 'openai-compatible', enabled: Boolean(analysis), baseUrl: origin + '/v1',
+        id: INFERENCE_HOST_ID, name: /^http:\/\/127\./.test(origin) ? '这台电脑' : '推理主机', type: 'openai-compatible', enabled: Boolean(analysis), baseUrl: origin + '/v1',
         transport: 'legacy', providerKind: 'openai-compatible', authMode: 'api-key', processingLocation: 'own-host',
         credentialRef: INFERENCE_HOST_ID, credentialRevision: previous?.credentialRevision ?? await d.connections.storedRevision(INFERENCE_HOST_ID),
         ...(analysis ? { defaultModel: analysis.name } : {}), timeoutMs: 120000, priority: 0,

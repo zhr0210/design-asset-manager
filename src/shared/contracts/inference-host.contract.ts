@@ -33,9 +33,9 @@ export interface InferenceHostApi {
   disconnect(): Promise<InferenceHostStatus>
 }
 
-/** Where work runs, in the words shown to the owner. */
+/** Where work runs, in the words shown to the owner. The service may be on this computer or on another one of theirs. */
 export function processingPlace(location: 'local' | 'external', backendId: string | undefined) {
-  return location === 'local' ? '本机' : backendId === INFERENCE_HOST_ID ? '推理主机' : '外部服务'
+  return location === 'local' ? '本机' : backendId === INFERENCE_HOST_ID ? '自己的推理服务' : '外部服务'
 }
 
 export const hostErrors: Record<string, string> = {

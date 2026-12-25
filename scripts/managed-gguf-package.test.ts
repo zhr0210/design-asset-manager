@@ -52,6 +52,11 @@ await test('MiniCPM probe pins its separate projector-capable build without swit
     assert.deepEqual(requests,['https://github.com/ggml-org/llama.cpp/releases/download/b13360/llama-b13360-bin-macos-arm64.tar.gz'])
     assert.deepEqual(packages.status().installed,[])
     assert.equal(packages.status().release,'b13360')
+    // A package that does not verify can be forgotten, leaving only the store itself.
+    assert.equal((await fs.readdir(path.join(root,'owned'))).length,2)
+    await packages.reset('macos-arm64')
+    assert.deepEqual(await fs.readdir(path.join(root,'owned')),['.dam-native-runtime-store'])
+    assert.equal(database.prepare('SELECT count(*) FROM managed_gguf_packages').pluck().get(),0)
   } finally {
     database.close()
     await fs.rm(root,{recursive:true,force:true})

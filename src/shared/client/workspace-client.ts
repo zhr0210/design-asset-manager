@@ -140,6 +140,7 @@ type SmartFilterResult = {success:true;value:SmartCatalog} | {success:false;erro
 
 import { assistantClient } from './assistant.client'
 import { inferenceHostClient } from './inference-host.client'
+import { localInferenceClient } from './local-inference.client'
 
 export function createWorkspaceClient(transport: WorkspaceTransport) {
 type Connection = { connected: boolean; reconciling?: boolean }
@@ -151,6 +152,7 @@ const legacyClient=createLegacyReadOnlyWorkspaceClient({invoke:(channel,request)
 return Object.freeze({
   assistant: assistantClient(transport),
   inferenceHost: inferenceHostClient(transport),
+  localInference: localInferenceClient(transport),
   transitions: {
     ready: (input: { draftWriterId: string }) => transport.invoke('workspace:ready', input),
     acknowledge: (request: { id: string; ok: boolean; transient: boolean }) => transport.invoke('workspace:flush-ack', request),

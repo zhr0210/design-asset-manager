@@ -38,7 +38,7 @@ function textFallbackReason(error:unknown) {
     case 'RETRIEVAL_RUNTIME_BUSY':case 'AI_MEMORY_WAIT':case 'LOCAL_OOM':case 'RETRIEVAL_RESOURCE_ESTIMATE_EXCEEDED':
       return '图文运行器忙或可用资源不足。'
     case 'RETRIEVAL_HOST_UNREACHABLE':
-      return '推理主机暂时连不上，先按文字查找。'
+      return '推理服务暂时连不上，先按文字查找。'
     case 'RETRIEVAL_WARMING_UP':
       return '搜索模型正在启动，先按文字查找。'
     case 'RETRIEVAL_QUERY_TOO_LONG':

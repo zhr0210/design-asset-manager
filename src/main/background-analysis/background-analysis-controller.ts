@@ -110,7 +110,7 @@ export function createBackgroundAnalysisController(deps: {
       else {
         status = await deps.basic.readiness(rule);
         if (status.ready && rests(rule.backendId))
-          status = { ready: false, reason: "推理主机正忙、内存不足或暂时离线，稍后自动继续。" };
+          status = { ready: false, reason: "推理服务正忙、内存不足或暂时离线，稍后自动继续。" };
       }
       capabilityReadiness.push({ capability, ...status });
     }
@@ -337,7 +337,7 @@ export function createBackgroundAnalysisController(deps: {
               "重新打开素材库后继续生效。结果只作为建议，不覆盖你确认的标签和写的描述。\n" +
               describeRules(rules.filter(r => r.enabled), deps.basic?.serviceName) +
               (rules.some(r => r.enabled && r.location === "external" && r.backendId === INFERENCE_HOST_ID)
-                ? "\n会把图片预览发送到你的推理主机，不产生服务费用。"
+                ? "\n会把图片预览交给你自己的推理服务，不产生服务费用。"
                 : "") +
               (rules.some(r => r.enabled && reservedCalls(r) > 0)
                 ? `\n将发送图片预览到云服务。每天最多预留 ${dailyCallLimit} 次调用，每项预留 2 次。可能计费，取消后远端仍可能完成计算。`

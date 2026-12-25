@@ -101,12 +101,14 @@ export default function AutomationPanel({ host }: { host: InferenceHostStatus | 
   // Work pauses for a moment between pictures. Name a reason only once nothing has moved for a while.
   if (moved.current.done !== done) moved.current = { done, at: Date.now() }
   const stalled = Date.now() - moved.current.at > 15000
-  const progress = !enabled ? '已关闭' : outdated ? '已暂停：模型或主机已更换，请确认后继续。' : waiting && left && stalled ? waiting : left ? `正在整理，已完成 ${done} 项，还剩 ${left} 项` : done ? `已完成 ${done} 项` : '等待新素材'
+  // Rules keep their own service, so work on another one goes on without a default model or a host.
+  const gone = !model && !host?.configured && Boolean(policy?.rules.filter(rule => rule.enabled).every(rule => rule.backendId === INFERENCE_HOST_ID))
+  const progress = !enabled ? '已关闭' : gone ? (left ? `等待可用的 AI，还剩 ${left} 项` : '等待可用的 AI') : outdated ? '已暂停：模型已更换，请确认后继续。' : waiting && left && stalled ? waiting : left ? `正在整理，已完成 ${done} 项，还剩 ${left} 项` : done ? `已完成 ${done} 项` : '等待新素材'
   return <Group title="自动整理" aria-label="自动整理" footer="开启后整理已有和新收录的图片，不会覆盖你确认的标签和写的描述。">
     <Row label="自动整理素材" detail={<span role="status">{progress}{stuck > 0 && <> · <Link to={appPath('ai-background')}>{stuck} 项没有完成</Link></>}</span>}>
       <Switch label="自动整理素材" checked={enabled || Boolean(review)} disabled={busy || (!enabled && !model) || !view.canConfigure} onChange={on => review ? cancel() : void prepare(on)} />
     </Row>
-    {!model && <Row label="先连接自己的主机" detail={host?.configured ? '主机没有提供看图模型。' : '连接后就能自动整理，也可以在“任务用哪个模型”里选别的服务。'} />}
+    {!model && <Row label="先安装或连接 AI" detail={host?.configured ? '当前连接没有提供看图模型。' : '准备好后就能自动整理，也可以在“任务用哪个模型”里选别的服务。'} />}
     {model && BASIC_CAPABILITIES.map(capability => <Row key={capability} label={names[capability]}>
       <Switch label={names[capability]} checked={wanted[capability]} disabled={busy || Boolean(review) || !view.canConfigure}
         onChange={on => {
@@ -123,7 +125,7 @@ export default function AutomationPanel({ host }: { host: InferenceHostStatus | 
       <p style={{ whiteSpace: 'pre-line' }}>{review.notice}</p>
       <div className="ui-actions"><Button variant="primary" disabled={busy} onClick={() => void confirm()}>{busy ? '正在保存…' : '开始自动整理'}</Button><Button disabled={busy} onClick={cancel}>取消</Button></div>
     </div>}
-    {own && coverage && <Row label="按意思搜索的索引" detail="连接主机后自动更新，搜索框会用到它。">
+    {own && coverage && <Row label="按意思搜索的索引" detail="AI 就绪后自动更新，搜索框会用到它。">
       <span className="ui-meta" role="status">{coverage.total === 0 ? '等待素材' : coverage.indexed >= coverage.total ? `${coverage.total} 份都已建立` : `已建立 ${coverage.indexed} / ${coverage.total}`}</span>
     </Row>}
     {(error || readError) && <Notice tone="danger">{error || readError}</Notice>}

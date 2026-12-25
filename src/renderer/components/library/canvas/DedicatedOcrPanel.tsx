@@ -134,7 +134,7 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
   {currentText?<p className="ocr-content">{currentText}</p>:<p className="subtle">{edited?'文字已修订为空。':dedicated?'当前预览未检出文字。':api&&!snapshot?(error?'暂时无法检查画面文字。':'正在读取画面文字…'):''}</p>}
   {api?<>
    <div className="ocr-actions"><button disabled={busy||running||!status?.configured||ids.length>8||editing||!!review||selectingRegion} onClick={()=>void act(prepareFull)}>{dedicated?'重新识别文字':`识别文字${ids.length>1?`（${ids.length} 份）`:''}`}</button></div>
-   {!status?.configured&&<small className="subtle">连接自己的推理主机，或选择本机可信的文字识别工具。</small>}
+   {!status?.configured&&<small className="subtle">到“设置 → AI”安装或连接推理服务，或选择本机可信的文字识别工具。</small>}
    {ids.length>8&&<p className="subtle">每批最多 8 份素材，请缩小选择范围。</p>}
    {busy&&<p role="status">正在准备识别…</p>}
    {review&&<div className="ocr-review" role="region" aria-label="确认识别文字">
@@ -190,7 +190,7 @@ export function DedicatedOcrPanel({asset,scope,assetIds,memberApi,preview}:{prev
   </>:<p className="subtle">当前窗口不支持文字识别。</p>}
   {(error||statusError)&&<p role="alert">{error||statusError}<button onClick={()=>{setError('');setStatusError('');void read();void loadStatus()}}>重试</button></p>}{message&&<p role="status">{message}</p>}
   {(dedicated||snapshot?.visual||currentText)&&<details className="ocr-details"><summary>识别详情</summary>
-  <small className="subtle">{dedicated?(byModel?'推理主机识别':'本机识别'):'AI 读图'}{edited?' · 已修订':''}</small>
+  <small className="subtle">{dedicated?(byModel?'推理服务识别':'本机识别'):'AI 读图'}{edited?' · 已修订':''}</small>
   {api&&status?.configured&&<div className="ocr-actions"><button disabled={busy||running||selectingRegion} onClick={()=>void act(async()=>{const version=life.current,request=++statusSequence.current;const value=accept(await api.configure());if(version===life.current&&request===statusSequence.current)setStatus(value)})}>选择识别工具</button></div>}
   </details>}
  </section>

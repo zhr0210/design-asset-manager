@@ -39,6 +39,7 @@ import { createTagIntentController } from './independent-tags/tag-intent-control
 import {createOcrRuntime} from './ocr/ocr-runtime'
 import {createManagedVisionRuntime,MANAGED_VISION_ID} from './services/ai-runtime/managed-vision-runtime'
 import {createPublicModelFetch} from './model-library-workspace/electron-public-model-network'
+import type {PublicModelFetch} from './model-library-workspace/huggingface-model-source'
 import {createManagedModelLibrary,type ManagedModelLibrary} from './model-library-workspace/managed-model-library'
 import {createManagedGgufPackages,assertNativeRuntimeUrl} from './services/ai-runtime/managed-gguf-packages'
 import {parseManagedModelAction} from '../shared/contracts/managed-model-library.contract'
@@ -55,6 +56,8 @@ import {createHostAssistant} from './assistant/host-assistant-runtime'
 import {createInferenceHost,type InferenceHost} from './inference-host/inference-host'
 import {invokeHostVision} from './inference-host/host-vision'
 import {createAutoIndex} from './inference-host/auto-index'
+import {createLocalInference,type LocalInference} from './local-inference/local-inference'
+import {LOCAL_INFERENCE_CHANGED,unsupportedLocalInference} from '../shared/contracts/local-inference.contract'
 import {createHostOcr,routeOcr} from './inference-host/host-ocr'
 import {createHostEmbeddingRuntime,routeRetrieval,type HostEmbeddingRuntime} from './retrieval-workspace/host-embedding-runtime'
 import {prepareVisualJpeg} from './visual-ai/visual-preparation'
@@ -162,6 +165,7 @@ let managedModels:ManagedModelLibrary|undefined
 let retrievalModels:RetrievalModelLibrary|undefined
 let retrievalRuntime:RetrievalRuntime|undefined
 let inferenceHost:InferenceHost|undefined
+let localInference:LocalInference|undefined
 let hostEmbeddings:HostEmbeddingRuntime|undefined
 let hostAssistant:ReturnType<typeof createHostAssistant>|undefined
 let retrievalRoute:ReturnType<typeof routeRetrieval>|undefined
@@ -587,6 +591,7 @@ const shutdownCoordinator = new ShutdownCoordinator({
     await managedModels?.drain()
     await retrievalModels?.drain()
     await libraryQuiescence.drainForShutdown()
+    await localInference?.close()
     await legacyRuntime?.drain()
     await aiDeviceSampler?.stop()
     await localServer?.close()
@@ -924,7 +929,7 @@ function setupIpcHandlers() {
   managedVision?.recheck()
   inferenceHost=createInferenceHost({database:appStorage.database,settings:settingsService,connections:aiConnections,changed:()=>{
     void workspaceAssistant.recheck();void autoIndex?.check()
-    publishWorkspaceEvent(INFERENCE_HOST_CHANGED);publishWorkspaceEvent('retrieval-models:changed');publishWorkspaceEvent('settings:changed');publishWorkspaceEvent(OCR_RUNTIME_CHANGED)
+    publishWorkspaceEvent(INFERENCE_HOST_CHANGED);publishWorkspaceEvent(LOCAL_INFERENCE_CHANGED);publishWorkspaceEvent('retrieval-models:changed');publishWorkspaceEvent('settings:changed');publishWorkspaceEvent(OCR_RUNTIME_CHANGED)
   }})
   hostAssistant=createHostAssistant(inferenceHost)
   hostEmbeddings=createHostEmbeddingRuntime({database:appStorage.database,host:inferenceHost,runner:join(app.isPackaged?process.resourcesPath:__dirname,'ai-service/tools/retrieval_worker.py'),
@@ -936,6 +941,21 @@ function setupIpcHandlers() {
   registerWorkspaceCommand('inference-host:confirm',(_context,receipt)=>inferenceHost!.confirm(receipt))
   registerWorkspaceCommand('inference-host:refresh',async()=>{await inferenceHost!.refresh();return inferenceHost!.status()})
   registerWorkspaceCommand('inference-host:disconnect',()=>inferenceHost!.disconnect())
+  const localSupported=process.platform==='darwin'&&process.arch==='arm64',localChanged=()=>publishWorkspaceEvent(LOCAL_INFERENCE_CHANGED)
+  if(localSupported) {
+    // A synthetic profile shows the same screens and never reaches the network.
+    const localFetch=(approve?:(url:string)=>void):PublicModelFetch=>syntheticE2e?async()=>{throw Error('MODEL_SOURCE_UNAVAILABLE')}
+      :createPublicModelFetch(options=>net.request({...options,session:session.fromPartition('dam-public-model-download',{cache:false})}),approve)
+    const root=join(app.getPath('userData'),'local-inference')
+    fs.mkdirSync(root,{recursive:true,mode:0o700})
+    localInference=createLocalInference({database:appStorage.database,root,host:inferenceHost,changed:localChanged,fetch:localFetch(),
+      engine:createManagedGgufPackages({database:appStorage.database,root:join(root,'engine'),fetch:localFetch(assertNativeRuntimeUrl),changed:()=>{},miniCpmProbe:true,table:'local_inference_engine'})})
+    localInference.start()
+  }
+  registerWorkspaceCommand('local-inference:read',()=>localInference?.status()??unsupportedLocalInference)
+  registerWorkspaceCommand('local-inference:install',()=>localInference?.install()??unsupportedLocalInference)
+  registerWorkspaceCommand('local-inference:pause',()=>localInference?.pause()??unsupportedLocalInference)
+  registerWorkspaceCommand('local-inference:remove',()=>localInference?.remove()??unsupportedLocalInference)
   aiAcceptance=createAcceptanceService({directory:join(app.getPath('userData'),'ai-acceptance'),settings:settingsService,connections:aiConnections,admission:visualAdmission,isSynthetic:Boolean(syntheticE2e)})
   visualAi = createVisualAiController({provider:aiConnections.provider, host: activeLibraryHost, admission:visualAdmission, settings: () => settingsService.getSettings(), onChanged: scope => {
     publishWorkspaceEvent(EVENT_VISUAL_AI_UPDATED, scope)

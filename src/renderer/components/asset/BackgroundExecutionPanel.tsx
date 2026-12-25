@@ -442,7 +442,7 @@ function ExecutionSettings({
         </div>
       )}
       <p>
-        今日云端已预留 {view.execution?.budgetUsed ?? 0}/{p.dailyCallLimit} 次调用；推理主机和本机不占用这个次数。
+        今日云端已预留 {view.execution?.budgetUsed ?? 0}/{p.dailyCallLimit} 次调用；自己的推理服务和本机不占用这个次数。
       </p>
       {view.capabilityReadiness?.map(r => (
         <p key={r.capability}>

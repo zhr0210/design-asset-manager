@@ -424,6 +424,7 @@
     "measure-local-residency": "node scripts/run-ts-test.mjs scripts/measure-local-residency.ts",
     "test-host-gateway": "node --test scripts/host-gateway.test.mjs",
     "test-inference-host": "node scripts/run-electron-node-test.mjs scripts/inference-host.test.ts",
+    "test-local-inference": "node scripts/run-electron-node-test.mjs scripts/local-inference.test.ts",
     "test-retrieval-residency": "node scripts/run-electron-node-test.mjs scripts/retrieval-residency.test.ts",
     "test-retrieval-space-migration": "node scripts/run-electron-node-test.mjs scripts/retrieval-space-migration.test.ts",
     "test-retrieval-search-continuity": "node scripts/run-electron-node-test.mjs scripts/retrieval-search-continuity.test.ts",

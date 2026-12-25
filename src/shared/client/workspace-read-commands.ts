@@ -1,6 +1,6 @@
 /** Reads may reconcile an interrupted connection. Unknown commands stay blocked. */
 const reads = new Set([
-  'vectors:stored', 'assistant:models', 'assistant:status', 'assistant:read', 'inference-host:read',
+  'vectors:stored', 'assistant:models', 'assistant:status', 'assistant:read', 'inference-host:read', 'local-inference:read',
   'app:build-identity', 'app:capabilities',
   'workspace:transition-pending', 'drafts:list', 'files:pending',
   'library:inspect', 'library:add:inspect', 'library:media:read-preview',

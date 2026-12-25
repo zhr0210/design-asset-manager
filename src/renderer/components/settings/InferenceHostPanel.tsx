@@ -6,12 +6,12 @@ import { hostErrorMessage, type HostModelState, type HostRole, type InferenceHos
 import { Button, Notice, StatusBadge } from '../ui/WorkspacePrimitives'
 import { Group, Row } from '../ui/Group'
 
-const roles: Record<HostRole, { name: string; work: string; Icon: typeof Tags }> = {
+export const hostRoleNames: Record<HostRole, { name: string; work: string; Icon: typeof Tags }> = {
   analysis: { name: '看图整理', work: 'MiniCPM-V', Icon: Tags },
   embeddings: { name: '按意思搜索', work: 'EmbeddingGemma 2', Icon: ScanSearch },
   assistant: { name: '助手', work: 'Qwen4-35B-A3B', Icon: MessagesSquare },
 }
-const modelStates: Record<HostModelState, string> = { idle: '可用，待命中', loading: '正在加载', ready: '已就绪', stopping: '正在释放', failed: '启动失败' }
+export const hostModelStates: Record<HostModelState, string> = { idle: '可用，待命中', loading: '正在加载', ready: '已就绪', stopping: '正在释放', failed: '启动失败' }
 const states: Record<InferenceHostStatus['state'], { text: string; tone: 'positive' | 'warning' | 'danger' | 'neutral' }> = {
   unconfigured: { text: '未连接', tone: 'neutral' }, checking: { text: '正在检查', tone: 'neutral' }, online: { text: '在线', tone: 'positive' },
   offline: { text: '离线', tone: 'warning' }, rejected: { text: '密钥被拒绝', tone: 'danger' }, changed: { text: '模型已更换', tone: 'warning' },
@@ -32,14 +32,16 @@ export function useInferenceHost() {
   return [status, setStatus, failed] as const
 }
 
-export default function InferenceHostPanel({ status, setStatus, failed, suggested = '' }: { suggested?: string; failed?: boolean; status: InferenceHostStatus | null; setStatus(next: InferenceHostStatus): void }) {
+/** `local` means the current connection is this computer's own models, so this panel only offers to connect another computer. */
+export default function InferenceHostPanel({ status: current, setStatus, failed, local }: { local?: boolean; failed?: boolean; status: InferenceHostStatus | null; setStatus(next: InferenceHostStatus): void }) {
+  const status = current && local ? { ...current, configured: false, address: null, state: 'unconfigured' as const, models: [] } : current
   const [editing, setEditing] = useState(false)
-  const [address, setAddress] = useState(suggested)
+  const [address, setAddress] = useState('')
   const [key, setKey] = useState('')
   const [leaving, setLeaving] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  useTransientWorkspaceEdit(Boolean(key || busy || address && address !== suggested && address !== status?.address))
+  useTransientWorkspaceEdit(Boolean(key || busy || address && address !== status?.address))
   const api = requireWorkspaceClient().inferenceHost
   const act = async (label: string, work: () => Promise<void>) => {
     setBusy(label); setError('')
@@ -50,7 +52,7 @@ export default function InferenceHostPanel({ status, setStatus, failed, suggeste
 
   const state = failed ? states.offline : states[status.state]
   const form = !status.configured || editing
-  return <Group title="在自己的主机上运行 AI" aria-label="推理主机" footer="连接后会自动为搜索处理图片预览。原件留在资料库中。">
+  return <Group title="在另一台电脑上运行 AI" aria-label="推理主机" footer="连接后会自动为搜索处理图片预览。原件留在资料库中。">
     {status.configured && <Row label={status.address} detail={status.checkedAt ? '上次检查 ' + new Date(status.checkedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : undefined}>
       <StatusBadge tone={state.tone}>{state.text}</StatusBadge>
     </Row>}
@@ -72,12 +74,12 @@ export default function InferenceHostPanel({ status, setStatus, failed, suggeste
         {editing && <Button disabled={Boolean(busy)} onClick={close}>取消</Button>}
       </div>
     </form>}
-    {(Object.keys(roles) as HostRole[]).map(role => {
-      const { name, work, Icon } = roles[role]
+    {(Object.keys(hostRoleNames) as HostRole[]).map(role => {
+      const { name, work, Icon } = hostRoleNames[role]
       const model = status.models.find(item => item.role === role)
       const available = !failed && model?.matches && model.state && status.state === 'online'
       return <Row key={role} icon={<Icon />} label={name} detail={work}>
-        <span className="ui-meta" role="status">{available && model.state ? modelStates[model.state] : '未就绪'}</span>
+        <span className="ui-meta" role="status">{available && model.state ? hostModelStates[model.state] : '未就绪'}</span>
       </Row>
     })}
     {status.configured && !form && (leaving

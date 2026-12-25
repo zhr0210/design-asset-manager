@@ -37,11 +37,11 @@ const VARIANTS = Object.keys(standardSources) as Variant[]
 const target = (variant: Variant) => variant.startsWith('macos-') ? 'darwin-' + variant.slice(6) : 'win32-x64'
 const tarLimit = 256 * 1024 ** 2
 const zipLimit = 3 * 1024 ** 3
-function diskRequirement(variant: Variant) {
+function diskRequirement(variant: Variant, floor = 3 * 1024 ** 3) {
   const files = standardSources[variant]
   const downloads = files.reduce((sum, file) => sum + file.bytes, 0)
   const extracted = variant.startsWith('macos-') ? 2 * tarLimit : files.length * zipLimit
-  return Math.max(3 * 1024 ** 3, downloads + extracted + 256 * 1024 ** 2)
+  return Math.max(floor, downloads + extracted + 256 * 1024 ** 2)
 }
 export function nativeEngineOptions(installed: readonly string[] = []): ModelEngineOption[] {
   return VARIANTS.filter(variant => target(variant) === process.platform + '-' + process.arch).map(variant => {
@@ -69,17 +69,19 @@ interface PackageRecord {
 
 /** Shipped public release digests, owned staging, bounded ZIP extraction and
  * byte-bound executables. No scripts, PATH discovery or publisher-signature claim. */
-export function createManagedGgufPackages(d: { database: Database.Database; root: string; fetch: PublicModelFetch; changed(): void; miniCpmProbe?: boolean }) {
+export function createManagedGgufPackages(d: { database: Database.Database; root: string; fetch: PublicModelFetch; changed(): void; miniCpmProbe?: boolean; table?: 'local_inference_engine' }) {
   if(d.miniCpmProbe) miniCpmEngine()
   const {release:RELEASE,commit:COMMIT}=d.miniCpmProbe?mini:standard
   const SOURCES=d.miniCpmProbe?{...standardSources,'macos-arm64':[mini.file]}:standardSources
   const sourceUrl = (name: string) => `https://github.com/ggml-org/llama.cpp/releases/download/${RELEASE}/${name}`
-  d.database.exec('CREATE TABLE IF NOT EXISTS managed_gguf_packages(variant TEXT PRIMARY KEY,record TEXT NOT NULL)')
+  // Two pinned releases may be installed side by side, each with its own folder and record.
+  const table = d.table ?? 'managed_gguf_packages'
+  d.database.exec('CREATE TABLE IF NOT EXISTS ' + table + '(variant TEXT PRIMARY KEY,record TEXT NOT NULL)')
   const root = path.resolve(d.root)
   let active: Promise<NativeGgufRuntimeBinding> | undefined, controller: AbortController | undefined
   let last: PackageRecord | undefined
   const read = (variant: Variant): PackageRecord | undefined => {
-    const row = d.database.prepare('SELECT record FROM managed_gguf_packages WHERE variant=?').get(variant) as { record: string } | undefined
+    const row = d.database.prepare('SELECT record FROM ' + table + ' WHERE variant=?').get(variant) as { record: string } | undefined
     if (!row) return
     const record = JSON.parse(row.record) as PackageRecord
     if (record.variant !== variant || !/^[a-f0-9-]{36}$/.test(record.stage) || !['preparing', 'interrupted', 'failed', 'ready'].includes(record.state))
@@ -87,7 +89,7 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
     return record
   }
   const save = (record: PackageRecord) => {
-    d.database.prepare('INSERT INTO managed_gguf_packages VALUES(?,?) ON CONFLICT(variant) DO UPDATE SET record=excluded.record').run(record.variant, JSON.stringify(record))
+    d.database.prepare('INSERT INTO ' + table + ' VALUES(?,?) ON CONFLICT(variant) DO UPDATE SET record=excluded.record').run(record.variant, JSON.stringify(record))
     last = record; d.changed()
   }
   for (const variant of VARIANTS) {
@@ -187,7 +189,7 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
       ownedRecord.state = 'preparing'; ownedRecord.error = null; save(ownedRecord)
       const directory = await checkedDirectory(ownedRecord)
       const disk = await fs.statfs(root)
-      if (!Number.isSafeInteger(disk.bavail * disk.bsize) || disk.bavail * disk.bsize < diskRequirement(variant)) throw Error('MODEL_DISK_SPACE_INSUFFICIENT')
+      if (!Number.isSafeInteger(disk.bavail * disk.bsize) || disk.bavail * disk.bsize < diskRequirement(variant, d.table ? 0 : undefined)) throw Error('MODEL_DISK_SPACE_INSUFFICIENT')
       let prior = 0
       for (const file of SOURCES[variant]) {
         await transferModelFile({ file, stage: directory, fetch: d.fetch, signal,
@@ -353,6 +355,16 @@ export function createManagedGgufPackages(d: { database: Database.Database; root
       controller = new AbortController()
       const done = acquire(variant, AbortSignal.any([signal, controller.signal])).finally(() => { active = undefined; controller = undefined })
       active = done; return done
+    },
+    /** Forgets a package that no longer verifies, so the next prepare fetches it again. Only folders this store named are removed. */
+    async reset(variant: Variant) {
+      if (active) throw Error('LOCAL_RUNTIME_BUSY')
+      const record = read(variant)
+      if (!record) return
+      await ensureStore()
+      for (const name of [`${variant}-${RELEASE}`, record.stage]) await fs.rm(childPath(name), { recursive: true, force: true })
+      d.database.prepare('DELETE FROM ' + table + ' WHERE variant=?').run(variant)
+      last = undefined; d.changed()
     },
     async drain() { controller?.abort(); await active?.catch(() => {}) },
   }
