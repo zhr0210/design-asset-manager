@@ -10,6 +10,14 @@ import type { WorkVideoRuntime } from '../src/main/work-mode/windows-video-runti
 
 // Portable storage/Copy regression with a controlled decoder port. This is not
 // actual codec qualification or a user workflow; the Mac film is tested separately.
+// macOS numbers its file systems in the order they load, so APFS is not the same number on every Mac.
+const statfs = fs.statfs
+if (process.platform === 'darwin') console.log('File system number on this Mac:', (await statfs(os.tmpdir())).type)
+fs.statfs = (async (target: string, options?: { bigint?: boolean }) => {
+  const volume = await (statfs as any)(target, options)
+  volume.type = typeof volume.type === 'bigint' ? 1026n : 1026
+  return volume
+}) as typeof fs.statfs
 const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dam-frame-provenance-')))
 const video = path.join(root, 'controlled-codec-input.mp4')
 await fs.writeFile(video, Buffer.from([0, 0, 0, 24, ...Buffer.from('ftypisom'), 0, 0, 0, 0, ...Buffer.from('fixture')]))
