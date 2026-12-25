@@ -22,7 +22,7 @@
 
 <a id="p-009"></a>
 
-正式入口为 Library Inspector、卡片及原生卡片的 `VisualAiPanel`，通过
+提示词反推入口为素材详情的 `VisualAiPanel`，通过
 `visual-ai:*` IPC 调用本模块；旧全局 AI Worker/反推 aliases 不重新接线。
 模块负责动作确认、批次、取消和有界 OpenAI-compatible 视觉 HTTP 请求。
 不启动 Runtime，不下载权重，不自动选择其他 provider。
@@ -31,8 +31,9 @@
 
 `prepare` 只读取当前库所选 1–8 个素材的受控预览，冻结 JPEG 字节、SHA、
 服务配置、模型与 Library identity/generation。预览转为白底 RGB，最长边1024。
-用户确认前无网络请求；五分钟单次 receipt 绑定发起窗口，原生卡片仅能分析
-当前素材。服务配置变化、卡片撤销或 Library 切换使确认失效。
+五分钟单次 receipt 绑定发起窗口。界面按 prepare 返回的处理位置决定是否直接启动。
+本机和自己的推理主机可直接启动，第三方服务需先显示服务名称并获得同意，首次升级另需确认。
+服务配置变化或 Library 切换使确认失效。
 
 <a id="p-011"></a>
 
@@ -40,7 +41,7 @@
 执行最多两个批次。每个素材含重试共享最多120秒、每次响应最多512000字节；拒绝重定向和无效
 结构。请求前复核 Asset revision/preview，写入事务再次复核，取消阻止后续
 提交。已有提交不会因为通知失败变成失败。手工描述始终优先，标签先成为
-suggestion，用户逐项接受才增加 confirmed relation。历史视觉OCR证据保持可读；当前文字识别由专用OCR入口完成，其投影支持词法找回；
+suggestion，用户单项或全部采用后才增加 confirmed relation。历史视觉OCR证据保持可读；当前文字识别由专用OCR入口完成，其投影支持词法找回；
 提示词可读取展示与词法搜索，采用为创作草稿仍由用户显式追加。未实现 embedding/语义搜索或图像编辑。
 
 <a id="p-012"></a>
@@ -55,7 +56,7 @@ v1–v9均按精确schema打开。旧版应用不支持较新结构，不能把�
 
 验证：`test-visual-ai-intake-integration` 使用生成图片、临时库和loopback
 合成HTTP服务覆盖传输、撤销、配置变化、手工保护、标签接受与v2重开。
-Electron E2E覆盖正式窄Preload及原生卡片流程；合成响应不证明真实模型质量。
+处理位置、确认与停止另由界面测试覆盖。合成响应不能证明真实模型质量。
 
 <a id="p-014"></a>
 

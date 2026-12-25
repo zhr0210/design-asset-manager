@@ -54,7 +54,6 @@ function fixture() {
       holdBusinessAdmission: () => business.hold(),
       close: async () => { state.closed++; projection = { state: 'closed', identity: null, generation: null } },
     },
-    assetCard: { invalidate() {} },
     tagDecisions: { invalidate() {} },
     tagBatches: {
       invalidate() {},

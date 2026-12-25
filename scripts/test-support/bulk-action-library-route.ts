@@ -332,7 +332,6 @@ const settings = {
     backends: async () => ({ ok: true, value: [] }),
     results: async () => ({ ok: true, value: [] })
   },
-  assetCard: { onChanged: listen('card'), onReturn: listen('return'), updateDraft: async () => ({ ok: true, state: null }) },
   listAssets: async () => qa.rows.map((r: any) => ({ ...r, tags: [...r.tags] })),
   mediaUrl: (url: string) => qa.rows.find((row: any) => url.includes(row.id))?.thumbnail_path || '',
   readSearchAssets: async ({ ids }: { ids: string[] }) => {

@@ -1,3 +1,4 @@
+import {reviewDestination} from '../ai-gateway/backend-binding'
 import {requireBackendInference,backendInferenceAdmission} from '../../shared/constants/pi-provider-admission'
 import {backendExecutionBinding,backendLocation as location,localEndpoint,executionCostNotice,localComputeBytes} from '../ai-gateway/backend-binding'
 import {requireReasoningConfiguration,reasoningNotice} from '../../shared/workflows/ai-reasoning.workflow'
@@ -86,7 +87,7 @@ export function createVisualAiController(deps: {
       let priorAnalysis:string|undefined
       if(input.refineEvidenceId){if(input.assetIds.length!==1||location(backend)!=='external')throw Error('AI_REFINEMENT_INVALID');const asset=(await deps.host.readAssetContext(input.assetIds)).assets[0],evidence=(await deps.host.listVisualAiEvidence(input.assetIds[0])).find(e=>e.id===input.refineEvidenceId);if(!asset||!evidence||evidence.assetRevision!==asset.revision||evidence.previewGeneration!==asset.thumbnailRef||(!localEndpoint(evidence.providerOrigin)||evidence.processingLocation!=='local-service'))throw Error('AI_REFINEMENT_SOURCE_CHANGED');priorAnalysis=JSON.stringify({caption:evidence.output.caption,prompt:evidence.output.prompt,tags:evidence.output.tags});if(priorAnalysis.length>16000)throw Error('AI_REFINEMENT_TOO_LARGE')}
       const before = epoch; const context = await deps.host.readAssetContext(input.assetIds); const assets = context.assets; const views: Input[] = []
-      if(assets.some(asset=>asset.fileType==='mp4'))throw Error('视频不参与整图分析，请在工作集中选择参考帧；首帧预览不代表整段视频。')
+      if(assets.some(asset=>asset.fileType==='mp4'))throw Error('暂不支持视频分析，请选择图片。')
       const session=await deps.host.readVisualSession(input)
       preparationAbort.signal.throwIfAborted();material=admission.open(`combined:${owner}`,session,'foreground',{modelBinding:backendExecutionBinding(backend,model)});materials.add(material);preparationAbort.signal.addEventListener('abort',revokeMaterial,{once:true})
       for (const id of input.assetIds) {
@@ -97,7 +98,7 @@ export function createVisualAiController(deps: {
       }
       requireScope(input); if (before !== epoch || ownerVersion !== (ownerEpoch.get(owner) ?? 0)) throw new Error('操作已失效。')
       const review: VisualAiReview = { receipt: randomUUID(), backendName: backend.name, providerOrigin: url.origin, model, purpose: input.purpose,
-        location:location(backend), assets: views.map(view => ({ id: view.asset.id, title: view.asset.title })), inputScope: 'controlled-preview-rgb',
+        destination:reviewDestination(backend),requiresUpgrade:context.schemaVersion<2,location:location(backend), assets: views.map(view => ({ id: view.asset.id, title: view.asset.title })), inputScope: 'controlled-preview-rgb',
         inputDescription: executionCostNotice(backend, views.length)+reasoningNotice(backend.reasoning)+(priorAnalysis?'另发送用户选定的先前本机服务分析（描述/提示词/标签），其推断只供核对。 ':'')+'发送所选素材的整张受控预览：白底 RGB JPEG，最长边不超过 1024 像素。输出截断时，向同一服务和模型自动重试一次；不发送原件、路径或其他素材。文字识别请使用专用 OCR。',
         storageNotice: context.schemaVersion === 1 ? '如需新增 AI 证据表，当前库将升级到 v2，旧版应用无法打开；已有较新结构保持其版本。原件与手工内容保留，标签先作为建议。' : '分析证据保存到当前库，保持已有库版本。原件与手工内容保留，标签先作为建议。', expiresAt: new Date(material.expiresAt).toISOString() }
       plans.set(review.receipt, { owner, input: structuredClone(input), backend: structuredClone(backend), fingerprint: fingerprint(backend), review, views, material,priorAnalysis })
@@ -222,13 +223,13 @@ export function createVisualAiController(deps: {
 function visionFailureMessage(error: unknown): string {
   const code = error instanceof Error ? error.message : ''
   if (code === 'AI_RESPONSE_TRUNCATED') return '模型输出达到长度上限，自动重试后仍未完整生成；本次结果未保存。请检查服务的上下文容量或选择更适合的模型。'
-  if (code === 'AI_CONNECTION_CHANGED') return '服务配置或授权已改变，已停止后续请求。请重新核对授权与用量。'
+  if (code === 'AI_CONNECTION_CHANGED') return '服务配置或授权已改变，已停止后续请求。请检查服务权限和用量。'
   if (code === 'AI_TIMEOUT') return '分析超过本次等待时间，结果未保存；请检查本地模型速度或服务超时设置。'
   if (code === 'AI_HTTP_401' || code === 'AI_HTTP_403') return '模型服务拒绝访问；请检查 API 密钥或服务权限。本次结果未保存。'
   if (code === 'AI_HTTP_404') return '模型服务地址或模型不存在；请检查兼容接口地址与模型名称。本次结果未保存。'
-  if (code === 'AI_HTTP_400' || code === 'AI_HTTP_413' || code === 'AI_HTTP_422') return '模型服务拒绝本次请求；请检查图像能力、上下文容量与请求参数。本次结果未保存。'
+  if (code === 'AI_HTTP_400' || code === 'AI_HTTP_413' || code === 'AI_HTTP_422') return '模型服务拒绝本次请求；请检查模型是否支持这张图片。本次结果未保存。'
   if (code === 'AI_HTTP_429') return '模型服务繁忙或已达到调用限额，请稍后重试。本次结果未保存。'
-  if (code === 'AI_RESPONSE_INVALID' || code === 'AI_RESPONSE_EMPTY') return '模型未返回完整有效的分析结构，本次结果未保存；请检查模型的图像与 JSON 输出能力。'
+  if (code === 'AI_RESPONSE_INVALID' || code === 'AI_RESPONSE_EMPTY') return '模型未返回完整有效的分析结构，本次结果未保存；请换用支持图片分析的模型。'
   if (code === 'AI_RESPONSE_TOO_LARGE') return '模型返回内容过大，本次结果未保存；请使用能遵循简短输出要求的模型。'
   if (code === 'AI_SOURCE_CHANGED') return '素材版本已变化，本次结果未保存；请重新选择素材。'
   return '分析未完成，请检查服务、模型图像能力或素材版本后重试。'

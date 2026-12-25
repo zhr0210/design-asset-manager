@@ -1,3 +1,4 @@
+import {reviewDestination} from '../ai-gateway/backend-binding'
 import { backgroundResourceWait } from "./background-resource-policy";
 import { randomUUID } from "node:crypto";
 import type { ActiveLibraryHost } from "../../shared/contracts/active-library.contract";
@@ -215,12 +216,22 @@ export function createBasicAnalysisController(d: {
         tasks: Task[] = [],
         notices: string[] = [];
       if(context.assets.some(asset=>asset.fileType==='mp4'))throw Error('视频不参与整图分析，请先明确选择参考帧。')
+      const serviceNames = new Set<string>()
+      let destination: BasicReview['destination'] = 'local'
       for (const capability of input.capabilities) {
         const rule = await api.resolveRule(
           capability,
           input.backendId,
           input.model,
         );
+        const service = capability === 'ocr' ? undefined : backend(rule.backendId)
+        if (service && backendExecutionBinding(service, rule.model) !== rule.bindingSha256) throw Error('BASIC_MODEL_CHANGED')
+        const place = service ? reviewDestination(service)
+          : rule.location === 'local' ? 'local' : rule.backendId === INFERENCE_HOST_ID ? 'own-host' : 'external'
+        if (place === 'external') {
+          serviceNames.add(service?.name || rule.backendId)
+          destination = 'external'
+        } else if (place === 'own-host' && destination === 'local') destination = place
         notices.push(
           `${capability === "tags" ? "标签" : capability === "caption" ? "短描述" : "OCR"}：${rule.model} · ${processingPlace(rule.location, rule.backendId)}${capability !== "ocr" ? " · " + reasoningNotice(backend(rule.backendId).reasoning) : ""}`,
         );
@@ -250,6 +261,7 @@ export function createBasicAnalysisController(d: {
       if (plans.size >= 4) throw Error("BASIC_BUSY");
       const receipt = randomUUID(),
         review: BasicReview = {
+          destination, serviceNames: [...serviceNames],
           receipt,
           assets: context.assets.map((a) => ({ id: a.id, title: a.title })),
           capabilities: input.capabilities,
@@ -670,16 +682,16 @@ function isUnknown(e: unknown) {
 export function basicMessage(e: unknown) {
   const code = e instanceof Error ? e.message : "";
   if (isUnknown(e))
-    return "执行或释放结果尚不确定，已保留记录；请在后台分析里核对，不会自动重发。";
+    return "执行或释放结果尚不确定，已保留记录；请查看后台分析，不会自动重发。";
   if (/MODEL|RUNTIME/.test(code))
     return "模型或配置不可用或已变化，请到 AI 与模型验证后重新确认。";
   if (/BUSY|ADMISSION/.test(code))
     return "正在等待共享资源或当前任务结束，请稍后重试。";
   if (/SCOPE|SOURCE/.test(code))
-    return "资料库或素材版本已变化，本次结果未覆盖已有内容。";
+    return "素材库或图片已改变，本次结果未覆盖已有内容。";
   if (/OUTPUT/.test(code))
     return "模型未返回完整有效结果，其他成功能力已保存。";
   if (/BACKUP|RESTORE/.test(code))
     return "资料库备份或升级未完成，请检查库的恢复状态。";
-  return "本项未完成，已保存结果保持；请核对当前任务和模型后重试。";
+  return "本项未完成，已保存结果保持；请检查模型设置后重试。";
 }

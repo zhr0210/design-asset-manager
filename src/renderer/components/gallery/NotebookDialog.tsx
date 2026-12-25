@@ -35,7 +35,7 @@ export function NotebookDialog({asset,close,notebook,media,blocked,notice}:{
      if(cancelled)return
      booksRef.current=next;setBooks(next);setDirty(notebook.dirty(id))
      setSettled({read,error:''})
-     if(notebook.needsReview?.(id)){setConflict(true);setStatus('上次笔记保存未确认，请先核对。')}
+     if(notebook.needsReview?.(id)){setConflict(true);setStatus('上次笔记保存未确认，请先查看。')}
    }).catch(()=>{
      if(!cancelled)setSettled({read,error:'笔记读取失败，未覆盖任何已有内容。'})
    })
@@ -54,7 +54,7 @@ export function NotebookDialog({asset,close,notebook,media,blocked,notice}:{
     if(next&&mounted.current){
       const remains=notebook.dirty(asset.id)
       booksRef.current=next;setBooks(next);setDirty(remains);setConflict(false);
-      setStatus(!remains?'已核对，库中内容与当前笔记一致。':verifying?'已核对库中版本，仍有未保存改动。请检查草稿后保存。':'已载入最新版本，改动保留为冲突草稿页。请核对后保存。')
+      setStatus(!remains?'已查看，库中内容与当前笔记一致。':verifying?'已查看库中版本，仍有未保存改动。请检查草稿后保存。':'已载入最新版本，改动保留为冲突草稿页。请查看后保存。')
     }
   }catch{if(mounted.current)setStatus('暂不能合并，当前草稿保留。')}
   finally{reconcilingRef.current=false;if(mounted.current)setReconciling(false)}
@@ -62,7 +62,7 @@ export function NotebookDialog({asset,close,notebook,media,blocked,notice}:{
  return <dialog className="notebook-dialog" ref={dialog} aria-label="图片笔记" aria-modal="true" onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}} onCancel={e=>{e.preventDefault();if(composing.current)return;if(!blocked&&confirmUpgrade){setConfirmUpgrade(false);return}if(!canvas.current?.dismissOverlay())requestClose()}} onKeyUp={e=>{if(e.code==='Space')canvas.current?.holdHand(false)}} onKeyDown={e=>{
   if(e.defaultPrevented||e.nativeEvent.isComposing||e.keyCode===229||composing.current||confirmUpgrade||reconcilingRef.current)return
   const t=e.target as HTMLElement
-  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){
+  if((e.metaKey||e.ctrlKey)&&(e.key.toLowerCase()==='s'||e.key==='Enter')){
     if(t.closest('input,textarea,select,[contenteditable=true]')&&!t.closest('.note-page-strip'))return
     e.preventDefault();e.stopPropagation();if(!e.repeat)void save();return
   }
@@ -72,9 +72,9 @@ export function NotebookDialog({asset,close,notebook,media,blocked,notice}:{
   if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();canvas.current?.remove();return}
   if(e.code==='Space'&&t.closest('.canvas-viewport')){e.preventDefault();canvas.current?.holdHand(true);return}
  }}>
-  <header className="notebook-header"><strong>图片笔记</strong><span className="note-title">{asset.title}</span>{(status||notebook.saveUnavailable)&&<span className="note-save-status" title={status||notebook.saveUnavailable} role="status">{status||"会话笔记 · 关库或退出后清除"}</span>}{!blocked&&conflict&&notebook.reconcile&&<button disabled={saving||reconciling} onClick={()=>void reconcile()}>{notebook.needsReview?.(asset.id)?'核对笔记保存结果':'保留草稿并载入最新笔记'}</button>}<button className="icon" aria-label="关闭图片笔记" disabled={reconciling} onClick={requestClose}><X/></button></header>
+  <header className="notebook-header"><strong>图片笔记</strong><span className="note-title">{asset.title}</span>{(status||notebook.saveUnavailable)&&<span className="note-save-status" title={status||notebook.saveUnavailable} role="status">{status||"会话笔记 · 关库或退出后清除"}</span>}{!blocked&&conflict&&notebook.reconcile&&<button disabled={saving||reconciling} onClick={()=>void reconcile()}>{notebook.needsReview?.(asset.id)?'查看笔记保存结果':'保留草稿并载入最新笔记'}</button>}<button className="icon" aria-label="关闭图片笔记" disabled={reconciling} onClick={requestClose}><X/></button></header>
   {(blocked||notice)&&<p role="alert">{blocked||notice}</p>}
-  <div className="notebook-stage">{loading||loadError?<div className="notebook-read-state" role={loadError?"alert":"status"}>{loadError||"正在读取笔记…"}{loadError&&<button onClick={()=>setRetry(v=>v+1)}>重新读取笔记</button>}</div>:<FocusCanvas blocked={blocked} key={asset.id} ref={canvas} asset={asset} book={books[asset.id]||{pages:[],active:null}} update={update} save={()=>{void save()}} dirty={dirty} media={media} onTransientChange={notebook.setTransient} locked={reconciling} saveUnavailable={blocked??(reconciling?'正在载入最新笔记…':saving?'正在保存…':notebook.needsReview?.(asset.id)?'请先核对保存结果':notebook.saveUnavailable)}/> }</div>
-  {!blocked&&confirmUpgrade&&<div className="notebook-upgrade-backdrop"><div className="notebook-upgrade" role="alertdialog" aria-label="启用笔记保存" onKeyDown={e=>{if(e.key==='Tab'){e.preventDefault();const buttons=Array.from(e.currentTarget.querySelectorAll('button'));const i=buttons.indexOf(document.activeElement as HTMLButtonElement);buttons[(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length]?.focus()}}}><h3>启用笔记保存</h3><p>首次保存会将当前素材库升级为 v5，旧版应用将无法打开此库。笔记独立保存，原图不变；取消不会修改库结构。</p><div><button autoFocus onClick={()=>setConfirmUpgrade(false)}>取消</button><button onClick={()=>void save(true)}>升级并保存笔记</button></div></div></div>}
+  <div className="notebook-stage">{loading||loadError?<div className="notebook-read-state" role={loadError?"alert":"status"}>{loadError||"正在读取笔记…"}{loadError&&<button onClick={()=>setRetry(v=>v+1)}>重新读取笔记</button>}</div>:<FocusCanvas blocked={blocked} key={asset.id} ref={canvas} asset={asset} book={books[asset.id]||{pages:[],active:null}} update={update} save={()=>{void save()}} dirty={dirty} media={media} onTransientChange={notebook.setTransient} locked={reconciling} saveUnavailable={blocked??(reconciling?'正在载入最新笔记…':saving?'正在保存…':notebook.needsReview?.(asset.id)?'请先查看保存结果':notebook.saveUnavailable)}/> }</div>
+  {!blocked&&confirmUpgrade&&<div className="notebook-upgrade-backdrop"><div className="notebook-upgrade" role="alertdialog" aria-label="启用笔记保存" onKeyDown={e=>{if(e.key==='Tab'){e.preventDefault();const buttons=Array.from(e.currentTarget.querySelectorAll('button'));const i=buttons.indexOf(document.activeElement as HTMLButtonElement);buttons[(i+(e.shiftKey?-1:1)+buttons.length)%buttons.length]?.focus()}}}><h3>启用笔记保存</h3><p>首次保存需要升级当前素材库，旧版应用将无法打开此库。笔记独立保存，原图不变；取消不会修改库结构。</p><div><button autoFocus onClick={()=>setConfirmUpgrade(false)}>取消</button><button onClick={()=>void save(true)}>升级并保存笔记</button></div></div></div>}
  </dialog>
 }

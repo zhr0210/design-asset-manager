@@ -16,28 +16,39 @@ try {
         import React, {useState} from 'react';
         import {createRoot} from 'react-dom/client';
         import Panel from './src/renderer/components/asset/VisualAiPanel';
+        import {DedicatedOcrPanel} from './src/renderer/components/library/canvas/DedicatedOcrPanel';
+        import Basic from './src/renderer/components/asset/BasicAnalysisPanel';
         window.calls=[];
-        const cloud={id:'cloud',name:'Cloud fixture',defaultModel:'cloud-model',location:'external'};
-        const local={id:'local',name:'Local fixture',defaultModel:'local-model',location:'local',taskModels:{analyze:'local-model',tags:'local-model'}};
-        window.choices=[cloud];
-        window.damClient={
-          visualAi:{backends:async()=>({ok:true,value:window.choices}),results:async()=>({ok:true,value:[]})},
-          basicAnalysis:{
-            captions:async()=>({ok:true,value:[]}),
-            attempts:async()=>({ok:true,value:{sessionToken:'fixture',items:[]}}),
-            prepare:async input=>{window.calls.push(input);return{ok:true,value:{receipt:'fixture-review',notice:'Isolated review'}}},
-            discard:async()=>({ok:true})
-          }
-        };
-        function App(){
-          const [generation,setGeneration]=useState(0);
-          return <>
-            <button onClick={()=>{window.choices=[cloud,local];setGeneration(v=>v+1)}}>Assign local fixture</button>
-            <button onClick={()=>{window.choices=[cloud];setGeneration(v=>v+1)}}>Revoke local fixture</button>
-            <button onClick={()=>{window.choices=[{...cloud,taskModels:{analyze:'cloud-assigned'}}];setGeneration(v=>v+1)}}>Assign cloud fixture</button>
-            <Panel scope={{libraryIdentity:'fixture',generation:String(generation)}} assetIds={['asset']} onConfigure={()=>{}}/>
-          </>;
+        window.locationForReview='local'
+        const backends=async()=>({ok:true,value:[{id:'local',name:'本机',defaultModel:'local',location:'local',taskModels:{reverse:'local'}}]})
+        const api={
+          backends,
+          results:async()=>({ok:true,value:[]}),
+          captions:async()=>({ok:true,value:[]}),
+          attempts:async()=>({ok:true,value:{sessionToken:'fixture',items:[]}}),
+          prepare:async input=>{
+            const destination=window.locationForReview;
+            window.calls.push(['prepare',destination,input.assetIds]);
+            return {ok:true,value:{receipt:'receipt-'+destination,destination,requiresUpgrade:false,
+              notice:'受控预览 v14',backendName:'云端示例',serviceNames:['云端示例'],assets:[{id:'asset'}]}}
+          },
+          run:async receipt=>{window.calls.push(['run',receipt]);return {ok:true,value:{id:'running',items:[],state:'running'}}},
+          inspect:async()=>({ok:true,value:{id:'running',items:[],state:'running'}}),
+          cancel:async id=>{window.calls.push(['stop',id]);return{ok:true,value:{id,items:[],state:'cancelled'}}},
+          discardReview:async()=>({ok:true}),discard:async()=>({ok:true})
         }
+        let job=null
+        const assetOcr={...api,read:async()=>({ok:true,value:{revision:0,editedText:null}}),
+          status:async()=>({ok:true,value:{job,configured:true}}),onChanged:()=>()=>{},
+          prepare:async input=>{
+            const plan=await api.prepare(input)
+            return {ok:true,value:{...plan.value,runtimeLabel:'opaque',serviceName:'云端示例'}}
+          },
+          run:async receipt=>{const result=await api.run(receipt);job=result.value;return result},
+          cancel:async()=>{const result=await api.cancel(job.id);job=result.value;return result}}
+        window.damClient={visualAi:api,basicAnalysis:api,assetOcr};
+        const props={scope:{libraryIdentity:'library',generation:'generation'},assetIds:['asset'],onConfigure(){}}
+        function App(){return <><Panel {...props} target={{id:'asset',revision:'v',title:'sample'}}/><Basic {...props}/><DedicatedOcrPanel asset={{id:'asset',title:'sample'}} scope={{...props.scope,assetId:'asset'}}/></>}
         createRoot(document.getElementById('root')).render(<App/>);
       `,
       resolveDir: process.cwd(),
@@ -63,57 +74,28 @@ try {
   app = await electron.launch({ args: [path.join(root, 'main.cjs')], env })
   const page = await app.firstWindow()
   page.setDefaultTimeout(5000)
-  const service = page.getByRole('combobox', { name: '分析模型服务' })
-  const caption = page.getByRole('button', { name: '仅生成短描述', exact: true })
-  const ocr = page.getByRole('button', { name: '仅生成OCR', exact: true })
-
-  await test('unassigned or revoked local default never auto-selects the available cloud service', async () => {
-    await service.waitFor()
-    assert.equal(await service.inputValue(), '')
-    assert.equal(await caption.isDisabled(), true)
-    assert.equal(await ocr.isEnabled(), true)
-    assert.deepEqual(await page.evaluate(() => window.calls), [])
-
-    await page.getByRole('button', { name: 'Assign local fixture' }).click()
-    await page.waitForFunction(() => document.querySelector('select').value === 'local')
-    assert.equal(await page.getByRole('textbox', { name: '分析模型名称' }).inputValue(), 'local-model')
-    assert.equal(await caption.isEnabled(), true)
-
-    await page.getByRole('button', { name: 'Revoke local fixture' }).click()
-    await page.getByText('当前分析默认模型未配置或不可用，请明确选择模型服务。OCR 可独立使用。', { exact: true }).waitFor()
-    assert.equal(await service.inputValue(), '')
-    assert.equal(await caption.isDisabled(), true)
-    assert.equal(await ocr.isEnabled(), true)
-    assert.deepEqual(await page.evaluate(() => window.calls), [])
-  })
-
-  await test('an explicit cloud selection is passed to the real basic panel, while OCR remains independent', async () => {
-    await page.reload()
-    await service.waitFor()
-    await service.selectOption('cloud')
-    await caption.click()
-    await page.getByRole('region', { name: '确认基础分析' }).waitFor()
-    assert.deepEqual(await page.evaluate(() => window.calls), [{
-      libraryIdentity: 'fixture', generation: '0', assetIds: ['asset'],
-      capabilities: ['caption'], backendId: 'cloud', model: 'cloud-model'
-    }])
-    await page.getByRole('button', { name: '取消', exact: true }).click()
-    await page.getByRole('button', { name: 'Revoke local fixture' }).click()
-    await page.waitForFunction(() => document.querySelector('select').value === '')
-    await ocr.click()
-    await page.getByRole('region', { name: '确认基础分析' }).waitFor()
-    assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), {
-      libraryIdentity: 'fixture', generation: '1', assetIds: ['asset'], capabilities: ['ocr']
-    })
-  })
-
-  await test('a configured cloud default remains available without a forced provider change', async () => {
-    await page.reload()
-    await page.getByRole('button', { name: 'Assign cloud fixture' }).click()
-    await page.waitForFunction(() => document.querySelector('select').value === 'cloud')
-    assert.equal(await page.getByRole('textbox', { name: '分析模型名称' }).inputValue(), 'cloud-assigned')
-    assert.equal(await caption.isEnabled(), true)
-  })
+  const button=name=>page.getByRole('button',{name,exact:true})
+  for(const [start,stop] of [['反推提示词','停止反推'],['生成标签和描述','停止分析'],['识别文字','停止识别']]){
+    for(const location of ['local','own-host','external']){
+      await test(start+' checks '+location+' before running and can stop',async()=>{
+        await page.reload()
+        await page.evaluate(place=>{window.locationForReview=place},location)
+        await button(start).click()
+        const calls=()=>page.evaluate(()=>window.calls)
+        if(location==='external'){
+          await page.getByText(/将把图片预览发送给 云端示例/).waitFor()
+          assert.doesNotMatch(await page.locator('body').innerText(),/受控预览|v14|opaque/)
+          assert.deepEqual(await calls(),[['prepare',location,['asset']]])
+          await button(start==='识别文字'?'确认识别并保存':'同意发送').click()
+        }
+        await button(stop).waitFor()
+        assert.deepEqual(await calls(),[['prepare',location,['asset']],['run','receipt-'+location]])
+        await button(stop).click()
+        await button(stop).waitFor({state:'hidden'})
+        assert.deepEqual((await calls()).at(-1),['stop','running'])
+      })
+    }
+  }
 } finally {
   if (app) await app.close()
   const resolved = path.resolve(root)

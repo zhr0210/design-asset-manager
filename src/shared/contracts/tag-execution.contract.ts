@@ -24,6 +24,9 @@ export interface TagExecutionRequest {
 }
 export interface TagRunPrepare extends TagIntentScope {requestId:string}
 export interface TagRunReview {
+  destination: import('./inference-host.contract').ReviewDestination;
+  requiresUpgrade: boolean;
+
  receipt:string;requestId:string;assetId:string;backendName:string;providerOrigin:string;model:string;location:'local'|'external'
  inputDescription:string;storageNotice:string;expiresAt:string;alreadySucceeded:boolean
 }

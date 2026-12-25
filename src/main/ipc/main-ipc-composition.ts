@@ -32,9 +32,6 @@ import type { CreateModelLibraryWorkspaceIpcHandlersInput } from './model-librar
 import { registerLegacyReadOnlyWorkspaceIpc } from './legacy-readonly-workspace.ipc'
 import type { LegacyReadOnlyWorkspace } from '../../shared/contracts/legacy-readonly-workspace.contract'
 import { registerAiBackendIpc } from './ai-backend.ipc'
-import { registerAssetCardIpc } from './asset-card.ipc'
-import type { createAssetCardController } from '../asset-card/asset-card-controller'
-import { CHANNEL_ASSET_CARD_OPEN, CHANNEL_ASSET_CARD_INSPECT, CHANNEL_ASSET_CARD_ACTION, CHANNEL_ASSET_CARD_DRAFT } from '../../shared/contracts/asset-card.contract'
 import { registerVisualAiIpc } from './visual-ai.ipc'
 import type { createVisualAiController } from '../visual-ai/visual-ai-controller'
 
@@ -46,7 +43,6 @@ export interface MainIpcCompositionDependencies {
   selectSettingsFolder: SettingsFolderSelectionPort
   modelLibraryWorkspace: CreateModelLibraryWorkspaceIpcHandlersInput
   activeLibrary: ActiveLibraryIpcDependencies
-  assetCard?: ReturnType<typeof createAssetCardController>
   imageTools?: ReturnType<typeof createImageToolsController>
   ocr?:ReturnType<typeof createOcrController>
   visualAi?: ReturnType<typeof createVisualAiController>
@@ -75,18 +71,16 @@ export function registerMainIpcComposition(dependencies: MainIpcCompositionDepen
   registerModelLibraryWorkspaceIpc(dependencies.modelLibraryWorkspace, dependencies.handle)
   registerDisabledAppIpc(dependencies.handle)
   registerActiveLibraryIpc(dependencies.activeLibrary, dependencies.handle)
-  registerImageToolsIpc({ controller: dependencies.imageTools, card: dependencies.assetCard, isMain: event => dependencies.activeLibrary.isTrustedSender?.(event) === true, handle: dependencies.handle })
+  registerImageToolsIpc({ controller: dependencies.imageTools, isMain: event => dependencies.activeLibrary.isTrustedSender?.(event) === true, handle: dependencies.handle })
   registerAssetOcrIpc({controller:dependencies.ocr,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true})
-  registerVisualAiIpc({ controller: dependencies.visualAi, card: dependencies.assetCard, isMain: event => dependencies.activeLibrary.isTrustedSender?.(event) === true, handle: dependencies.handle })
-  registerBasicAnalysisIpc({controller:dependencies.basicAnalysis,card:dependencies.assetCard,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
+  registerVisualAiIpc({ controller: dependencies.visualAi, isMain: event => dependencies.activeLibrary.isTrustedSender?.(event) === true, handle: dependencies.handle })
+  registerBasicAnalysisIpc({controller:dependencies.basicAnalysis,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
   registerBackgroundOcrIpc({controller:dependencies.backgroundOcr,handle:dependencies.handle,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true})
-  registerBackgroundAnalysisIpc({onMutate:()=>dependencies.backgroundOcr?.changed(),controller:dependencies.backgroundAnalysis,card:dependencies.assetCard,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
-  registerTagRecoveryIpc({controller:dependencies.tagRecovery,card:dependencies.assetCard,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
-  registerTagBatchIpc({controller:dependencies.tagBatches,card:dependencies.assetCard,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
-  registerTagDecisionIpc({controller:dependencies.tagDecisions,card:dependencies.assetCard,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
-  registerTagExecutionIpc({controller:dependencies.tagExecution,card:dependencies.assetCard,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
-  registerTagIntentIpc({ controller: dependencies.tagIntents, card: dependencies.assetCard, isMain: event => dependencies.activeLibrary.isTrustedSender?.(event) === true, handle: dependencies.handle })
-  if (dependencies.assetCard) registerAssetCardIpc({ card: dependencies.assetCard, handle: dependencies.handle, isMainSender: event => dependencies.activeLibrary.isTrustedSender?.(event) === true })
-  else for (const channel of [CHANNEL_ASSET_CARD_OPEN, CHANNEL_ASSET_CARD_INSPECT, CHANNEL_ASSET_CARD_ACTION, CHANNEL_ASSET_CARD_DRAFT]) dependencies.handle(channel, () => ({ ok: false, code: 'CARD_UNAVAILABLE' }))
+  registerBackgroundAnalysisIpc({onMutate:()=>dependencies.backgroundOcr?.changed(),controller:dependencies.backgroundAnalysis,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
+  registerTagRecoveryIpc({controller:dependencies.tagRecovery,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
+  registerTagBatchIpc({controller:dependencies.tagBatches,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
+  registerTagDecisionIpc({controller:dependencies.tagDecisions,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
+  registerTagExecutionIpc({controller:dependencies.tagExecution,isMain:event=>dependencies.activeLibrary.isTrustedSender?.(event)===true,handle:dependencies.handle})
+  registerTagIntentIpc({ controller: dependencies.tagIntents, isMain: event => dependencies.activeLibrary.isTrustedSender?.(event) === true, handle: dependencies.handle })
   if (dependencies.legacyReadOnlyWorkspace) registerLegacyReadOnlyWorkspaceIpc(dependencies.legacyReadOnlyWorkspace, dependencies.handle)
 }

@@ -4,7 +4,6 @@ IPC handlers expose main-process services to the preload bridge and renderer.
 
 ## Entry Files
 
-- `asset-card.ipc.ts`: Main-only open/draft synchronization and owned-card-only inspect/action.
 - `ai-backend.ipc.ts`: restored trusted configuration and explicit connectivity/model-list probes, using injected App Settings and a dependency-isolated, GET-only ModelServiceProbe (no legacy inference imports).
 - `asset.ipc.ts`: retained legacy surface; ordinary active-Library operations use `active-library.ipc.ts`.
 - `asset-tag.ipc.ts` and `tag.ipc.ts`: tag workflows.
@@ -16,11 +15,7 @@ IPC handlers expose main-process services to the preload bridge and renderer.
 
 ## Rules
 
-- Native cards never receive the full application Preload. Window tokens and current
-  Library generation bind actions; Library transitions force revocation. Draft sync
-  is memory-only. Caption writes optionally compare the previous caption atomically.
-- Successful tag/caption/Trash mutations notify the native card to refresh metadata.
-  Notification failure does not convert a committed write into a reported write failure.
+- Caption writes compare the previous caption atomically. Workspace events refresh committed metadata.
 - Do not rename IPC channels without updating preload and shared contracts.
 - Keep validation close to the handler.
 - Use dedicated AI Runtime channels for Platform AI Branch Status; do not overload raw capability probe channels with product workflow status.
@@ -55,12 +50,10 @@ npm run build
 
 ## Confirmed image actions (2026-09-12)
 
-`visual-ai.ipc.ts` registers scoped prepare/run/results/cancel/tag-confirmation for the main
-window and the current owned native card. See [Visual AI](../visual-ai/README.md).
+`visual-ai.ipc.ts` registers scoped prepare/run/results/cancel/tag-confirmation for trusted workspaces. See [Visual AI](../visual-ai/README.md).
 
 `image-tools:prepare/save/discard` is a narrow image-variant bridge, accepting identities and
-bounded options instead of file paths. Main and current owned native card are the only
-callers; save consumes a review receipt. See [image tools](../image-tools/README.md).
+bounded options instead of file paths. The workspace is the only caller; save consumes a review receipt. See [image tools](../image-tools/README.md).
 
 ## Restored tag metadata (2026-09-13)
 

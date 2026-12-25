@@ -7,7 +7,6 @@ import Settings from './routes/Settings'
 import TagManagerPage from './routes/TagManagerPage'
 import AiConsolePage from './routes/AiConsolePage'
 import LegacyLibraryPage from './routes/LegacyLibraryPage'
-import AssetCardWindow from './routes/AssetCardWindow'
 import {
   APP_DEFAULT_ROUTE,
   APP_NAVIGATION_ITEMS,
@@ -30,7 +29,6 @@ function Redirect({ to }: { to: string }) {
 
 const router = createHashRouter(createRoutesFromElements(
   <>
-    <Route path="/asset-card" element={<AssetCardWindow />} />
     <Route path="/" element={<AppShell />}>
       <Route index element={<Navigate to={APP_DEFAULT_ROUTE.path} replace />} />
       <Route path="library" element={<Library />} />

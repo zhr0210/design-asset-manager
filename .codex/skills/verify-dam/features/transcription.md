@@ -2,7 +2,7 @@
 
 在仓库根目录先运行 `./.codex/skills/verify-dam/verify.mjs doctor`，自检通过后运行 `./.codex/skills/verify-dam/verify.mjs transcription`。此专项独立于 `all` 与 `organization`。
 
-专项使用空配置和自建回环服务。收录带 JULY 的合成图后，用户路径显式选择本机服务并确认反推。服务一次返回模拟旧格式的非空文字 JULV。现行普通反推不要求识别文字，专项也不配置 RapidOCR、不接触系统剪贴板。
+专项使用空配置和自建回环服务。收录带 JULY 的合成图后，点击反推并同意旧库升级。服务一次返回模拟旧格式的非空文字 JULV。现行普通反推不要求识别文字，专项也不配置 RapidOCR、不接触系统剪贴板。
 
 1. 桌面和网页均能读到 JULV 及未核验来源。网页取消修订，不出现升级提示。
 2. 桌面保留输入，网页保存 JULY。桌面能看到当前库中的 JULY 和自己的草稿，直接保存被阻止。

@@ -10,7 +10,7 @@
 | [AI能力与执行](ai-system.md) | 连接/账户、模型制品、能力请求/后台任务、推理/资源、验证与提交协调 | 按连接→模型→请求→OCR/视觉能力→执行/释放定位；各阶段仍有独立状态 |
 | [搜索与检索](asset-discovery.md) | 词法/颜色/语义/图像检索，索引、快照/分页、模型空间与命中解释 | 查询/索引与向量生成分开，AI提供执行能力，Host保留权限与结果提交 |
 
-设置页面归GUI，配置保存/路径操作归Host，库维护归Library；单素材卡片呈现归 GUI，旧工作集数据兼容归 Library。跨系统动作在起点说明完整链，再链接真正拥有者，不复制一份独立状态机。DESIGN只管设计规范，交互只管可观察行为；[INTERACTIONS](../design/INTERACTIONS.md#按场景定位)及[真实验收](../agents/ui-ux-acceptance.md)分别导航预期和证据方法。
+设置页面归GUI，配置保存/路径操作归Host，库维护归Library；大图预览归 GUI，旧工作集数据兼容归 Library。跨系统动作在起点说明完整链，再链接真正拥有者，不复制一份独立状态机。DESIGN只管设计规范，交互只管可观察行为；[INTERACTIONS](../design/INTERACTIONS.md#按场景定位)及[真实验收](../agents/ui-ux-acceptance.md)分别导航预期和证据方法。
 
 ## 其他资料按职责进入
 

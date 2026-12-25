@@ -47,7 +47,7 @@ for (const dependency of manifest.nativeDependencies ?? []) {
 }
 
 // Phase 9C manifest is a historical preflight snapshot, not today's entries.
-for (const preloadEntry of ['src/preload/index.ts', 'src/preload/asset-card.ts', 'src/preload/assistant-window.ts']) {
+for (const preloadEntry of ['src/preload/index.ts', 'src/preload/assistant-window.ts']) {
   assert.match(electronViteConfig, new RegExp(preloadEntry.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
 }
 assert.doesNotMatch(electronViteConfig, /src\/preload\/browser\.ts/)

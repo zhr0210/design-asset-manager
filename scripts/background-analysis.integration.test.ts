@@ -1,3 +1,4 @@
+import {createTagDecisionController} from '../src/main/independent-tags/tag-decision-controller'
 import { legacySchemaImport } from './fixtures/legacy-schema-import'
 import { seedRetiredDownloadRecord, retiredDownloadCount } from './fixtures/retired-download-record'
 import {build} from 'esbuild'
@@ -88,15 +89,15 @@ await test('OCR maintenance rejects in-flight configure, blocks new operations a
  const configuring=ocr.configure();await started;assert.throws(()=>ocr.holdForMaintenance());release();await configuring
  const a=ocr.holdForMaintenance(),b=ocr.holdForMaintenance();await assert.rejects(ocr.configure());await assert.rejects(ocr.prepare({libraryIdentity:'fixture',generation:'fixture',assetIds:['fixture']}));await assert.rejects(ocr.run('expired'));a();await assert.rejects(ocr.configure());b();assert.equal(calls,0)
 })
-await test('controller and formal IPC keep card members scoped and reject late owner reads',async()=>{
+await test('controller and formal IPC require a trusted workspace and reject late owner reads',async()=>{
  const f=await fixture(),admission=createVisualAdmission();let release!:()=>void,entered!:()=>void,delay=false
  const gate=new Promise<void>(r=>{release=r}),started=new Promise<void>(r=>{entered=r}),host={...f.host,readBackgroundAnalysis:async(...args:Parameters<typeof f.host.readBackgroundAnalysis>)=>{const v=await f.host.readBackgroundAnalysis(...args);if(delay){entered();await gate}return v}},c=createBackgroundAnalysisController({host,admission,holdOcr:()=>()=>{},visuals:{suspendAndDrain:async()=>{},resume:()=>{}}}),handlers=new Map<string,any>(),main={}as any,card={}as any
  try{
   await configure(f);const a=await f.add(),scope={...f.scope,assetId:a.id}
-  registerBackgroundAnalysisIpc({controller:c,card:{isTrusted:(e:any)=>e===card,inspect:()=>({token:'one',context:scope})}as any,isMain:e=>e===main,handle:(name,handler)=>{handlers.set(name,handler)}})
+  registerBackgroundAnalysisIpc({controller:c,isMain:e=>e===main,handle:(name,handler)=>{handlers.set(name,handler)}})
   const call=(name:string,event:any,input:any)=>handlers.get('background-analysis:'+name)(event,input)
   assert.equal((await call('read',card,f.scope)).ok,false);assert.equal((await call('read',card,{...scope,assetId:'foreign'})).ok,false);assert.equal((await call('prepare',card,{...f.scope,enabled:true})).ok,false)
-  const view=await call('read',card,scope);assert.equal(view.ok,true);assert.equal(view.value.dispatchAvailable,false);assert.equal(view.value.canConfigure,false);assert.equal(view.value.execution.policy.enabled,false);assert.ok(view.value.capabilityReadiness.every((r:any)=>!r.ready),'No executor or continuous rules were granted in this fixture')
+  const view=await call('read',main,scope);assert.equal(view.ok,true);assert.equal(view.value.dispatchAvailable,false);assert.equal(view.value.canConfigure,true);assert.equal(view.value.execution.policy.enabled,false);assert.ok(view.value.capabilityReadiness.every((r:any)=>!r.ready),'No executor or continuous rules were granted in this fixture')
   delay=true;const pending=c.read('card:one',scope),reject=assert.rejects(pending);await started;c.cancelOwner('card:one');release();await reject
  }finally{release?.();c.invalidate();admission.invalidate();await f.close()}
 })
@@ -148,4 +149,24 @@ await test('OCR preparation is fenced, and a real prepared review is invalidated
 await test('the last safe policy revision remains readable and further writes fail without overflow',async()=>{
  const f=await fixture()
  try{await configure(f);const db=new Database(f.dbFile);try{db.prepare('UPDATE background_analysis_policy SET revision=?').run(Number.MAX_SAFE_INTEGER-1)}finally{db.close()};const final=await configure(f,false);assert.equal(final.policy.revision,Number.MAX_SAFE_INTEGER);assert.equal(final.policy.enabled,false);await assert.rejects(configure(f,true));assert.equal((await f.host.readBackgroundAnalysis(f.scope)).policy.enabled,false)}finally{await f.close()}
+})
+
+await test('an older visual suggestion supports rejection and undo after explicit upgrade',async()=>{
+ const f=await fixture(),admission=createVisualAdmission()
+ const controller=createTagDecisionController({host:f.host,admission,changed:()=>{},
+  visuals:{suspendAndDrain:async()=>{},resume:()=>{}},
+  upgradeLegacy:(input,signal)=>f.host.enableBasicAnalysis(input,signal)})
+ try{
+  const {id}=await f.add(),asset=(await f.host.listAssets())[0],scope={...f.scope,assetId:id},e={id:'old-combined',assetId:id,assetRevision:asset.revision,previewGeneration:asset.thumbnailRef,inputSha256:'b'.repeat(64),backendId:'synthetic',providerOrigin:'http://127.0.0.1:1',model:'synthetic-model',purpose:'analyze' as const,inputScope:'controlled-preview-rgb' as const,recipe:'visual-ai-v1' as const,createdAt:new Date().toISOString(),output:{caption:'AI caption',prompt:'Historical prompt',ocrText:'',tags:['已确认','待决定']}}
+  await f.host.enableVisualAi()
+  await f.host.saveVisualAiEvidence(e)
+  const decision={...scope,tag:'待决定',evidenceId:'seed:'+e.id,decision:'reject' as const}
+  const plan=await controller.prepare('main',decision)
+  assert.ok(plan.requiresUpgrade)
+  assert.equal((await f.host.readAssetContext([])).schemaVersion,2)
+  const result=await controller.confirm('main',plan.receipt)
+  assert.deepEqual(result.current?.pendingTags,['已确认'])
+  const restored=await controller.undo('main',plan.receipt)
+  assert.deepEqual(restored.current?.pendingTags,e.output.tags)
+ }finally{controller.invalidate();admission.invalidate();await f.close()}
 })

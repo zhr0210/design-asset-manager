@@ -96,7 +96,7 @@ export function createNotebookSession(scope:{libraryIdentity:string;generation:s
       assertLive()
       const snapshot=id&&snapshots.get(id)
       if(!id||!snapshot)throw Error('请先完成笔记读取。')
-      if(submitting.has(id)||unverified.has(id))throw new WorkspaceConnectionError('上次保存尚未确认。请先核对保存结果，当前草稿仍保留。')
+      if(submitting.has(id)||unverified.has(id))throw new WorkspaceConnectionError('上次保存尚未确认。请先查看保存结果，当前草稿仍保留。')
       const api=getApi()
       if(!api)throw Error('笔记服务暂不可用，请重试。')
       const book=validateNotebook(books[id])
@@ -112,7 +112,7 @@ export function createNotebookSession(scope:{libraryIdentity:string;generation:s
         const saved=unwrap(result)
         if(saved.sourceRef!==snapshot.sourceRef||saved.sessionToken!==snapshot.sessionToken||
           saved.revision!==snapshot.revision+1||!equal(saved.book,book)){
-          throw new WorkspaceConnectionError('保存回执与提交内容不一致。请先核对，当前草稿仍保留。')
+          throw new WorkspaceConnectionError('保存结果与提交内容不一致。请先查看，当前草稿仍保留。')
         }
         unverified.delete(id)
         snapshots.set(id,saved)
@@ -130,7 +130,7 @@ export function createNotebookSession(scope:{libraryIdentity:string;generation:s
       const operation=Symbol()
       reconciliations.set(id,operation)
       const latest=unwrap(await api.notebookRead({...scope,assetId:id}))
-      if(reconciliations.get(id)!==operation||snapshots.get(id)!==previous)throw Error('较新的笔记操作已取代本次核对，当前草稿仍保留。')
+      if(reconciliations.get(id)!==operation||snapshots.get(id)!==previous)throw Error('较新的笔记操作已取代本次查看，当前草稿仍保留。')
       if(latest.sourceRef!==previous.sourceRef||latest.sessionToken!==previous.sessionToken||latest.revision<previous.revision)
         throw Error('笔记会话或预览版本已变化，当前草稿保留。')
       const draft=books[id],submitted=unverified.get(id)
@@ -148,7 +148,7 @@ export function createNotebookSession(scope:{libraryIdentity:string;generation:s
       checkpoint(id)
       return books
     },
-    saveLabel:'笔记已保存到当前素材库，原图未改变。',
+    saveLabel:'已保存',
     hasUnsaved:()=>transient||Object.keys(books).some(dirty),
     hasTransient:()=>transient,
     dispose:()=>{live=false;books={};snapshots.clear();pending.clear();reconciliations.clear();submitting.clear();unverified.clear()}

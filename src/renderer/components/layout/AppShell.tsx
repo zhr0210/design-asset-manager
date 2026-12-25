@@ -1,7 +1,7 @@
 import { getWorkspaceClient } from '../../workspace-client'
 import {hasUnsavedOcrDrafts} from '../library/canvas/ocr-drafts'
 import {hasUnsavedLibraryNotes} from '../library/canvas/notebook-session'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { MotionConfig } from 'motion/react'
 import { WorkspaceEntrance } from '../ui/WorkspaceMotion'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -14,15 +14,13 @@ import WorkspaceTransitions from './WorkspaceTransitions'
 import { connectTransitionParticipant } from '../../workspace-transition-participant'
 import { hasTransientLibraryNotes } from '../library/canvas/notebook-session'
 import { hasTransientWorkspaceEdits } from '../../workspace-edit-guards'
-import { flushLibraryDrafts } from '../../stores/library-view.store'
 import { useSettingsStore } from '../../stores/settings.store'
 import { useAssetStore } from '../../stores/asset.store'
 import WorkspaceRail from './WorkspaceRail'
 import { DESKTOP_VIEWPORT_POLICY } from '../../../shared/desktop-viewport-policy'
-import { APP_HOME_ROUTE, appPath } from '../../../shared/workflows/app-navigation.workflow'
+import { APP_HOME_ROUTE } from '../../../shared/workflows/app-navigation.workflow'
 import { createElectronAssetWorkspaceSession } from '../../asset-workspace-session.adapter'
 import { AssetWorkspaceSessionContext } from '../../asset-workspace-session.context'
-import type { AssetCardReturnEvent, AssetCardChangedEvent } from '../../../shared/contracts/asset-card.contract'
 
 function AppShellContent() {
   const location = useLocation()
@@ -49,14 +47,11 @@ function AppShellContent() {
 }
 
 export default function AppShell() {
-  useEffect(() => connectTransitionParticipant(() => hasTransientLibraryNotes() || hasTransientWorkspaceEdits(), flushLibraryDrafts), [])
+  useEffect(() => connectTransitionParticipant(() => hasTransientLibraryNotes() || hasTransientWorkspaceEdits()), [])
   useEffect(()=>{const protect=(event:BeforeUnloadEvent)=>{if(hasUnsavedLibraryNotes()||hasUnsavedOcrDrafts()){event.preventDefault();event.returnValue=''}};window.addEventListener('beforeunload',protect);return()=>window.removeEventListener('beforeunload',protect)},[])
   const location = useLocation()
   const navigate = useNavigate()
-  const navigateRef = useRef(navigate)
-  navigateRef.current = navigate
-  const [session] = useState(() => createElectronAssetWorkspaceSession(destination => navigateRef.current(destination === 'ai-console' ? appPath('ai-console') : '/library')))
-  React.useLayoutEffect(()=>session.navigated(),[session,location.key])
+  const [session] = useState(createElectronAssetWorkspaceSession)
   useEffect(() => () => session.disconnect(), [session])
   useEffect(() => {
     const api = getWorkspaceClient()
@@ -79,11 +74,7 @@ export default function AppShell() {
     const stopAi = api?.visualAi?.onChanged?.((scope: { libraryIdentity: string; generation: string; assetId:string }) => {
       void session.receive({ kind: 'visual-ai-changed', scope })
     })
-    const stopChanges = api?.assetCard?.onChanged((event: AssetCardChangedEvent) => {
-      void session.receive({ kind: 'card-drafts', context: event })
-    })
-    const stopReturn = api?.assetCard?.onReturn((context: AssetCardReturnEvent) => session.receive({ kind: 'card-return', context }))
-    return () => { stopReconcile?.(); stopNavigate?.(); stopSettings?.(); stopWorkspace?.(); stopConnection?.(); stopChanges?.(); stopReturn?.(); stopOcr?.(); stopAi?.(); stopTools?.() }
+    return () => { stopReconcile?.(); stopNavigate?.(); stopSettings?.(); stopWorkspace?.(); stopConnection?.(); stopOcr?.(); stopAi?.(); stopTools?.() }
   }, [navigate, session])
   useEffect(() => {
     if (location.pathname === '/') navigate(APP_HOME_ROUTE.path, { replace: true })

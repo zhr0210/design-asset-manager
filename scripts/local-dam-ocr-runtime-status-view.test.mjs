@@ -35,7 +35,7 @@ await build({absWorkingDir:process.cwd(),bundle:true,platform:'browser',format:'
   if(channel==='asset-ocr:status'){statusReads++;const observed=clone(runtime);if(failStatuses){failStatuses--;throw Error('SYNTHETIC_PRIVATE_STATUS_ERROR')}if(holdStatuses){holdStatuses--;return new Promise(resolve=>pendingStatuses.push({observed,resolve}))}if(slowRunning&&statusReads>2){statusInFlight++;maxStatusInFlight=Math.max(maxStatusInFlight,statusInFlight);await new Promise(resolve=>setTimeout(resolve,900));statusInFlight--;observed.job={...observed.job,state:'completed',items:[{assetId:scope.assetId,state:'completed'}]}}return{ok:true,value:observed}}
   if(channel==='asset-ocr:read'){dataReads++;return{ok:true,value:clone(snapshot)}}
   if(channel==='asset-ocr:configure'){selections++;runtime={configured:true,label:'合成 OCR 新配置 · 无真实模型',job:null};emit(OCR_RUNTIME_CHANGED);if(loseSelectionReply){loseSelectionReply=false;throw new WorkspaceConnectionError('连接中断，操作结果尚未确认。请重新连接并检查保存结果，勿重复提交。')}return{ok:true,value:clone(runtime)}}
-  if(channel==='asset-ocr:prepare')return{ok:true,value:{receipt:'review:synthetic',count:1,requiresUpgrade:false,runtimeLabel:runtime.label}};
+  if(channel==='asset-ocr:prepare')return{ok:true,value:{receipt:'review:synthetic',count:1,requiresUpgrade:false,destination:"local",runtimeLabel:runtime.label}};
   if(channel==='asset-ocr:run'){runs++;runtime={...runtime,job:{id:'job:synthetic-run',libraryIdentity:scope.libraryIdentity,generation:scope.generation,state:'running',items:[{assetId:scope.assetId,state:'running'}]}};return{ok:true,value:clone(runtime.job)}}
   if(channel==='asset-ocr:correct'){writes.push(clone(args[0]));return{ok:false,error:'合成状态测试不提交文字'}}
   if(channel==='drafts:put')return args[0];if(channel==='drafts:remove')return{success:true};if(channel==='workspace:ready')return;
@@ -69,21 +69,23 @@ try{
  await test('late initial status cannot overwrite peer configuration or change an existing correction draft',async()=>withPanels(async({page,env,detail,input,inspect,rendered,edit,flush})=>{
   await edit('Draft retained across initial status and runtime event');const before=await inspect();await page.evaluate(()=>window.fixture.peer(true,'合成 OCR 当前配置 · 无真实模型'));await rendered()
   await page.evaluate(()=>window.fixture.releaseStatuses());await rendered();await flush();const state=await inspect()
-  assert.match(await env().innerText(),/已验证.*合成 OCR 当前配置 · 无真实模型/);assert.equal((await detail().innerText()).includes('选择已安装且可信的 OCR 环境'),false);assert.equal(await input().inputValue(),before.ocrDraft.text)
+  assert.match(await env().innerText(),/已验证.*合成 OCR 当前配置 · 无真实模型/);assert.equal((await detail().innerText()).includes('连接自己的推理主机'),false);assert.equal(await input().inputValue(),before.ocrDraft.text)
   assert.deepEqual(state.ocrDraft.base,before.ocrDraft.base);assert.equal(state.ocrDraft.mismatch,false);assert.deepEqual(state.workspaceDraft.base,before.workspaceDraft.base);assert.equal(state.workspaceDraft.value,before.workspaceDraft.value);assert.equal(state.dataReads,1);assert.deepEqual(state.writes,[])
  },{held:true}))
  await test('reverse runtime status replies preserve the latest environment and the correction baseline',async()=>withPanels(async({page,env,detail,input,inspect,rendered,edit,flush})=>{
   await edit('Correction survives reversed runtime status replies');const before=await inspect();await page.evaluate(()=>{window.fixture.holdNextStatuses();window.fixture.peer(false,'合成 OCR 旧环境')});await page.waitForFunction(()=>window.fixture.inspect().pendingStatuses===2)
   await page.evaluate(()=>window.fixture.peer(true,'合成 OCR 最新环境 · 无真实模型'));await rendered();await page.evaluate(()=>window.fixture.releaseStatuses());await rendered();await flush();const state=await inspect()
-  assert.match(await env().innerText(),/已验证.*合成 OCR 最新环境 · 无真实模型/);assert.equal((await detail().innerText()).includes('选择已安装且可信的 OCR 环境'),false);assert.equal(await input().inputValue(),before.ocrDraft.text)
+  assert.match(await env().innerText(),/已验证.*合成 OCR 最新环境 · 无真实模型/);assert.equal((await detail().innerText()).includes('连接自己的推理主机'),false);assert.equal(await input().inputValue(),before.ocrDraft.text)
   assert.deepEqual(state.ocrDraft.base,before.ocrDraft.base);assert.equal(state.ocrDraft.mismatch,false);assert.equal(state.workspaceDraft.value,before.workspaceDraft.value);assert.equal(state.dataReads,1);assert.equal(state.selections,0);assert.deepEqual(state.writes,[])
  }))
  await test('configuration publication before its reply restores the initiating action and rejects older status on both surfaces',async()=>{
   for(const target of ['environment','detail'])await withPanels(async({page,env,detail,inspect,rendered})=>{
-   const action=target==='environment'?env().getByRole('button',{name:'选择并验证本地 OCR 环境',exact:true}):detail().getByRole('button',{name:'选择本地 OCR 环境',exact:true});await action.click();await rendered();await page.evaluate(()=>window.fixture.releaseStatuses());await rendered()
-   assert.match(await env().innerText(),/已验证.*合成 OCR 新配置 · 无真实模型/);assert.equal(await action.isEnabled(),true);assert.equal(await detail().getByRole('button',{name:'重新识别文字',exact:true}).isEnabled(),true)
+   await page.evaluate(()=>{window.fixture.holdNextStatuses();window.fixture.peer(false,'旧配置')})
+   await page.waitForFunction(()=>window.fixture.inspect().pendingStatuses===2)
+   const action=target==='environment'?env().getByRole('button',{name:'选择并验证本地 OCR 环境',exact:true}):detail().getByRole('button',{name:'选择识别工具',exact:true});await action.click();await rendered();await page.evaluate(()=>window.fixture.releaseStatuses());await rendered()
+   assert.match(await env().innerText(),/已验证.*合成 OCR 新配置 · 无真实模型/);if(target==='detail')await detail().locator('summary').filter({hasText:'识别详情'}).click();assert.equal(await action.isEnabled(),true);assert.equal(await detail().getByRole('button',{name:'重新识别文字',exact:true}).isEnabled(),true)
    const state=await inspect();assert.equal(state.selections,1);assert.equal(state.dataReads,1);assert.deepEqual(state.writes,[]);assert.equal(await env().getByRole('alert').count(),0);assert.equal(await detail().getByRole('alert').count(),0)
-  },{held:true})
+  })
  })
  await test('unmounted surfaces remove runtime listeners and perform no further status reads',async()=>withPanels(async({page,inspect,rendered})=>{
   const before=await inspect();await page.evaluate(()=>window.fixture.unmount());await rendered();await page.evaluate(()=>window.fixture.peer(true,'合成 OCR 卸载后环境'));await rendered();const after=await inspect()
@@ -91,23 +93,23 @@ try{
  }))
  await test('a runtime event before a lost configuration reply does not erase unknown-outcome guidance or replay the selection',async()=>{
   for(const target of ['environment','detail'])await withPanels(async({page,env,detail,inspect,rendered})=>{
-   await page.evaluate(()=>window.fixture.loseNextSelectionReply());const region=target==='environment'?env():detail(),action=target==='environment'?region.getByRole('button',{name:'选择并验证本地 OCR 环境',exact:true}):region.getByRole('button',{name:'选择本地 OCR 环境',exact:true});await action.click();await rendered()
-   const alerts=await region.getByRole('alert').allTextContents();assert.equal(alerts.length,1);assert.match(alerts[0],/操作结果尚未确认/);assert.match(alerts[0],/检查保存结果，勿重复提交/);assert.equal(alerts[0].includes('未能选择环境'),false);assert.equal(await action.isEnabled(),true)
+   await page.evaluate(()=>window.fixture.loseNextSelectionReply());const region=target==='environment'?env():detail(),action=target==='environment'?region.getByRole('button',{name:'选择并验证本地 OCR 环境',exact:true}):region.getByRole('button',{name:'选择识别工具',exact:true});await action.click();await rendered()
+   const alerts=await region.getByRole('alert').allTextContents();assert.equal(alerts.length,1);assert.match(alerts[0],/操作结果尚未确认/);assert.match(alerts[0],/检查保存结果，勿重复提交/);assert.equal(alerts[0].includes('未能选择环境'),false);if(target==='detail')await detail().locator('summary').filter({hasText:'识别详情'}).click();assert.equal(await action.isEnabled(),true)
    assert.match(await env().innerText(),/已验证.*合成 OCR 新配置 · 无真实模型/);await page.evaluate(()=>window.fixture.peer(true,'合成 OCR 后续读取 · 无真实模型'));await rendered();assert.match(await region.getByRole('alert').innerText(),/操作结果尚未确认/)
    await page.evaluate(()=>{window.fixture.failNextStatuses();window.fixture.peer(true,'合成 OCR 读取失败 · 无真实模型')});await rendered();assert.match(await region.getByRole('alert').innerText(),/操作结果尚未确认/);assert.match(await region.getByRole('alert').innerText(),/检查保存结果，勿重复提交/);const state=await inspect();assert.equal(state.selections,1);assert.equal(state.dataReads,1);assert.deepEqual(state.writes,[])
   })
  })
  await test('slow status polling settles before the next poll and eventually shows the completed job',async()=>withPanels(async({detail,inspect})=>{
-  await detail().getByText('OCR 识别中 · 0/1',{exact:true}).waitFor();await detail().getByText('OCR 识别完成 · 1/1',{exact:true}).waitFor({timeout:2600})
-  assert.equal(await detail().getByRole('button',{name:'选择本地 OCR 环境',exact:true}).isEnabled(),true);const state=await inspect();assert.equal(state.maxStatusInFlight,1);assert.equal(state.statusInFlight,0);assert.equal(state.dataReads,1);assert.equal(state.selections,0);assert.deepEqual(state.writes,[])
+  await detail().getByText('识别中 · 0/1',{exact:true}).waitFor();await detail().getByText('识别完成 · 1/1',{exact:true}).waitFor({timeout:2600})
+  await detail().locator('summary').filter({hasText:'识别详情'}).click();assert.equal(await detail().getByRole('button',{name:'选择识别工具',exact:true}).isEnabled(),true);const state=await inspect();assert.equal(state.maxStatusInFlight,1);assert.equal(state.statusInFlight,0);assert.equal(state.dataReads,1);assert.equal(state.selections,0);assert.deepEqual(state.writes,[])
  },{slow:true}))
  await test('a successful environment reread clears its old read error without changing the saved runtime',async()=>withPanels(async({page,env,rendered,inspect})=>{
   assert.equal(await env().getByRole('alert').innerText(),'OCR 环境状态暂不可读。');await page.evaluate(()=>window.fixture.peer(true,'合成 OCR 恢复读取 · 无真实模型'));await rendered();assert.equal(await env().getByRole('alert').count(),0);assert.match(await env().innerText(),/已验证.*合成 OCR 恢复读取 · 无真实模型/);assert.equal((await inspect()).selections,0)
  },{statusFailure:true}))
  await test('a status reply captured before confirmed run cannot hide the running job or its cancel action',async()=>withPanels(async({page,detail,rendered,inspect})=>{
   await page.evaluate(()=>window.fixture.peer(true,'合成 OCR 运行入口 · 无真实模型'));await rendered();await page.evaluate(()=>{window.fixture.holdNextStatuses();window.fixture.peer(true,'合成 OCR 运行入口 · 无真实模型')});await page.waitForFunction(()=>window.fixture.inspect().pendingStatuses===2)
-  await detail().getByRole('button',{name:'重新识别文字',exact:true}).click();await detail().getByRole('button',{name:'确认识别并保存',exact:true}).click();await detail().getByText('OCR 识别中 · 0/1',{exact:true}).waitFor();await page.evaluate(()=>window.fixture.releaseStatuses());await rendered()
-  assert.equal(await detail().getByText('OCR 识别中 · 0/1',{exact:true}).count(),1);assert.equal(await detail().getByRole('button',{name:'取消 OCR 批次',exact:true}).isEnabled(),true);assert.equal(await detail().getByRole('button',{name:'选择本地 OCR 环境',exact:true}).isDisabled(),true)
+  await detail().getByRole('button',{name:'重新识别文字',exact:true}).click();await detail().getByText('识别中 · 0/1',{exact:true}).waitFor();await page.evaluate(()=>window.fixture.releaseStatuses());await rendered()
+  await detail().locator('summary').filter({hasText:'识别详情'}).click();assert.equal(await detail().getByText('识别中 · 0/1',{exact:true}).count(),1);assert.equal(await detail().getByRole('button',{name:'停止识别',exact:true}).isEnabled(),true);assert.equal(await detail().getByRole('button',{name:'选择识别工具',exact:true}).isDisabled(),true)
   const state=await inspect();assert.equal(state.runs,1);assert.equal(state.dataReads,1);assert.deepEqual(state.writes,[])
  }))
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close()

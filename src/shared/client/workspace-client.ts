@@ -15,7 +15,6 @@ import {NOTEBOOK_READ,NOTEBOOK_SAVE,type NotebookScope,type NotebookSaveRequest}
 import type { WorkspaceTransport, ClientEvent } from './workspace-transport'
 import type { AiBackendConfig } from '../types/ai-backend.types'
 import type { FilePickerSnapshot } from '../contracts/file-selection.contract'
-import { CHANNEL_ASSET_CARD_OPEN, CHANNEL_ASSET_CARD_DRAFT, EVENT_ASSET_CARD_CHANGED, EVENT_ASSET_CARD_RETURN, type AssetCardChangedEvent, type AssetCardOpenRequest, type AssetCardReturnEvent, type AssetCardDraftRequest } from '../contracts/asset-card.contract'
 import {
   CHANNEL_LIBRARY_ADD_DISPATCH,
   CHANNEL_LIBRARY_ADD_INSPECT,
@@ -297,7 +296,7 @@ return Object.freeze({
     onChanged:(listener:(scope:{libraryIdentity:string;generation:string;assetId:string})=>void)=>{const receive=(_e:ClientEvent,scope:any)=>listener(scope);transport.on('asset-ocr:changed',receive);return()=>transport.removeListener('asset-ocr:changed',receive)},
     onRuntimeChanged:(listener:()=>void)=>{const receive=()=>listener();transport.on(OCR_RUNTIME_CHANGED,receive);return()=>transport.removeListener(OCR_RUNTIME_CHANGED,receive)}
   },
-  tagDecisions:{prepare:(input:unknown)=>transport.invoke('tag-decision:prepare',input),confirm:(receipt:string)=>transport.invoke('tag-decision:confirm',receipt),discard:(receipt:string)=>transport.invoke('tag-decision:discard',receipt)},
+  tagDecisions:{undo:(receipt:string)=>transport.invoke('tag-decision:undo',receipt),prepare:(input:unknown)=>transport.invoke('tag-decision:prepare',input),confirm:(receipt:string)=>transport.invoke('tag-decision:confirm',receipt),discard:(receipt:string)=>transport.invoke('tag-decision:discard',receipt)},
   backgroundAnalysis:{read:(input:unknown)=>transport.invoke('background-analysis:read',input),prepare:(input:unknown)=>transport.invoke('background-analysis:prepare',input),confirm:(receipt:string)=>transport.invoke('background-analysis:confirm',receipt),discard:(receipt:string)=>transport.invoke('background-analysis:discard',receipt),change:(input:unknown)=>transport.invoke('background-analysis:change',input),prepareExecution:(input:unknown)=>transport.invoke('background-analysis:prepare-execution',input),confirmExecution:(receipt:string)=>transport.invoke('background-analysis:confirm-execution',receipt),recover:(input:unknown)=>transport.invoke('background-analysis:recover',input)},
   basicAnalysis:{prepare:(input:unknown)=>transport.invoke('basic-analysis:prepare',input),run:(receipt:string)=>transport.invoke('basic-analysis:run',receipt),discard:(receipt:string)=>transport.invoke('basic-analysis:discard',receipt),inspect:(id:string)=>transport.invoke('basic-analysis:inspect',id),cancel:(id:string)=>transport.invoke('basic-analysis:cancel',id),captions:(scope:unknown)=>transport.invoke('basic-analysis:captions',scope),attempts:(scope:unknown)=>transport.invoke('basic-analysis:attempts',scope),recover:(input:unknown)=>transport.invoke('basic-analysis:recover',input)},
   tagRecovery:{list:(input:unknown)=>transport.invoke('tag-recovery:list',input),prepare:(input:unknown)=>transport.invoke('tag-recovery:prepare',input),receipt:(input:unknown)=>transport.invoke('tag-recovery:receipt',input)},
@@ -329,20 +328,6 @@ return Object.freeze({
   retrievalModels:{read:()=>transport.invoke('retrieval-models:read'),action:(input:import('../contracts/retrieval-workspace.contract').RetrievalModelAction)=>transport.invoke('retrieval-models:action',input)},
   aiResources:{read:()=>transport.invoke('ai-resources:read'),diagnostics:():Promise<{stages:import('../contracts/ai-diagnostics.contract').AiStageRecord[];recoveries:Array<Record<string,unknown>>}>=>transport.invoke('ai-resources:diagnostics'),releaseIdle:()=>transport.invoke('ai-resources:release-idle'),configure:(policy:AiResourcePolicy,expected:AiResourcePolicy)=>transport.invoke('ai-resources:configure',policy,expected)},
 
-  assetCard: {
-    open: (request: AssetCardOpenRequest) => transport.invoke(CHANNEL_ASSET_CARD_OPEN, request),
-    updateDraft: (request: AssetCardDraftRequest) => transport.invoke(CHANNEL_ASSET_CARD_DRAFT, request),
-    onChanged: (listener: (context: AssetCardChangedEvent) => void) => {
-      const receive = (_event: ClientEvent, context: AssetCardChangedEvent) => listener(context)
-      transport.on(EVENT_ASSET_CARD_CHANGED, receive)
-      return () => transport.removeListener(EVENT_ASSET_CARD_CHANGED, receive)
-    },
-    onReturn: (listener: (context: AssetCardReturnEvent) => void) => {
-      const receive = (_event: ClientEvent, context: AssetCardReturnEvent) => listener(context)
-      transport.on(EVENT_ASSET_CARD_RETURN, receive)
-      return () => transport.removeListener(EVENT_ASSET_CARD_RETURN, receive)
-    }
-  },
   ...legacyClient,
   videoImport:{
     mediaStatus:(scope:WorkScope):Promise<WorkResult<{schemaVersion:number;sessionToken:string}>>=>transport.invoke('work-media:status',scope),

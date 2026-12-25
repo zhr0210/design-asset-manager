@@ -27,12 +27,11 @@
 | 部分 | 当前责任与状态 | 关键源码/符号 |
 | --- | --- | --- |
 | 可信桌面Host | 创建主窗口，注册业务/传输，拥有库身份、文件、数据库、账号与执行；不是前端Store | [Main](../../src/main/index.ts)的`createWindow`，业务链查[Local Host](local-host.md) |
-| Renderer启动 | 区分普通工作区、单素材卡片和助手浮窗；普通路径先安装Client再导入App | [main.tsx](../../src/renderer/main.tsx)的`startWorkspace`、[workspace-client.ts](../../src/renderer/workspace-client.ts) |
+| Renderer启动 | 区分普通工作区和助手浮窗；普通路径先安装Client再导入App | [main.tsx](../../src/renderer/main.tsx)的`startWorkspace`、[workspace-client.ts](../../src/renderer/workspace-client.ts) |
 | 共享路由/外壳 | createHashRouter 与 RouterProvider 组成普通页面；AppShell持有会话、全局参与者/覆盖层，设置子路由共用Settings实例 | [App](../../src/renderer/App.tsx)、[AppShell](../../src/renderer/components/layout/AppShell.tsx)、[导航workflow](../../src/shared/workflows/app-navigation.workflow.ts) |
 | Client与平台传输 | 同一命名产品API；Desktop由Preload适配IPC，Browser由HTTP/SSE适配。Transport不作为Renderer任意调用全局暴露 | [Client工厂](../../src/shared/client/workspace-client.ts)、[Preload](../../src/preload/index.ts)、[BrowserTransport](../../src/renderer/browser-transport.ts) |
 | 会话与展示状态 | 会话投影Host身份/代际，Store管理列表、选择和输入；不是第二份持久数据库/库授权引擎 | [createAssetWorkspaceSession](../../src/renderer/asset-workspace-session.internal.ts)、[Renderer局部说明](../../src/renderer/README.md)、[素材专题](gui-shell.md#asset-workspace) |
 | 设置编辑 | 表单输入与原基准分离；expected随补丁提交；冲突采用、选择器和恢复均保留明确用户动作 | [Settings](../../src/renderer/routes/Settings.tsx)、[设置专题](local-host.md#configuration)、[settings.store](../../src/renderer/stores/settings.store.ts) |
-| 独立参考界面 | 一张卡片只授权一份素材，桌面悬浮卡片使用独立桥 | [卡片模块](../../src/main/asset-card/README.md) |
 
 ## 正式入口与运行链
 
@@ -40,7 +39,7 @@
 
 普通入口由package.json中的`start:desktop`或`start:browser`启动/连接同profile的Host，过程见[Local Host模块](../../src/main/local-host/README.md)。Desktop主窗口在`createWindow`绑定Preload；Preload构造命名Client并暴露`damClient`。Browser通过既有一次性入口和本机会话校验连接，不传递浏览器Cookie或让Agent读取认证内容。
 
-`startWorkspace`先识别专用`assetCardAPI`/`workWindowAPI`，有专用桥则装载对应独立React表面并返回。普通工作区先取已安装/Preload Client，否则创建BrowserTransport，再安装Client、动态导入App和Store消费者。这样模块不会在桥尚未安装时缓存“无Client”。连接初始化失败在根元素呈现固定恢复指引；不能把失败当空素材库。
+`startWorkspace`先检查助手窗口的专用桥 `assistantWindowAPI`，存在时装载独立助手面板并返回。普通工作区先取已安装/Preload Client，否则创建BrowserTransport，再安装Client、动态导入App和Store消费者。这样模块不会在桥尚未安装时缓存“无Client”。连接初始化失败在根元素呈现固定恢复指引；不能把失败当空素材库。
 
 ```mermaid
 flowchart LR
@@ -65,7 +64,7 @@ flowchart LR
 
 ### 状态投影与事件
 
-`createAssetWorkspaceSession`检查Host projection的状态/身份/代际，并用inspection sequence、scope lifetime、route/app lifetime淘汰旧异步结果；`ready`还须有identity/generation。只在当前投影有效时加载素材/标签，卡片返回须重新inspect Host，不能把旧窗口状态带进另一库。
+`createAssetWorkspaceSession`检查Host projection的状态/身份/代际，并用inspection sequence、scope lifetime、route/app lifetime淘汰旧异步结果；`ready`还须有identity/generation。只在当前投影有效时加载素材/标签。
 
 查看[相似推荐与分组](../../src/renderer/components/library/canvas/SimilarityReview.tsx)时，首批结果引用只留在当前页面。核对有单独的取消编号。无关行刷新保留已打开的推荐，首批来源失效则撤下，明确的例图或检索依赖失效交回原查询处理。引用和推荐不进书签或智能筛选。
 
@@ -77,7 +76,7 @@ flowchart LR
 
 检查器和独立大预览共用[画面文字](../design/INTERACTIONS.md#workspace-专用-ocr)校对面板。局部结果在当前面板关闭或基准变化后撤下，明确追加后才交给原有 OCR 修订草稿。保存中继续输入时，只推进已提交的基准。
 
-AppShell订阅设置、库变化、工具/OCR/AI完成、卡片变化与返回事件，交给对应session或Store更新；卸载注销订阅并使旧回调失效。事件是刷新/定位线索，不授予提交权限；列表/搜索、笔记的详细状态分别查[素材](gui-shell.md#asset-workspace)、[检索](asset-discovery.md)、[组织](library-lifecycle.md#organization)。
+AppShell订阅设置、库变化、工具/OCR/AI完成事件，交给对应session或Store更新；卸载注销订阅并使旧回调失效。事件是刷新/定位线索，不授予提交权限；列表/搜索、笔记的详细状态分别查[素材](gui-shell.md#asset-workspace)、[检索](asset-discovery.md)、[组织](library-lifecycle.md#organization)。
 
 ## 失败、取消与兼容保护
 
@@ -107,7 +106,7 @@ AppShell经[connectTransitionParticipant](../../src/renderer/workspace-transitio
 
 [WorkspaceTransitions](../../src/renderer/components/layout/WorkspaceTransitions.tsx)展示Host审查并请求confirm/cancel，不自行认定所有窗口安全。Host的[createWorkspaceTransitions](../../src/main/local-host/workspace-transitions.ts)在confirm时再次flush/比较fingerprint，变化则更新审查要求重新确认；确认期间暂停过期计时，取消/失败按相应状态解冻并保留恢复信息。不能用删除确认层或本页没有dirty代替全参与者审查。
 
-关闭单素材卡片和退出整个 DAM 的作用范围不同。Host 和排空细节归[生命周期专题](local-host.md)。
+Host 和排空细节归[生命周期专题](local-host.md)。
 
 ## 技术与平台边界
 
@@ -128,7 +127,7 @@ Web模糊不等于系统Liquid Glass；现有原生材质接线不证明已达�
 
 跨页面外壳/会话、桥安装、迟到事件和连接恢复从[GUI系统说明](gui-shell.md)进入；本专题负责素材列表/详情/笔记协作，视觉仍归DESIGN，输入行为归对应交互规格。
 
-**正式入口与运行链。** 普通主入口→Library/Canvas→受控预览与有界Host列表/查询→检查器或图片笔记。选择与滚动独立于后台行刷新；详情人工编辑通过Client→Host保存再回读。单素材原生卡片是有更窄scope的独立窗口，不等于工作集B窗。
+**正式入口与运行链。** 普通主入口→Library/Canvas→受控预览与有界Host列表/查询→检查器或图片笔记。选择与滚动独立于后台行刷新；详情人工编辑通过Client→Host保存再回读。
 
 **失败、取消与兼容保护。** 等待/失败保留旧可用结果和输入，旧异步应答不能覆盖新选择；切库/退出检查草稿。空库、加载失败、缺权限不是同一种空态。文本输入保持键盘语义，布局/动效/焦点按交互规格，不在模块README复制设计token。
 
@@ -144,11 +143,11 @@ Web模糊不等于系统Liquid Glass；现有原生材质接线不证明已达�
 <a id="reference-windows"></a>
 ### 参考窗口与原生呈现
 
-**单素材卡片。** 检查器打开单素材卡片，桌面端可将它独立悬浮。只允许访问该卡片获授的素材。检查图片笔记时，按素材身份和当前会话加载笔记，取消和关闭不切换到其他图片。
+**逐张看。** 画布通过主窗口中的 AssetOriginalViewerModal 展示当前序列里的预览。检查图片笔记时，按素材身份和当前会话加载笔记，取消和关闭不切换到其他图片。
 
 [ADR 0495](../adr/0495-retire-focus-and-work-sets.md) 移除工作集和专注模式。无集合路由、独立预览或设备布局恢复。主应用不认领工作集和视频参考草稿，历史数据按[资料库兼容规则](library-lifecycle.md#legacy)保留。
 
-**[本机助手](../design/INTERACTIONS.md#本机助手)。** 画布负责快捷键、原入口焦点和检查器定位。助手的模型设置进入同一工作区的[本机核对表单](../../src/renderer/components/assistant/AssistantSettings.tsx)。离开此页会中止本次文件核对。两端默认在工作台内显示同一个面板，桌面可改用隔离预载的独立窗口，会话跟随切换。返回设置前后的问题只在本窗口、同一库的内存中保留。收起、清空和撤权的后果各自独立。[会话与资源](../../src/main/assistant/README.md)在 Main 维护，单素材卡片不能借用助手会话。
+**[本机助手](../design/INTERACTIONS.md#本机助手)。** 画布负责快捷键、原入口焦点和检查器定位。助手的模型设置进入同一工作区的[本机核对表单](../../src/renderer/components/assistant/AssistantSettings.tsx)。离开此页会中止本次文件核对。两端默认在工作台内显示同一个面板，桌面可改用隔离预载的独立窗口，会话跟随切换。返回设置前后的问题只在本窗口、同一库的内存中保留。收起、清空和撤权的后果各自独立。[会话与资源](../../src/main/assistant/README.md)在 Main 维护，逐张看不能借用助手会话。
 
 ### 本节源码与检查入口
 
@@ -157,8 +156,6 @@ Web模糊不等于系统Liquid Glass；现有原生材质接线不证明已达�
 - [src/renderer/components/library/canvas/AssetNotes.tsx](../../src/renderer/components/library/canvas/AssetNotes.tsx)
 - [src/renderer/stores/asset.store.ts](../../src/renderer/stores/asset.store.ts)
 - [src/renderer/README.md](../../src/renderer/README.md)
-- [src/main/asset-card/README.md](../../src/main/asset-card/README.md)
-- `npm run test-asset-card`
 - `npm run test-asset-description-draft`
 - `npm run test-app-navigation-workflow`
 - `npm run test-native-open-dialog`

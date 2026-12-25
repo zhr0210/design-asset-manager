@@ -30,7 +30,7 @@ export interface OcrRuntimeHandle {
   fingerprint: string;
   qualification?: OcrRuntimeQualification;
   /** Set when the text is read elsewhere; nothing heavy runs on this machine. */
-  remote?: { backendId: string; recipe: string; reserveBytes: number };
+  remote?: { backendId: string; serviceName?: string; recipe: string; reserveBytes: number };
   run(preview: Uint8Array, signal: AbortSignal): Promise<OcrObservation>;
 }
 export interface OcrRuntime {

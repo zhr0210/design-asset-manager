@@ -16,7 +16,7 @@ export function AssetNotes({asset,current,scope,notebook,close,notice}:{
   asset:Asset;notice?:string;current:Asset|undefined;scope:OrganizationScope;notebook:NotebookAdapter;close:()=>void
 }){
   const theme=useUIStore(s=>s.theme)
-  const blocked=!current||current.revision!==asset.revision?'素材暂不可用或版本已变化，请关闭笔记后重新核对。':undefined
+  const blocked=!current||current.revision!==asset.revision?'素材暂不可用或已改变，请关闭笔记后重新检查。':undefined
   return <div className={`gallery-design minimal-prototype notebook-surface ${theme==='dark'?'dark':''}`}>
     <NotebookDialog notice={notice} close={close} notebook={notebook} blocked={blocked}
       asset={{id:asset.id,title:asset.title,src:controlledPreview(asset),kind:'image',pixelLabel:'预览像素 1:1',
@@ -45,7 +45,7 @@ export function InspectorVideo({asset,scope}:{asset:Asset;scope:OrganizationScop
       <video controls muted ref={player} src={original} preload="metadata" aria-label="播放库内原视频" onError={()=>setFailed(true)}/>:
       <div className="inspector-video-failure">
         <LibraryMedia asset={asset}/>
-        <p role="alert">原视频暂时无法播放。这里仅显示受控预览。</p>
+        <p role="alert">原视频暂时无法播放。这里仅显示预览图。</p>
         {original&&<button onClick={()=>setFailed(false)}>重试播放</button>}
       </div>}
   </div>

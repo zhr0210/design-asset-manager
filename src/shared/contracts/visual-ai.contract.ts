@@ -32,6 +32,9 @@ export interface VisualAiEvidence {
 }
 export interface VisualAiPrepareRequest extends VisualAiScope { assetIds: string[]; backendId: string; model?: string; refineEvidenceId?:string; purpose: VisualAiPurpose }
 export interface VisualAiReview {
+  destination: import('./inference-host.contract').ReviewDestination;
+  requiresUpgrade: boolean;
+
   receipt: string; backendName: string; providerOrigin: string; model: string; location: 'local' | 'external'
   purpose: VisualAiPurpose; assets: Array<{ id: string; title: string }>; inputScope: 'controlled-preview-rgb'
   inputDescription: string; storageNotice: string; expiresAt: string

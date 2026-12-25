@@ -1,7 +1,8 @@
+import {controlledPreview} from '../library/canvas/LibraryMedia'
 import { getWorkspaceClient } from '../../workspace-client'
 import React, { useState, useRef } from 'react'
 import {
-  X,
+  X, ArrowLeft, ArrowRight,
   ZoomIn,
   ZoomOut,
   Maximize2,
@@ -17,18 +18,20 @@ import { projectAssetOriginalViewerDisplay } from '../../../shared/workflows/ass
 type AssetOriginalViewerModalProps = {
   asset: Asset;
   onClose: () => void;
+  onPrevious?: () => void;
+  onNext?: () => void;
   managedPreviewOnly?: boolean;
 };
 
 export default function AssetOriginalViewerModal({
   asset,
-  onClose,
+  onClose, onPrevious, onNext,
   managedPreviewOnly = false
 }: AssetOriginalViewerModalProps) {
   const [scaleMode, setScaleMode] = useState<'fit' | 'custom'>('fit')
   const [scale, setScale] = useState<number>(1.0)
-  const [realWidth, setRealWidth] = useState<number>(asset.width || 0)
-  const [realHeight, setRealHeight] = useState<number>(asset.height || 0)
+  const [realWidth, setRealWidth] = useState<number>(managedPreviewOnly ? 0 : asset.width || 0)
+  const [realHeight, setRealHeight] = useState<number>(managedPreviewOnly ? 0 : asset.height || 0)
   const [copied, setCopied] = useState(false)
   const viewerDisplay = projectAssetOriginalViewerDisplay(asset, {
     realWidth,
@@ -87,6 +90,13 @@ export default function AssetOriginalViewerModal({
       if (event.key === 'Escape' || (event.key === ' ' && event.target === event.currentTarget)) {
         event.preventDefault(); event.stopPropagation(); onClose(); return
       }
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && ['ArrowLeft','ArrowRight'].includes(event.key)) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.key === 'ArrowLeft') onPrevious?.()
+        else onNext?.()
+        return
+      }
       trapModalTab(event)
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key === '+' || event.key === '=') { event.preventDefault(); handleZoomIn() }
@@ -122,7 +132,7 @@ export default function AssetOriginalViewerModal({
           {/* Zoom Percentage */}
           <button
             onClick={handleResetZoom}
-            title="重置为 100% 原始尺寸"
+            title="重置为 100%"
             className="px-2.5 h-8 text-[11px] font-bold hover:bg-slate-800 rounded-lg flex items-center justify-center transition-colors min-w-[55px] cursor-pointer"
           >
             {viewerDisplay.zoomLabel}
@@ -149,12 +159,12 @@ export default function AssetOriginalViewerModal({
             {viewerDisplay.fitToggleIconKey === 'maximize' ? (
               <>
                 <Maximize2 className="w-3.5 h-3.5" />
-                <span>{viewerDisplay.fitToggleLabel}</span>
+                <span>{managedPreviewOnly&&scaleMode==='fit'?'100%':viewerDisplay.fitToggleLabel}</span>
               </>
             ) : (
               <>
                 <Minimize2 className="w-3.5 h-3.5" />
-                <span>{viewerDisplay.fitToggleLabel}</span>
+                <span>{managedPreviewOnly&&scaleMode==='fit'?'100%':viewerDisplay.fitToggleLabel}</span>
               </>
             )}
           </button>
@@ -179,6 +189,10 @@ export default function AssetOriginalViewerModal({
 
           <div className="w-[1px] h-6 bg-slate-800 mx-1" />
 
+          {(onPrevious || onNext) && <>
+            <button aria-label="上一张" disabled={!onPrevious} onClick={onPrevious}><ArrowLeft size={18}/></button>
+            <button aria-label="下一张" disabled={!onNext} onClick={onNext}><ArrowRight size={18}/></button>
+          </>}
           <button
             title="关闭快速查看"
             aria-label="关闭快速查看"
@@ -196,15 +210,15 @@ export default function AssetOriginalViewerModal({
         ref={viewportRef}
         className="flex-1 w-full overflow-auto flex bg-slate-950/40 p-10 relative select-none"
       >
-        <div className="m-auto relative flex items-center justify-center">
+        <div className="m-auto relative flex items-center justify-center" style={scaleMode==='fit'?{width:'100%',height:'100%'}:undefined}>
           <img
-            src={viewerDisplay.previewSrc}
+            src={managedPreviewOnly ? controlledPreview(asset) : viewerDisplay.previewSrc}
             alt={viewerDisplay.titleLabel}
             onLoad={handleImageLoad}
             className="shadow-[0_25px_60px_-15px_rgba(0,0,0,0.8)] rounded-lg transition-all duration-75 ease-out select-none border border-slate-800/40"
             style={{
-              width: scaleMode === 'fit' ? 'auto' : `${realWidth * scale}px`,
-              height: scaleMode === 'fit' ? 'auto' : `${realHeight * scale}px`,
+              width: scaleMode === 'fit' ? '100%' : `${realWidth * scale}px`,
+              height: scaleMode === 'fit' ? '100%' : `${realHeight * scale}px`,
               maxWidth: scaleMode === 'fit' ? '100%' : 'none',
               maxHeight: scaleMode === 'fit' ? 'calc(100vh - 12rem)' : 'none',
               objectFit: 'contain'

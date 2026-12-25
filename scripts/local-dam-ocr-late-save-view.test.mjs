@@ -36,7 +36,7 @@ await build({ absWorkingDir: process.cwd(), bundle: true, platform: 'browser', f
  if(location.hash==='#region')saved={...saved,assetRevision:'first'}
  const api={
   prepare:async input=>{plans.push(clone(input));return {ok:true,value:{receipt:'review-'+plans.length,count:input.assetIds.length,
-   requiresUpgrade:false,runtimeLabel:'Local',region:input.region,assetRevision:'first'}}},
+   requiresUpgrade:false,destination:'external',runtimeLabel:'opaque',serviceName:'Synthetic service',region:input.region,assetRevision:'first'}}},
   cancel:async receipt=>{cancelled.push(receipt);return {ok:true,value:null}},
   run:async receipt=>{
    jobs.push(receipt)
@@ -78,7 +78,7 @@ try {
       const input = () => page.getByRole('textbox', { name: '修订识别文字', exact: true })
       const save = () => page.getByRole('button', { name: '保存文字修订', exact: true })
       const inspect = () => page.evaluate(() => window.fixture.inspect())
-      const settled = () => page.waitForFunction(() => ![...document.querySelectorAll('button')].find(button => button.textContent === '选择本地 OCR 环境')?.disabled)
+      const settled = () => page.waitForFunction(() => ![...document.querySelectorAll('button')].find(button => button.textContent === '选择识别工具')?.disabled)
       const rendered = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       const flush = () => page.evaluate(() => window.fixture.flush())
       await run({ page, input, save, inspect, settled, rendered, flush })
@@ -148,7 +148,7 @@ try {
 
   await test('a deferred baseline adoption retains newer input in both draft owners and after closing/reopening the actual panel', async () => withPanel(async ({ page, input, save, inspect, settled, flush }) => {
     await input().fill('Text before adopting peer'); await flush(); await page.evaluate(() => window.fixture.peer('Peer saved correction'))
-    const adopt = () => page.getByRole('button', { name: '核对后采用当前识别版本', exact: true })
+    const adopt = () => page.getByRole('button', { name: '检查后采用当前识别版本', exact: true })
     await adopt().waitFor(); assert.equal((await inspect()).ocrDraft.mismatch, true)
     await page.evaluate(() => window.fixture.holdRead()); await adopt().click(); await page.waitForFunction(() => window.fixture.inspect().pendingRead)
     await input().fill('Input typed during adoption'); await flush(); const before = await inspect()
@@ -198,7 +198,7 @@ try {
     await input().fill('Local input retained across explicit adoption')
     await page.evaluate(() => { window.fixture.holdRead(); window.fixture.notify() }); await page.waitForFunction(() => window.fixture.inspect().pendingRead)
     await page.evaluate(() => window.fixture.peer('Latest peer correction'))
-    const adopt = page.getByRole('button', { name: '核对后采用当前识别版本', exact: true }); await adopt.waitFor(); await adopt.click(); await settled(); await flush()
+    const adopt = page.getByRole('button', { name: '检查后采用当前识别版本', exact: true }); await adopt.waitFor(); await adopt.click(); await settled(); await flush()
     assert.deepEqual((await inspect()).ocrDraft.base, { revision: 2, evidenceId: 'evidence:one' }); assert.equal((await inspect()).ocrDraft.mismatch, false)
     await page.evaluate(() => window.fixture.releaseRead()); await rendered(); await flush(); const state = await inspect()
     assert.equal(await input().inputValue(), 'Local input retained across explicit adoption'); assert.equal(state.ocrDraft.mismatch, false, 'explicitly adopted current authority supersedes the older read')
@@ -231,12 +231,12 @@ try {
       assert.equal(await page.evaluate(()=>window.copied),'JULV')
       await button('修订识别文字').click()
       await input.fill('JULY 七月版')
-      const consent=page.getByRole('checkbox',{name:/v20/})
+      const consent=page.getByRole('checkbox',{name:/同意备份并升级素材库/})
       assert.equal(await consent.isChecked(),false)
       assert.equal(await button('保存文字修订').isEnabled(),false)
       await consent.check()
       await page.evaluate(()=>window.fixture.fresh())
-      const adopt=button('核对后采用当前识别版本')
+      const adopt=button('检查后采用当前识别版本')
       await adopt.waitFor()
       assert.equal(await input.inputValue(),'JULY 七月版')
       await page.getByText('JULY 2026',{exact:true}).first().waitFor()
@@ -273,13 +273,13 @@ try {
       const review=async()=>{
         await button('补读局部').click()
         await button('下半部').click()
-        await button('核对补读范围').click()
+        await button('开始补读').click()
         const panel=page.getByRole('region',{name:'确认局部补读'})
         await panel.waitFor()
         assert.equal(await page.getByRole('button',{name:/^(重新)?识别文字/}).isDisabled(),true)
         await page.getByText('识别详情',{exact:true}).evaluate(e=>{e.closest('details').open=true})
-        assert.equal(await button('选择本地 OCR 环境').isDisabled(),true)
-        assert.match(await panel.innerText(),/受管原件/)
+        assert.equal(await button('选择识别工具').isDisabled(),true)
+        assert.match(await panel.innerText(),/Synthetic service/)
         assert.match(await panel.innerText(),/不.*(改写|替换|保存)/)
         assert.deepEqual((await inspect()).plans.at(-1).assetIds,['asset:one'])
         assert.deepEqual((await inspect()).plans.at(-1).region,{left:0,top:50,width:100,height:50})

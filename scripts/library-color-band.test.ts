@@ -206,7 +206,7 @@ await test('measured color band hands off to color search with ΔE/ratio confirm
     await page.locator('#asset-card-open-poster-blue').click()
     const paletteSection = page.locator('.lc-side-details section[aria-label="配色与占比"]')
     await paletteSection.waitFor()
-    await paletteSection.getByText('怎么算出来的', { exact: true }).waitFor()
+    assert.doesNotMatch(await paletteSection.innerText(), /采样点|受控预览/)
     const swatches = paletteSection.locator('.palette button')
     await swatches.nth(1).waitFor()
 

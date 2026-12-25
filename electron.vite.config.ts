@@ -37,7 +37,6 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
-          'asset-card': resolve(__dirname, 'src/preload/asset-card.ts'),
           'assistant-window': resolve(__dirname, 'src/preload/assistant-window.ts')
         },
         output: {

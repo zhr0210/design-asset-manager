@@ -5,6 +5,7 @@ Presentation components and labels for the asset library page.
 See [the canvas components](canvas/README.md) for the current asset grid, filters, keyboard navigation and details panel. [The interaction specification](../../../../docs/design/INTERACTIONS.md#workspace) describes selection, loading, empty states and focus restoration.
 
 `ActiveLibraryControls.tsx` owns the path-free create/open/close/reopen, picker and desktop drop imports. `useTrash.tsx` keeps revision-bound undo for single and bulk moves.
+Quick Look stays inside the workspace. Description and prompt drafts use the workspace draft service.
 
 ## Entry Files
 
