@@ -42,7 +42,6 @@ interface SettingsState {
   readState?: 'loading' | 'ready' | 'failed'
   updateSettings: (settings: Partial<AppSettings>, expected?: SettingsExpected) => Promise<void>
   loadSettings: (requireSuccess?: boolean) => Promise<void>
-  clearCache: () => Promise<void>
 }
 
 const api = getWorkspaceClient()
@@ -158,9 +157,4 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       else await get().loadSettings()
     }
   },
-
-  clearCache: async () => {
-    await new Promise((resolve) => setTimeout(resolve, 800))
-    console.log('App visual cache cleared successfully.')
-  }
 }))

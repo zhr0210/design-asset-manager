@@ -13589,6 +13589,36 @@
         "EmbeddingGemma",
         "local install"
       ]
+    },
+    {
+      "id": "0501",
+      "title": "删除已退役的旧运行时代码",
+      "path": "docs/adr/0501-remove-retired-runtime-code.md",
+      "topics": [
+        "platform-runtime",
+        "progressive-ai"
+      ],
+      "facets": [
+        "architecture"
+      ],
+      "classification": "Core",
+      "status": "accepted",
+      "detail": null,
+      "references": [
+        "0495",
+        "0497",
+        "0500"
+      ],
+      "keywords": [
+        "删除旧代码",
+        "旧运行时",
+        "Runtime Package",
+        "Python Worker",
+        "路径迁移",
+        "深度推理",
+        "主机推理",
+        "retired runtime"
+      ]
     }
   ],
   "keywordPolicy": "Bilingual title concepts plus explicit scope labels for selected decisions; heuristic navigation, never a compatibility/applicability verdict."

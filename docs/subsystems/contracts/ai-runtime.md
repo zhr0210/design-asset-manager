@@ -48,50 +48,12 @@ Python 绑定保留 venv 入口，不解析成丢失环境的系统解释器；�
 
 <a id="p-015"></a>
 
-`platform-ai-branch-evidence.internal.ts` deepens the retained Main implementation
-of Platform AI Branch Status. Its Interface is `record(evidence)` and
-`readStatus(platformBranch, sources)`. It owns latest records, freshness, ordered
-source collection and the existing readiness mapper/status projector calls.
-The two retained Runtime IPC adapters share its process-local instance.
-
 <a id="p-017"></a>
-
-**These retained branch/probe adapters are separate from the managed production entry above.** Formal
-Main registers `main-ipc-composition.ts` → `disabled-app.ipc.ts`; all 32 retained
-Runtime/branch/probe/Llama channels remain `LIBRARY_FEATURE_DISABLED`. The old
-`ai-runtime.ipc.ts` and `llama-runtime.ipc.ts` registrars are not called. Existing
-Asset OCR, Visual AI, account and Acceptance entry points are independent.
-The new Module itself imports no Runtime owner, bootstrap, settings, SQLite,
-model files or network transport. It does not authorize a probe, load or install.
 
 <a id="p-019"></a>
 
-- Latest Python evidence is keyed by lane; ONNX by **requested** family. Readiness
-  still interprets the returned family. OCR and Llama each have one latest record.
-- Records retain their original object references. Resolved failed probes replace
-  earlier evidence; thrown probes do not record. No history, cloning or eviction.
-- Five-minute TTL includes the exact boundary. Invalid dates are ignored; future
-  dates and clock rollback retain the old behavior. Runtime/configuration changes
-  do not add invalidation. Llama server startup's internal probe does not record.
-- Worker Promise rejection alone degrades to null. Its synchronous throw and
-  other source/mapper/projector errors propagate to the unchanged IPC envelopes.
-  Both await checkpoints, source order and per-kind clock observations remain.
-- Mapper/projector policy is unchanged: Runtime Probe, Model Readiness and Real
-  Model Path remain separate. Artifact paths and ready-to-load alone prove no
-  inference. No public contract, Worker HTTP or production registration changes.
-
 <a id="p-021"></a>
-
-`test-platform-ai-branch-evidence` exercises the fixed Interface with synthetic
-records and source summaries. `test-platform-ai-branch-evidence-ipc` bundles both
-complete retained IPC adapters with synthetic side-effect owners, never importing
-their real bootstrap/DB/model/endpoint dependencies. `test-platform-ai-branch-disabled`
-uses the actual production composition and temporary App storage to check all 32
-Runtime channels remain unavailable. Readiness/projector and OCR/Llama transport
-tests remain independent; three duplicate store tests were replaced.
 
 <a id="p-022"></a>
 
-These checks do not prove a production model path or restore the old entry points.
-Native navigation/visible-state evidence and remaining older test limitations
-are recorded separately in `TASK.md`.
+旧的分支证据、探针和 Runtime 通道已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除，对应条款不再适用。原文见 Git 历史。

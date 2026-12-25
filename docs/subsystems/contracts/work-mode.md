@@ -36,7 +36,7 @@ Main 在 macOS 接 `createMacVideoRuntime`，复用原 WorkVideoRuntime/Host/持
 
 <a id="p-010"></a>
 
-参考帧的 `method` 保存实际运行器身份，`transform` 只描述共享存储执行的完整尺寸 Sharp PNG 转换，不能为 Mac 写入 Media Foundation 标签。Mac AVFoundation 允许请求后最多一秒的解码容差，始终分列请求/实际时间。旧错误标签保留历史；新帧使用 `decoded-video-frame/sharp/png/full-resolution/v1`。便携存储回归为 `npm run test-work-frame-provenance`；实际影片和用户操作见 [A–F Mac 验收](../../history/task-consolidation-20261011/handoff/AF-MACOS-20261010.md)。
+参考帧的 `method` 保存实际运行器身份，`transform` 只描述共享存储执行的完整尺寸 Sharp PNG 转换，不能为 Mac 写入 Media Foundation 标签。Mac AVFoundation 允许请求后最多一秒的解码容差，始终分列请求/实际时间。旧错误标签保留历史；新帧使用 `decoded-video-frame/sharp/png/full-resolution/v1`。实际影片和用户操作见 [A–F Mac 验收](../../history/task-consolidation-20261011/handoff/AF-MACOS-20261010.md)。
 
 <a id="p-011"></a>
 
@@ -120,13 +120,7 @@ member revocation use the existing Host. URLs are recorded without fetching and 
 
 <a id="p-025"></a>
 
-`WorkMediaPanel` and `WorkFileHandoffPanel` expose the same actions in the Browser and native work windows.
-`work-file-handoff.ts` prepares byte-identical Original/Preview copies, full-size compatible PNG or a selected
-reference frame. Copies and provenance survive close/restart in the app profile, bounded at 64 copies/1 GiB.
-Cleanup is explicit, after receiver-read review, through the system Trash. Each read rechecks library/member
-authority and file content. Native drag additionally checks the private window actor/token; a default-app
-open is only `open-requested`, never receiver success. External-source Original delivery is refused rather
-than moving or overwriting third-party originals; this first path covers managed Copy assets.
+工作集窗口的素材交付和取帧入口已移除。交付代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除，取帧代码仍在 Host 中但没有入口。检查器、多选和导出使用各自的现行入口。
 
 <a id="p-026"></a>
 
@@ -137,8 +131,6 @@ range responses do not add filesystem access or cache media. This fixes real Chr
 <a id="p-027"></a>
 
 Browser acceptance uses Blender's Big Buck Bunny (CC BY 3.0), actual decoding/downloads and full app reopen.
-`scripts/work-media.test.ts` covers the real codec/Host persistence, cancellation, format/authority rejection
-and handoff lifecycle. `scripts/work-media-http.test.ts` covers range transport and authorization.
 Real read-only preservation/download oracles are scoped to the designated public source and D copy.
 Native receiver import, physical drag/pin/hide/multiscreen remain deferred; D's parent is not complete.
 See `docs/handoff/WORK-MODE-D-20261008.md` for candidate-specific evidence and limitations.

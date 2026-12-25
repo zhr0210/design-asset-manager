@@ -278,11 +278,6 @@ export function createActiveLibraryCommands(
   handle('assets:delete', () => {
     return { success: false, error: 'Legacy asset deletion is disabled for Active Library data.', code: 'LEGACY_DELETE_DISABLED' }
   })
-  for (const channel of ['ai-worker:run-prompt-reverse', 'assets:apply-path-migration-plan']) {
-    handle(channel, () => {
-      return { success: false, error: 'This operation is disabled while Active Library authority is in use.', code: 'LIBRARY_FEATURE_DISABLED' }
-    })
-  }
   return Object.freeze({
     channels: Object.freeze([...handlers.keys()]),
     async invoke(channel: string, ...args: unknown[]) {

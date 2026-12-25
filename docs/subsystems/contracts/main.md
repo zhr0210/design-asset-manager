@@ -154,11 +154,11 @@
 
 <a id="rule-028"></a>
 
-- Keep Llama hardware detection dispatch descriptor-driven; leave actual OS probes in macOS, Windows, and generic hardware adapters.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 <a id="rule-031"></a>
 
-- Keep executable Runtime Package transactions inside `FileSystemRuntimePackageExecutor`; callers receive path-free progress while checksum, staging, extraction, promotion, registry commit, and rollback stay local to the module.
+- 对应代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除。
 
 ## 已被当前入口替代的来源规则
 

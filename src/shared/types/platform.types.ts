@@ -21,13 +21,3 @@ export interface ManagedPaths {
   tempDir: string
   downloadsDir: string
 }
-
-export interface PlatformAdapter {
-  name: PlatformName
-  arch: PlatformArch
-  profile: PlatformProfile
-  paths: ManagedPaths
-  normalizePath(input: string): string
-  sanitizeFilename(input: string): string
-  ensureInsideManagedRoot(root: string, target: string): void
-}

@@ -31,12 +31,11 @@ Desktop/Browser共享同一个产品Client和Host，Browser是正式本机客户
 | --- | --- | --- | --- |
 | 主工作台/设置/独立大预览 | React、TypeScript、Router、Zustand；DESIGN/token/motion | Electron Desktop或同机Browser | Electron Desktop或同机Browser |
 | 默认工作集窗 | Host控制器、成员/修订/布局契约 | Electron BrowserWindow + React | Electron BrowserWindow + React |
-| B悬浮窗候选 | Host内容/提交、私有快照/意图协议 | Swift/AppKit、NSPanel、NSCollectionView、QuartzCore、系统拖放/文件承诺；React仅按需大预览 | 当前启动器拒绝；不是复用Mac原生组件 |
 | 视频参考帧 | 媒体记录、受控文件/range、资源账本 | AVFoundation Swift helper | Media Foundation C++ helper |
 | 本地推理/资源 | Pi协议、可信Python、GGUF与共享准入 | Metal/共享RAM、libproc观测 | CPU/CUDA、平台进程/原生约束 |
 | 数据/构建 | SQLite/better-sqlite3、Sharp/libvips、electron-vite/Vite、Electron Builder | 对应ABI/资源、DMG/签名公证 | 对应ABI/资源、安装器/签名 |
 
-B已接入主程序的可选工厂：`src/main/index.ts`检查`--dam-work-window-candidate=b`才选择`createNativeShelfWorkWindow`。普通启动仍选`createElectronWorkWindow`；`npm run start:work-b`是macOS候选入口，不能在文档整理中改为默认。B不是SwiftUI；已有NSVisualEffectView不证明目标Liquid Glass完成。
+悬浮工作窗已随工作集退役，见 [0495](docs/adr/0495-retire-focus-and-work-sets.md)。
 
 精确依赖由package.json/锁、生成身份与实际平台产物核对；声明范围、锁版本、部署版本和资格分别表达。Linux/Windows/macOS依赖不能互拷，WSL执行不替代Windows原生验收。
 
@@ -52,11 +51,11 @@ B已接入主程序的可选工厂：`src/main/index.ts`检查`--dam-work-window
 
 检索实际从Library/useHostAssetSearch通过searchAssetsPage或retrieval.query到Host，包含词法/颜色分页及已准备空间的语义/图像链，不再是仅加载行上的内存匹配。硬条件、快照、模型空间及异步后权限复核由对应拥有者保证。
 
-基础分析、独立标签、描述、OCR、深度分析/反推共享适用资源与提交机制，但每项能力有自己的输入/证据/current。Pi统一允许协议，不等于本地推理加速或全能力资源治理；旧FastAPI/poller只描述其自身lane，不能套到所有当前路径。
+基础分析、独立标签、描述、OCR、深度分析/反推共享适用资源与提交机制，但每项能力有自己的输入/证据/current。Pi统一允许协议，不等于本地推理加速或全能力资源治理。
 
 AI仍为一个一级系统，内部区分模型选择/路由、任务调度、模型驻留和资源准入；详细[职责/代码拥有者](docs/subsystems/ai-system.md#scheduling-ownership)与[执行目标](docs/subsystems/ai-system.md#inference-targets)分别说明。DAM自有本地Runtime、独立本机服务和远端服务按位置及控制权分类，不能用HTTP/Pi或localhost推定生命周期权限。Host统一验证/提交；本地预算与远端限额分开，外部调用的本地准备/缓冲仍计资源；Runtime保留真实allocator/回收权，资源不足不静默换模型或转云。本轮明确边界，不把0492全部Proposed方案或所有服务支持记为已交付。
 
-正式managed模型库存与来源/恢复传输已存在；签名官方Catalog核心/registry/pilot仍各有受限资格，不能将后者未交付的完整生态误记为模型管理全部未实现。32个旧Runtime/branch/probe及通用Runtime Package操作被当前生产注册拒绝，保留模块/测试不表示普通入口启用。
+正式managed模型库存与来源/恢复传输已存在；签名官方Catalog核心/registry/pilot仍各有受限资格，不能将后者未交付的完整生态误记为模型管理全部未实现。旧的 Runtime、Worker 和 Runtime Package 代码已按 [0501](docs/adr/0501-remove-retired-runtime-code.md) 删除。
 
 会话、角色、成员、来源、修订和撤权贯穿每次动作；A→B→A不复活旧权限。未知提交不盲重发，取消不等于远端停止/零费用或本地进程退出。驻留、计算、材料、外发许可各有生命周期，UNKNOWN保守处理；更换实现须保持这些保证而不冻结内部类名。
 

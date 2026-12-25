@@ -16,7 +16,7 @@ assert.doesNotMatch(preload, /['"](?:browser:|sites:|search:run|extractor:|downl
 assert.doesNotMatch(client, /['"](?:browser:|sites:|search:run|extractor:|download:injected-trigger)/)
 assert.match(preload, /createWorkspaceClient/)
 assert.match(preload, /exposeInMainWorld\('damClient', client\)/)
-for (const capability of ['libraryRecovery','visualAi','imageTools','tagSearchAssets','listAssets']) assert.ok(client.includes(capability), `Retained ${capability}`)
+for (const capability of ['libraryRecovery','visualAi','imageTools','listAssets']) assert.ok(client.includes(capability), `Retained ${capability}`)
 const pkg = JSON.parse(await fs.readFile('package.json','utf8'))
 assert.equal(pkg.dependencies.playwright, undefined)
 assert.ok(pkg.devDependencies.playwright, 'Electron E2E keeps its development-only automation dependency')

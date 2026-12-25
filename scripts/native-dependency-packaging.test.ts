@@ -28,7 +28,6 @@ const packageJson = JSON.parse(await fs.readFile('package.json', 'utf8')) as {
 }
 const electronViteConfig = await fs.readFile('electron.vite.config.ts', 'utf8')
 const pathResolver = await fs.readFile('src/main/platform/path-resolver.ts', 'utf8')
-const dbIndex = await fs.readFile('src/main/db/index.ts', 'utf8')
 const main = await fs.readFile('src/main/index.ts', 'utf8')
 const doc = await fs.readFile('docs/platform/NATIVE_DEPENDENCY_PACKAGING.md', 'utf8')
 
@@ -56,12 +55,8 @@ assert.match(main, /createLocalDamServer/)
 
 assert.match(pathResolver, /userData/)
 assert.match(pathResolver, /databaseDir:\s*path\.join\(userDataDir,\s*'database'\)/)
-assert.match(dbIndex, /homedir\(\)/)
-assert.match(dbIndex, /DesignAssetManager/)
 assert.equal(manifest.pathChecks?.sqlitePathUsesManagedDatabaseDir, false)
 assert.equal(manifest.pathChecks?.userDataPathUsesElectronUserData, false)
-assert.match(doc, /known packaging-path gap/i)
-assert.match(doc, /Phase 13/)
 
 const aiServiceResource = packageJson.build?.extraResources?.find((resource) => resource.from === 'ai-service')
 assert.ok(aiServiceResource)

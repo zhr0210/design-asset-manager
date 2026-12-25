@@ -15,22 +15,12 @@ const reads = new Set([
   'background-analysis:read', 'basic-analysis:inspect', 'basic-analysis:captions', 'basic-analysis:attempts', 'independent-tags:read', 'tag-recovery:list', 'managed-vision:status', 'managed-models:read', 'ai-resources:read', 'ai-resources:diagnostics',
   'tag-batch:inspect', 'tag-execution:inspect', 'tag-execution:read',
   'visual-ai:backends', 'visual-ai:inspect', 'visual-ai:results',
-  'assets:list', 'assets:get-custom-category',
+  'assets:list',
   'asset-search:query', 'asset-search:status', 'asset-search:read-assets',
   'retrieval-models:read',
   'asset-retrieval:coverage','asset-retrieval:query','asset-retrieval:review-similarity',
   'tag:get', 'tag:list', 'tag:search', 'asset-tag:list-by-asset',
-  'tag-search:assets', 'tag-search:untagged', 'tag-search:ai-pending',
-  'model-library-workspace:summarize',
-  'llama-runtime:get-status', 'llama-runtime:list-local-models',
-  'ocr:get-install-log', 'ai-worker:get-gpu-status',
-  'doctor:getLastReport', 'doctor:listChecks',
-  'aiRuntime:listRuntimes', 'aiRuntime:getRuntimeState', 'aiRuntime:getActiveRuntime',
-  'aiRuntime:getMacOSCapabilities', 'aiRuntime:getWindowsCapabilities',
-  'ai-runtime:get-macos-ai-branch-status', 'ai-runtime:get-windows-ai-branch-status',
-  'aiRuntime:getPythonMpsStatus', 'aiRuntime:getPythonCudaStatus', 'aiRuntime:getClipSiglipOnnxStatus',
-  'runtime-package:get-execution-status', 'settingsMigration:listBackups',
-  'ai-model:list', 'cooperative-model:list',
-  'assets:path-governance-report', 'assets:path-migration-report'
+  'tag-search:assets', 'tag-search:untagged',
+  'model-library-workspace:summarize'
 ])
 export const isWorkspaceReadCommand = (command: string) => reads.has(command)

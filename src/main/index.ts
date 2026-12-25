@@ -7,7 +7,6 @@ import { createLocalDamServer } from './local-host/local-dam-server'
 import { clientRequestScope, isBrowserContext, type MainInvokeContext } from './local-host/client-context'
 import { createFileSelection } from './local-host/file-selection'
 import { createCommandReceiptAuthority } from './local-host/command-receipts'
-import { disabledAppChannels } from './ipc/disabled-app.ipc'
 import type { MainIpcHandler } from './ipc/ipc-registrar'
 import {createAcceptanceService} from './ai-acceptance/acceptance-service'
 import {createAiHostIdentityStore} from './ai-credentials/host-identity'
@@ -86,7 +85,6 @@ import { ShutdownCoordinator } from './app-shutdown/shutdown-coordinator'
 import { createLibraryQuiescence } from './library-quiescence'
 import { cancelNativeOpenDialogs, configureNativeOpenDialog, configureProductOpenDialog, nativeOpenDialogOnScreen, showNativeOpenDialog } from './platform/native-open-dialog'
 import { createModelLibraryWorkspace } from './model-library-workspace/model-library-workspace'
-import type { AppSettings } from '../shared/types/settings.types'
 import { createVisualAiController } from './visual-ai/visual-ai-controller'
 import { EVENT_VISUAL_AI_UPDATED } from '../shared/contracts/visual-ai.contract'
 import { createAssetExport, type AssetExport } from './asset-export/asset-export'
@@ -676,7 +674,7 @@ function setupIpcHandlers() {
   registerWorkspaceCommand('app:open-browser', async event => { if (!isTrustedWorkspace(event)) throw Error('UNTRUSTED_SENDER'); await workspaceLaunch.request('browser'); return { success: true } })
   registerWorkspaceCommand('app:capabilities', context => {
     if (!isTrustedWorkspace(context)) throw Error('UNTRUSTED_SENDER')
-    const disabled = new Set<string>([...disabledAppChannels(), 'assets:delete', 'ai-worker:run-prompt-reverse', 'assets:apply-path-migration-plan'])
+    const disabled = new Set<string>(['assets:delete'])
     return [...workspaceHandlers.keys()].map(command => ({ command, role: browserDeniedChannels.has(command) ? 'native-window' : 'workspace',
       state: disabled.has(command) ? 'disabled' : 'registered',
       browser: browserDeniedChannels.has(command) ? 'role-restricted' : disabled.has(command) ? 'disabled' : 'registered',

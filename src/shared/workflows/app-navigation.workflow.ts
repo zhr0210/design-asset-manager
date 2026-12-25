@@ -23,8 +23,6 @@ export interface AppNavigationItem {
 }
 
 export const APP_DEFAULT_ROUTE_ID: AppRouteId = 'library'
-export const APP_FALLBACK_TITLE = '设计素材管理器'
-
 export const APP_NAVIGATION_ITEMS: readonly AppNavigationItem[] = [
   {
     id: 'library',
@@ -76,31 +74,8 @@ export const APP_NAVIGATION_ITEMS: readonly AppNavigationItem[] = [
 
 export const APP_DEFAULT_ROUTE = APP_NAVIGATION_ITEMS.find((item) => item.id === APP_DEFAULT_ROUTE_ID)!
 export const APP_HOME_ROUTE = APP_DEFAULT_ROUTE
-export const APP_LIBRARY_DOCK_ROUTE = APP_NAVIGATION_ITEMS.find((item) => item.id === 'library')!
-export const APP_OVERLAY_ROUTE_IDS: readonly AppRouteId[] = [
-  'library',
-  'legacy-library',
-  'tag-manager',
-  'ai-console',
-  'settings',
-  'about'
-] as const
 export function getAppNavigationItem(pathname: string): AppNavigationItem | undefined {
   return APP_NAVIGATION_ITEMS.find((item) => item.path === resolveAppPath(pathname).split('?')[0])
-}
-
-export function getAppTopbarTitle(pathname: string): string {
-  return getAppNavigationItem(pathname)?.topbarTitle ?? APP_FALLBACK_TITLE
-}
-
-
-export function isAppOverlayRoute(pathname: string): boolean {
-  const item = getAppNavigationItem(pathname)
-  return Boolean(item && APP_OVERLAY_ROUTE_IDS.includes(item.id))
-}
-
-export function shouldShowAppTopbar(pathname: string): boolean {
-  return getAppNavigationItem(pathname)?.showTopbar ?? true
 }
 
 /** Display/navigation metadata only; Main remains the authority. */
@@ -132,4 +107,3 @@ export function appPath(id:AppRouteId):string {
   }
 }
 export const AI_SECTION_ROUTES:readonly AppRouteId[]=['ai-console','ai-task-models','model-library','ai-background','ai-diagnostics']
-export function appScope(id:AppRouteId):'app'|'library'{return ['library','tag-manager'].includes(id)?'library':'app'}

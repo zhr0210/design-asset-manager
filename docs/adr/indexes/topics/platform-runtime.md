@@ -16,3 +16,4 @@
 | [0008 · Release Promotion Requires a Shared Evidence Invariant](../../0008-release-promotion-requires-shared-evidence-invariant.md) | Supporting | 原文未显式标状态 |
 | [0497 · 重模型运行在用户自己的主机，经私有接口接入](../../0497-heavy-models-run-on-a-host-the-user-owns.md) | Core | accepted |
 | [0500 · 本机必备模型一键安装，由应用自己运行](../../0500-required-local-models-install-with-one-click.md) | Core | accepted |
+| [0501 · 删除已退役的旧运行时代码](../../0501-remove-retired-runtime-code.md) | Core | accepted |

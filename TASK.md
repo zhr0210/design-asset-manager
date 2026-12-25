@@ -4,6 +4,10 @@
 
 不在本次范围：插件平台、悬浮图片集合、音频索引、MiniCPM 微调、助手接云端模型。使用合成素材与隔离配置，只用主机已有的模型文件。[#86](https://github.com/zhr0210/design-asset-manager/pull/86) 已于 2026-12-24 经用户同意合入 `main`，本分支随后推送并另建 PR；不发布。行为见[交互规格](docs/design/INTERACTIONS.md)，决定见 [0496](docs/adr/0496-local-programs-use-the-library-through-scoped-mcp-keys.md)、[0497](docs/adr/0497-heavy-models-run-on-a-host-the-user-owns.md)，实际结果见[当前状态](docs/handoff/CURRENT-STATE.md)。
 
+## 删除已退役的旧代码（2026-12-25）
+
+用户要求深度推理继续由主机完成，继续完善应用，并删除已经确认淘汰的功能。先删没有现行入口的旧运行时、Worker、安装包流程和路径迁移代码，再删没有页面入口的 Qwen3-VL 与 SigLIP2 后端。不动旧资料库的读取、升级和用户数据。决定见 [0501](docs/adr/0501-remove-retired-runtime-code.md)。
+
 ## 本机 AI 一键安装（2026-12-25）
 
 用户同意下载模型，要求做本机 AI 一键安装。首次引导和设置里点一次，就下载、试运行并连接看图整理和按意思搜索的模型。只限 Apple 芯片的 Mac，模型来自魔搭。不含助手模型，不做 Windows。决定见 [0500](docs/adr/0500-required-local-models-install-with-one-click.md)。

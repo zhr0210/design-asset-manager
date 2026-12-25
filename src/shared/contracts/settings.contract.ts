@@ -8,12 +8,7 @@ import type { AppSettings } from '../types/settings.types'
 export const CHANNEL_SETTINGS_LOAD = 'settings:load'
 export const CHANNEL_SETTINGS_SAVE = 'settings:save'
 
-// DTOs & Types aligned with runtime SettingsService
-export type LoadSettingsResponse = AppSettings
-
 export type SaveSettingsRequest = Partial<AppSettings>
 
 /** The fields observed when editing began; null represents an absent field. */
 export type SettingsExpected = Partial<{ [K in keyof AppSettings]: AppSettings[K] | null }>
-
-export type SaveSettingsResponse = AppSettings

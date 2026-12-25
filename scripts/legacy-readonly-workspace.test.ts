@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import sharp from 'sharp'
 import Database from 'better-sqlite3'
-import { createLegacyReadOnlyWorkspace } from '../src/main/legacy-readonly-workspace'
+import { createLegacyReadOnlyWorkspace } from '../src/main/legacy-readonly-workspace/legacy-readonly-workspace'
 import { registerLegacyReadOnlyWorkspaceIpc } from '../src/main/ipc/legacy-readonly-workspace.ipc'
 import { createLegacyReadOnlyWorkspaceClient } from '../src/shared/client/legacy-readonly-workspace.client'
 import { CREATE_ASSETS_TABLE, CREATE_ASSET_TAGS_TABLE, CREATE_TAGS_TABLE } from '../src/main/db/schema'

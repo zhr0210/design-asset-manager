@@ -1,78 +1,20 @@
 # Main IPC
 
-IPC handlers expose main-process services to the preload bridge and renderer.
+每个 `*.ipc.ts` 注册一组命名命令，核对发送方和参数后交给对应的 Host 或控制器。桌面 IPC 与本机浏览器的 HTTP 入口共用同一处理函数。
 
-## Entry Files
+- `main-ipc-composition.ts`：唯一的正式注册入口。文件存在不代表已注册。
+- `active-library.ipc.ts`：当前资料库的命令。`assets:delete` 固定拒绝，删除走回收流程。
+- `settings.ipc.ts`、`ai-backend.ipc.ts`、`ai-connection.ipc.ts`：设置与 AI 连接。
+- `basic-analysis.ipc.ts`、`background-*.ipc.ts`、`asset-ocr.ipc.ts`、`tag-*.ipc.ts`：分析、文字和标签。
+- `visual-ai.ipc.ts`、`image-tools.ipc.ts`、`work-media.ipc.ts`、`asset-export.ipc.ts`：深度分析、图片工具、视频和导出。
+- `external-tools.ipc.ts`、`model-library-workspace.ipc.ts`、`legacy-readonly-workspace.ipc.ts`：外部工具、模型管理和旧库只读访问。
 
-- `ai-backend.ipc.ts`: restored trusted configuration and explicit connectivity/model-list probes, using injected App Settings and a dependency-isolated, GET-only ModelServiceProbe (no legacy inference imports).
-- `asset.ipc.ts`: retained legacy surface; ordinary active-Library operations use `active-library.ipc.ts`.
-- `asset-tag.ipc.ts` and `tag.ipc.ts`: tag workflows.
-- `active-library.ipc.ts`: current held-Library operations; material-download IPC is retired.
-- `settings.ipc.ts`: app settings.
-- `ai-client.ipc.ts`, `ai-worker.ipc.ts`, `ai-model.ipc.ts`: AI controls.
-- `ai-runtime.ipc.ts`: retained legacy controls; current composition rejects these channels through `disabled-app.ipc.ts`.
-- `color-palette.ipc.ts`, `ocr*.ipc.ts`: analysis helpers.
+## 规则
 
-## Rules
+- 改通道名时同步 Client、浏览器命令表和测试。
+- 校验放在处理函数旁边。页面只传素材编号和有限选项，不传文件路径。
+- 描述写入先比较原值再提交，提交后由资料库事件刷新页面。
+- 图片工具的 `source` 缺省为预览图；读取原件只在 Main 内进行。裁剪区域以转正、旋转和镜像后的画面为准，保存只接受核对回执。
+- 旧的 Runtime、Worker、下载和路径迁移通道已按 [ADR 0501](../../../docs/adr/0501-remove-retired-runtime-code.md) 删除。浏览器端调用会得到 `CAPABILITY_UNAVAILABLE`，桌面端没有处理函数，调用直接失败。
 
-- Caption writes compare the previous caption atomically. Workspace events refresh committed metadata.
-- Do not rename IPC channels without updating preload and shared contracts.
-- Keep validation close to the handler.
-- Use dedicated AI Runtime channels for Platform AI Branch Status; do not overload raw capability probe channels with product workflow status.
-- Explicit AI Runtime load probes must use registered model identities rather than renderer-provided paths, return sanitized evidence, and require a user action.
-- Explicit runtime execution probes must use fixed synthetic inputs and remain distinct from model-load evidence.
-- AI Client handlers must use shared channel constants and request/response types rather than string literals or inline payload types.
-- Legacy direct/cooperative model acquisition, direct model deletion, compatibility self-repair and the combined Llama Runtime/GGUF install start fail closed with `LEGACY_MODEL_MUTATION_BLOCKED` until the verified Model Artifact Installer exists. Read-only listing/planning remains compatible; direct/cooperative cancel channels return `NO_ACTIVE_LEGACY_MODEL_TRANSFER` because this build cannot own an older downloader process.
-
-## Tests
-
-```bash
-npm run typecheck
-npm run build
-```
-
-## Change Log
-
-| Version | Time | Change |
-| --- | --- | --- |
-| v1.3.6 | 2026-08-10 | Contained legacy model acquisition, direct deletion and compatibility self-repair behind stable fail-closed results while preserving read-only status and honest no-active cancellation responses. |
-| v1.3.5 | 2026-06-06 | Extended the registered ONNX probe to accept the shared CLIP family request and return real embedding evidence. |
-| v1.3.4 | 2026-06-06 | Added the user-initiated fixed-tensor Python MPS execution probe channel. |
-| v1.3.3 | 2026-06-06 | Added the user-initiated, registered-model-only WD Tagger ONNX load probe channel. |
-| v1.3.2 | 2026-06-06 | Adopted the shared AI Client channel and request/response contract across handlers and preload. |
-| v1.3.1 | 2026-06-04 | Added Platform AI Branch Status channel guidance for `ai-runtime:get-macos-ai-branch-status` and `ai-runtime:get-windows-ai-branch-status`. |
-| v1.3.0 | 2026-06-04 | Documented dedicated Platform AI Branch Status IPC rule for Windows/macOS shared response shape. |
-| v1.2.1 | 2026-05-31 | Added settings folder picker IPC for external model storage selection. |
-| v1.2.0 | 2026-05-31 | Added Llama runtime installer IPC for hardware detection, install progress, server control, and tests. |
-| v1.2.1 | 2026-06-06 | Extended the existing Llama server test channel with text plus generated-image inference evidence; no user asset is read or persisted. |
-| v1.1.0 | 2026-05-31 | Added AI backend IPC handlers for external backend settings, health checks, and model lists. |
-| v1.0.0 | 2026-05-31 | Rewrote README as compact IPC ownership and channel-safety notes. |
-
-## Confirmed image actions (2026-09-12)
-
-`visual-ai.ipc.ts` registers scoped prepare/run/results/cancel/tag-confirmation for trusted workspaces. See [Visual AI](../visual-ai/README.md).
-
-`image-tools:prepare/save/discard` is a narrow image-variant bridge, accepting identities and
-bounded options instead of file paths. The workspace is the only caller; save consumes a review receipt. See [image tools](../image-tools/README.md).
-
-## Restored tag metadata (2026-09-13)
-
-`tag:create-alias`, `tag:remove-alias`, and `tag:set-parent` retain existing Preload
-arguments, return the Active Library success envelope and trigger the existing metadata
-refresh notification. Trusted Main sender and exact argument validation precede Host calls.
-The Host uses its held Library connection; no global TagService or schema migration is used.
-Tag projections include aliases/parent metadata and confirmed Asset alias search fields.
-Merge/delete stay in the disabled list pending identity retention and recovery semantics.
-
-图片工具的可选 `source`/`cropRect` 扩展已获批准：缺省source保留preview行为，
-原件读取仅存在于Main内部，不增加文件路径或原件读取Preload channel。区域基于
-方向归正/旋转/镜像后的画面。review补充输入来源/尺寸；save仍只接受receipt。
-
-2026-09-13: browser/site-login/external-search/page-extraction IPC handlers and their Preload
-methods are removed. Local `tag-search:*`, Library, AI and image
-tools are retained. The generic application composition no longer accepts browser managers,
-extractors, login services or browser event registrars.
-
-2026-10-14: Material `download:*` and `downloads:get-path-plan` public commands are removed. Model artifact downloads remain separate. Legacy Library schema tables remain for existing data/version compatibility; no new material download can be dispatched.
-
-正式注册以`main-ipc-composition.ts`及其消费者为准；完整路径见[Local Host](../../../docs/subsystems/local-host.md#clients)。模块/函数存在不代表已注册。
+完整链路见 [Local Host](../../../docs/subsystems/local-host.md#clients)。

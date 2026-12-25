@@ -1,6 +1,5 @@
 import {runAnalysis, type AnalysisPorts, type FieldRequest} from '../src/main/background-analysis/analysis-run'
 import {createOcrController} from '../src/main/ocr/ocr-controller'
-import {readWorkImagePositions} from '../src/main/work-mode/work-image-processing'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -173,14 +172,7 @@ for(const format of ['jpeg','webp','png'] as const) test('mask positions match t
   const before=await read()
   assert.equal(before.evidence?.inputSha256,received)
   assert.notEqual(received,sha(await host.readPreview(asset.id)))
-  const pos=await readWorkImagePositions(host,scope,asset,asset.width!,asset.height!)
-  assert.equal(pos?.blocks[0]?.text,'JULY')
-  assert.ok(pos!.blocks[0].rect.x<.1&&pos!.blocks[0].rect.y<.2)
-  assert.equal(await readWorkImagePositions({readOcr:host.readOcr,readPreview:async()=>
-    sharp({create:{width:asset.width!,height:asset.height!,channels:3,background:'#111'}}).png().toBuffer()
-  },scope,asset,asset.width!,asset.height!),undefined)
   await host.correctOcr(edit(before,'Changed text'))
-  assert.equal(await readWorkImagePositions(host,scope,asset,asset.width!,asset.height!),undefined)
 })
 
 test('a local reread uses one current managed original and leaves the v2 library and its search text untouched',async t=>{

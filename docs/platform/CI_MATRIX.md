@@ -37,13 +37,8 @@ Phase 8A adds a GitHub Actions workflow for cross-platform governance checks.
 
 The workflow is validation-only. It must not download models, install CUDA, install runtime packages, start a real AI Worker, call a real external inference endpoint, publish releases, sign packages, notarize packages, migrate paths, or modify user data.
 
-The one Python install allowed is `ai-service/requirements-test.txt`: exact
-versions of the small libraries that `npm run test-model-acquisition-local-only`
-imports, from prebuilt wheels only. Model stacks such as torch, transformers and
-ONNX stay out because those tests stub them. `test-ci-governance` rejects any
-other pip command, unpinned entries and those stacks, and `test-ci-hygiene` exempts
-only the exact command listed in `.codeindex/ci-artifact-denylist.json`. `PY_PYTHON3` makes `py -3`
-on Windows use the same Python that received the packages.
+The workflow installs no Python packages. The remaining Python tests use only the
+standard library, and `test-ci-governance` rejects any pip command.
 
 The workflow sets these guardrail environment variables:
 
@@ -74,7 +69,7 @@ inference service within the approved data/cost scope, using existing models onl
 without downloading or filling in weights. It is recorded separately and does
 not inherit a pass from this CI. See [real acceptance](../agents/ui-ux-acceptance.md).
 
-`npm run ci:test-runtime-safety` runs bootstrap, runtime profile/package, and mock/safe AI runtime checks.
+`npm run ci:test-runtime-safety` runs IPC registration, AI settings, model library, official catalog, Python unit and AI console smoke-contract checks.
 
 `npm run test-release-platform-targets` keeps release platform differences in
 one target registry so CI, signed-candidate preflight, environment manifests,
@@ -94,7 +89,7 @@ check ids and readiness bindings shared between the trust verifier and
 readiness writer while leaving Windows Authenticode and macOS notarization/
 Gatekeeper differences as explicit platform data.
 
-`npm run doctor:ci` runs the doctor in JSON mode and fails only when at least one check reports `error`. A warning-only doctor report is acceptable in CI because Python, the default AI Worker health endpoint, or permission probes may be unavailable in a hosted runner.
+`npm run doctor:ci` runs the doctor in JSON mode and fails only when at least one check reports `error`. A warning-only doctor report is acceptable in CI because Python, the default local service ports, or permission probes may be unavailable in a hosted runner.
 
 The Python Doctor check resolves an ordered launcher adapter per host. Windows
 prefers `py`; macOS and other hosts prefer `python3`. Fallback launcher and pip

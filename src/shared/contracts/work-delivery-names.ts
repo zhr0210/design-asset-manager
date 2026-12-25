@@ -23,11 +23,3 @@ export function workZipEntryNames(names: readonly string[]): string[] {
         return candidate;
     });
 }
-
-export function batchOutputName(original:string, kind:'original'|'ocr-text'|'pdf'|'zip'|'stitch', position:number, extension:string) {
-    const [safe]=workZipEntryNames([original])
-    const stem=safe.slice(0,safe.length-extensionOf(safe).length)
-    const label={original:'原件副本','ocr-text':'识别文字',pdf:'合并文档',zip:'ZIP归档',stitch:'拼接副本'}[kind]
-    const prefix=kind==='original'||kind==='ocr-text'?String(position).padStart(2,'0')+' ':''
-    return prefix+stem+' '+label+'.'+extension
-}

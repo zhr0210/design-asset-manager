@@ -166,7 +166,6 @@ Web模糊不等于系统Liquid Glass；现有原生材质接线不证明已达�
 - [src/main/index.ts](../../src/main/index.ts)
 - `npm run test-desktop-viewport-policy`
 - `npm run test-electron-main-lifecycle-policy`
-- `npm run test-work-frame-provenance`
 - `npm run test-file-selection-bulk-ui`
 
 ## 源码与详细机制

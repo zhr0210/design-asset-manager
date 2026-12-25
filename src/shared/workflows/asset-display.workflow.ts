@@ -16,21 +16,6 @@ export interface AssetDisplayLike {
   aiCaptionIsUserEdited?: number | boolean | null
 }
 
-export interface AssetTagPreviewDisplay {
-  visibleTags: string[]
-  overflowCount: number
-  overflowLabel: string
-  hasOverflow: boolean
-}
-
-export interface AssetLibraryCardDisplay {
-  id: string
-  titleLabel: string
-  previewSrc: string
-  sourceSiteLabel: string
-  tagPreview: AssetTagPreviewDisplay
-}
-
 export interface AssetDetailDisplay {
   id: string
   titleLabel: string
@@ -40,11 +25,6 @@ export interface AssetDetailDisplay {
   fileSizeLabel: string
   createdDateLabel: string
   fileTypeLabel: string
-}
-
-export interface AssetDashboardPreviewDisplay extends AssetLibraryCardDisplay {
-  fileSummaryLabel: string
-  createdDateLabel: string
 }
 
 export interface AssetCaptionDisplay {
@@ -62,19 +42,6 @@ export interface AssetCaptionDisplay {
   hasUpdatedAt: boolean
 }
 
-export function projectAssetLibraryCardDisplay(
-  asset: AssetDisplayLike,
-  input?: { visibleTagLimit?: number | null }
-): AssetLibraryCardDisplay {
-  return {
-    id: asset.id,
-    titleLabel: projectAssetTitle(asset),
-    previewSrc: projectAssetPreviewSrc(asset),
-    sourceSiteLabel: projectAssetSourceLabel(asset.sourceSiteName),
-    tagPreview: projectAssetTagPreview(asset.tags, input?.visibleTagLimit ?? 3)
-  }
-}
-
 export function projectAssetDetailDisplay(asset: AssetDisplayLike): AssetDetailDisplay {
   return {
     id: asset.id,
@@ -86,21 +53,6 @@ export function projectAssetDetailDisplay(asset: AssetDisplayLike): AssetDetailD
     createdDateLabel: formatAssetDate(asset.createdAt),
     fileTypeLabel: asset.fileType || 'unknown'
   }
-}
-
-export function projectDashboardRecentAssetDisplays(
-  assets: readonly AssetDisplayLike[],
-  input?: { limit?: number | null }
-): AssetDashboardPreviewDisplay[] {
-  const limit = typeof input?.limit === 'number' && input.limit >= 0 ? input.limit : 4
-  return assets.slice(0, limit).map((asset) => {
-    const card = projectAssetLibraryCardDisplay(asset)
-    return {
-      ...card,
-      fileSummaryLabel: `${asset.fileType || 'unknown'} • ${formatAssetFileSize(asset.fileSize, 1, false)}`,
-      createdDateLabel: formatAssetDate(asset.createdAt)
-    }
-  })
 }
 
 export function projectAssetCaptionDisplay(
@@ -125,23 +77,6 @@ export function projectAssetCaptionDisplay(
     editActionLabel: '编辑描述',
     updatedAtLabel,
     hasUpdatedAt: updatedAtLabel !== '-'
-  }
-}
-
-export function projectAssetTagPreview(
-  tags?: readonly string[] | null,
-  visibleTagLimit = 3
-): AssetTagPreviewDisplay {
-  const safeTags = Array.isArray(tags) ? tags.filter((tag) => typeof tag === 'string' && tag.trim()) : []
-  const limit = Math.max(0, Math.floor(visibleTagLimit))
-  const visibleTags = safeTags.slice(0, limit)
-  const overflowCount = Math.max(0, safeTags.length - visibleTags.length)
-
-  return {
-    visibleTags,
-    overflowCount,
-    overflowLabel: `+${overflowCount}`,
-    hasOverflow: overflowCount > 0
   }
 }
 

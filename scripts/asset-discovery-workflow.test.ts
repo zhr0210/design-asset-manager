@@ -145,13 +145,11 @@ assert.equal(projectAssetDiscovery({
   tagQueries: ['special:ai_pending']
 }).matches.length, 0)
 
-const sharedIndexSource = await fs.readFile('src/shared/index.ts', 'utf8')
 const librarySource = await fs.readFile('src/renderer/routes/Library.tsx', 'utf8')
 const packageJson = JSON.parse(await fs.readFile('package.json', 'utf8')) as {
   scripts?: Record<string, string>
 }
 
-assert.match(sharedIndexSource, /asset-discovery\.workflow/)
 // Shared field semantics are exercised above; actual Library search now runs
 // through the Host and is covered by asset-search-host/asset-retrieval-host.
 // The Renderer no longer imports the projection to scan the full library.

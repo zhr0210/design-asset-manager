@@ -546,9 +546,7 @@ async function waitForCardCount(page, count) {
 }
 
 async function searchByTag(page, tag) {
-  const response = await page.evaluate(async (query) => window.damClient.tagSearchAssets([`tag:${query}`]), tag)
-  assert.equal(response.success, true)
-  return response.assets
+  return page.evaluate(async (name) => (await window.damClient.listAssets()).filter((asset) => asset.tags.includes(name)), tag)
 }
 
 async function selectCards(page, assetIds) {

@@ -23,7 +23,7 @@ for (const fixture of [
   replace(main, 'registerMainIpcComposition({', 'registerAssetIpc()\n  registerMainIpcComposition({')
 ]) {
   assert.ok(checkAssetAuthorityBaseline(fixture).some((violation) =>
-    violation.code.startsWith('active-authority-') || violation.code === 'premature-library-composition'),
+    violation.code.startsWith('active-authority-')),
     'Unexpected composition must fail the active authority guard.')
 }
 
@@ -81,8 +81,8 @@ assert.ok(checkAssetAuthorityBaseline(
   violation.file === legacyReadonlyWorkspace), 'The read-only helper exception must allow only its two exact bindings.')
 
 assert.ok(checkAssetAuthorityBaseline(
-  replace('src/shared/client/workspace-client.ts', 'deleteAsset: (_id: string) => Promise.resolve', "deleteAsset: (id: string) => transport.invoke('assets:delete', id)")
-).some((violation) => violation.code === 'active-authority-bridge-changed'), 'Legacy delete bridge must remain disabled.')
+  replace('src/shared/client/workspace-client.ts', '  // Tags IPC API', "  deleteAsset: (id: string) => transport.invoke('assets:delete', id),\n  // Tags IPC API")
+).some((violation) => violation.code === 'active-authority-bridge-changed'), 'The client must not regain direct asset deletion.')
 
 assert.deepEqual(checkAssetAuthorityBaseline(sources), [], 'Fixture mutations must not modify the live snapshot.')
 console.log('asset-authority-baseline passed')

@@ -66,7 +66,6 @@ export default function Library() {
     setFilterTag,
     updateAssetCaption,
     resetAssetCaptionEdited,
-    generateAiSuggestions,
     assetLoadStatus,
     assetLoadError,
     hasLoadedAssets

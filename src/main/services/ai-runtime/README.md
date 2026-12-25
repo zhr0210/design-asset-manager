@@ -1,4 +1,4 @@
-# 自有推理Runtime与保留诊断
+# 自有推理Runtime
 
 跨层职责与用户入口见[所属子系统](../../../../docs/subsystems/ai-system.md#execution)，三类执行目标及模型选择/排程/驻留/准入的分界见[职责表](../../../../docs/subsystems/ai-system.md#scheduling-ownership)。本模块只拥有自有Runtime的真实实例/allocator及回收，不因此取得用户启动服务的终止权。本文只解释局部当前机制；历史资格不在此累积，具体参数以当前源码/聚焦检查为准。
 
@@ -20,9 +20,9 @@ npm run measure-analysis-fields -- --q4 "$WEIGHTS" "$ENGINE/llama-b13360-bin-mac
 
 模型/解释器/依赖/runner指纹冻结到实例；准备保护由消费者finally解除，驻留要等实际close。每次launch物理退出与异步文件清理分开，旧清理不能确认新进程。UNKNOWN保持隔离/占用；资源可用不恢复已撤销业务权限。
 
-## 平台与保留接口
+## 平台
 
-Mac Metal共享RAM只算一池，libproc观测绑定创建身份；Windows CPU/CUDA及原生约束按实际配置。32个旧Runtime IPC仍禁用，platform-ai-branch-evidence的record/readStatus仅是保留Seam，不启动模型或授予资格。
+Mac Metal共享RAM只算一池，libproc观测绑定创建身份；Windows CPU/CUDA及原生约束按实际配置。
 
 ## 详细契约、来源与验证
 

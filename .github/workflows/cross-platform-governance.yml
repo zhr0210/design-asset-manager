@@ -53,10 +53,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Python test packages
-        run: |
-          python -m pip install --disable-pip-version-check --only-binary=:all: -r ai-service/requirements-test.txt
-
       - name: Documentation structure and navigation
         shell: bash # PowerShell reports only the last command
         env:
