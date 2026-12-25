@@ -15,7 +15,8 @@ const cancelled = (): OpenDialogReturnValue => ({ canceled: true, filePaths: [] 
 export function createNativeOpenDialog<Owner extends DialogOwner>(dependencies: {
   getOwner(): Owner | null
   present(owner: Owner, options: OpenDialogOptions): Promise<OpenDialogReturnValue>
-}): OpenDialog & { cancel(): boolean } {
+}): OpenDialog & { cancel(): boolean; onScreen(): boolean } {
+  let visible = false
   let pending: Promise<unknown> = Promise.resolve()
   const waiting = new Set<() => void>()
   const open = (options: OpenDialogOptions): Promise<OpenDialogReturnValue> => {
@@ -27,7 +28,8 @@ export function createNativeOpenDialog<Owner extends DialogOwner>(dependencies: 
       if (owner.isMinimized()) owner.restore()
       owner.show()
       owner.focus()
-      return dependencies.present(owner, options)
+      visible = true
+      try { return await dependencies.present(owner, options) } finally { visible = false }
     })
     // The next dialog waits until this one has really left the screen, even when its answer is no longer wanted.
     pending = shown.catch(() => undefined)
@@ -38,6 +40,8 @@ export function createNativeOpenDialog<Owner extends DialogOwner>(dependencies: 
     })
   }
   return Object.assign(open, {
+    /** True until the dialog has really gone, even when its answer is no longer wanted. */
+    onScreen: () => visible,
     /** The system offers no way to close its dialog; whoever asked goes on as if it was cancelled. */
     cancel() {
       const any = waiting.size > 0
@@ -69,6 +73,8 @@ const showPresent: OpenDialog = options => present ? present(options) : Promise.
 export function showNativeOpenDialog(options: OpenDialogOptions): Promise<OpenDialogReturnValue> {
   return productSelection ? productSelection(options, showPresent) : showPresent(options)
 }
+
+export function nativeOpenDialogOnScreen(): boolean { return present?.onScreen() ?? false }
 
 /** Ends every wait for a system dialog; true when there was one. */
 export function cancelNativeOpenDialogs(): boolean { return present?.cancel() ?? false }

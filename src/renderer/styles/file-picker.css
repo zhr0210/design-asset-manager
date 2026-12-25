@@ -9,7 +9,7 @@
 .file-picker-row { display: flex; align-items: center; min-width: 0; margin-bottom: 4px; }
 .file-picker-row > button:first-child { display: flex; align-items: center; justify-content: flex-start; gap: 10px; flex: 1; min-width: 0; text-align: left; padding: 10px; border-radius: 10px; font-size: 13px; }
 .file-picker .file-picker-row > button:first-child:not([aria-pressed=true], :hover) { background: transparent; }
-.file-picker .file-picker-row > button[aria-pressed=true] { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); }
+.file-picker .file-picker-row > button[aria-pressed=true] { color: var(--ui-ink); background: color-mix(in srgb, var(--ui-accent) 16%, transparent); }
 .file-picker-row > button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
 .file-picker-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-picker svg { width: 16px; height: 16px; flex-shrink: 0; }

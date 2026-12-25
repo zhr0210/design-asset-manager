@@ -7,7 +7,7 @@ import {once} from 'node:events'
 import {join} from 'node:path'
 import sharp from 'sharp'
 
-export async function verifyOrganization({transcription=false,background=false,desktop,web,home,library,restartWorkspace,begin,proof,record,
+export async function verifyOrganization({pick,transcription=false,background=false,desktop,web,home,library,restartWorkspace,begin,proof,record,
   visible,hidden,button,region,link,textbox,role,exact,digest,requireThat}){
   const model=transcription?'fixture-print':'fixture-tags'
   const images=[]
@@ -139,14 +139,11 @@ export async function verifyOrganization({transcription=false,background=false,d
     await sample.png().toFile(source)
     const original=await digest(source)
     await button(desktop,'创建素材库').click()
-    await button(desktop,'打开文件夹 library').click()
-    await button(desktop,'选择此文件夹').click()
+    await pick('openDirectory',library)
     await button(desktop,'确认创建并打开').click()
     await visible(region(desktop,'素材库为空'))
     await button(desktop,'添加素材').first().click()
-    await button(desktop,'打开文件夹 studio').click()
-    await button(desktop,'Lagoon.png').click()
-    await button(desktop,'选择文件').click()
+    await pick('openFile',source)
     await button(desktop,'确认复制并收录').click()
     await visible(exact(desktop,'已收录 1 个素材，来源文件已保留。'))
     await button(desktop,'关闭资料库管理').click()
@@ -177,7 +174,7 @@ export async function verifyOrganization({transcription=false,background=false,d
     await link(web,'返回素材工作区').click()
     requireThat(!images.length&&!badRequest,'Unexpected preapproval request')
     if(background){
-      const managed=await verifyBackground({desktop,web,home,library,restartWorkspace,begin,proof,record,
+      const managed=await verifyBackground({pick,desktop,web,home,library,restartWorkspace,begin,proof,record,
         visible,hidden,button,region,link,textbox,role,exact,digest,requireThat,model,images,count,inspectService:()=>!badRequest})
       requireThat(managed.length===3&&managed.includes(original)&&await digest(source)===original,'Pre-existing source changed')
       requireThat(!badRequest&&images.length===1,'Unexpected call count after reopening')
@@ -185,7 +182,7 @@ export async function verifyOrganization({transcription=false,background=false,d
       return
     }
     if(transcription){
-      await verifyTranscription({desktop,web,restartWorkspace,begin,proof,record,visible,hidden,button,region,link,textbox,role,
+      await verifyTranscription({pick,library,desktop,web,restartWorkspace,begin,proof,record,visible,hidden,button,region,link,textbox,role,
         exact,requireThat,inspect,details,close,count,images})
       const files=(await fs.readdir(join(library,'Originals'),{recursive:true,withFileTypes:true})).filter(f=>f.isFile())
       requireThat(files.length===1&&await digest(join(files[0].parentPath,files[0].name))===original&&await digest(source)===original,'Changed source')
@@ -253,8 +250,7 @@ export async function verifyOrganization({transcription=false,background=false,d
     desktop=next.desktop;web=next.web
     begin('T20 · verify both clients after a full restart')
     await button(desktop,'打开已有素材库').click()
-    await button(desktop,'打开文件夹 library').click()
-    await button(desktop,'选择此文件夹').click()
+    await pick('openDirectory',library)
     await count(desktop,1)
     await check(desktop,'reopened')
     await check(web,'reopened')

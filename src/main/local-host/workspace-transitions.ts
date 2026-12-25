@@ -28,7 +28,7 @@ export function createWorkspaceTransitions(input: {
   let preparing = false, applying = false, stopped = false
   const deferredRefreshes = new Map<string, () => void>()
   const settling = new Set<() => void>()
-  const settle = () => { if (preparing || applying) return; for (const done of [...settling]) done(); settling.clear() }
+  const settle = () => { if (applying || (preparing && !review)) return; for (const done of [...settling]) done(); settling.clear() }
   const publishRefreshes = () => {
     const latest = [...deferredRefreshes.values()]
     deferredRefreshes.clear()
@@ -54,7 +54,7 @@ export function createWorkspaceTransitions(input: {
   }
   return Object.freeze({
     applying: () => applying || stopped,
-    /** Resolves once no transition is being prepared or applied; an open review does not count. */
+    /** Resolves once no transition is being prepared or applied; an open review does not hold it up. */
     settled: () => new Promise<void>(resolve => { settling.add(resolve); settle() }),
     afterApply(key: string, refresh: () => void) {
       if (stopped) return
@@ -81,6 +81,7 @@ export function createWorkspaceTransitions(input: {
           review = record
           armExpiry(record)
           input.notify(owner)
+          settle()
         })
       } finally { preparing = false; settle() }
     },

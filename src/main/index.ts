@@ -82,7 +82,7 @@ import { createProductionActiveLibraryHost, createSyntheticActiveLibraryHost, is
 import { registerMainIpcComposition } from './ipc/main-ipc-composition'
 import { ShutdownCoordinator } from './app-shutdown/shutdown-coordinator'
 import { createLibraryQuiescence } from './library-quiescence'
-import { cancelNativeOpenDialogs, configureNativeOpenDialog, configureProductOpenDialog, showNativeOpenDialog } from './platform/native-open-dialog'
+import { cancelNativeOpenDialogs, configureNativeOpenDialog, configureProductOpenDialog, nativeOpenDialogOnScreen, showNativeOpenDialog } from './platform/native-open-dialog'
 import { createModelLibraryWorkspace } from './model-library-workspace/model-library-workspace'
 import type { AppSettings } from '../shared/types/settings.types'
 import { createAssetCardController } from './asset-card/asset-card-controller'
@@ -213,15 +213,16 @@ async function flushAllWorkspaceClients(freeze = false): Promise<void> {
   })
   await workspaceDrafts?.flush()
 }
+async function transitionSnapshot() {
+  await workspaceDrafts?.flush()
+  const authority = activeLibraryHost?.inspect(), drafts = await workspaceDrafts?.list('transition-review') ?? []
+  const accounts = aiConnections?.activeLogins() ?? []
+  const nativeDrafts = 0
+  return { drafts: drafts.length, nativeDrafts, accounts: accounts.length, onlyClient: workspaceClients.size <= 1, fingerprint: JSON.stringify([authority?.identity, authority?.generation, workspaceDrafts?.version(), nativeDrafts, accounts]) }
+}
 const workspaceTransitions = createWorkspaceTransitions({
   flush: flushAllWorkspaceClients,
-  snapshot: async () => {
-    await workspaceDrafts?.flush()
-    const authority = activeLibraryHost?.inspect(), drafts = await workspaceDrafts?.list('transition-review') ?? []
-    const accounts = aiConnections?.activeLogins() ?? []
-    const nativeDrafts = 0
-    return { drafts: drafts.length, nativeDrafts, accounts: accounts.length, onlyClient: workspaceClients.size <= 1, fingerprint: JSON.stringify([authority?.identity, authority?.generation, workspaceDrafts?.version(), nativeDrafts, accounts]) }
-  },
+  snapshot: transitionSnapshot,
   notify: (owner, frozen = false) => {
     publishWorkspaceEvent('workspace:transition-state', { frozen })
     for (const client of workspaceClients.values()) client.send('workspace:transition-state', { frozen })
@@ -626,7 +627,18 @@ function explainRefusedQuit(error: unknown): void {
   const detail = quitRefusal(error)
   if (!detail) return
   const options = { type: 'warning' as const, message: '还没有退出 DAM', detail, buttons: ['好'] }
-  void (mainWindow && !mainWindow.isDestroyed() ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options)).catch(() => {})
+  // A message attached to the window would wait unseen behind an open system dialog.
+  void (mainWindow && !mainWindow.isDestroyed() && !nativeOpenDialogOnScreen() ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options)).catch(() => {})
+}
+/** A review is shown inside the window, which an open system dialog blocks, so such a quit is explained instead. */
+async function readyToQuit(): Promise<void> {
+  if (nativeOpenDialogOnScreen()) {
+    // A library command has already collected and frozen every draft; pages cannot answer again until it ends.
+    if (!workspaceTransitions.applying()) await flushAllWorkspaceClients()
+    const { drafts, nativeDrafts, accounts, onlyClient } = await transitionSnapshot()
+    if (drafts || nativeDrafts || accounts || !onlyClient) throw Error('选择窗口还开着，而且退出前有内容需要你确认。请先选好或取消选择，再退出 DAM。')
+  }
+  if (cancelSelections()) await workspaceTransitions.settled()
 }
 app.on('before-quit', event => {
   if (!approvedExit && shutdownCoordinator.state === 'idle' && workspaceClients.size > 0) {
@@ -635,8 +647,7 @@ app.on('before-quit', event => {
     const owner = (mainOwner && workspaceClients.has(mainOwner) ? mainOwner : [...workspaceClients.keys()].find(key => key.startsWith('client:')))
     if (owner) {
       mainWindow?.show()
-      const ready = cancelSelections() ? workspaceTransitions.settled() : Promise.resolve()
-      void ready.then(() => workspaceTransitions.request(owner, 'quit', async () => { approvedExit = true; setTimeout(() => app.quit(), 200); return { success: true } })).catch(explainRefusedQuit)
+      void readyToQuit().then(() => workspaceTransitions.request(owner, 'quit', async () => { approvedExit = true; setTimeout(() => app.quit(), 200); return { success: true } })).catch(explainRefusedQuit)
     } else createWindow()
     return
   }

@@ -247,3 +247,15 @@ await test('a quit waits for the command whose file selection it just cancelled'
   assert.equal(await opening,'cancelled')
   assert.equal(await quitting,'quit')
 })
+
+await test('an open review does not hold a quit back to fire later',async()=>{
+  const host=createWorkspaceTransitions({
+    snapshot:async()=>({fingerprint:'same',drafts:1,nativeDrafts:0,accounts:0}),flush:async()=>{},notify:()=>{}
+  })
+  const switching=host.request('browser','switch-library',async()=>'switched')
+  await host.settled()
+  const open=host.pending('browser')!
+  await assert.rejects(host.request('main','quit',async()=>'quit'),/请先完成或取消/)
+  host.cancel('browser',open.id)
+  await switching
+})

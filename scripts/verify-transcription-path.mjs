@@ -1,5 +1,5 @@
 /** Exercise retained visual text from an older service. No OCR or model-quality claim. */
-export async function verifyTranscription({desktop,web,restartWorkspace,begin,proof,record,visible,hidden,button,
+export async function verifyTranscription({pick,library,desktop,web,restartWorkspace,begin,proof,record,visible,hidden,button,
   region,link,textbox,role,exact,requireThat,inspect,details,close,count,images}) {
   const panel=page=>region(details(page),'专用文字识别')
   const action=(page,name)=>button(panel(page),name)
@@ -93,8 +93,7 @@ export async function verifyTranscription({desktop,web,restartWorkspace,begin,pr
   const next=await restartWorkspace()
   desktop=next.desktop;web=next.web
   await button(desktop,'打开已有素材库').click()
-  await button(desktop,'打开文件夹 library').click()
-  await button(desktop,'选择此文件夹').click()
+  await pick('openDirectory',library)
   for(const page of [desktop,web]){
     await count(page,1)
     await search(page,'JULV',0)
