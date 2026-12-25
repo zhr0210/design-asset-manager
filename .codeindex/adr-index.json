@@ -13501,6 +13501,62 @@
         "MiniCPM",
         "inference host"
       ]
+    },
+    {
+      "id": "0498",
+      "title": "新素材库直接用最新格式，旧库打开时只问一次升级",
+      "path": "docs/adr/0498-new-libraries-use-the-current-format-and-old-ones-upgrade-once.md",
+      "topics": [
+        "library-storage"
+      ],
+      "facets": [
+        "data",
+        "product"
+      ],
+      "classification": "Core",
+      "status": "accepted",
+      "detail": null,
+      "references": [
+        "0494"
+      ],
+      "keywords": [
+        "素材库格式",
+        "升级",
+        "备份",
+        "新建素材库",
+        "library format",
+        "upgrade"
+      ]
+    },
+    {
+      "id": "0499",
+      "title": "首次启动有引导，日常操作点一次就执行",
+      "path": "docs/adr/0499-first-start-guides-and-everyday-actions-run-directly.md",
+      "topics": [
+        "workspace",
+        "progressive-ai"
+      ],
+      "facets": [
+        "product",
+        "interaction"
+      ],
+      "classification": "Core",
+      "status": "accepted",
+      "detail": null,
+      "references": [
+        "0170",
+        "0497"
+      ],
+      "keywords": [
+        "首次启动",
+        "引导",
+        "直接添加",
+        "撤销",
+        "确认",
+        "大图",
+        "onboarding",
+        "first start"
+      ]
     }
   ],
   "keywordPolicy": "Bilingual title concepts plus explicit scope labels for selected decisions; heuristic navigation, never a compatibility/applicability verdict."

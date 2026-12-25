@@ -10,10 +10,6 @@
 
 [Canonical section](INTERACTIONS.md#workspace-应用页面导航).
 
-### 单素材卡片
-
-[Canonical section](INTERACTIONS.md#workspace-单素材卡片).
-
 ### 搜索与检索信息
 
 [Canonical section](INTERACTIONS.md#workspace-搜索与检索信息).

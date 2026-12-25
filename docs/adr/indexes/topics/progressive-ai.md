@@ -20,4 +20,4 @@
 | [0179 · Tags Use Stable Concepts With Language-Aware Labels](../../0179-tags-use-stable-concepts-with-language-aware-labels.md) | Core | 原文未显式标状态 |
 | [0180 · Tag Auto-Confirmation Rules Are Version Bound And Reversible](../../0180-tag-auto-confirmation-rules-are-version-bound-and-reversible.md) | Supporting | 原文未显式标状态 |
 | [0497 · 重模型运行在用户自己的主机，经私有接口接入](../../0497-heavy-models-run-on-a-host-the-user-owns.md) | Core | accepted |
-| [0499 · 首次启动有引导，日常操作点一次就执行](../../0499-first-start-guides-and-everyday-actions-run-directly.md) | Supporting | accepted |
+| [0499 · 首次启动有引导，日常操作点一次就执行](../../0499-first-start-guides-and-everyday-actions-run-directly.md) | Core | accepted |
