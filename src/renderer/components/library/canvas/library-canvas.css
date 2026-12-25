@@ -139,4 +139,3 @@
 .notebook-header .note-title {flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .notebook-stage {display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
 .single-card {display:flex;min-height:0;flex:1}
-.single-card .asset-floating-panel {width:100%;max-width:100%;height:100%;border-radius:0}

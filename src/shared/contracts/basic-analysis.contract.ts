@@ -52,6 +52,9 @@ export interface BasicPrepare extends BackgroundScope {
   model?: string;
 }
 export interface BasicReview {
+  destination: import('./inference-host.contract').ReviewDestination;
+  serviceNames: string[];
+
   receipt: string;
   assets: Array<{ id: string; title: string }>;
   capabilities: BasicCapability[];

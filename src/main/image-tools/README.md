@@ -1,6 +1,6 @@
 # Image tools
 
-正式入口为 Library Inspector、内嵌卡片和原生卡片中的图片工具。
+正式入口为 检查器「更多」里的图片工具。
 `prepare → review → save` 生成真实 PNG 结果，经明确保存后成为新素材。
 不覆盖来源，不外发，不把派生副本标为 Original。
 
@@ -33,7 +33,7 @@ Main内部 `managed-original-read.ts` 仅在Host持有当前Library lease时，�
 该内部读取方法没有新增Preload channel，也不接到Reference来源。
 
 save消费五分钟单次receipt，绑定窗口、Library identity/generation、素材
-revision、预览generation和冻结输出。原生卡片仅能处理当前素材；换图/关窗/
+revision、预览generation和冻结输出。换图/关窗/
 切库撤销待确认结果。保存进入Capture后通过既有drain完成，不承诺回滚已提交
 副本。重复保存只允许一次执行。已提交结果的通知失败不伪装成写入失败。
 
@@ -51,7 +51,7 @@ Renderer blob URL在预览替换/卸载时释放。
 `npm run test-image-tools-integration` 使用生成大图和临时库，验证旧请求、
 原分辨率、区域实际颜色、EXIF、旋转/镜像坐标、参数拒绝、源身份/SHA、符号
 链接与ownership拒绝、并发/取消、单次保存、描述保护、派生记录和重开。
-`test-active-library-electron-e2e` 覆盖正式Preload和原生卡片拖拽/键盘/数值
+`test-active-library-electron-e2e` 覆盖正式Preload和检查器拖拽/键盘/数值
 裁剪、审阅和保存，并保留原流程与来源SHA后置条件。执行结果见TASK。
 这些合成证据不代表Windows、打包应用、真实用户库或任意格式支持。
 

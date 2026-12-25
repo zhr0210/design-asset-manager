@@ -14,6 +14,7 @@ function loadDraft(target:CreativeTarget){
 export function useCreativeNote(target:CreativeTarget,open:boolean,readOnly:boolean,suggestion?:AssistantSuggestion,onConsumed?:()=>void){
  const scope=creativeScope(target)
  const [view,setView]=useState<CreativeSnapshot>()
+ const [previous,setPrevious]=useState<{text:string;revision:number}>()
  const [draft,setDraft]=useState(()=>readOnly?undefined:loadDraft(target))
  const [incoming,setIncoming]=useState<AssistantSuggestion>()
  const [ticket,setTicket]=useState<string>()
@@ -62,7 +63,7 @@ export function useCreativeNote(target:CreativeTarget,open:boolean,readOnly:bool
     if(!live.current)return
     if(!result?.success){
      if(result?.code==='library-recovery-required'||result?.code==='library-lock-invalid')
-       throw Error('资料库需要恢复。请保留草稿，重新打开原库后再核对保存结果。')
+       throw Error('资料库需要恢复。请保留草稿，重新打开原库后再查看保存结果。')
      throw Error(result?.error||'创作推演暂不可读，请重试。')
     }
     value=result.value
@@ -76,7 +77,7 @@ export function useCreativeNote(target:CreativeTarget,open:boolean,readOnly:bool
       finish(value.revision===value.receipt.revision?'已确认保存。':'本次保存已确认。当前显示另一端修订后的内容。')
     }else{
       setMissing(!value.receipt&&!value.problem)
-      setError('没有找到匹配的保存回执，请先核对库中当前内容。')
+      setError('未找到这次的保存记录，请先查看库中当前内容。')
     }
    }
  }
@@ -136,9 +137,9 @@ export function useCreativeNote(target:CreativeTarget,open:boolean,readOnly:bool
   onConsumed?.()
  }
  useEffect(()=>{if(draft===undefined&&incoming&&view&&!working)bind()},[draft,incoming,view,working])
- function revise(){
+ function revise(text?:string){
   if(view?.entry&&!view.problem&&draft===undefined&&!working&&!incoming)
-    edit({...baseline(view),mode:'revise',text:view.entry.text})
+    edit({...baseline(view),mode:'revise',text:text??view.entry.text})
  }
  const save=()=>run(async()=>{
   if(!view||!draft||!canSave)return
@@ -158,7 +159,8 @@ export function useCreativeNote(target:CreativeTarget,open:boolean,readOnly:bool
   if(!live.current)return
   if(result?.success&&result.value.receipt?.requestId===requestId&&result.value.receipt.revision===draft.expectedRevision+1){
     accept(result.value)
-    finish('创作推演已保存。')
+    if(draft.base)setPrevious({text:draft.base,revision:result.value.revision})
+    finish('已保存')
     return
   }
   if(result&&!result.success&&['creative-conflict','creative-revoked','creative-upgrade-required','library-generation-conflict'].includes(result.code??'')){
@@ -169,10 +171,10 @@ export function useCreativeNote(target:CreativeTarget,open:boolean,readOnly:bool
     await read()
     return
   }
-  setError('保存结果未确认，已保留本端草稿。请先核对回执。')
+  setError('保存结果未确认，已保留本端草稿。请先查看保存结果。')
  })
  return {view,draft,incoming,working,error,status,missing,waiting,conflict,changed,needsConsent,detached,upgrade,setUpgrade,canSave,
-  bind,revise,save,
+  bind,revise,save,previous:previous&&view?.revision===previous.revision?previous.text:undefined,
   refresh:()=>run(()=>read(draft?.requestId)),
   change:(text:string)=>{if(draft&&!waiting&&!working)edit({...draft,text})},
   rebase:()=>{if(view&&draft&&!view.problem&&!waiting&&!working&&!changed){edit({...draft,...baseline(view)});setUpgrade(false)}},

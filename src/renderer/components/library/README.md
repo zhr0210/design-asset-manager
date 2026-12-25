@@ -10,7 +10,7 @@ prototype data or pretend that unimplemented formats, palettes or notebook persi
 are available. `AssetWaterfallGrid`, `LibrarySidebar`, `LibraryToolbar` and
 `WorkspaceModes` preserve older callers/tests; they are not the current Library layout.
 
-The existing native card and Main-synchronized description/prompt session drafts remain.
+Quick Look stays inside the workspace. Description and prompt drafts use the workspace draft service.
 Copy/bulk reviews still use trusted focus-contained sheets; original bytes and library
 lock ownership stay with Main. The current formal focus pane is read-only and links
 back to side editing rather than using the prototype's localStorage notes.

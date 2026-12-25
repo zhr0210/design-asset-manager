@@ -1,3 +1,5 @@
+import {createPortal} from 'react-dom'
+import AssetOriginalViewerModal from '../../asset/AssetOriginalViewerModal'
 import {useCanvasAssistant} from '../../assistant/useCanvasAssistant'
 import { SmartFilterDialog } from './SmartFilterDialog'
 import { currentCriteria, filterLocation, mediaByCategory } from './smart-filter-view'
@@ -44,7 +46,7 @@ interface Props{
  smart?:{open:boolean;show:()=>void;close:()=>void;detach:()=>void;changed:(id:string)=>void;coverage:RetrievalCoverage|null}
  browse?:{waking?:boolean;showNearest?:()=>void;hasUpdates:boolean;resultVersion:number;site:string;options:SearchOptions;ready:boolean;canceled?:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
  locationNotice?:React.ReactNode
- revealAsset?:number;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;total?:number;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;addBulk?:(ids:readonly string[])=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:React.ReactNode;showAll:()=>void;register:(id:string,e:HTMLElement|null)=>void}
+ revealAsset?:number;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;total?:number;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;addBulk?:(ids:readonly string[])=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:(openLarge:()=>void)=>React.ReactNode;register:(id:string,e:HTMLElement|null)=>void}
 const shape=(asset:Asset)=>asset.width&&asset.height?asset.width/asset.height:1
 type Location = CanvasLocation
 export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:boolean;searchControl?:React.ReactNode;searchStatus?:React.ReactNode;searchMethodLabel?:string;searchFolder?:(scope:AssetSearchScope)=>void;submitSearch?:()=>void;includePending?:boolean}) {
@@ -92,6 +94,23 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    const ranks=new Map(order.map((id,index)=>[id,index]))
    return [...p.matches].sort((a,b)=>(ranks.get(a.asset.id)??Infinity)-(ranks.get(b.asset.id)??Infinity))
  },[p.matches,order])
+ // Opening the inspector can move the grid between the two clicks.
+ // Keep the first picture as the target even if the second lands in a gap.
+ const lastClick=useRef<{id:string;x:number;y:number;time:number}>()
+ const catchDoubleClick=(event:React.MouseEvent)=>{
+   const first=lastClick.current
+   lastClick.current=undefined
+   if(!first||event.detail!==2||event.metaKey||event.ctrlKey||event.shiftKey||event.timeStamp-first.time>900||
+      Math.hypot(first.x-event.clientX,first.y-event.clientY)>6||!shown.some(row=>row.asset.id===first.id))return
+   event.preventDefault()
+   event.stopPropagation()
+   openLarge(first.id)
+ }
+ const [largeId,setLargeId]=useState<string|null>(null)
+ const largeIndex=largeId?shown.findIndex(row=>row.asset.id===largeId):-1
+ const large=shown[largeIndex]?.asset??(largeId&&p.selected?.id===largeId?p.selected:null)
+ const openLarge=(id:string)=>{p.holdOrder?.();setLargeId(id)}
+ const stepLarge=(offset:number)=>{const next=shown[largeIndex+offset];if(next)setLargeId(next.asset.id)}
  const descriptions=useMemo(()=>new Map(shown.map(({asset,explanation},index)=>{
    const evidence=explanation?.evidence.map(e=>({...e,label:e.match==='exact'?'精确命中 · '+e.label:e.label}))
    const match=evidence?.map(e=>e.label).join(' · ')
@@ -157,7 +176,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    }else{
      clear();setOrder([])
    }
-   p.showAll()
+   setLargeId(null)
  }
  const go=(next:Location,locate=false)=>{
    const steps=pushLocation(history,cursor,remember(),next)
@@ -289,7 +308,7 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
    const {scrollTop,clientHeight,scrollHeight}=event.currentTarget
    if(p.browse?.more&&p.browse.ready&&!p.searchBusy&&scrollHeight-scrollTop-clientHeight<clientHeight)void p.browse.loadMore()
  }
- return <div className={`gallery-design lc-workspace ${theme==='dark'?'dark':''}`} data-testid="formal-library-canvas" data-library-scope={p.scope}>
+ return <div className={`gallery-design lc-workspace ${theme==='dark'?'dark':''}`} onClickCapture={catchDoubleClick} data-testid="formal-library-canvas" data-library-scope={p.scope}>
   {!missing&&p.smart?.open&&p.browse&&<SmartFilterDialog
     scope={{libraryIdentity:p.authority.identity!,generation:p.authority.generation!}}
     folder={id=>{const match=folders.find(f=>f.id===id);return match&&folderLabel(match,folders)}}
@@ -337,7 +356,9 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
         const pending=currentTagSuggestions(a)?.pendingTags||[],tags=[...new Set([...a.tags,...pending])].slice(0,3)
         return <article className={`lc-card ${p.selected?.id===a.id?'inspected':''} ${chosen.has(a.id)?'selected':''}`} data-asset-id={a.id}
           onPointerDownCapture={p.holdOrder} onKeyDownCapture={event=>{if(event.key===' '||event.key==='Enter')p.holdOrder?.()}}>
-          <div className="asset-art"><button id={`asset-card-open-${a.id}`} ref={e=>p.register(a.id,e)} className="asset-open lc-card-open" aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} aria-label={`查看 ${a.title}`} draggable={desktop} onDragStart={e=>{e.preventDefault();dragFiles(a.id)}} onClick={e=>{if(e.shiftKey||e.metaKey||e.ctrlKey)choose(a.id,e.shiftKey);else inspect(a)}}><LibraryMedia asset={a}/></button></div>
+          <div className="asset-art"><button id={`asset-card-open-${a.id}`} ref={e=>p.register(a.id,e)} className="asset-open lc-card-open" aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} aria-label={`查看 ${a.title}`}
+           onKeyDown={e=>{if(e.key===' '&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();if(!e.repeat)openLarge(a.id)}}}
+           draggable={desktop} onDragStart={e=>{e.preventDefault();dragFiles(a.id)}} onClick={e=>{if(e.shiftKey||e.metaKey||e.ctrlKey)choose(a.id,e.shiftKey);else {if(e.detail===1)lastClick.current={id:a.id,x:e.clientX,y:e.clientY,time:e.timeStamp};inspect(a)}}}><LibraryMedia asset={a}/></button></div>
           <div className="asset-meta"><label className="select-asset" onMouseDown={e=>{if(e.shiftKey)e.preventDefault()}}><input id={`asset-card-select-${a.id}`} type="checkbox" aria-checked={chosen.has(a.id)} aria-label={`选择 ${a.title}`} aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} checked={chosen.has(a.id)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();choose(a.id,false)}}} onChange={e=>choose(a.id,(e.nativeEvent as MouseEvent).shiftKey===true)}/><span><Check/></span></label>
             <strong title={a.title}>{a.title}</strong><span className="lc-position" id={`asset-position-${a.id}`}>第 {descriptions.get(a.id)?.position} 份，{a.width>0&&a.height>0&&`${a.width} × ${a.height}，`}</span>
             <span className="asset-format">{a.fileType.toUpperCase()}</span></div>
@@ -357,7 +378,11 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
       unclassifiedUnavailable={!p.organization?.snapshot?'文件夹尚未读取完成':undefined} assistant={assistant.entry} conversation={assistant.panel||undefined} conversing={assistant.shown} selection={selection||undefined}
       searchUnavailable={missing?'请先打开素材库再搜索':destination==='trash'?'回收站暂不支持搜索':undefined}/>
    </main>
-   {hasSide&&<aside className="inspector side-inspector lc-side-details" aria-label="素材检查器">{p.details}</aside>}
+   {hasSide&&<aside className="inspector side-inspector lc-side-details" aria-label="素材检查器">{p.details(()=>{if(p.selected)openLarge(p.selected.id)})}</aside>}
+   {large&&createPortal(<AssetOriginalViewerModal key={large.id} asset={large} managedPreviewOnly
+      onPrevious={largeIndex>0?()=>stepLarge(-1):undefined}
+      onNext={largeIndex>=0&&largeIndex+1<shown.length?()=>stepLarge(1):undefined}
+      onClose={()=>setLargeId(null)}/>,document.body)}
   </div>
  </div>
 }

@@ -65,6 +65,7 @@ const qa = { rows, trashReads: 0, calls: [] as unknown[], searches: [] as any[],
   projection: {state:'ready',identity:'qa-library',generation:'qa-generation'} as any,
   inspect: () => Promise.resolve(qa.projection) }
 const filters = {sessionToken:'fixture-session',schemaVersion:17,filters:[] as any[]}
+const savedBooks=new Map<string,unknown>()
 const smart = {filters,receipts:new Map(),lose:true,worded:false,nextWrite:null as null|'drop-before-host'|'fail-after-commit',pageSize:0,assetTags:{} as Record<string,any[]>,reads:[] as any[],writes:[] as any[],drafts:[] as any[],releasedGrants:[] as string[]}
 const subscribers = new Map<string, Set<(value: any) => unknown>>()
 const listen = (name: string) => (callback: (value: any) => unknown) => {
@@ -107,7 +108,12 @@ const settings = {
       return {success:true,value:structuredClone({...filters,receipt})}
     },
     organizationRead: async()=>({success:true,value:{folders:[],revision:0,sessionToken:'fixture-session',requiresUpgrade:false}}),
-    inspect: () => qa.inspect(), close: async () => { qa.projection={state:'closed',identity:null,generation:null};return {success:true} }, notebookRead: async () => ({success:true,value:{book:{pages:[],active:null},revision:0,sessionToken:'qa-session',sourceRef:'preview:qa',requiresUpgrade:false}}) },
+    inspect: () => qa.inspect(), close: async () => { qa.projection={state:'closed',identity:null,generation:null};return {success:true} }, notebookRead: async ({assetId}:any) => ({success:true,value:savedBooks.get(assetId)??{book:{pages:[],active:null},revision:0,sessionToken:'qa-session',sourceRef:'preview:qa',requiresUpgrade:false}}),
+    notebookSave: async (request:any) => {
+      const value={book:request.book,revision:request.expectedRevision+1,sessionToken:request.sessionToken,sourceRef:request.sourceRef,requiresUpgrade:false}
+      savedBooks.set(request.assetId,value)
+      return {success:true,value}
+    } },
   retrieval:${Boolean(fixture.withSmartFilters)}?{
     coverage:async()=>({state:'ready',spaceId:'a'.repeat(64),selectedSpaceId:'a'.repeat(64),indexed:rows.length,total:rows.length,indexGeneration:'g1',error:null,jobs:[]}),
     selectFile:async()=>({grant:'query-file:11111111-1111-4111-8111-111111111111',name:'external-ref.png',bytes:1024,expiresAt:Date.now()+60_000,inputSha256:'b'.repeat(64)}),
@@ -129,7 +135,6 @@ const settings = {
   imageTools: { onSaved: listen('tools') },
   assetOcr: { onChanged: listen('ocr'), read: async()=>({ok:false,error:'Synthetic OCR unavailable'}), status: async()=>({ok:false,error:'Synthetic OCR unavailable'}) },
   visualAi: { onChanged: listen('ai'), backends: async()=>({ok:true,value:[]}), results: async()=>({ok:true,value:[]}) },
-  assetCard: { onChanged: listen('card'), onReturn: listen('return'), updateDraft: async () => ({ok:true,state:null}) },
   listAssets: async (request: unknown) => { qa.calls.push(request); return qa.rows },
   mediaUrl: (url:string) => ${Boolean(fixture.withFocusMedia)}&&url.startsWith('dam-workmedia://focus/')?url.replace('dam-workmedia://focus/','/media/focus/'):rows.find(row=>url.includes(row.id))?.thumbnail_path||'',
   readSearchAssets: async ({ids}:any) => projections().filter(row=>ids.includes(row.id)),

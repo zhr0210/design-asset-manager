@@ -23,7 +23,7 @@ Browser React ─ HTTP/SSE ────┼─ Electron Local Host（每个明确
                                   （NSPanel / NSCollectionView / 动画 / 拖放）
 ```
 
-Desktop/Browser共享同一个产品Client和Host，Browser是正式本机客户端，不是局域网服务或独立数据库。原生卡片/工作窗是权限更窄的角色，不能冒充全工作区。关闭一个视图和退出整个Host分开；退出/切库须核对全部草稿参与者并排空。
+Desktop/Browser共享同一个产品Client和Host，Browser是正式本机客户端，不是局域网服务或独立数据库。助手浮窗只接收所属会话的更新和面板操作。关闭一个视图和退出整个Host分开；退出/切库须核对全部草稿参与者并排空。
 
 ## 2. 技术栈与平台矩阵
 
@@ -75,7 +75,7 @@ AI仍为一个一级系统，内部区分模型选择/路由、任务调度、�
 | background-analysis、independent-tags、ocr、visual-ai | 能力调度、执行/决策、证据/提交 |
 | ai-gateway、ai-credentials、pi-runtime | 连接/账号安全、封印协议Worker |
 | model-library-workspace、model-library、local-ai-resources、services/ai-runtime | 正式库存与隔离core、预算与真实进程生命周期 |
-| work-mode、asset-card、native/shelf-candidates | 获授参考窗、原生呈现、视频/文件交接 |
+| work-mode、native/shelf-candidates | 获授参考窗、原生呈现、视频/文件交接 |
 | platform、packaging、scripts、CI | 平台适配、资源闭包、验证与发行 |
 
 目录不是生产可用证明。变更先明确实际消费者、迁移/失败影响，更新唯一契约正文；详细流程、UI、目标、版本结果各有归属。构建须包含真实Worker/import/helper资源，开发目录能跑、安装包完整与用户真实可用分别证明。发布/签名不由文档更新自动授权。

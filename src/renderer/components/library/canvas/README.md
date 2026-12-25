@@ -75,7 +75,7 @@ Ordinary and palette folders now use the v6 organization schema through `useLibr
 `OrganizationModal` sends atomic validated commands, discloses first-write upgrades and retains failed input.
 Membership is reference-only; remove/delete-folder never deletes an asset. Measured preview colors can be
 collected from inspector context menus. Built-in AI folders derive from current evidence.
-Open a single-asset card from the inspector. Desktop can float that card in its own window.
+Double-click or press Space on a picture to open Quick Look. Arrow keys move through the displayed results and Escape closes the viewer.
 See `docs/product/LIBRARY-ORGANIZATION-20260919.md` and ADR 0488.
 
 

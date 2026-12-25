@@ -234,7 +234,7 @@ export default function BackgroundAnalysisPanel({ scope, assetId }: { scope?: Ba
       }
     }
   }
-  if (!api) return null
+  if (!api || (assetId && view && !view.value.intents.length && !error && !actionError)) return null
   return (
     <section
       className="visual-ai-panel background-analysis-panel"
@@ -253,10 +253,10 @@ export default function BackgroundAnalysisPanel({ scope, assetId }: { scope?: Ba
           重新读取计划
         </button>
       </header>
-      <p>收集计划只记录需要处理的项目。已授权的持续规则会执行其中符合条件的任务。</p>
+      {!assetId && <p>收集计划只记录需要处理的项目。已授权的持续规则会执行其中符合条件的任务。</p>}
       {view && (
         <>
-          <p>{view.value.policy.enabled ? '已启用新素材计划' : '新素材计划未启用'}</p>
+          {!assetId && <><p>{view.value.policy.enabled ? '已启用新素材计划' : '新素材计划未启用'}</p>
           {updated && <p role="status">已读取其他窗口更新的规则，请核对后再保存。</p>}
           <BackgroundExecutionPanel
             refresh={refresh}
@@ -264,6 +264,7 @@ export default function BackgroundAnalysisPanel({ scope, assetId }: { scope?: Ba
             view={view.value}
             changed={() => void load('saved')}
           />
+          </>}
           {!assetId && view.value.canConfigure && draft && (
             <>
               {previous && (
@@ -442,7 +443,7 @@ export default function BackgroundAnalysisPanel({ scope, assetId }: { scope?: Ba
               ))}
             </div>
           )}
-          <details>
+          {!assetId && <details>
             <summary>准入证据与等待原因</summary>
             <p>
               {view.value.availableMemoryMiB === null
@@ -452,7 +453,7 @@ export default function BackgroundAnalysisPanel({ scope, assetId }: { scope?: Ba
             {view.value.resourceReasons.map(reason => (
               <p key={reason}>{reasons[reason] ?? '执行资格尚未验证'}</p>
             ))}
-          </details>
+          </details>}
         </>
       )}
       {(error || actionError) && <p role="alert">{error || actionError}</p>}

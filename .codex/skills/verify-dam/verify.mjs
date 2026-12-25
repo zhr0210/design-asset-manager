@@ -574,6 +574,10 @@ async function notebookProof(page, dialog, label, file) {
 
 async function notes() {
   for (const page of [desktop, web]) {
+    await link(page,'打开设置').click()
+    await button(page,'外观与操作').click()
+    await button(page,page===desktop?'浅色外观':'深色外观').click()
+    await link(page,'返回素材工作区').click()
     const dialog = role(page, 'dialog', '图片笔记')
     for (const [route, name, file] of [['click','tidal-june','tidal-june.png'], ['double-click','tidal-july','tidal-july.jpg'], ['space','tidal-june','tidal-june.png']]) {
       begin(surface(page) + ' · open inspector via ' + route)
@@ -581,12 +585,49 @@ async function notes() {
       if (route === 'click') await card.click()
       else if (route === 'double-click') await card.dblclick()
       else await card.press('Space')
+      if(route!=='click'){
+        const viewer=role(page,'dialog','快速查看')
+        await visible(viewer)
+        await visible(viewer.getByRole('img',{name,exact:true}))
+        await proof(page,route+'-large')
+        const next=button(viewer,'下一张')
+        const key=await next.isEnabled()?'ArrowRight':'ArrowLeft'
+        await page.keyboard.press(key)
+        await hidden(viewer.getByRole('img',{name,exact:true}))
+        await visible(viewer.locator('img'))
+        await viewer.locator('img').evaluate(img=>img.decode())
+        await page.keyboard.press('Escape')
+        await hidden(viewer)
+        if(!await region(page,'素材详细分析').isVisible())await card.click()
+      }
       await visible(region(page, '素材详细分析'))
       requireThat(await page.getByRole('button', {name:/工作模式|工作集|专注/}).count() === 0, 'Retired action')
+      await proof(page,route+'-inspector')
+      if(route==='click'&&page===web){
+        const size=web.viewportSize()
+        await web.setViewportSize({width:710,height:680})
+        await proof(web,'narrow-inspector')
+        await web.setViewportSize(size)
+      }
       await button(page, '图片笔记').click()
       await visible(dialog)
       await notebookProof(page, dialog, route + '-notebook', file)
       requireThat(await dialog.getByRole('button',{name:/上一张|下一张/}).count() === 0,'Notebook switched assets')
+      if(route==='space'&&page===web){
+        await button(dialog,'添加笔记').click()
+        const name= textbox(dialog,'笔记名称')
+        await name.fill('六月笔记')
+        await name.press('Meta+Enter')
+        await button(dialog,'升级并保存笔记').click()
+        await visible(exact(dialog,'已保存'))
+        await name.fill('六月改名')
+        await name.press('Tab')
+        await visible(exact(dialog,'已保存'))
+        await button(dialog,'撤销改名').click()
+        await visible(exact(dialog,'已保存'))
+        requireThat(await name.inputValue()==='六月笔记','Notebook title undo failed')
+        await proof(page,'note-rename-undo')
+      }
       if (route === 'double-click') await button(dialog, '关闭图片笔记').click()
       else await page.keyboard.press('Escape')
       await hidden(dialog)
@@ -602,7 +643,7 @@ async function edit() {
   await checkBlank(web, 'tidal-july', 'july-before')
   begin('browser · cancel a draft on June')
   const editor = region(web, '画面描述')
-  const empty = exact(editor, '还没有描述，AI 会在后台补上，也可以自己写。')
+  const empty = exact(editor, '还没有描述。')
   async function startEditing(label) {
     await button(web, '查看 tidal-june').click()
     await empty.hover()
@@ -634,7 +675,14 @@ async function edit() {
   await startEditing('edit-again')
   await textbox(editor, '素材描述').fill(caption)
   await proof(web, 'caption-draft')
-  await button(editor, '保存').click()
+  await textbox(editor,'素材描述').press('Meta+Enter')
+  await visible(exact(editor,'已保存'))
+  await button(editor,'撤销').click()
+  await visible(empty)
+  await button(editor,'编辑描述').click()
+  await textbox(editor,'素材描述').fill(caption)
+  await textbox(editor,'素材描述').press('Tab')
+  await visible(exact(editor,'已保存'))
   await visible(exact(editor, caption))
   await hidden(textbox(editor, '素材描述'))
   await proof(web, 'caption-saved')
@@ -659,7 +707,7 @@ async function findCaption(page) {
 
 async function checkBlank(page, title, label) {
   await button(page, '查看 ' + title).click()
-  await visible(exact(region(page, '画面描述'), '还没有描述，AI 会在后台补上，也可以自己写。'))
+  await visible(exact(region(page, '画面描述'), '还没有描述。'))
   await proof(page, label)
   await button(page, '关闭素材详情').click()
 }
@@ -681,6 +729,11 @@ async function reopen() {
   }
   await button(desktop, '重新打开上次素材库').click()
   for (const page of [desktop, web]) {
+    await visible(button(page,'查看 tidal-june'))
+    if(await region(page,'检索状态').getByText(/当前显示.*上次查询/).isVisible()){
+      record('explicit refresh after library reopened',{surface:surface(page)})
+      await button(page,'重新查询').click()
+    }
     await cards(page, titles)
     await proof(page, 'reopened')
   }

@@ -93,24 +93,6 @@ html.app-design .gallery-design .organization-modal button.danger[type=submit] {
 html.app-design [hidden] { display:none!important; }
 html.app-design .gallery-design .retrieval-options :is(input,select) { min-height:36px; border-radius:10px; }
 html.app-design .gallery-design .retrieval-options label { font-size:12px; }
-html.app-design .asset-floating-panel { color:var(--ink); background:var(--popover-glass); border-color:var(--border); box-shadow:var(--glass-shadow); backdrop-filter:blur(24px) saturate(1.02); }
-html.app-design .asset-card-chrome { background:transparent; border-color:var(--border); }
-html.app-design .asset-card-information p { color:var(--muted); font-size:12px; }
-html.app-design .asset-card-image { background:var(--surface-soft); }
-html.app-design .asset-floating-panel button { background:var(--surface); color:var(--ink); font-size:12px; border-radius:10px; min-height:32px; }
-html.app-design .asset-card-tools button { background:var(--surface); border-color:var(--border); }
-html.app-design .asset-card-description button[type=submit] { background:var(--accent); color:var(--on-accent); }
-html.app-design .asset-floating-panel textarea { background:var(--surface); color:var(--ink); border-color:var(--border); }
-html.app-design .asset-card-prompt { background:var(--surface-soft); border-color:var(--border); }
-html.app-design :is(.asset-card-prompt p,.asset-card-prompt footer,.asset-card-status,.asset-card-description > div > span) { color:var(--muted); font-size:12px; }
-html.app-design .asset-card-description { font-size:13px; }
-html.app-design .asset-floating-panel textarea { font-size:13px; border-radius:10px; }
-html.app-design .asset-card-tags span { color:var(--ink); background:var(--accent-soft); border:0; border-radius:999px; font-size:12px; padding:4px 9px; }
-html.app-design .asset-card-preview-label { color:var(--ink); background:var(--surface); font-size:10px; }
-html.app-design .asset-card-error { color:var(--danger); background:var(--ui-danger-soft); font-size:12px; }
-html.app-design .asset-floating-panel button:focus-visible,
-html.app-design .asset-floating-panel textarea:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-html.app-design .native-card-empty { background:var(--surface); color:var(--muted); }
 @media(max-width:1100px) {
   html.app-design .ui-tool-page .ui-stat-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
@@ -119,15 +101,10 @@ html.app-design .native-card-empty { background:var(--surface); color:var(--mute
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active) {
   html.app-design { --control-glass:var(--surface); --popover-glass:var(--surface); --capsule-glass:var(--surface); --glass-blur:none; }
-  html.app-design :is(.rail-global-popover,.ui-sheet,.ui-sheet-backdrop,.asset-floating-panel) { background:var(--surface); backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
+  html.app-design :is(.rail-global-popover,.ui-sheet,.ui-sheet-backdrop) { background:var(--surface); backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
   html.app-design .gallery-design :is(.glass,.floating-navigation button,.library-manager,.tag-suggestions,.organization-modal,.ui-sheet,.ui-card,.library-manager .ui-button) { backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
   html.app-design .gallery-design :is(.floating-navigation button,.library-manager,.tag-suggestions,.organization-modal,.gallery-notice,.ui-sheet,.ui-card) { background:var(--surface); }
 }
 @media(prefers-reduced-motion:reduce) {
   html.app-design *,html.app-design *::before,html.app-design *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }
-}
-html.app-design .native-card-page .visual-ai-panel {
-  background:var(--surface);
-  padding-inline:12px;
-  border-radius:var(--ui-radius);
 }

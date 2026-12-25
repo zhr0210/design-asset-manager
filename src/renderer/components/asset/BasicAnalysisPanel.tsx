@@ -1,4 +1,4 @@
-import { processingPlace } from '../../../shared/contracts/inference-host.contract'
+import { canStartOnClick } from '../../../shared/contracts/inference-host.contract'
 import { useEffect, useRef, useState } from "react";
 import { getWorkspaceClient } from "../../workspace-client";
 import type {
@@ -13,26 +13,24 @@ import type {
   BackgroundScope,
   BasicCapability,
 } from "../../../shared/contracts/background-analysis.contract";
-const names = { tags: "标签", caption: "短描述", ocr: "OCR" },
+const names = { tags: "标签", caption: "描述", ocr: "文字" },
   states = {
     queued: "等待",
     running: "执行中",
     succeeded: "已保存",
     failed: "未完成",
     cancelled: "已取消",
-    unknown: "需要核对",
+    unknown: "结果待确认",
   };
 export default function BasicAnalysisPanel({
   scope,
   assetIds,
-  backendId,
-  model,
+  onConfigure,
   onChanged,
 }: {
   scope: BackgroundScope;
   assetIds: string[];
-  backendId: string;
-  model: string;
+  onConfigure?: () => void;
   onChanged?: () => void;
 }) {
   const api = getWorkspaceClient()?.basicAnalysis as
@@ -101,7 +99,7 @@ export default function BasicAnalysisPanel({
           } else setError(r.error);
         } catch {
           if (!gone && version === life.current)
-            setError("状态暂时不可用，将继续核对。");
+            setError("状态暂时不可用，将继续检查。");
         }
         if (!gone) timer = setTimeout(poll, 800);
       };
@@ -120,21 +118,32 @@ export default function BasicAnalysisPanel({
       await action();
     } catch {
       if (version === life.current)
-        setError("操作未完成，请核对当前素材和模型。");
+        setError("操作未完成，请检查当前素材和模型。");
     } finally {
       if (version === life.current) setBusy(false);
     }
   };
+  const start = async (plan: BasicReview, version: number) => {
+    receipt.current = null;
+    setReview(null);
+    const result = await api!.run(plan.receipt);
+    if (version !== life.current) return;
+    if (result.ok) setJob(result.value);
+    else setError(result.error);
+  };
   const prepare = (capabilities: BasicCapability[], rerun = false) =>
     void operate(async () => {
-      const version = life.current,
-        r = await api!.prepare({
+      const version = life.current;
+      const choices = capabilities.includes("ocr") ? undefined : await getWorkspaceClient()?.visualAi?.backends();
+      if (version !== life.current) return;
+      const only = choices?.ok && choices.value.length===1 ? choices.value[0] : undefined;
+      const fallback = only?.location === "local" && capabilities.every(c=>!only.taskModels?.[c==='tags'?'tags':'analyze'])
+        ? {backendId: only.id, model: only.defaultModel} : {};
+      const r = await api!.prepare({
+          ...fallback,
           ...scope,
           assetIds,
           capabilities,
-          ...(capabilities.some((c) => c !== "ocr")
-            ? { backendId, model }
-            : {}),
         });
       if (version !== life.current) {
         if (r.ok) void api!.discard(r.value.receipt);
@@ -142,13 +151,13 @@ export default function BasicAnalysisPanel({
       }
       if (r.ok) {
         receipt.current = r.value.receipt;
-        setReview({
-          ...r.value,
-          notice:
-            (rerun
-              ? "此前请求可能已执行，云端可能重复计算和扣除用量。确认后建立新的请求，旧不确定记录保留；旧响应不能覆盖新请求。\n"
-              : "") + r.value.notice,
-        });
+        if (canStartOnClick(r.value)) await start(r.value, version);
+        else if (r.value.destination === 'external' || r.value.requiresUpgrade)
+          setReview({...r.value, notice: rerun ? '上次请求可能已计费。' : ''});
+        else {
+          void api!.discard(r.value.receipt);
+          setError('无法确定图片将发往哪里，请检查设置。');
+        }
       } else setError(r.error);
     });
   const recover = (
@@ -175,36 +184,15 @@ export default function BasicAnalysisPanel({
     });
   if (!api) return null;
   return (
-    <section className="visual-ai-panel" aria-label="基础 AI 分析">
-      <header>
-        <strong>基础 AI 分析</strong>
-      </header>
-      <p>
-        标签、短描述和文字识别各自保存。基础分析不会生成反推提示词；人工修改保持优先。
-      </p>
-      <div className="visual-ai-actions">
-        {(["tags", "caption", "ocr"] as const).map((c) => (
-          <button
-            key={c}
-            disabled={
-              busy ||
-              running ||
-              assetIds.length > 8 ||
-              (c !== "ocr" && (!backendId || !model))
-            }
-            onClick={() => prepare([c])}
-          >
-            仅生成{names[c]}
-          </button>
-        ))}
-        <button
-          disabled={
-            busy || running || assetIds.length > 8 || !backendId || !model
-          }
-          onClick={() => prepare(["tags", "caption", "ocr"])}
-        >
-          一键基础分析 · {assetIds.length} 个素材
+    <section aria-label="基础 AI 分析">
+      <div className="section-actions">
+        <button className="quiet" disabled={busy || running || !!review || assetIds.length > 8}
+          onClick={() => prepare(["tags", "caption"])}>
+          {assetIds.length>1 ? '分析所选 '+assetIds.length+' 张图片' : '生成标签和描述'}
         </button>
+        {(["tags","caption"] as const).map(c => <button key={c} className="quiet"
+          disabled={busy || running || !!review || assetIds.length>8}
+          onClick={()=>prepare([c])}>仅{names[c]}</button>)}
       </div>
       {review && (
         <div
@@ -212,7 +200,8 @@ export default function BasicAnalysisPanel({
           role="region"
           aria-label="确认基础分析"
         >
-          <p style={{ whiteSpace: "pre-line" }}>{review.notice}</p>
+          {review.destination === 'external' && <p>将把图片预览发送给 {review.serviceNames.join('、')}，可能产生费用。</p>}
+          {review.requiresUpgrade && <p>保存前需要备份并升级素材库，旧版应用将无法打开。</p>}
           <div className="visual-ai-actions">
             <button
               disabled={busy}
@@ -228,24 +217,15 @@ export default function BasicAnalysisPanel({
             <button
               disabled={busy}
               onClick={() =>
-                void operate(async () => {
-                  const version = life.current,
-                    r = await api.run(review.receipt);
-                  if (version !== life.current) return;
-                  if (r.ok) {
-                    receipt.current = null;
-                    setReview(null);
-                    setJob(r.value);
-                  } else setError(r.error);
-                })
+                void operate(() => start(review, life.current))
               }
             >
-              确认范围并执行
+              {review.destination==='external'?'同意发送':'升级并继续'}
             </button>
           </div>
         </div>
       )}
-      {busy && <p role="status">正在核对配置与执行范围…</p>}
+      {busy && <p role="status">正在准备…</p>}
       {job && (
         <div role="status">
           <p>
@@ -273,10 +253,10 @@ export default function BasicAnalysisPanel({
                 })
               }
             >
-              取消剩余分析
+              停止分析
             </button>
           )}
-          {job.items.map((i, n) => (
+          {job.items.filter(i=>i.error).map((i, n) => (
             <p key={n}>
               {names[i.capability]} · {states[i.state]}
               {i.error ? " · " + i.error : ""}
@@ -284,21 +264,9 @@ export default function BasicAnalysisPanel({
           ))}
         </div>
       )}
-      {captions.slice(0, 3).map((c) => (
-        <article className="visual-ai-result" key={c.id}>
-          <small>
-            {c.model} · {processingPlace(c.location, c.backendId)} ·{" "}
-            {new Date(c.createdAt).toLocaleString()}
-            {c.historicalOnly ? " · 历史结果" : " · 当前 AI 描述"}
-          </small>
-          {c.reasoning && <small> · 思考强度：{c.reasoning}</small>}
-          {c.physicalCalls && <p>实际调用 {c.physicalCalls} 次</p>}
-          {c.usage && <p>用量：输入 {c.usage.inputTokens ?? "未报告"} / 输出 {c.usage.outputTokens ?? "未报告"} tokens
-            {c.usage.costEstimateUsd === null ? " · 费用未知" : ` · 目录估算 $${c.usage.costEstimateUsd}`}</p>}
-          <p>{c.caption}</p>
-        </article>
-      ))}
-      {error && <p role="alert">{error}</p>}
+      {captions.length>0 && <details><summary>查看 AI 描述</summary>
+        {captions.slice(0,3).map(c=><p key={c.id}>{c.caption}</p>)}</details>}
+      {error && <p role="alert">{error} {onConfigure&&<button onClick={onConfigure}>设置模型</button>}</p>}
       {attempts?.items.some((i) =>
         ["unknown", "failed", "paused", "cancelled"].includes(i.state),
       ) && (
@@ -317,20 +285,20 @@ export default function BasicAnalysisPanel({
                     : i.state === "paused"
                       ? "发送前中断"
                       : "未完成"}
-                  {i.disposition ? " · 已放弃等待" : ""} · {i.model} ·{" "}
+                  {i.disposition ? " · 已放弃等待" : ""} ·{" "}
                   {new Date(i.updatedAt).toLocaleString()}
                 </p>
                 <p>
                   {i.sourceMatches
-                    ? "原输入版本仍匹配"
-                    : "素材版本已变化；原记录保留"}
+                    ? "图片未改变"
+                    : "图片已改变"}
                 </p>
                 <div className="visual-ai-actions">
                   <button
                     disabled={busy || running}
                     onClick={() => recover(i, "reconcile")}
                   >
-                    核对已保存回执
+                    查看保存结果
                   </button>
                   <button
                     disabled={busy || running}
@@ -350,7 +318,7 @@ export default function BasicAnalysisPanel({
                     disabled={busy || running}
                     onClick={() => prepare([i.capability], true)}
                   >
-                    重新确认执行…
+                    重试
                   </button>
                 </div>
               </article>

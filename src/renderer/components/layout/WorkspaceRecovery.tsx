@@ -86,7 +86,7 @@ export default function WorkspaceRecovery() {
           <Button disabled={busy} onClick={() => {setError('');setDiscard({kind:'local',draft})}}>放弃未送达输入</Button>
         </section>)}
         {records.map(record => <section key={record.id} className="ui-card p-3"><h3>{labels[record.kind]} · {assets.find(asset => asset.id === record.entityId)?.title ?? (record.kind==='smart-filter'?'查找条件':'素材')}</h3>
-          <p className="ui-meta">{new Date(record.updatedAt).toLocaleString()} · {record.clientKind === 'browser' ? '浏览器' : record.clientKind === 'desktop' ? '桌面' : '悬浮窗口'}</p>
+          <p className="ui-meta">{new Date(record.updatedAt).toLocaleString()} · {record.clientKind === 'browser' ? '浏览器' : record.clientKind === 'desktop' ? '桌面' : '旧窗口'}</p>
           {typeof record.value === 'string' && <p className="whitespace-pre-wrap">{record.value.slice(0, 240)}</p>}
           {record.owned && isWorkspaceDraftLoaded(record) ? <p>当前界面正在使用此草稿。</p> : record.activeElsewhere ? <p>另一界面仍在编辑。关闭该界面后可恢复。</p> : <Button disabled={busy} onClick={() => void run(async () => {
             if (isWorkspaceDraftLoaded(record)) throw Error('LOCAL_DRAFT_ACTIVE')

@@ -9,7 +9,7 @@ import type {ActiveLibraryHost} from '../../shared/contracts/active-library.cont
 import {validateOcrObservation,transcriptionId,ocrText,type OcrRegion,type OcrPreparation,type OcrSupplement} from '../../shared/contracts/asset-ocr.contract'
 import type {OcrScope,OcrCommit,OcrJob,OcrReview,OcrSnapshot,OcrCorrection} from '../../shared/contracts/asset-ocr.contract'
 import type {OcrRuntime,OcrRuntimeHandle} from './ocr-runtime'
-import {hostErrorMessage} from '../../shared/contracts/inference-host.contract'
+import {hostErrorMessage,INFERENCE_HOST_ID} from '../../shared/contracts/inference-host.contract'
 type Scope=Omit<OcrScope,'assetId'>
 type Host=Pick<ActiveLibraryHost,'inspect'|'readAssetContext'|'readPreview'|'readOcr'|'commitOcr'|'correctOcr'>
 // Host-side decode/codec/frozen/transport/result upper accounting reserve; not a model peak estimate.
@@ -30,15 +30,32 @@ interface Plan extends Reservation {items:Array<{assetId:string;assetRevision:st
 export const ocrMessage=(error:unknown)=>{
  const code=error instanceof Error?error.message:''
  if(code.startsWith('HOST_'))return hostErrorMessage(error)
- const messages:Record<string,string>={OCR_EDIT_UPGRADE_REQUIRED:'保存视觉文字修订前，请先核对素材库升级。',OCR_TEXT_INVALID:'文字内容无效或超过 16000 字。',OCR_SCOPE_EXPIRED:'素材库已变化，请重新选择素材。',OCR_RESULT_INVALID:'这次识别的内容不完整，没有保存，可以重试。',OCR_RESULT_INCOMPLETE:'画面文字过多，没有读完，本次没有保存。可以框选局部补读。',OCR_RESULT_CONFLICT:'OCR 已在其他位置更新，草稿已保留，请重新载入后核对。',OCR_SOURCE_CHANGED:'素材预览已变化，本次结果没有保存。',OCR_RUNTIME_UNAVAILABLE:'还不能识别文字。请在设置中连接推理主机，或选择本地 OCR 环境。',OCR_TIMEOUT:'文字识别超时，本次没有保存结果。',OCR_CANCELLED:'文字识别已取消。',OCR_PROCESS_EXIT_UNCONFIRMED:'尚未确认 OCR 进程退出，已阻止新的识别与维护操作。',OCR_DRAIN_BLOCKED:'OCR 尚未安全停止，请稍后重试关闭。',OCR_UPGRADE_REQUIRED:'请先确认 OCR 存储升级。',OCR_MODEL_CHANGED:'OCR 模型文件已变化，请重新配置并确认。',OCR_EDITED_SOURCE_CHANGED:'已有修订属于旧预览，结果保留，请先检查素材版本。'}
- if(code==='OCR_ACK_UNCERTAIN')return '保存回执未确认，请核对库中当前文字和保留的修订草稿。'
- if(code==='OCR_REGION_UNSUPPORTED')return '仅可补读单帧 PNG、JPEG 和 WebP 受管原件。'
- if(code==='OCR_REGION_BASE_REQUIRED')return '请先识别整张预览，或核对已有视觉文字，再补读局部。'
- if(code==='OCR_BUSY')return '文字识别仍在处理或等待选择环境。请先完成或取消当前操作，再重试。'
- if(code==='LOCAL_DEPENDENCY_MISSING'||code==='OCR_DEPENDENCY_MISSING')return '所选 Python 环境缺少 OCR 所需依赖，请选择已完整安装的可信环境。'
- if(code==='OCR_CAPABILITY_FAILED')return 'OCR 未通过识字、空图或最大输入的真实验证，尚未启用。'
- if(code==='OCR_RESOURCE_ESTIMATE_EXCEEDED')return 'OCR 的实测占用超过受支持预算，尚未启用；其他已配置能力仍可使用。'
- return messages[code]||'OCR 操作未完成；已有结果和输入保留，请检查本地环境后重试。'
+ const messages:Record<string,string>={
+  OCR_EDIT_UPGRADE_REQUIRED:'保存文字前，请先确认升级素材库。',
+  OCR_TEXT_INVALID:'文字内容无效或超过 16000 字。',
+  OCR_SCOPE_EXPIRED:'素材库已变化，请重新选择素材。',
+  OCR_RESULT_INVALID:'这次识别的内容不完整，没有保存，可以重试。',
+  OCR_RESULT_INCOMPLETE:'画面文字过多，没有读完。可以框选局部补读。',
+  OCR_RESULT_CONFLICT:'其他地方已更新文字。已保留草稿，请重新载入后比较。',
+  OCR_SOURCE_CHANGED:'素材预览已变化，本次结果没有保存。',
+  OCR_RUNTIME_UNAVAILABLE:'还不能识别文字。请连接自己的推理主机，或选择本地识别工具。',
+  OCR_TIMEOUT:'文字识别超时，本次没有保存结果。',
+  OCR_CANCELLED:'文字识别已取消。',
+  OCR_PROCESS_EXIT_UNCONFIRMED:'尚未确认文字识别已停止，请稍后重试。',
+  OCR_DRAIN_BLOCKED:'文字识别还没停止，请稍后再关闭。',
+  OCR_UPGRADE_REQUIRED:'保存文字前，请先确认升级素材库。',
+  OCR_MODEL_CHANGED:'识别工具已变化，请重新选择。',
+  OCR_EDITED_SOURCE_CHANGED:'已有修订来自旧预览。已保留修订，请检查图片。',
+  OCR_ACK_UNCERTAIN:'暂时无法确认是否保存。已保留草稿，请重新查看库中的文字。',
+  OCR_REGION_UNSUPPORTED:'只能补读库内的单帧 PNG、JPEG 或 WebP 原图。',
+  OCR_REGION_BASE_REQUIRED:'请先识别整张图片，再补读局部。',
+  OCR_BUSY:'文字识别正在使用中，请先完成或取消当前操作。',
+  LOCAL_DEPENDENCY_MISSING:'识别工具安装不完整，请重新选择。',
+  OCR_DEPENDENCY_MISSING:'识别工具安装不完整，请重新选择。',
+  OCR_CAPABILITY_FAILED:'识别工具未通过测试，请重新选择。',
+  OCR_RESOURCE_ESTIMATE_EXCEEDED:'识别工具占用的内存过多，暂时无法使用。'
+ }
+ return messages[code]||'文字识别未完成。已保留原文和输入，请检查识别工具后重试。'
 }
 export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHost,'readManagedOriginal'|'readVisualSession'|'readAssetContext'|'beginBasicRequest'|'claimBasicAnalysis'|'markBasicAnalysisSent'|'finishBasicAnalysis'>>;runtime:OcrRuntime;changed(scope:OcrScope):void;onRetired?(libraryIdentity:string):Promise<void>;drainTimeoutMs?:number;runtimeChanged?():void;reserve?(bytes:number,signal:AbortSignal,priority?:AiWorkPriority,remote?:boolean):Promise<{release():void}>}){
  let epoch=0,preparing=false,maintenanceHolds=0,drains=0,suspended=false
@@ -84,7 +101,7 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
    let permit:{release():void}|undefined,transferred=false
    try{
     const {assets}=await deps.host.readAssetContext(input.assetIds)
-    if(assets.some(asset=>asset.fileType==='mp4'))throw Error('视频暂不支持整段 OCR；工作集可播放和保存参考帧。')
+    if(assets.some(asset=>asset.fileType==='mp4'))throw Error('暂不支持识别视频里的文字，请选择图片。')
     const runtime=await deps.runtime.current()
     if(!runtime)throw Error('OCR_RUNTIME_UNAVAILABLE')
     // Reserve another oriented RGBA decode for a crop, or frozen previews for a batch.
@@ -92,6 +109,9 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
     if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED')
     const common={owner,release:()=>permit!.release(),scope,epoch:version,expires:Date.now()+300000,runtime}
     let plan:Plan|RegionPlan,review:OcrReview
+    const destination=!runtime.remote?'local':runtime.remote.backendId===INFERENCE_HOST_ID?'own-host':'external'
+    const serviceName=destination==='external'?runtime.remote?.serviceName?.trim():undefined
+    if(destination==='external'&&!serviceName)throw Error('OCR_RUNTIME_UNAVAILABLE')
     const receipt=randomUUID()
     if(region){
      const assetId=input.assetIds[0],asset=assets.find(a=>a.id===assetId)
@@ -99,12 +119,12 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
      const snapshot=await deps.host.readOcr({...scope,assetId}),evidenceId=transcriptionId(snapshot)
      if(!evidenceId)throw Error('OCR_REGION_BASE_REQUIRED')
      plan={...common,region,assetId,assetRevision:asset.revision,sourceRef:asset.thumbnailRef,snapshot,evidenceId}
-     review={receipt,count:1,requiresUpgrade:false,region:{...region},runtimeLabel:runtime.label,remote:Boolean(runtime.remote),assetRevision:asset.revision}
+     review={receipt,destination,serviceName,count:1,requiresUpgrade:false,region:{...region},runtimeLabel:runtime.label,remote:Boolean(runtime.remote),assetRevision:asset.revision}
     }else{
      const items:Plan['items']=[]
      for(const id of input.assetIds){if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED');items.push(await freezeItem(scope,id))}
      plan={...common,items}
-     review={receipt,count:items.length,requiresUpgrade:items.some(i=>i.snapshot.requiresUpgrade),runtimeLabel:runtime.label,remote:Boolean(runtime.remote)}
+     review={receipt,destination,serviceName,count:items.length,requiresUpgrade:items.some(i=>i.snapshot.requiresUpgrade),runtimeLabel:runtime.label,remote:Boolean(runtime.remote)}
     }
     requireScope(scope)
     if(signal.aborted||version!==epoch)throw Error('OCR_SCOPE_EXPIRED')
@@ -130,7 +150,7 @@ export function createOcrController(deps:{host:Host&Partial<Pick<ActiveLibraryHo
     check()
     const runtime=await deps.runtime.current()
     check()
-    if(!runtime||runtime.fingerprint!==plan.runtime.fingerprint)throw Error('OCR_MODEL_CHANGED')
+    if(!runtime||runtime.fingerprint!==plan.runtime.fingerprint||runtime.remote?.backendId!==plan.runtime.remote?.backendId||runtime.remote?.serviceName!==plan.runtime.remote?.serviceName)throw Error('OCR_MODEL_CHANGED')
     if('items' in plan&&(await deps.host.readAssetContext([])).schemaVersion>=14){
      for(const item of plan.items){
       check()

@@ -54,3 +54,8 @@ export function hostErrorMessage(error: unknown) {
   const code = Object.keys(hostErrors).find(c => text.includes(c))
   return code ? hostErrors[code] : '推理主机暂时不可用，请稍后重试。'
 }
+
+export type ReviewDestination = 'local' | 'own-host' | 'external'
+export function canStartOnClick(review: {destination: ReviewDestination; requiresUpgrade: boolean}) {
+  return review.requiresUpgrade === false && (review.destination === 'local' || review.destination === 'own-host')
+}

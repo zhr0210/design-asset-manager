@@ -64,7 +64,10 @@ export interface OcrSupplement {
 }
 export interface OcrPreparation extends Omit<OcrScope,'assetId'> {assetIds:string[];region?:OcrRegion}
 export interface OcrJob {supplement?:OcrSupplement;id:string;libraryIdentity:string;generation:string;state:'running'|'completed'|'partial'|'failed'|'cancelled';items:Array<{assetId:string;state:'queued'|'running'|'completed'|'failed'|'cancelled';error?:string}>}
-export interface OcrReview {region?:OcrRegion;assetRevision?:string;receipt:string;count:number;requiresUpgrade:boolean;runtimeLabel:string;remote:boolean}
+export interface OcrReview {
+  destination: import('./inference-host.contract').ReviewDestination;
+  serviceName?:string;
+  region?:OcrRegion;assetRevision?:string;receipt:string;count:number;requiresUpgrade:boolean;runtimeLabel:string;remote:boolean}
 export type OcrResponse<T>={ok:true;value:T}|{ok:false;error:string}
 export interface OcrStatus {configured:boolean;remote:boolean;label:string;job:OcrJob|null}
 export interface OcrApi {
