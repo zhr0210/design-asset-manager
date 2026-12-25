@@ -1,5 +1,7 @@
 import { legacySchemaImport } from './fixtures/legacy-schema-import'
 import { seedRetiredDownloadRecord, retiredDownloadCount } from './fixtures/retired-download-record'
+import { seedRetiredWorkSet, readRetiredWorkSet } from './fixtures/retired-work-set'
+import { CURRENT_MANAGED_SCHEMA_VERSION } from '../src/main/library-lifecycle/library-schema-version'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -115,16 +117,15 @@ await test('v9 keeps OCR correction, notebook, work set, organization usable and
     await f.host.saveNotebook({...f.scope,sessionToken:note.sessionToken,sourceRef:note.sourceRef,expectedRevision:note.revision,allowUpgrade:false,book:note.book})
     const org=await f.host.readOrganization(scope)
     await f.host.writeOrganization({...scope,sessionToken:org.sessionToken,expectedRevision:org.revision,allowUpgrade:false,command:{kind:'create',name:'Preserved folder',folderKind:'assets',parentId:null,assetIds:[f.asset.id]}})
-    const work=await f.host.readWorkSets(scope,'device:synthetic')
-    await f.host.writeWorkSet({...scope,sessionToken:work.sessionToken,allowUpgrade:true,command:{kind:'create',value:{name:'Preserved set',assetIds:[f.asset.id],columns:1}}},'device:synthetic')
+    seedRetiredWorkSet(f.dbFile,{id:'work-set:v9',name:'Preserved set',assetIds:[f.asset.id],columns:1})
     seedRetiredDownloadRecord(f.dbFile, scope, 'download-synthetic')
-    await f.host.close();await f.host.reopen()
+    assert.equal((await f.host.upgradeLibrary(scope)).outdated,false);await f.host.close();await f.host.reopen()
     assert.equal((await f.host.readOcr(f.scope)).editedText,'User OCR retained')
     assert.equal((await f.host.readNotebook(f.scope)).revision,1)
     assert.equal((await f.host.readOrganization(scope)).folders[0].name,'Preserved folder')
-    assert.equal((await f.host.readWorkSets(scope,'device:synthetic')).sets[0].name,'Preserved set')
+    assert.equal(readRetiredWorkSet(f.dbFile,'work-set:v9').name,'Preserved set')
     assert.equal(retiredDownloadCount(f.dbFile),1)
-    assert.equal((await f.host.readTagIntentContext(f.scope)).schemaVersion,16)
+    assert.equal((await f.host.readTagIntentContext(f.scope)).schemaVersion,CURRENT_MANAGED_SCHEMA_VERSION)
   } finally { await f.close() }
 })
 
@@ -400,9 +401,8 @@ await test('v9 visual evidence, confirmed tags, palette, layout and owned downlo
     await f.host.confirmVisualAiTag(f.asset.id,'evidence:reverse','蓝色')
     const org=await f.host.readOrganization(scope)
     await f.host.writeOrganization({...scope,sessionToken:org.sessionToken,expectedRevision:org.revision,allowUpgrade:false,command:{kind:'create',name:'Colors',folderKind:'palette',parentId:null,color:{hex:'#AABBCC',sourceAssetId:f.asset.id}}})
-    const w=await f.host.readWorkSets(scope,'device:test'),saved=await f.host.writeWorkSet({...scope,sessionToken:w.sessionToken,allowUpgrade:true,command:{kind:'create',value:{name:'Layout',assetIds:[f.asset.id],columns:1}}},'device:test')
     const layout={x:20,y:20,width:400,height:500,pinned:true,open:true}
-    await f.host.writeWorkLayout({...scope,sessionToken:w.sessionToken,id:saved.sets[0].id,layout},'device:test')
+    seedRetiredWorkSet(f.dbFile,{id:'work-set:layout',name:'Layout',assetIds:[f.asset.id],columns:1,layout})
     const db=new Database(f.dbFile)
     const fault=()=>db.exec("CREATE TRIGGER synthetic_failure BEFORE INSERT ON promotion_links BEGIN SELECT RAISE(ABORT,'fixture'); END")
     const clear=()=>db.exec('DROP TRIGGER synthetic_failure')
@@ -415,11 +415,11 @@ await test('v9 visual evidence, confirmed tags, palette, layout and owned downlo
       const recovered=await f.host.runIntakeRecovery(recovery.receipt);assert.ok((await f.host.listAssets()).some(a=>a.id===recovered.assetId))
       assert.equal((await f.host.listIntakeRecovery()).items.length,0)
     } finally {db.close()}
-    await f.host.close();await f.host.reopen()
+    assert.equal((await f.host.upgradeLibrary(scope)).outdated,false);await f.host.close();await f.host.reopen()
     assert.equal((await f.host.listVisualAiEvidence(f.asset.id)).length,2)
     const asset=(await f.host.listAssets()).find(a=>a.id===f.asset.id)!
     assert.equal(asset.aiCaption,'User caption');assert.deepEqual(asset.tags,['蓝色'])
-    assert.deepEqual((await f.host.readWorkSets(scope,'device:test')).sets[0].layout,layout)
+    assert.deepEqual(readRetiredWorkSet(f.dbFile,'work-set:layout').layout,layout)
     assert.equal((await f.host.readOrganization(scope)).folders[0].colors[0].hex,'#AABBCC')
   } finally {await f.close()}
 })

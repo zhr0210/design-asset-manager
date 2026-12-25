@@ -54,3 +54,6 @@ export function inspectCanonicalVectors(db:Database.Database) {
     }
   return count
 }
+
+/** The code of an expected failure. Anything else becomes one general code, so messages and paths stay private. */
+export const publicCode = (error: unknown) => error instanceof Error && /^[A-Z][A-Z_0-9]{1,80}$/.test(error.message) ? error.message : 'RETRIEVAL_OPERATION_FAILED'

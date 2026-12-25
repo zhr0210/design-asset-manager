@@ -19,11 +19,11 @@
 
 ## 职责与状态权威
 
-图文运行器的当前安装选择与资料库正在使用的空间分别核对。新模型验证成功后，旧空间仍可使用其已归档且受信任的运行器。撤销其中一套的信任不影响另一套独立有效的资格。切换前，两者都要通过[实时图文配对检查](../../src/main/retrieval-workspace/README.md#准备切换和回退图文空间)。
+图文查找使用主机或本机一键安装的同一套模型。资料库里旧模型建立的向量继续保存，由新空间[接替](../../src/main/retrieval-workspace/README.md#旧图文空间的接替)。
 
-[双编码器隔离评估](../../src/main/retrieval-workspace/README.md#双编码器隔离评估)使用独立进程和临时空间，不能签发产品资格或切换资料库。评估图文配置时关闭音频，不调用入库分析、助手或外部服务。
+[编码器隔离评估](../../src/main/retrieval-workspace/README.md#编码器隔离评估)使用独立进程和临时空间，不能签发产品资格或更换资料库的空间。评估图文配置时关闭音频，不调用入库分析、助手或外部服务。
 
-[图文例图](../../src/main/retrieval-workspace/README.md#例图来源与撤销)复用同一空间的有效向量。外部字节仅交给获得资格的本机图文编码器，断连或撤权会中断当前授权和排队中的调用。
+[图文例图](../../src/main/retrieval-workspace/README.md#例图来源与撤销)复用同一空间的有效向量。外部字节仅交给已接入并通过核对的图文模型，断连或撤权会中断当前授权和排队中的调用。
 
 DAM自身的连接配置、受管模型与执行资源由App Host协调，独立本机服务/远端服务不因此转移其模型或设备控制权；结果及人工内容最终归当前Library事务。GUI只表达能力意图与反馈，搜索系统拥有索引/查询；向量生成可使用AI执行资源，不把所有查询当生成推理。
 
@@ -53,8 +53,8 @@ DAM自身的连接配置、受管模型与执行资源由App Host协调，独立
 | --- | --- | --- |
 | 模型选择与路由 | 为能力确定提供方、模型和适用参数/目的地，形成Task Model Binding；与用户选择/许可一致 | [TaskModelSettings](../../src/renderer/components/asset/TaskModelSettings.tsx)保存任务默认；[basic-analysis.resolveRule](../../src/main/background-analysis/basic-analysis-controller.ts)解析能力绑定，[Visual Controller](../../src/main/visual-ai/visual-ai-controller.ts)冻结review；[连接服务](../../src/main/ai-gateway/ai-connection-service.ts)按绑定调用。未据此声称已有通用自动路由/最优模型选择器 |
 | 任务调度 | 哪个能力/分析单元先运行，前台/后台、等待、暂停与重试怎样衔接 | [后台控制器](../../src/main/background-analysis/background-analysis-controller.ts)拥有后台claim/持续规则，[基础分析](../../src/main/background-analysis/basic-analysis-controller.ts)协调能力attempt；[Governor](../../src/main/local-ai-resources/resource-governor.ts)的acquire/pump安排资源等待者。当前有foreground/background队列机制，不等全部ADR目标的全局任务优先/aging已完成 |
-| 模型驻留管理 | 已选模型的加载、复用、空闲回收、停止和实际终态 | [managed-vision-runtime](../../src/main/services/ai-runtime/managed-vision-runtime.ts)保留实例/状态及releaseIdle/stop实际回收；OCR/retrieval/Pi有各自真实拥有者。Governor记录reserveResident占用和UNKNOWN，不替Runtime证明已释放；独立本机服务须另按服务能力/许可处理 |
-| 资源准入与协调 | 系统当前能否安全开始准备/执行，预算/设备余量/请求槽与压力约束是否满足 | Host的[createLocalAiResourceGovernor](../../src/main/local-ai-resources/resource-governor.ts)、[VisualAdmission](../../src/main/visual-ai/visual-admission.ts)协调本地资源；[createGgufLoadPlan](../../src/main/local-ai-resources/gguf-load-plan.ts)生成已选制品的装载候选，Runtime保留allocator/真实回收权。外部服务限额/费用约束须按实际服务另核对，不能从本地permit推定 |
+| 模型驻留管理 | 已选模型的加载、复用、空闲回收、停止和实际终态 | [local-inference](../../src/main/local-inference/local-inference.ts)拥有本机安装的看图和搜索模型进程，OCR/Pi/助手有各自真实拥有者。Governor记录reserveResident占用和UNKNOWN，不替Runtime证明已释放；独立本机服务须另按服务能力/许可处理 |
+| 资源准入与协调 | 系统当前能否安全开始准备/执行，预算/设备余量/请求槽与压力约束是否满足 | Host的[createLocalAiResourceGovernor](../../src/main/local-ai-resources/resource-governor.ts)、[VisualAdmission](../../src/main/visual-ai/visual-admission.ts)协调本地资源；Runtime保留allocator/真实回收权。外部服务限额/费用约束须按实际服务另核对，不能从本地permit推定 |
 
 规划可反馈资源可行性给模型选择层，但一旦某单元绑定冻结，资源优化只能在其验证过的执行安排中调整；不能偷偷改变checkpoint、权重量化、输入覆盖、输出标准或外部目的地。资源不足可等待/暂停/拒绝对应操作，或向用户/已批准选择策略提出重规划；没有授权不能改用更小模型或云服务。
 
@@ -180,7 +180,6 @@ macOS Metal/统一内存与Windows CPU/CUDA/原生约束分别验证，Pi只适�
 - [pi-runtime/worker.mjs](../../pi-runtime/worker.mjs)
 - `npm run test-python-unittest`
 - [src/main/model-library-workspace/README.md](../../src/main/model-library-workspace/README.md)
-- [src/main/model-library-workspace/managed-model-library.ts](../../src/main/model-library-workspace/managed-model-library.ts)
 - [src/main/model-library-workspace/china-model-mirror.ts](../../src/main/model-library-workspace/china-model-mirror.ts)
 - [src/main/model-library-workspace/model-file-transfer.ts](../../src/main/model-library-workspace/model-file-transfer.ts)
 - [src/main/model-library/README.md](../../src/main/model-library/README.md)
@@ -205,13 +204,13 @@ macOS Metal/统一内存与Windows CPU/CUDA/原生约束分别验证，Pi只适�
 - [src/main/ipc/visual-ai.ipc.ts](../../src/main/ipc/visual-ai.ipc.ts)
 - [src/main/image-tools/README.md](../../src/main/image-tools/README.md)
 - [src/main/services/ai-runtime/README.md](../../src/main/services/ai-runtime/README.md)
-- [src/main/services/ai-runtime/managed-vision-runtime.ts](../../src/main/services/ai-runtime/managed-vision-runtime.ts)
+- [src/main/local-inference/local-inference.ts](../../src/main/local-inference/local-inference.ts)
 - [src/main/local-ai-resources/resource-governor.ts](../../src/main/local-ai-resources/resource-governor.ts)
 - [src/main/visual-ai/visual-admission.ts](../../src/main/visual-ai/visual-admission.ts)
-- [src/main/retrieval-workspace/retrieval-runtime.ts](../../src/main/retrieval-workspace/retrieval-runtime.ts)
+- [src/main/retrieval-workspace/host-embedding-runtime.ts](../../src/main/retrieval-workspace/host-embedding-runtime.ts)
 
 ## 验证与维护
 
-边界变更至少按实际影响检查：相同HTTP协议下的三类目标、资源不足且保持原绑定/目的地、前后台排程、空闲/活动驻留、取消后延迟close/旧launch、远端未知结果/限额及本地准备占用。检查选[资源策略回归](../../scripts/ai-resource-policy.test.ts)、[VisualAdmission集成](../../scripts/visual-admission.integration.test.ts)、[managed负向](../../scripts/managed-vision-negative.test.ts)等适用入口，不据链接称本轮已跑或全部服务已验。正式测试只用现有模型并遵守已明确资料/服务范围。
+边界变更至少按实际影响检查：相同HTTP协议下的三类目标、资源不足且保持原绑定/目的地、前后台排程、空闲/活动驻留、取消后延迟close/旧launch、远端未知结果/限额及本地准备占用。检查选[资源策略回归](../../scripts/ai-resource-policy.test.ts)、[VisualAdmission集成](../../scripts/visual-admission.integration.test.ts)等适用入口，不据链接称本轮已跑或全部服务已验。正式测试只用现有模型并遵守已明确资料/服务范围。
 
 先按任务读阶段/适用契约和README，从最小相关回归按消费者扩大；普通界面发起→实际推理→内容质量/证据→Host保存回读→适用取消/重开分列。仅目录/probe/JSON正确不能证明用户功能。新增约束/索引按[三层行为验收](../../CONTRIBUTING.md#document-retrieval-validation)；实际身份/限制见[CURRENT-STATE](../handoff/CURRENT-STATE.md)，步骤见[真实验收](../agents/ui-ux-acceptance.md)。

@@ -42,7 +42,7 @@
 
 **失败、取消与兼容保护。** 分类转场保留未保存输入；旧响应/旧文档writer不覆盖新状态。未知提交显示固定指导并权威回读，不建议盲重发。选择器取消无副作用；桌面端用系统选择窗口，浏览器端和设定了合成测试目录的运行用页面内选择器，由[Main](../../src/main/index.ts)按请求来源决定；退出会先取消未答复的选择，再审查草稿；系统窗口开着且有内容要确认时，改为提示先关闭它；退出/切库核对所有参与者，后台计数/空态不能掩盖真正错误。
 
-图文覆盖、准备和切换由两端共用同一 Host。切换请求携带库身份、代次、目标空间和当次核对凭据。切换由 Host 核验并使旧分页失效。客户端按覆盖读取感知变化，详情见[检索空间](../../src/main/retrieval-workspace/README.md#准备切换和回退图文空间)。
+图文覆盖和准备由两端共用同一 Host。准备由 Host 自动进行，新空间接替旧空间时旧分页失效。客户端按覆盖读取感知变化，详情见[旧图文空间的接替](../../src/main/retrieval-workspace/README.md#旧图文空间的接替)。
 
 [临时例图](../../src/main/retrieval-workspace/README.md#例图来源与撤销)在断连时即释放。桌面主文档被替换、渲染进程退出或窗口关闭时，同样撤销选择和旧查询。重连后沿用的草稿不得恢复外部例图。
 
@@ -97,7 +97,6 @@ Electron/本机HTTP与Preload进入相同命名业务处理器，平台系统接
 - `npm run test-settings-compatibility`
 - `npm run test-settings-migration`
 - `node scripts/run-ts-test.mjs scripts/settings-service-defaults.test.ts`
-- [src/main/work-mode/work-media-storage.ts](../../src/main/work-mode/work-media-storage.ts)
 - [src/main/work-mode/macos-video-runtime.ts](../../src/main/work-mode/macos-video-runtime.ts)
 - [src/main/work-mode/windows-video-runtime.ts](../../src/main/work-mode/windows-video-runtime.ts)
 - [src/main/work-mode/media-response.ts](../../src/main/work-mode/media-response.ts)

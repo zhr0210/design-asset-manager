@@ -1,6 +1,7 @@
 import {publicBackend} from '../ai-credentials/public-settings'
 import {requireReasoningConfiguration} from '../../shared/workflows/ai-reasoning.workflow'
 import { isDeepStrictEqual } from 'node:util'
+import { RETIRED_MANAGED_VISION_ID } from '../../shared/constants/retired-managed-vision'
 import { INFERENCE_HOST_ID } from '../../shared/contracts/inference-host.contract'
 import type {AiConnectionService} from '../ai-gateway/ai-connection-service'
 import type { MainInvokeContext as IpcMainInvokeEvent } from '../local-host/client-context'
@@ -48,14 +49,14 @@ export function registerAiBackendIpc(dependencies: {
   }
   handle(CHANNEL_AI_BACKEND_SAVE, async (_, config: AiBackendSaveRequest, expected?: AiBackendConfig | null) => {
     if(config?.id===INFERENCE_HOST_ID)throw Error('请在“推理主机”中管理这个连接。')
-    if(config?.id==='dam-local-qwen-cpu'||config?.runtimeFingerprint)throw Error('请在本地模型页面管理 DAM 托管模型。')
+    if(config?.id===RETIRED_MANAGED_VISION_ID||config?.runtimeFingerprint)throw Error('DAM 托管模型已停用，不能修改这个连接。')
     checkExpected(requireId(config?.id), expected)
     const list=settingsService.saveBackend(requireBackend(config)).map(publicBackend);dependencies.onChanged?.();return list
   })
 
   handle(CHANNEL_AI_BACKEND_DELETE, async (_, request: AiBackendDeleteRequest, expected?: AiBackendConfig | null) => {
     if(request?.id===INFERENCE_HOST_ID)throw Error('请在“推理主机”中断开这个连接。')
-    if(request?.id==='dam-local-qwen-cpu')throw Error('请在本地模型页面停用 DAM 托管模型。')
+    if(request?.id===RETIRED_MANAGED_VISION_ID)throw Error('DAM 托管模型已停用，不需要删除。')
     const id=requireId(request?.id);checkExpected(id, expected);await dependencies.connections?.clear(id);const list = settingsService.deleteBackend(id).map(publicBackend);dependencies.onChanged?.();return list
   })
 

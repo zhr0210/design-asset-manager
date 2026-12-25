@@ -507,7 +507,7 @@ export function createLocalAiResourceGovernor(deps: {
           if (released) return;
           released = true;
           residents.delete(owner);
-          if (owner === 'retrieval-runtime' || owner === 'assistant' || owner.startsWith('managed-vision:')) {
+          if (owner === 'retrieval-runtime' || owner === 'assistant') {
             const releasedAt = clock.now()
             recentReleases.unshift({ kind: owner === 'retrieval-runtime' ? 'retrieval' : 'vision',
               peakBytes: r.peakBytes, heldMs: Math.max(0, releasedAt - heldAt), releasedAt })

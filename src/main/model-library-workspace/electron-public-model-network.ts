@@ -1,10 +1,10 @@
 import type { ClientRequest, ClientRequestConstructorOptions } from 'electron'
-import { assertPublicModelUrl, type PublicModelFetch } from './huggingface-model-source'
+import { assertChinaModelUrl, type PublicModelFetch } from './china-model-mirror'
 
 /** Electron 30 fetch rejects manual redirects rather than returning their response.
  * URLRequest lets Main inspect each target before synchronously approving it. */
 export function createPublicModelFetch(requestFactory: (options: ClientRequestConstructorOptions) => ClientRequest,
-  approveUrl: (url: string) => void = assertPublicModelUrl): PublicModelFetch {
+  approveUrl: (url: string) => void = assertChinaModelUrl): PublicModelFetch {
   return async (url, options) => {
     approveUrl(url)
     if (options.method && options.method !== 'GET' || options.body || options.credentials !== 'omit') throw Error('MODEL_SOURCE_REQUEST_REJECTED')

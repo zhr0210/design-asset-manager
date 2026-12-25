@@ -14,9 +14,7 @@ import {readOcr as readSavedOcr,commitOcr as commitSavedOcr} from '../ocr/ocr-st
 import { readTagIntentContext as readTagContext, readTagIntents as readSavedTagIntents, tagIntentFail } from '../independent-tags/tag-intent-storage'
 import type { TagIntentTestHooks } from '../independent-tags/tag-intent-backup'
 import { createHostSchemaMaintenance, type HostMaintenanceStorage } from './host-schema-maintenance.internal'
-import {readWorkMedia as readSavedWorkMedia,writeWorkMedia as writeSavedWorkMedia,readWorkMediaFile as readSavedWorkMediaFile} from '../work-mode/work-media-storage'
 import type {WorkVideoRuntime} from '../work-mode/windows-video-runtime'
-import {readWorkSets as readSavedWorkSets,writeWorkLayout as writeSavedWorkLayout} from './work-sets'
 import {measurePreviewColors as measureColors} from './measure-preview-colors'
 import {validateCreativeRead} from '../../shared/contracts/creative-notes.contract'
 import {readCreativeNote as inspectCreativeNote,verifyCreativeSources} from './creative-notes'
@@ -461,7 +459,6 @@ export function createActiveLibraryHost(
   }
   const startRetrievalGeneration:ActiveLibraryHost['startRetrievalGeneration']=input=>retrievalRun(active=>{
     const value=parseRetrievalGeneration(input);assertLibraryScope(active,value);return retrievalStore(active).start(value)})
-  const pauseRetrievalGeneration:ActiveLibraryHost['pauseRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).pause(id)})
   const resumeRetrievalGeneration:ActiveLibraryHost['resumeRetrievalGeneration']=(scope,id)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).resume(id)})
   const refreshRetrievalWords:ActiveLibraryHost['refreshRetrievalWords']=scope=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).encodeWords()})
   const searchSemanticPage:ActiveLibraryHost['searchSemanticPage']=(input,owner,external,authorization)=>retrievalRun(async active=>{
@@ -482,8 +479,6 @@ export function createActiveLibraryHost(
     return review
   })
   const cancelSemanticQuery:ActiveLibraryHost['cancelSemanticQuery']=(scope,queryId,owner)=>retrievalRun(active=>{assertLibraryScope(active,scope);retrievalStore(active).cancel(queryId,owner)})
-  const rebuildRetrievalIndex:ActiveLibraryHost['rebuildRetrievalIndex']=()=>retrievalRun(active=>retrievalStore(active).rebuild())
-  const switchRetrievalSpace:ActiveLibraryHost['switchRetrievalSpace']=(scope,id,reviewId)=>retrievalRun(active=>{assertLibraryScope(active,scope);return retrievalStore(active).switchSpace(id,reviewId)})
   const suspendRetrievalWork=()=>binding?.retrieval?.suspend()
   const cancelSemanticOwner=(owner:string)=>binding?.retrieval?.cancelOwner(owner)
   const searchAssets = (queries: readonly string[]) => run((active) => {
@@ -821,14 +816,11 @@ export function createActiveLibraryHost(
     if(input.basicClaim)basicAuthority.claims.delete(input.basicClaim.attemptToken);if(input.background)backgroundAuthority.claims.delete(input.background.token);return result
   })
   const correctOcr=schemaMaintenance.correctOcr
-  const workMediaStatus:ActiveLibraryHost['workMediaStatus']=scope=>run(active=>{const catalog=readSavedWorkSets(active,scope,'device:media-status');return{schemaVersion:Number(active.database.pragma('user_version',{simple:true})),sessionToken:catalog.sessionToken}})
+  const workMediaStatus:ActiveLibraryHost['workMediaStatus']=scope=>run(active=>{
+    assertLibraryScope(active,scope)
+    return {schemaVersion:Number(active.database.pragma('user_version',{simple:true})),sessionToken:active.notebookSession}
+  })
   const enableWorkMedia:ActiveLibraryHost['enableWorkMedia']=input=>schemaMaintenance.enableWorkMedia(input)
-  const readWorkMedia:ActiveLibraryHost['readWorkMedia']=input=>run(active=>readSavedWorkMedia(active,input))
-  const writeWorkMedia:ActiveLibraryHost['writeWorkMedia']=(input,signal)=>run(active=>writeSavedWorkMedia(active,input,dependencies.videoRuntime,signal))
-  const readWorkMediaFile:ActiveLibraryHost['readWorkMediaFile']=input=>run(active=>readSavedWorkMediaFile(active,input))
-  const readWorkSets:ActiveLibraryHost['readWorkSets']=(scope,device)=>run(active=>readSavedWorkSets(active,scope,device))
-  const writeWorkSet:ActiveLibraryHost['writeWorkSet']=(input,device,layout)=>schemaMaintenance.writeWorkSet(input,device,layout)
-  const writeWorkLayout:ActiveLibraryHost['writeWorkLayout']=(input,device)=>run(active=>writeSavedWorkLayout(active,input,device))
   const readSmartFilters:ActiveLibraryHost['readSmartFilters']=scope=>run(active=>smartCatalog(filterLibrary(active),validateSmartRead(scope)))
   const readCreativeNote:ActiveLibraryHost['readCreativeNote']=input=>run(active=>inspectCreativeNote(active,validateCreativeRead(input)))
   const saveCreativeNote=schemaMaintenance.saveCreativeNote
@@ -851,11 +843,11 @@ export function createActiveLibraryHost(
     readBackgroundOcr,configureBackgroundOcr,revokeBackgroundOcr,claimBackgroundOcr,markBackgroundOcrSent:markOcrSent,commitBackgroundOcr,finishBackgroundOcr,
     enableBasicAnalysis,beginBasicRequest:beginBasic,claimBasicAnalysis,markBasicAnalysisSent,commitCaption,finishBasicAnalysis,readCaptions,readBasicAttempts,recoverBasicAnalysis,
     readBackgroundExecution,configureBackgroundExecution,claimBackgroundExecution,attachBackgroundRequest:attachBackground,markBackgroundExecutionSent,finishBackgroundExecution,recoverBackgroundExecution,
-    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readCreativeNote,saveCreativeNote,readAssetUsage,saveAssetUsage,readLibraryFormat,upgradeLibrary,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,readWorkSets,writeWorkSet,writeWorkLayout,
+    readOcr,commitOcr,correctOcr,readNotebook,saveNotebook,readCreativeNote,saveCreativeNote,readAssetUsage,saveAssetUsage,readLibraryFormat,upgradeLibrary,readSmartFilters,writeSmartFilter,readAiFolders,readOrganization,writeOrganization,measurePreviewColors,
     readVectorStatus,readStoredVector,saveVector,
-    workMediaStatus,enableWorkMedia,readWorkMedia,writeWorkMedia,readWorkMediaFile,readFocusMedia,readOriginalFile,
+    workMediaStatus,enableWorkMedia,readFocusMedia,readOriginalFile,
     inspect, prepareCreate, confirmCreate, open, reopen, close, archive, searchAssetPage, readSearchIndex, rebuildSearchIndex,
-    readRetrievalCoverage,startRetrievalGeneration,pauseRetrievalGeneration,resumeRetrievalGeneration,refreshRetrievalWords,searchSemanticPage,reviewSimilarAssets,cancelSemanticQuery,rebuildRetrievalIndex,switchRetrievalSpace,suspendRetrievalWork,cancelSemanticOwner,
+    readRetrievalCoverage,startRetrievalGeneration,resumeRetrievalGeneration,refreshRetrievalWords,searchSemanticPage,reviewSimilarAssets,cancelSemanticQuery,suspendRetrievalWork,cancelSemanticOwner,
     prepareAddAssets, prepareDroppedAssets, dispatchDroppedAssets, resolveDroppedAssetReferences, dispatchAddAssets, inspectCapture,
     readAssetContext,readBackgroundAnalysis,configureBackgroundAnalysis,changeBackgroundIntent,readTagRecovery,readTagEffectReceipt, readTagDecisionContext,decideTag,holdBusinessAdmission,enableTagExecution,claimTagExecution,markTagExecutionSent,commitTagExecution,finishTagExecution,readTagExecutionRequest,readTagOutbox,ackTagOutbox,readTagExecution, readTagIntentContext, readTagIntents, saveTagIntent,saveTagBatch, listAssets, searchAssets, listTags, searchTags, getTag, listTrash, readPreview, readVisualSession,readVisualPreview, readManagedOriginal, createTag, updateTag, addTagToAsset,
     createTagAlias, removeTagAlias, setTagParent, removeTagFromAsset, batchAddTagsToAssets, batchRemoveTagsFromAssets, replaceTagForAssets, listAssetTags, updateAssetCaption, resetAssetCaptionEdited,

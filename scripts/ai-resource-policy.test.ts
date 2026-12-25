@@ -258,7 +258,7 @@ await test('uncertain process exit blocks new inference, keeps measured peaks an
   owner.markUnconfirmed()
   assert.equal(admission.canAdmitModel({ ramBytes: GiB, gpuBytes: {} }), false)
   assert.equal(admission.canAdmitVision(), false)
-  assert.throws(() => admission.reserveResident('managed-vision:other', GiB, signal), /AI_MEMORY_WAIT/)
+  assert.throws(() => admission.reserveResident('assistant-model:other', GiB, signal), /AI_MEMORY_WAIT/)
   const waiting = admission.reserveManagedProbe(signal)
   assert.equal(admission.resourceStatus().work.queue[0].reason, 'exit-unconfirmed')
   const lookup = await admission.reserveLocalWork('index', 32, signal)
@@ -322,7 +322,7 @@ await test('wake clears per-device observation credit, queued cancellation and d
     devices:()=>[{id:'gpu',name:'discrete',topology:'dedicated',source:'nvidia-smi',state:'known',sampledAt:timer.now(),totalBytes:8*GiB,freeBytes:free}]})
   const signal=new AbortController().signal
   const cost={ramBytes:GiB,gpuBytes:{gpu:4*GiB}}
-  const owner=admission.reserveModel('managed-vision:old',cost,signal)
+  const owner=admission.reserveModel('assistant-model:old',cost,signal)
   owner.observeGpu('gpu',4*GiB)
   free=5*GiB
   assert.equal(admission.canAdmitModel(cost),true)
@@ -335,7 +335,7 @@ await test('wake clears per-device observation credit, queued cancellation and d
   controller.abort()
   await assert.rejects(queued,/CANCELLED/)
   owner.release()
-  const current=admission.reserveModel('managed-vision:old',cost,signal)
+  const current=admission.reserveModel('assistant-model:old',cost,signal)
   owner.release()
   assert.equal(admission.resourceStatus().residentBytes,GiB)
   current.release()

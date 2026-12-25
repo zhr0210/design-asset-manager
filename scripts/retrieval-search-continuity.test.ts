@@ -92,8 +92,8 @@ await test('cancellation takes priority over fallback, and a mismatched encoder 
   await assert.rejects(f.host().searchSemanticPage(input),/SPACE_CHANGED/)
 }))
 
-await test('a worker exiting mid-query is recoverable, malformed inputs and cancellation are not retried',()=>check(async f=>{
-  for(const code of ['RETRIEVAL_RUNTIME_EXITED','RETRIEVAL_RUNTIME_FAILED','RETRIEVAL_LOAD_TIMEOUT','AI_MEMORY_WAIT']){
+await test('a host that goes away mid-query is recoverable, malformed inputs and cancellation are not retried',()=>check(async f=>{
+  for(const code of ['RETRIEVAL_HOST_UNREACHABLE','LOCAL_MODEL_CHANGED','RETRIEVAL_RUNTIME_BUSY','AI_MEMORY_WAIT']){
     f.state.beforeQuery=async()=>{throw Error(code)}
     const page=await f.query(undefined,'red')
     assert.equal(page.mode,'lexical-only')

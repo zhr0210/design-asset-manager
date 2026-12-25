@@ -24,19 +24,6 @@ export const packages={
       {name:'tokenizer.model',bytes:4689013,sha256:'e594c8a90eb08d8bda498ff4747977dc827ae0c3c56b5c0d41a605a22d02ef03'},
       {name:'tokenizer_config.json',bytes:1599,sha256:'17bd5d6e9364ca49a534e1502076593317c298d4a663623091ed45388f004874'}
     ]
-  },
-  siglip:{
-    repository:'google/siglip2-base-patch16-224',revision:'75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2',
-    text:'siglip2-original-text-64-v1',image:'siglip2-rgb-224-v1',runner:'ai-service/tools/retrieval_worker.py',
-    files:[
-      {name:'config.json',bytes:253,sha256:'fe8b5fe6d5734360678fd71c11c21e1ea3364bd8598d34295d9206335973ffd7'},
-      {name:'model.safetensors',bytes:1500800904,sha256:'612923381c76ec5a9bed335d1c48827e3f2e506ac31b044b63b2031fadee6a0b'},
-      {name:'preprocessor_config.json',bytes:394,sha256:'9b36b57ebaf20f09bf4c22100ccc21877ea6bfe5aead0c00c59f8af8ccefacfc'},
-      {name:'special_tokens_map.json',bytes:636,sha256:'baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351'},
-      {name:'tokenizer.json',bytes:34363039,sha256:'cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322'},
-      {name:'tokenizer.model',bytes:4241003,sha256:'61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2'},
-      {name:'tokenizer_config.json',bytes:47164,sha256:'14afe629fe4959b9e0d51e1852b8d9f7ad074f90a1a7125a4fcdd17f06e78fc8'}
-    ]
   }
 }
 

@@ -1,3 +1,4 @@
+import { RETIRED_MANAGED_VISION_ID } from '../../../shared/constants/retired-managed-vision'
 import { INFERENCE_HOST_ID, processingPlace } from '../../../shared/contracts/inference-host.contract'
 import { useEffect, useRef, useState } from 'react'
 import { useTransientWorkspaceEdit } from '../../workspace-edit-guards'
@@ -221,7 +222,7 @@ function ExecutionSettings({
         const result = await getWorkspaceClient()?.visualAi.backends()
         if (!alive) return
         if (result?.ok) {
-          setBackends(result.value.filter((item: VisualAiBackendChoice) => item.id !== 'dam-local-qwen-cpu'))
+          setBackends(result.value.filter((item: VisualAiBackendChoice) => item.id !== RETIRED_MANAGED_VISION_ID))
           setListStatus('ready')
         } else setListStatus('failed')
       } catch {

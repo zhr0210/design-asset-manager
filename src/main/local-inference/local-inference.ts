@@ -7,8 +7,7 @@ import type Database from 'better-sqlite3'
 import { createGateway, type Gateway } from '../../../host-inference/gateway.mjs'
 import type { LocalInferenceStatus } from '../../shared/contracts/local-inference.contract'
 import type { InferenceHost } from '../inference-host/inference-host'
-import { CHINA_MODEL_MIRROR, openChinaMirrorFile } from '../model-library-workspace/china-model-mirror'
-import type { PublicModelFetch } from '../model-library-workspace/huggingface-model-source'
+import { CHINA_MODEL_MIRROR, openChinaMirrorFile, type PublicModelFetch } from '../model-library-workspace/china-model-mirror'
 import { transferModelFile } from '../model-library-workspace/model-file-transfer'
 import type { ManagedGgufPackages } from '../services/ai-runtime/managed-gguf-packages'
 import { writeHalfFloats } from './half-floats'
@@ -100,8 +99,8 @@ export function createLocalInference(d: {
       try {
         const known = read()?.files[file.name]
         if (known && known === await stamp(file.name)) return progress(file.name, file.bytes)
-        await transferModelFile({ file, stage: folder, fetch: d.fetch, signal: AbortSignal.any([signal, attempt.signal]),
-          open: (offset, stopped) => openChinaMirrorFile({ ...file, committedAt: 0, downloadUrl: url }, offset, d.fetch, stopped),
+        await transferModelFile({ file, stage: folder, signal: AbortSignal.any([signal, attempt.signal]),
+          open: (offset, stopped) => openChinaMirrorFile({ ...file, downloadUrl: url }, offset, d.fetch, stopped),
           progress: bytes => { last = Date.now(); progress(file.name, bytes) } })
         const verified = await stamp(file.name)
         save({ files: { ...read()?.files, ...(verified ? { [file.name]: verified } : {}) } })

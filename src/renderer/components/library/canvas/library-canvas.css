@@ -86,8 +86,6 @@
 .retrieval-search-controls details{margin-top:5px}
 .retrieval-search-controls summary{cursor:pointer}
 .retrieval-search-controls p{line-height:1.6;margin:6px 0;max-width:85ch}
-.retrieval-space{padding:10px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
-.retrieval-space summary{min-height:28px;line-height:28px}
 .retrieval-confirm{border-inline-start:2px solid currentColor;padding-inline-start:12px;margin-block:10px}
 .retrieval-confirm button+button{margin-inline-start:6px}
 .retrieval-job{border-top:1px solid var(--border);padding:7px 0}

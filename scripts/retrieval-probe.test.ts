@@ -8,7 +8,7 @@ import path from 'node:path'
 import {createVisualAdmission} from '../src/main/visual-ai/visual-admission'
 import {packages,prepareFiles} from './test-support/retrieval-packages'
 import {runEncoder} from './test-support/encoder-process'
-import {probeSamples,measureEncoder,compareProbes} from './test-support/retrieval-probe'
+import {probeSamples,measureEncoder} from './test-support/retrieval-probe'
 
 const digest=(data:string)=>createHash('sha256').update(data).digest('hex')
 const controller=()=>new AbortController()
@@ -18,22 +18,17 @@ async function isolated(fn:(home:string)=>Promise<void>){
   const home=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'probe-')))
   try{await fn(home)}finally{await fs.rm(home,{recursive:true,force:true})}
 }
-test('the two 768-dimensional encoders pin different bytes and text/image recipes',()=>{
-  assert.equal(packages.gemma.files.length,13)
-  assert.equal(packages.siglip.files.length,7)
-  for(const spec of Object.values(packages)) {
-    assert.match(spec.revision,/^[a-f0-9]{40}$/)
-    assert.equal(new Set(spec.files.map(item=>item.name)).size,spec.files.length)
-    for(const item of spec.files) {
-      assert.match(item.sha256,/^[a-f0-9]{64}$/)
-      assert.ok(item.bytes>0)
-      assert.doesNotMatch(item.name,/\.py|pkl|\.bin|\.\./)
-      assert.ok(!packages[spec===packages.siglip?'gemma':'siglip'].files.some(x=>x.sha256===item.sha256))
-    }
+test('the encoder package pins each file and its text and image recipes',()=>{
+  const {files,revision,text}=packages.gemma
+  assert.equal(files.length,13)
+  assert.match(revision,/^[a-f0-9]{40}$/)
+  assert.equal(new Set(files.map(item=>item.name)).size,files.length)
+  for(const item of files) {
+    assert.match(item.sha256,/^[a-f0-9]{64}$/)
+    assert.ok(item.bytes>0)
+    assert.doesNotMatch(item.name,/\.py|pkl|\.bin|\.\./)
   }
-  assert.match(packages.gemma.text,/SearchQuery/)
-  assert.notEqual(packages.gemma.image,packages.siglip.image)
-  assert.notEqual(packages.gemma.text,packages.siglip.text)
+  assert.match(text,/SearchQuery/)
 })
 test('only regular approved bytes enter isolation, no extra scripts, missing or changed inputs fail closed',()=>isolated(async home=>{
   const source=path.join(home,'in'),sub=path.join(source,'1_Pooling'),signal=controller().signal
@@ -104,7 +99,7 @@ test('aborting an unresponsive child drains both permits without waiting for a r
   assert.equal(admission.inspect().requests,0)
   assert.equal(admission.resourceStatus().residentBytes,0)
 }))
-test('reopen uses only matching persisted images, repeats fresh queries, rejects a second space with different subjects',()=>isolated(async home=>{
+test('reopen uses only matching persisted images, repeats fresh queries, keeps another space separate',()=>isolated(async home=>{
   const samples=await probeSamples()
   const runner=path.join(home,'controlled.py')
   await fs.writeFile(runner,fixture)
@@ -117,11 +112,8 @@ test('reopen uses only matching persisted images, repeats fresh queries, rejects
   assert.equal(second.imageQueries,2)
   const other=await measureEncoder(context,'b'.repeat(64),samples)
   assert.equal(other.reused,0)
-  assert.equal(compareProbes(first,other).variant.zh.recall,1)
-  assert.throws(()=>compareProbes(first,second))
   const changed=await measureEncoder(context,'b'.repeat(64),{...samples,images:[Buffer.from('changed'),...samples.images.slice(1)]})
   assert.equal(changed.reused,samples.images.length-1)
-  assert.throws(()=>compareProbes(first,changed))
   await fs.writeFile(path.join(home,'vectors','a'.repeat(64),first.views[0]),Buffer.alloc(768*4))
   await assert.rejects(measureEncoder(context,'a'.repeat(64),samples))
 }))
@@ -138,12 +130,12 @@ test('CLI does not inspect a default model or publish inputs or paths even after
   assert.equal(empty.status,0)
   const report=JSON.parse(empty.stdout)
   assert.equal(report.qualification,false)
-  for(const key of ['siglip','gemma','comparison'])assert.equal(report[key].state,'NOT_RUN')
+  assert.equal(report.gemma.state,'NOT_RUN')
   const bad=invoke(['--gemma',python,path.join(home,'synthetic-missing')])
   assert.ifError(bad.error)
   assert.equal(bad.status,1)
   assert.ok(!bad.stdout.includes(home)&&!bad.stderr.includes(home))
   assert.deepEqual(JSON.parse(bad.stdout).gemma,{state:'FAILED',code:'PROBE_SOURCE'})
-  assert.equal(invoke(['--siglip',python,'relative']).status,1)
+  assert.equal(invoke(['--gemma',python,'relative']).status,1)
   assert.ok(!(await fs.readdir(home)).some(name=>name.startsWith('dam-encoder-')))
 }))

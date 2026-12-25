@@ -10,6 +10,7 @@ import {backendExecutionBinding} from './backend-binding'
 import {PiProcessUnconfirmedError} from './pi-runtime-host'
 import {piUsageSummary} from './usage-summary'
 import {randomUUID,createHash} from 'node:crypto'
+import {RETIRED_MANAGED_VISION_ID} from '../../shared/constants/retired-managed-vision'
 import type {AiBackendConfig} from '../../shared/types/ai-backend.types'
 import type {AiLoginStatus,AiCredentialStatus} from '../../shared/contracts/ai-connection.contract'
 import type {SettingsServicePort} from '../ipc/settings.ipc'
@@ -19,13 +20,14 @@ import {publicBackend} from '../ai-credentials/public-settings'
 import {requireReasoningConfiguration,reasoningNotice} from '../../shared/workflows/ai-reasoning.workflow'
 import {openAiVisionProvider,type VisionProvider,type VisionInvocation} from '../visual-ai/openai-vision.provider'
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
-export function createAiConnectionService(d:{settings:SettingsServicePort;vault:CredentialVault;runtime:PiRuntimeHost;managed?:{owns(id:string):boolean;prepare(signal:AbortSignal):Promise<void | (() => void)>;invokeOnce(input:VisionInvocation):Promise<unknown>;recoverLocal?:VisionProvider['recoverLocal'];finishLocalRecovery?:VisionProvider['finishLocalRecovery']};host?:{owns(id:string):boolean;invokeOnce(input:VisionInvocation):Promise<unknown>};changed():void;loginTimeoutMs?:number;hostIdentity?:{getDeviceId():string};admission?:typeof piProviderAdmission;reserveProbe?(signal:AbortSignal):Promise<{release():void}>}){
+export function createAiConnectionService(d:{settings:SettingsServicePort;vault:CredentialVault;runtime:PiRuntimeHost;host?:{owns(id:string):boolean;invokeOnce(input:VisionInvocation):Promise<unknown>};changed():void;loginTimeoutMs?:number;hostIdentity?:{getDeviceId():string};admission?:typeof piProviderAdmission;reserveProbe?(signal:AbortSignal):Promise<{release():void}>}){
  const admission=d.admission??piProviderAdmission
  const requireAction=(b:AiBackendConfig,action:PiProviderAction)=>{const result=admission(b.providerKind??'openai-compatible',b.authMode??'none',action);if(!result.allowed)throw Error(result.code)}
  const notify=()=>{try{d.changed()}catch{}}
  let suspended=false,closing=false
  const validationReviews=new Map<string,{backend:AiBackendConfig;fingerprint:string;expires:number}>()
  const active=new Map<string,Set<AbortController>>(),tails=new Map<string,Promise<unknown>>(),logins=new Map<string,{status:AiLoginStatus;abort:AbortController;answers:Map<string,(answer:string)=>void>;authUrl?:string;binding:string;committed:boolean;bindingAfterCommit?:string;completion:Promise<void>;reason?:string;retired?:boolean}>(),latestLogin=new Map<string,string>()
+ const refuseRetired=(id:string)=>{if(id===RETIRED_MANAGED_VISION_ID)throw Error('AI_CONNECTION_MISSING')}
  const backend=(id:string)=>{const b=d.settings.getSettings().aiBackends?.find(b=>b.id===id);if(!b)throw Error('AI_CONNECTION_MISSING');return structuredClone(b)}
  const revise=(id:string,revision:number,endpoint?:string)=>{const list=d.settings.getSettings().aiBackends??[];d.settings.saveSettings({aiBackends:list.map(b=>b.id===id?{...publicBackend(b),credentialRef:id,credentialRevision:revision,...(endpoint?{baseUrl:endpoint}:{})}:b)})}
  const invalidate=(id?:string)=>{for(const[key,review]of validationReviews)if(!id||review.backend.id===id)validationReviews.delete(key);if(id){for(const a of active.get(id)??[])a.abort()}else for(const jobs of active.values())for(const a of jobs)a.abort();notify()}
@@ -64,7 +66,7 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
   return {...await d.vault.status(id,b.credentialRevision??0),legacyPresent}
  }
  const invoke=async(input:VisionInvocation,noRefresh=false)=>{
-   if(!input.backendId)throw Error('AI_CONNECTION_MISSING');const b=backend(input.backendId)
+   if(!input.backendId)throw Error('AI_CONNECTION_MISSING');refuseRetired(input.backendId);const b=backend(input.backendId)
    requireReasoningConfiguration(b)
    if(input.reasoning!==b.reasoning)throw Error('AI_CONNECTION_CHANGED')
    if(b.transport!=='pi'&&b.authMode==='oauth')throw Error('AI_LEGACY_OAUTH_UNSUPPORTED')
@@ -72,7 +74,6 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
    const expected=new URL(b.baseUrl);expected.pathname=expected.pathname.replace(/\/+$/,'')+'/chat/completions';if(expected.href!==input.endpoint)throw Error('AI_CONNECTION_CHANGED')
    if(d.host?.owns(b.id))return d.host.invokeOnce(input)
    return tracked(b.id,input.signal,async signal=>{
-    if(d.managed?.owns(b.id))return d.managed.invokeOnce({...input,signal})
     if(b.transport!=='pi'){const c=await credential(b);if(c?.type==='oauth')throw Error('AI_LEGACY_OAUTH_UNSUPPORTED');const result=await openAiVisionProvider.invokeOnce({...input,signal,apiKey:c?.key});signal.throwIfAborted();return result}
     const result=await execute<any>(b,{kind:'infer',model:input.model,systemPrompt:input.systemPrompt,userPrompt:input.userPrompt,imageDataUrl:input.imageDataUrl,maxTokens:input.maxTokens,temperature:input.temperature,allowAuthRefresh:!noRefresh},signal);return{...result,piUsage:piUsageSummary(result.usage,b.authMode!=='oauth'&&b.providerKind!==undefined&&b.providerKind!=='openai-compatible')}
    })
@@ -98,7 +99,7 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
   async migrate(input:{backendId:string;expectedRevision:number}){if(closing)throw Error('AI_CONNECTIONS_SUSPENDED');const b=backend(input.backendId);if(b.transport==='pi'&&!supportsPiAuthentication(b.providerKind??'openai-compatible','api-key'))throw Error('AI_AUTH_UNSUPPORTED');if(!b.apiKey||b.apiKey==='local')throw Error('AI_NO_LEGACY_CREDENTIAL');validateApiKeySource(b,b.apiKey);cancelBackend(b.id);invalidate(b.id);const s=await serialized(b.id,()=>d.vault.set(b.id,{type:'api_key',key:b.apiKey!},input.expectedRevision,false,revision=>revise(b.id,revision)));return status(b.id)},
   async clear(id:string){if(closing)throw Error('AI_CONNECTIONS_SUSPENDED');const b=backend(id);cancelBackend(id);invalidate(id);const s=await serialized(id,()=>d.vault.clear(id,revision=>revise(id,revision),b.credentialRevision??0));return status(id)},
   async legacyProbe<T>(candidate:AiBackendConfig,action:(config:AiBackendConfig,signal:AbortSignal)=>Promise<T>){
-   const configured=backend(candidate.id),before=hash(configured)
+   refuseRetired(candidate.id);const configured=backend(candidate.id),before=hash(configured)
    if(hash(publicBackend(candidate))!==hash(publicBackend(configured)))throw Error('AI_SAVE_CONFIG_BEFORE_PROBE')
    return tracked(configured.id,AbortSignal.timeout(configured.timeoutMs),async signal=>{
     const c=await credential(configured);signal.throwIfAborted();if(hash(backend(configured.id))!==before)throw Error('AI_CONNECTION_CHANGED');if(c?.type==='oauth')throw Error('AI_LEGACY_OAUTH_UNSUPPORTED')
@@ -106,7 +107,7 @@ export function createAiConnectionService(d:{settings:SettingsServicePort;vault:
    })
   },
   async models(b:AiBackendConfig,signal:AbortSignal){const configured=backend(b.id);if(hash(publicBackend(b))!==hash(publicBackend(configured)))throw Error('AI_SAVE_CONFIG_BEFORE_PROBE');return tracked(b.id,signal,s=>execute<any[]>(configured,{kind:'models'},s))},
-  provider:{invokeOnce:(input:VisionInvocation)=>invoke(input),prepare:async(id:string,signal:AbortSignal)=>{signal.throwIfAborted();if(d.managed?.owns(id))return d.managed.prepare(signal)},recoverLocal:(error,input)=>d.managed?.owns(input.backendId??'')&&d.managed.recoverLocal?d.managed.recoverLocal(error,input):Promise.resolve(false),finishLocalRecovery:(error,outcome)=>{if(d.managed?.owns(error.failure.backendId))d.managed.finishLocalRecovery?.(error,outcome)}} as VisionProvider,
+  provider:{invokeOnce:(input:VisionInvocation)=>invoke(input),prepare:async(id:string,signal:AbortSignal)=>{signal.throwIfAborted();refuseRetired(id)}} as VisionProvider,
   invokeForAcceptance:(input:VisionInvocation)=>invoke(input,true),
   prepareValidation(id:string){for(const[key,r]of validationReviews)if(r.expires<Date.now())validationReviews.delete(key);if(suspended||validationReviews.size>=4)throw Error('AI_CONNECTIONS_BUSY');const b=backend(id);requireAction(b,'infer');requireReasoningConfiguration(b);if(b.transport!=='pi'||!b.defaultModel?.trim()||b.defaultModel.trim().length>256)throw Error('AI_MODEL_REQUIRED');const receipt=randomUUID();validationReviews.set(receipt,{backend:b,fingerprint:hash(b),expires:Date.now()+300000});return{receipt,backendId:b.id,model:b.defaultModel,notice:`向 ${b.baseUrl} 的 ${b.defaultModel} 发送一张本应用生成的双色测试图，只验证图片请求、完整JSON及颜色识别，不读取资料库。${reasoningNotice(b.reasoning)}仅调用一次，30秒上限；云端/API/订阅可能消耗额度，费用未知。`}},
   discardValidation(receipt:string){validationReviews.delete(receipt)},

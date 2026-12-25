@@ -1,8 +1,9 @@
 import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import type {VisualAdmission, ResidencyPermit} from '../../src/main/visual-ai/visual-admission'
-import {RETRIEVAL_RESIDENT_BYTES,RETRIEVAL_COMPUTE_BYTES} from '../../src/main/retrieval-workspace/retrieval-model-library'
 import {validateRetrievalVectors} from '../../src/main/retrieval-workspace/vector-storage'
+
+export const RETRIEVAL_RESIDENT_BYTES=4*1024**3,RETRIEVAL_COMPUTE_BYTES=256*1024**2
 
 export interface ProbeContext {
   python:string;runner:string;directory:string;home:string;admission:VisualAdmission;signal:AbortSignal

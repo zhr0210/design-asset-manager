@@ -4,12 +4,12 @@ import { mkdtemp, rm, readFile, writeFile, rename } from 'node:fs/promises'
 import { tmpdir, homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { packages, prepareFiles } from '../../scripts/test-support/retrieval-packages'
-import type { ProbeRequest } from '../../scripts/test-support/encoder-process'
 import type { VisualAdmission, ResidencyPermit } from '../../src/main/visual-ai/visual-admission'
 import {
   RETRIEVAL_RESIDENT_BYTES,
   RETRIEVAL_COMPUTE_BYTES,
-} from '../../src/main/retrieval-workspace/retrieval-model-library'
+  type ProbeRequest,
+} from '../../scripts/test-support/encoder-process'
 import { validateRetrievalVectors } from '../../src/main/retrieval-workspace/vector-storage'
 import { cosine } from '../../src/main/retrieval-workspace/ranking'
 import type { SimilarityAsset } from './ranking.ts'

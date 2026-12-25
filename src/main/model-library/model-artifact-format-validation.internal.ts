@@ -9,9 +9,7 @@ export interface ModelArtifactPackageValidationFile {
   readonly sizeBytes: number
   readonly readableFile: string
   /** Large tokenizer vocabularies have more nodes than small configuration files. */
-  readonly jsonNodeLimit?: number
   readonly sentencePieceEntryLimit?: number
-  readonly ggufExpectedArchitecture?: 'qwen3vl' | 'clip'
 }
 
 export interface ModelArtifactPackageValidationInput {
@@ -140,8 +138,8 @@ export async function validateModelArtifactPackage(
 async function validateSingleFile(file: ModelArtifactPackageValidationFile): Promise<boolean> {
   switch (file.format) {
     case 'safetensors': return validateSafeTensors(file.readableFile, file.sizeBytes)
-    case 'gguf': return validateGguf(file.readableFile, file.sizeBytes, file.ggufExpectedArchitecture)
-    case 'json': return validateJson(await readBoundedFile(file.readableFile, file.sizeBytes), file.jsonNodeLimit)
+    case 'gguf': return validateGguf(file.readableFile, file.sizeBytes)
+    case 'json': return validateJson(await readBoundedFile(file.readableFile, file.sizeBytes))
     case 'text': return validateText(await readBoundedFile(file.readableFile, file.sizeBytes))
     case 'sentencepiece': return validateSentencePiece(
       await readBoundedFile(file.readableFile, file.sizeBytes),file.sentencePieceEntryLimit
@@ -243,7 +241,7 @@ async function validateSafeTensors(stagedFile: string, sizeBytes: number): Promi
   }
 }
 
-async function validateGguf(stagedFile: string, sizeBytes: number, expectedArchitecture?: string): Promise<boolean> {
+async function validateGguf(stagedFile: string, sizeBytes: number): Promise<boolean> {
   if (sizeBytes < 32) return false
   const structuralLength = Math.min(sizeBytes, MAX_GGUF_HEADER_BYTES)
   const handle = await openExactRegularFileNoFollow(stagedFile, sizeBytes)
@@ -272,7 +270,6 @@ async function validateGguf(stagedFile: string, sizeBytes: number, expectedArchi
         alignment = value
       }
     }
-    if (expectedArchitecture && architecture !== expectedArchitecture) return false
     if (!isPowerOfTwo(alignment) || alignment > MAX_GGUF_ALIGNMENT) return false
 
     const tensors: Array<{ offset: number; byteLength: number }> = []
@@ -565,10 +562,9 @@ function parseCanonicalSafeInteger(value: string): number | null {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null
 }
 
-function validateJson(bytes: Buffer, nodeLimit = MAX_CONTAINER_ENTRIES): boolean {
+function validateJson(bytes: Buffer): boolean {
   try {
-    if (!Number.isSafeInteger(nodeLimit) || nodeLimit < 1 || nodeLimit > 1_000_000) return false
-    parseStrictJson(bytes, nodeLimit)
+    parseStrictJson(bytes)
     return true
   } catch {
     return false

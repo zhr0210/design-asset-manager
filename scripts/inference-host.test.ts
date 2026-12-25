@@ -21,7 +21,7 @@ import { createHostOcr, routeOcr } from '../src/main/inference-host/host-ocr'
 import { invokeHostVision } from '../src/main/inference-host/host-vision'
 import { createInferenceHost, unreachable } from '../src/main/inference-host/inference-host'
 import { parseIndependentTags } from '../src/main/independent-tags/tag-recipe'
-import { createHostEmbeddingRuntime, routeRetrieval } from '../src/main/retrieval-workspace/host-embedding-runtime'
+import { createHostEmbeddingRuntime } from '../src/main/retrieval-workspace/host-embedding-runtime'
 import { supportedEncoder } from '../src/main/retrieval-workspace/vector-storage'
 import { createNewInstallAppSettingsDefaults } from '../src/main/services/settings/settings-defaults.builder'
 import { hostErrorMessage, INFERENCE_HOST_ID } from '../src/shared/contracts/inference-host.contract'
@@ -30,7 +30,7 @@ import { validateCreativeOrigin } from '../src/shared/contracts/creative-notes.c
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
 const key = 'synthetic-host-key'
 const axis = (i: number) => Array.from({ length: 768 }, (_, n) => (n === i ? 1 : 0))
-const runner = 'ai-service/tools/retrieval_worker.py'
+const probeDirectory = 'ai-service/tools/retrieval_probe'
 
 async function setup({ real = false } = {}) {
   const names = { analysis: 'minicpm-v-4.7-1b', assistant: 'local/Qwen4-35B-A3B-UD-Q4_K_XL', embeddings: 'embeddinggemma-2' }
@@ -309,20 +309,18 @@ await test('waking the models neither delays stopping a question nor takes its p
   } finally { await t.close() }
 })
 
-await test('the host encoder is checked first, has its own space, and local spaces keep their own encoder', async () => {
+await test('the host encoder is checked first, has its own space, and never answers for a stored one', async () => {
   const t = await setup()
   try {
     await connect(t)
-    const encoder = createHostEmbeddingRuntime({ database: t.database, host: t.host, runner, prepare: async image => image, changed() {} })
-    const local = { spaceId: 'local' } as any
-    const route = routeRetrieval(encoder, () => ({ currentSpace: () => local, qualificationForSpace: id => id === 'local' ? local : null,
-      embedImages: async () => ({ vectors: [], space: local }), embedTexts: async () => ({ vectors: [], space: local }) }))
-    assert.equal(route.currentSpace(), local)
+    const encoder = createHostEmbeddingRuntime({ database: t.database, host: t.host, probeDirectory, prepare: async image => image })
+    assert.equal(encoder.currentSpace(), null)
     await encoder.qualify()
-    const space = route.currentSpace()!
+    const space = encoder.currentSpace()!
     assert.ok(supportedEncoder(space))
-    assert.equal((await route.embedTexts(['红色'], AbortSignal.timeout(2000), 'foreground', space.spaceId)).space.spaceId, space.spaceId)
-    assert.equal((await route.embedTexts(['红色'], AbortSignal.timeout(2000), 'foreground', 'local')).space, local)
+    assert.equal((await encoder.embedTexts(['红色'], AbortSignal.timeout(2000), 'foreground', space.spaceId)).space.spaceId, space.spaceId)
+    assert.equal(encoder.qualificationForSpace('stored'), null)
+    await assert.rejects(encoder.embedTexts(['红色'], AbortSignal.timeout(2000), 'foreground', 'stored'), /RETRIEVAL_NOT_QUALIFIED/)
     t.state.refuse = 503
     await assert.rejects(encoder.embedTexts(['x'], AbortSignal.timeout(2000)), /RETRIEVAL_RUNTIME_BUSY/)
     t.state.refuse = 409
@@ -339,7 +337,6 @@ await test('automatic preparation starts once, needs no upkeep and does not retr
   const auto = createAutoIndex({ intervalMs: 1e6, now: () => time,
     host: { inspect: () => ({ state: 'ready', identity: 'l', generation: 'g' }), readRetrievalCoverage: async () => coverage,
       startRetrievalGeneration: async (r: any) => { started.push(r.selection) }, resumeRetrievalGeneration: async (_: any, id: string) => { started.push(id) },
-      switchRetrievalSpace: async (_: any, id: string, review: string) => { started.push(id + ':' + review) },
       refreshRetrievalWords: async () => ++rounds % 3 !== 0 } as any,
     encoder: { readiness: () => ({ ready: true, reason: '' }), qualify: async () => {}, qualification: () => ({ spaceId: 'host' }) as any } })
   await auto.check()
@@ -368,13 +365,10 @@ await test('automatic preparation starts once, needs no upkeep and does not retr
   assert.equal(started.at(-1), 'job')
   coverage.spaceId = 'another-space'
   coverage.jobs[0].state = 'complete'
-  coverage.spaces = [{ spaceId: 'host', indexed: 5, readyToSwitch: true, reviewId: 'r' }, { spaceId: 'another-space', runnerAvailable: true }]
-  await auto.check()
-  assert.equal(started.at(-1), 'host:r', 'a complete host index replaces the one of a retired model')
-  coverage.spaces = [{ spaceId: 'host', indexed: 5, readyToSwitch: false }, { spaceId: 'another-space', runnerAvailable: false }]
+  coverage.spaces = [{ spaceId: 'host', indexed: 5 }, { spaceId: 'another-space', runnerAvailable: false }]
   await auto.check()
   await auto.check()
-  assert.deepEqual(started.slice(4), ['whole-library'], 'without the earlier model one more pass puts the host index in use')
+  assert.deepEqual(started.slice(3), ['whole-library'], 'without the earlier model one more pass puts the host index in use')
   await auto.close()
 })
 

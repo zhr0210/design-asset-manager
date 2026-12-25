@@ -8,7 +8,7 @@ import {
   miniCpmEngine,
   type NativeGgufRuntimeBinding,
 } from '../../src/main/services/ai-runtime/managed-gguf-packages'
-import { launchGgufVisionProcess } from '../../src/main/services/ai-runtime/managed-gguf-transport'
+import { launchGgufVisionProcess } from './gguf-vision-process'
 import { createVisualAdmission } from '../../src/main/visual-ai/visual-admission'
 import { createLocalAiDeviceSampler } from '../../src/main/local-ai-resources/device-sampler'
 import { readOwnedMacProcessMemory, verifiedMacExecutable } from '../../src/main/platform/macos-owned-memory'

@@ -70,8 +70,7 @@ async function mainStartup(failAt: 'storage' | 'server' | 'browser' | null) {
     legacyRuntime: undefined, localServer: undefined,
     workMedia: undefined,
     requestedProfile: 'SYNTHETIC_PROFILE', SettingsService: { configureProfile: () => {} },
-    aiDeviceSampler: undefined, visualAdmission: undefined, managedModels: undefined, retrievalModels: undefined,
-    retrievalRuntime: undefined, queryFileGrants: undefined,
+    aiDeviceSampler: undefined, visualAdmission: undefined, queryFileGrants: undefined,
     createLocalAiDeviceSampler: () => ({
       refresh: () => sample,
       read: () => [],
@@ -81,7 +80,6 @@ async function mainStartup(failAt: 'storage' | 'server' | 'browser' | null) {
     bindDevicePower: () => () => {},
     createVisualAdmission: () => ({}), powerMonitor: { getSystemIdleState: () => 'idle', on: () => {}, off: () => {} },
     createWindowsVideoRuntime: () => ({}),
-    createWorkFileHandoffs: () => ({}), createWorkMediaController: () => ({}),
     mainWindow: null, workspaceClients: new Map([['client:synthetic', { send: () => {} }]]),
     join: path.join, __dirname: 'SYNTHETIC_BUILD', randomUUID: () => 'synthetic-device',
     beforeWorkspaceWindowClose: () => {}, screen: { on: () => {}, off: () => {} },

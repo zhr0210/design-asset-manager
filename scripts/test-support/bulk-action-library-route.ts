@@ -320,7 +320,6 @@ const settings = {
     trashList: async () => []
   },
   retrieval: { coverage: async () => null },
-  retrievalModels: { read: async () => ({ entries: [] }) },
   imageTools: { onSaved: listen('tools') },
   assetOcr: {
     onChanged: listen('ocr'),

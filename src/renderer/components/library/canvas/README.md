@@ -50,11 +50,6 @@ Notebook conflict
 reads use the current local pages after waiting, fence older reads and changed
 baselines, and checkpoint the visible conflict copies with their reviewed baseline.
 
-`WorkSetReferenceView` reuses the formal `WorkReferencePanel` for Browser work
-references. Its discard and editor target changes use page confirmation controls;
-cancel/Escape preserve input. Native-window commands have scoped status feedback,
-while actual OS effects require separate native acceptance.
-
 `routes/Library.tsx` binds actual Active Library authority, Asset/Tag stores, discovery and trusted
 operations to the approved shared Gallery presentation. `LibraryCanvas` is the host adapter for the
 four destinations, real folder membership, state handling and menu callbacks. It reuses `gallery/`

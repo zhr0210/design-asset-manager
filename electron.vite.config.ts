@@ -26,7 +26,7 @@ export default defineConfig({
           if(createHash('sha256').update(bytes).digest('hex')!==VIDEO_RUNTIME_SHA256)throw Error('WINDOWS_VIDEO_RUNTIME_CHANGED')
           this.emitFile({type:'asset',fileName:'windows-video/video.exe',source:bytes})
         }
-        for(const name of ['local_ocr_worker.py','managed_vision_worker.py','retrieval_worker.py'])this.emitFile({type:'asset',fileName:`ai-service/tools/${name}`,source:readFileSync(resolve(__dirname,'ai-service/tools',name))})
+        for(const name of ['local_ocr_worker.py'])this.emitFile({type:'asset',fileName:`ai-service/tools/${name}`,source:readFileSync(resolve(__dirname,'ai-service/tools',name))})
         for(const name of ['astronaut.jpg','flag.jpg','NOTICE.md'])this.emitFile({type:'asset',fileName:`ai-service/tools/retrieval_probe/${name}`,source:readFileSync(resolve(__dirname,'ai-service/tools/retrieval_probe',name))})
       }
     }]

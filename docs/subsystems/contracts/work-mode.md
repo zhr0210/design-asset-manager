@@ -36,6 +36,8 @@ Main 在 macOS 接 `createMacVideoRuntime`，复用原 WorkVideoRuntime/Host/持
 
 <a id="p-010"></a>
 
+取帧和保存参考帧的代码已删除，以下只说明旧记录的含义。
+
 参考帧的 `method` 保存实际运行器身份，`transform` 只描述共享存储执行的完整尺寸 Sharp PNG 转换，不能为 Mac 写入 Media Foundation 标签。Mac AVFoundation 允许请求后最多一秒的解码容差，始终分列请求/实际时间。旧错误标签保留历史；新帧使用 `decoded-video-frame/sharp/png/full-resolution/v1`。实际影片和用户操作见 [A–F Mac 验收](../../history/task-consolidation-20261011/handoff/AF-MACOS-20261010.md)。
 
 <a id="p-011"></a>
@@ -112,7 +114,10 @@ is not presented as whole-video analysis.
 
 <a id="p-024"></a>
 
-`work-media-storage.ts` owns references per current set/member/source generation. Requested and actual
+Historical: this code was removed by [ADR 0501](../../adr/0501-remove-retired-runtime-code.md). Only the table format,
+its upgrade and the existing rows and PNG files remain.
+
+`work-media-storage.ts` owned references per current set/member/source generation. Requested and actual
 100 ns ticks, order, notes, public source URL, selected frame and playback position persist in SQLite;
 full-size PNGs remain separate from Originals and required first-frame previews. Removed relationships do
 not delete the video or delivered copies. Drafts, session/revision checks, idempotent capture, rollback and
@@ -120,7 +125,7 @@ member revocation use the existing Host. URLs are recorded without fetching and 
 
 <a id="p-025"></a>
 
-工作集窗口的素材交付和取帧入口已移除。交付代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除，取帧代码仍在 Host 中但没有入口。检查器、多选和导出使用各自的现行入口。
+工作集窗口的素材交付和取帧代码已按 [ADR 0501](../../adr/0501-remove-retired-runtime-code.md) 删除，只保留表格式、升级和已有数据。检查器、多选和导出使用各自的现行入口。
 
 <a id="p-026"></a>
 

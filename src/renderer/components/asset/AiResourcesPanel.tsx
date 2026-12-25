@@ -21,7 +21,7 @@ function LocalWork({ work, residents }: { work: LocalWorkStatus; residents: Resi
     <p>{work.active ? workload[work.active] + '占用推理名额' : '推理名额空闲'} · 同时最多一项重型推理</p>
     {work.active !== 'ocr' && work.ocrRequests > 0 && <p>独立文字识别 · {work.ocrRequests} 项</p>}
     {residents.map(item => {
-      const kind = item.owner === 'retrieval-runtime' ? 'retrieval' : item.owner.startsWith('managed-vision:') ? 'vision' : null
+      const kind = item.owner === 'retrieval-runtime' ? 'retrieval' : null
       if (!kind) return null
       return <p key={item.owner}>{workload[kind]} · {item.unconfirmed ? '退出未确认，仍保留预算' : phaseLabels[item.phase]} ·
         占用内存 {gib(item.bytes)} · {peak(item.peakBytes)}</p>

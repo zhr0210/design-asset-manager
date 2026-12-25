@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import {createHash,randomUUID} from 'node:crypto'
 import Database from 'better-sqlite3'
+import { seedRetiredWorkSet, readRetiredWorkSet } from './fixtures/retired-work-set'
 import sharp from 'sharp'
 import {createActiveLibraryHost} from '../src/main/library-lifecycle'
 import {createProductionActiveLibraryHostDependencies} from '../src/main/library-lifecycle/production-active-library-dependencies'
@@ -215,10 +216,8 @@ test('v18 rollback and retry retain work sets, saved search, checked usage and s
   const entry={author:'Studio',source:'Ink',terms:'Test',version:'One',basis:'Test approval',expiresOn:'2028-01-01',checked:true}
   await host.saveAssetUsage({...target,sourceGeneration:old.sourceGeneration,entry,expectedRevision:0,sessionToken:old.sessionToken,
     requestId:'request:usage-vector',allowUpgrade:true})
-  const device='device:test'
-  const catalog=await host.readWorkSets(scope,device)
-  const value={name:'References',columns:2,assetIds:[source.id]}
-  await host.writeWorkSet({...scope,sessionToken:catalog.sessionToken,allowUpgrade:false,command:{kind:'create',value}},device)
+  const libraryFile=path.join(library,'.dam','library.sqlite')
+  seedRetiredWorkSet(libraryFile,{id:'work-set:references',name:'References',columns:2,assetIds:[source.id]})
   const smart=await host.readSmartFilters(scope)
   const criteria={query:'Ink',mode:'lexical',sort:'oldest',tagScope:'confirmed-only',mediaType:'image'} as const
   await host.writeSmartFilter({...scope,sessionToken:smart.sessionToken,allowUpgrade:false,requestId:'request:ink-logos',
@@ -227,7 +226,7 @@ test('v18 rollback and retry retain work sets, saved search, checked usage and s
     const usage=await host.readAssetUsage(target)
     assert.equal(usage.schemaVersion,version)
     assert.deepEqual(usage.entry,entry)
-    assert.deepEqual((await host.readWorkSets(scope,device)).sets[0].assetIds,[source.id])
+    assert.deepEqual(readRetiredWorkSet(libraryFile,'work-set:references').assetIds,[source.id])
     assert.equal((await host.readSmartFilters(scope)).filters[0].criteria?.query,'Ink')
     assert.equal(hash((await host.readManagedOriginal(source.id,source.revision,source.thumbnailRef)).bytes),request.sourceHash)
   }

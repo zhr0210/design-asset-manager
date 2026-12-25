@@ -25,9 +25,7 @@ const metadata = { protocol: 1 as const, durationTicks: 20_000_000, width: 32, h
 try {
   for (const family of ['macos-avfoundation', 'windows-media-foundation']) {
     let readable = true
-    const identity = 'controlled-decoder:' + family
     const runtime: WorkVideoRuntime = {
-      identity,
       probe: async () => { if (!readable) throw Error('VIDEO_UNREADABLE'); return metadata },
       frame: async (_file, ticks) => ({ metadata: { ...metadata, actualTicks: ticks }, png })
     }
@@ -43,6 +41,7 @@ try {
       await host.confirmCreate(plan.plan.receipt)
       const state = host.inspect()
       const scope = { libraryIdentity: state.identity!, generation: state.generation! }
+      await assert.rejects(host.workMediaStatus({ ...scope, generation: 'generation:other' }), { code: 'library-generation-conflict' })
       let status = await host.workMediaStatus(scope)
       await host.enableBasicAnalysis({ ...scope, sessionToken: status.sessionToken, expectedSchemaVersion: 1, allowUpgrade: true }, new AbortController().signal)
       status = await host.workMediaStatus(scope)

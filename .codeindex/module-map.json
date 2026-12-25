@@ -1931,7 +1931,7 @@
       ]
     },
     "ai-runtime": {
-      "summary": "Local inference, managed vision, OCR, retrieval and Pi execution with shared resource admission.",
+      "summary": "Local inference, OCR, retrieval and Pi execution with shared resource admission.",
       "aliases": [
         "ai runtime",
         "model runtime",
@@ -1969,11 +1969,10 @@
       "states": [
         {
           "reality": "Current Implementation",
-          "summary": "Local inference, managed vision, OCR, retrieval and Pi have separate owned processes under one resource governor.",
+          "summary": "Local inference, OCR, retrieval and Pi have separate owned processes under one resource governor.",
           "evidence": [
             "src/main/local-inference/local-inference.ts",
-            "src/main/local-ai-resources/resource-governor.ts",
-            "src/main/services/ai-runtime/managed-vision-runtime.ts"
+            "src/main/local-ai-resources/resource-governor.ts"
           ]
         },
         {
@@ -2039,22 +2038,6 @@
           "reason": "Git-tracked thin compatibility entry; follow its export to current AiWorkspace. New implementation remains unstaged WIP.",
           "read_mode": "symbol",
           "priority": 7
-        },
-        {
-          "path": "src/main/services/ai-runtime/managed-vision-runtime.ts",
-          "anchor": "createManagedVisionRuntime",
-          "role": "composition",
-          "reality": "Current Implementation",
-          "reason": "Current production composition; qualification is recorded separately.",
-          "read_mode": "symbol",
-          "priority": 2,
-          "triggers": [
-            "managed runtime",
-            "真实运行时",
-            "managed vision",
-            "模型退出",
-            "模型驻留"
-          ]
         },
         {
           "path": "scripts/local-inference.test.ts",
@@ -2162,10 +2145,10 @@
       "states": [
         {
           "reality": "Current Implementation",
-          "summary": "One action installs the required local models; the managed inventory and the signed catalog pilot are separate paths.",
+          "summary": "One action installs the required local models; the signed catalog pilot is a separate path.",
           "evidence": [
             "src/main/local-inference/local-models.ts",
-            "src/main/model-library-workspace/managed-model-library.ts"
+            "src/main/local-inference/local-inference.ts"
           ]
         },
         {
@@ -2198,21 +2181,6 @@
           "read_mode": "symbol",
           "priority": 2,
           "required": true
-        },
-        {
-          "path": "src/main/model-library-workspace/managed-model-library.ts",
-          "anchor": "createManagedModelLibrary",
-          "role": "implementation",
-          "reality": "Current Implementation",
-          "reason": "Current production composition; qualification is recorded separately.",
-          "read_mode": "symbol",
-          "priority": 2,
-          "triggers": [
-            "managed models",
-            "正式模型",
-            "模型库存",
-            "本地模型"
-          ]
         },
         {
           "path": "src/main/model-library-workspace/model-file-transfer.ts",
@@ -4056,8 +4024,8 @@
           "priority": 1
         },
         {
-          "path": "src/main/library-lifecycle/work-sets.ts",
-          "anchor": "readWorkSets",
+          "path": "src/main/library-lifecycle/work-set-retirement.schema.ts",
+          "anchor": "applyWorkSetRetirementSchema",
           "role": "implementation",
           "reality": "Current Implementation",
           "reason": "Existing library format compatibility.",

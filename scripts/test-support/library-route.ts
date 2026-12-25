@@ -132,7 +132,6 @@ const settings = {
     },
     cancel:async()=>{}
   }:{coverage:async()=>null},
-  retrievalModels:{read:async()=>({entries:[]})},
   imageTools: { onSaved: listen('tools') },
   assetOcr: { onChanged: listen('ocr'), read: async()=>({ok:false,error:'Synthetic OCR unavailable'}), status: async()=>({ok:false,error:'Synthetic OCR unavailable'}) },
   visualAi: { onChanged: listen('ai'), backends: async()=>({ok:true,value:[]}), results: async()=>({ok:true,value:[]}) },

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { VIDEO_RUNTIME_SHA256, VIDEO_RUNTIME_SOURCE_DIGEST } from './video-identity.generated';
+import { VIDEO_RUNTIME_SHA256 } from './video-identity.generated';
 import type { VisualAdmission } from '../visual-ai/visual-admission';
 export const MAX_VIDEO_BYTES = 96 * 1024 * 1024;
 export interface VideoMetadata {
@@ -15,7 +15,6 @@ export interface VideoMetadata {
     actualTicks: number;
 }
 export interface WorkVideoRuntime {
-    identity: string;
     cancelAll?(): void;
     probe(file: string, signal?: AbortSignal): Promise<VideoMetadata>;
     frame(file: string, ticks: number, staging: string, signal?: AbortSignal): Promise<{
@@ -78,8 +77,7 @@ export function createWindowsVideoRuntime(input: {
         queue = next.catch(() => { });
         return next.finally(() => operations.delete(controller));
     };
-    return { identity: 'windows-media-foundation:' + VIDEO_RUNTIME_SOURCE_DIGEST,
-        cancelAll: () => { for (const controller of operations)
+    return { cancelAll: () => { for (const controller of operations)
             controller.abort(); },
         probe: (file, signal) => serialized(effective => execute([file], effective), signal),
         frame: (file, ticks, staging, signal) => serialized(async (effective) => {
