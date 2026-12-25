@@ -17,6 +17,7 @@ import type {OrganizationModel} from './useLibraryOrganization'
 import {folderLabel,type OrganizationIntent} from './OrganizationModal'
 import {FloatingNavigation} from '../../gallery/FloatingNavigation'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { editsText, rangeOf, readsText } from './selection'
 import { Inbox, Folder, FolderPlus, Trash2, Settings2, X, Plus, RefreshCw, Palette, Sparkles, Check, ScanSearch, SwatchBook, LibraryBig, FilterX, Grid2x2, Grid3x3 } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import WorkspaceRail from '../../layout/WorkspaceRail'
@@ -43,7 +44,7 @@ interface Props{
  smart?:{open:boolean;show:()=>void;close:()=>void;detach:()=>void;changed:(id:string)=>void;coverage:RetrievalCoverage|null}
  browse?:{waking?:boolean;showNearest?:()=>void;hasUpdates:boolean;resultVersion:number;site:string;options:SearchOptions;ready:boolean;canceled?:boolean;error:string;more:boolean;loadMore:()=>Promise<void>;restore:(view:CanvasBookmark)=>void}
  locationNotice?:React.ReactNode
- revealAsset?:number;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;total?:number;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:React.ReactNode;showAll:()=>void;register:(id:string,e:HTMLElement|null)=>void}
+ revealAsset?:number;organization?:OrganizationModel;organize?:(intent:OrganizationIntent)=>void;addFiles?:()=>void;total?:number;scope:string;authority:ActiveLibraryHostProjection;assets:Asset[];matches:readonly AssetDiscoveryMatch<Asset>[];tags:Tag[];selected:Asset|null;pick:(a:Asset|null)=>void;query:string;setQuery:(q:string)=>void;tagQueries:string[];addTag:(q:string)=>void;removeTag:(q:string)=>void;clearFilters:()=>void;bulkIds:string[];toggleBulk:(id:string)=>void;addBulk?:(ids:readonly string[])=>void;clearBulk:()=>void;bulkAction:(mode:'add'|'remove')=>void;status:AssetLoadStatus;error:string|null;loaded:boolean;retry:()=>Promise<void>;controls:React.ReactNode;details:React.ReactNode;showAll:()=>void;register:(id:string,e:HTMLElement|null)=>void}
 const shape=(asset:Asset)=>asset.width&&asset.height?asset.width/asset.height:1
 type Location = CanvasLocation
 export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:boolean;searchControl?:React.ReactNode;searchStatus?:React.ReactNode;searchMethodLabel?:string;searchFolder?:(scope:AssetSearchScope)=>void;submitSearch?:()=>void;includePending?:boolean}) {
@@ -101,6 +102,15 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  })),[shown])
  const visibleIds=useMemo(()=>new Set(descriptions.keys()),[descriptions])
  const hiddenCount=p.bulkIds.filter(id=>!visibleIds.has(id)).length
+ const chosen=useMemo(()=>new Set(p.bulkIds),[p.bulkIds])
+ const rangeStart=useRef<string|null>(null),lastPointer=useRef<Element|null>(null)
+ const choose=(id:string,range:boolean)=>{
+   // Clearing the selection also ends the range that began in it.
+   const from=rangeStart.current!==null&&chosen.has(rangeStart.current)?rangeStart.current:null
+   rangeStart.current=id
+   if(range&&p.addBulk)p.addBulk(rangeOf([...visibleIds],from,id))
+   else p.toggleBulk(id)
+ }
  const [review,setReview]=useState(false)
  const [comparison,setComparison]=useState<{scope:string;selection:Asset[]}|null>(null)
  useEffect(()=>{setComparison(null);setReview(false)},[p.scope])
@@ -231,6 +241,20 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
  const assistant=useCanvasAssistant({scope:p.scope,authority:p.authority,assets:assetById,ids:p.bulkIds,selected:p.selected,
    enabled:!missing&&assetPage&&!manage,notice:setNotice,settings:()=>navigate(appPath('model-library')),
    inspect:(asset,intent)=>p.assistantInspect?.(asset,intent)})
+ useEffect(()=>{
+   if(missing||!assetPage||manage||comparison||!p.addBulk||!visibleIds.size)return
+   const note=(event:PointerEvent)=>{lastPointer.current=event.target as Element}
+   const selectAll=(event:KeyboardEvent)=>{
+     if(event.defaultPrevented||event.isComposing||event.altKey||event.shiftKey||!(event.metaKey||event.ctrlKey)||event.key.toLowerCase()!=='a')return
+     if(editsText(document.activeElement)||readsText(lastPointer.current)||readsText(document.activeElement,'[role="dialog"]')||document.querySelector('[aria-modal="true"],dialog[open]'))return
+     event.preventDefault()
+     p.addBulk!([...visibleIds])
+     if(p.browse?.more)setNotice(`已勾选当前显示的 ${visibleIds.size} 份。还有更多未显示，向下滚动后可再次全选。`)
+   }
+   window.addEventListener('pointerdown',note,true)
+   window.addEventListener('keydown',selectAll)
+   return()=>{window.removeEventListener('pointerdown',note,true);window.removeEventListener('keydown',selectAll)}
+ })
  const compare=()=>{
    const selection=p.bulkIds.map(id=>assetById.get(id)).filter((asset):asset is Asset=>Boolean(asset?.revision))
    if(selection.length!==p.bulkIds.length){setNotice('正在核对已选素材，请稍后再试或移除不可用的引用。');return}
@@ -311,10 +335,10 @@ export function LibraryCanvas(p:Props & {filtersActive?:boolean;searchBusy?:bool
         :!shown.length&&filtered&&p.browse?.waking?<div className="empty" role="status"><Inbox/><h2>正在按画面含义查找…</h2><p>搜索模型正在启动，好了会自动显示结果。文字里没有匹配的素材。</p><button onClick={clear}>清除搜索与筛选</button></div>
         :!shown.length?<div className="empty" role="region"  aria-label={filtered?'筛选无匹配素材':currentFolder||location.ai?'文件夹为空':'素材库为空'}><Inbox/><h2>{filtered?'没有找到匹配素材':currentFolder||location.ai?'此文件夹暂无素材':'素材库还没有内容'}</h2><p>{filtered?'调整搜索或标签筛选再试一次。':location.ai?'分析标签会在这里动态归类，无需复制或确认标签。':currentFolder?'在全部中选择素材，使用加入文件夹。':'复制导入素材后，参考会出现在这里。'}</p>{filtered&&p.browse?.showNearest&&<button onClick={p.browse.showNearest}>看看最接近的</button>}<button onClick={filtered?clear:currentFolder||location.ai?()=>go({destination:'all'}):()=>setManage(true)}>{filtered?'清除搜索与筛选':currentFolder||location.ai?'从全部选择素材':'添加素材'}</button></div>:<AnchoredGrid items={shown.map(m=>m.asset)} ratio={shape} tileSize={density} anchor={p.selected?anchor:null} render={a=>{
         const pending=currentTagSuggestions(a)?.pendingTags||[],tags=[...new Set([...a.tags,...pending])].slice(0,3)
-        return <article className={`lc-card ${p.selected?.id===a.id?'inspected':''} ${p.bulkIds.includes(a.id)?'selected':''}`} data-asset-id={a.id}
+        return <article className={`lc-card ${p.selected?.id===a.id?'inspected':''} ${chosen.has(a.id)?'selected':''}`} data-asset-id={a.id}
           onPointerDownCapture={p.holdOrder} onKeyDownCapture={event=>{if(event.key===' '||event.key==='Enter')p.holdOrder?.()}}>
-          <div className="asset-art"><button id={`asset-card-open-${a.id}`} ref={e=>p.register(a.id,e)} className="asset-open lc-card-open" aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} aria-label={`查看 ${a.title}`} draggable={desktop} onDragStart={e=>{e.preventDefault();dragFiles(a.id)}} onClick={()=>inspect(a)}><LibraryMedia asset={a}/></button></div>
-          <div className="asset-meta"><label className="select-asset"><input id={`asset-card-select-${a.id}`} type="checkbox" aria-checked={p.bulkIds.includes(a.id)} aria-label={`选择 ${a.title}`} aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} checked={p.bulkIds.includes(a.id)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();p.toggleBulk(a.id)}}} onChange={()=>p.toggleBulk(a.id)}/><span><Check/></span></label>
+          <div className="asset-art"><button id={`asset-card-open-${a.id}`} ref={e=>p.register(a.id,e)} className="asset-open lc-card-open" aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} aria-label={`查看 ${a.title}`} draggable={desktop} onDragStart={e=>{e.preventDefault();dragFiles(a.id)}} onClick={e=>{if(e.shiftKey||e.metaKey||e.ctrlKey)choose(a.id,e.shiftKey);else inspect(a)}}><LibraryMedia asset={a}/></button></div>
+          <div className="asset-meta"><label className="select-asset" onMouseDown={e=>{if(e.shiftKey)e.preventDefault()}}><input id={`asset-card-select-${a.id}`} type="checkbox" aria-checked={chosen.has(a.id)} aria-label={`选择 ${a.title}`} aria-describedby={`asset-position-${a.id} asset-description-${a.id}`} checked={chosen.has(a.id)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();choose(a.id,false)}}} onChange={e=>choose(a.id,(e.nativeEvent as MouseEvent).shiftKey===true)}/><span><Check/></span></label>
             <strong title={a.title}>{a.title}</strong><span className="lc-position" id={`asset-position-${a.id}`}>第 {descriptions.get(a.id)?.position} 份，{a.width>0&&a.height>0&&`${a.width} × ${a.height}，`}</span>
             <span className="asset-format">{a.fileType.toUpperCase()}</span></div>
           <div className="asset-more">{tags.length>0&&<div className="asset-overlay-tags">{tags.map(t=><button key={t} className={tagNames.includes(t)?'active':''} aria-pressed={tagNames.includes(t)} title={a.tags.includes(t)?'已确认标签':'AI 建议标签，尚未确认'} aria-label={`按标签筛选 ${t}`} onClick={()=>toggleTag(t)}><span>{!a.tags.includes(t)&&<Sparkles/>}{t}</span></button>)}</div>}

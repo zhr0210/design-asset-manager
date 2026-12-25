@@ -5,6 +5,7 @@ import {StaticRouter} from 'react-router-dom/server.js'
 Object.defineProperty(globalThis,'localStorage',{value:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},configurable:true})
 Object.defineProperty(globalThis,'window',{value:{document:{documentElement:{classList:{add:()=>{},remove:()=>{}}}}},configurable:true})
 const {LibraryCanvas}=await import('../src/renderer/components/library/canvas/LibraryCanvas')
+import {rangeOf} from '../src/renderer/components/library/canvas/selection'
 import {controlledPreview} from '../src/renderer/components/library/canvas/LibraryMedia'
 import type{Asset}from'../src/renderer/stores/asset.store'
 const noop=()=>{};const base:any={scope:'test',authority:{state:'ready',identity:'lib',generation:'gen'},assets:[],matches:[],tags:[],selected:null,pick:noop,openFocus:noop,query:'',setQuery:noop,tagQueries:[],addTag:noop,removeTag:noop,clearFilters:noop,bulkIds:[],toggleBulk:noop,clearBulk:noop,bulkAction:noop,status:'ready',error:null,loaded:true,retry:async()=>{},controls:null,details:null,work:null,workMode:false,showWork:noop,showAll:noop,register:noop}
@@ -31,3 +32,6 @@ assert.ok(retrieval.indexOf('fixture-retrieval-controls')>retrieval.indexOf('cla
 assert.match(retrieval,/hidden=""[^>]*>.*fixture-retrieval-controls/,'Maintenance is mounted but collapsed initially')
 assert.ok(retrieval.indexOf('fixture-live-query')>retrieval.indexOf('class="bottom-dock"'),'Query feedback stays with the live search')
 console.log('Library Canvas: loading/empty/no-match/error/retained/closed states and preview source restrictions passed')
+assert.deepEqual(rangeOf(['a','b','c','d'],'d','b'),['b','c','d'],'a range follows the shown order in either direction')
+assert.deepEqual(rangeOf(['a','b','c'],'gone','b'),['b'],'a start that is no longer shown selects only the target')
+assert.deepEqual(rangeOf(['a','b'],null,'a'),['a'])

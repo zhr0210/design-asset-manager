@@ -110,6 +110,7 @@ interface AssetState {
 
   // Bulk Assets Selection
   toggleBulkSelectedAssetId: (id: string) => void
+  addBulkSelectedAssetIds: (ids: readonly string[]) => void
   clearBulkSelectedAssetIds: () => void
 
   // Tag Search Queries
@@ -329,6 +330,7 @@ export const useAssetStore = create<AssetState>((set, get) => ({
       set({ bulkSelectedAssetIds: [...list, id] })
     }
   },
+  addBulkSelectedAssetIds: (ids) => set({ bulkSelectedAssetIds: [...new Set([...get().bulkSelectedAssetIds, ...ids])] }),
   clearBulkSelectedAssetIds: () => set({ bulkSelectedAssetIds: [] }),
 
   // Tag Search Queries
